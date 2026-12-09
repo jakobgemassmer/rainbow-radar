@@ -3,7 +3,8 @@ import { wxIcon, uiIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { canInstall } from './install.js';
+import { canInstall, standalone } from './install.js';
+import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
 import { heroFx, precipFx, windStreaks, swayStyle, fxPhase } from './fx.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
@@ -14,6 +15,9 @@ import { warningBanner } from './ui-warnings.js';
 import { timeline, rainText, barHeight, modelAt, nowCode } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { getSettings } from './state.js';
+
+// Aktualisieren-Knopf nur ohne Touch: auf Handy/Tablet geht das per Nach-unten-Ziehen (js/ptr.js)
+const hasTouch = 'ontouchstart' in window;
 
 let stopResize = null;
 
@@ -47,7 +51,8 @@ export function renderToday(root, ctx) {
       <div class="hdr-actions">
         ${canInstall() ? `<button type="button" class="install-pill" data-action="install" aria-label="App installieren">${uiIcon('install', 'ui-ic')}<span aria-hidden="true">Installieren</span></button>` : ''}
         ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${isFav}" aria-label="${isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(isFav ? 'star-fill' : 'star')}</button>` : ''}
-        <button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>
+        ${standalone() ? `<button type="button" class="icon-btn" data-action="share" aria-label="App teilen">${uiIcon(shareIconKey())}</button>` : ''}
+        ${hasTouch ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
       </div>
     </header>
     <div id="warn-slot"></div>`;

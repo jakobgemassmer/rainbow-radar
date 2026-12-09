@@ -932,6 +932,13 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 }
 .install-ok { width: 100%; }
 
+/* ---------- App teilen (js/share.js) ---------- */
+.share-preview { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.share-text { margin: 14px 2px 16px; color: var(--label2); font-size: 0.9375rem; line-height: 1.35; }
+.share-btn { width: 100%; gap: 8px; }
+.share-btn + .share-btn { margin-top: 10px; }
+.btn-secondary { background: var(--fill2); color: var(--accent); }
+
 /* ---------- Unsicherheit (Vergleich mehrerer Modelle) ---------- */
 .conf { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 0.75rem; font-weight: 600; color: var(--label2); white-space: nowrap; }
 .conf i { display: inline-flex; gap: 2px; }

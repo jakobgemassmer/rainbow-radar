@@ -11,7 +11,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 - **Radar:** Niederschlag der letzten 90 Minuten, eigene Hochrechnung für die nächsten 90 Minuten, lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
 - **Orte:** Suche, Favoriten, GPS-Standort
-- **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
+- **Allgemein:** App teilen (in der installierten App oben rechts), Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
 
 ## Datenschutz
 

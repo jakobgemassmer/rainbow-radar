@@ -25,6 +25,7 @@ const SHELL = [
   './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
   './js/fit.js',
   './js/install.js',
+  './js/share.js',
   './js/logo-mark.js',
   './js/ui-today.js',
   './js/ui-places.js',
@@ -44,6 +45,7 @@ const SHELL = [
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
   './icons/apple-touch-icon.png',
+  './icons/og-image.jpg',
 ];
 
 const NET_TIMEOUT = 4000;
