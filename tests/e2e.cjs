@@ -112,6 +112,12 @@ async function swipe(page, x0, x1, y, y1 = y) {
   await cdp.detach();
 }
 
+// Aktualisieren auf Touch-Geräten: oben nach unten ziehen (js/ptr.js) – einen Knopf gibt es dort nicht
+async function pullToRefresh(page) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await swipe(page, 180, 180, 160, 480);
+}
+
 function watch(page, errors) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
@@ -271,6 +277,7 @@ function watch(page, errors) {
       }), () => null);
       check('Regen in X Minuten: Zeile mit Balken oben in der 24-h-Kachel', nc && nc.first && /Regen|Schnee|Schauer/.test(nc.title) && nc.bars === 19, JSON.stringify(nc));
       check('Regen in X Minuten: Untertitel einzeilig', nc && nc.oneLine);
+      check('Ohne Touch (Computer): Aktualisieren-Knopf vorhanden', await p2.isVisible('#view-heute [data-action="refresh"]'));
       await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
       await p2.reload({ waitUntil: 'commit' });
       await p2.waitForSelector('.hero-temp');
@@ -411,7 +418,8 @@ function watch(page, errors) {
     // Ratenlimit mit vorhandenem Cache
     api.fail = '429';
     await page.click('.tabbar a[data-view="heute"]');
-    await page.click('[data-action="refresh"]');
+    check('Touch: kein Aktualisieren-Knopf (Nach-unten-Ziehen)', (await page.$('#view-heute [data-action="refresh"]')) == null);
+    await pullToRefresh(page);
     await page.waitForSelector('.badge-offline');
     check('Ratenlimit: gespeicherte Daten + Hinweis', (await page.textContent('.status-msg')).includes('Zu viele Anfragen'));
     await page.screenshot({ path: path.join(OUT, '07-ratenlimit.png') });
@@ -805,8 +813,8 @@ function watch(page, errors) {
     // Warnungen: amtlich (DWD) + berechnet (Sturm)
     api.scenario = 'storm'; api.dwd = true;
     await page.click('.tabbar a[data-view="heute"]');
-    await page.waitForSelector('[data-action="refresh"]');
-    await page.click('[data-action="refresh"]');
+    await page.waitForSelector('.hero-temp');
+    await pullToRefresh(page);
     await page.waitForSelector('.warn-banner');
     await page.waitForFunction(() => /GLÄTTE|Glätte/i.test(document.querySelector('.warn-banner')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
     const banner = await page.textContent('.warn-banner');
@@ -888,6 +896,8 @@ function watch(page, errors) {
     });
     await page.waitForSelector('.install-pill');
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
+    check('Android im Browser: nur Installieren und Stern (kein Teilen, kein Aktualisieren)',
+      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'install,toggle-fav');
     await page.click('.tabbar a[data-view="orte"]');
     check('Android: Installieren auch in Orte', await page.isVisible('#install-group [data-action="install"]'));
     await page.click('.tabbar a[data-view="heute"]');
@@ -927,6 +937,47 @@ function watch(page, errors) {
     await p3.waitForSelector('.hero-temp');
     check('Installierte App: kein Installieren-Knopf', (await p3.$('.install-pill')) == null && (await p3.$('#install-group [data-action]')) == null);
     await ctx3.close();
+
+    // Installierte App: Teilen statt Aktualisieren. iPhone mit System-Teilen, Android ohne (→ Link kopieren)
+    for (const [label, dev, sys] of [['iPhone', 'iPhone 13', true], ['Android', 'Pixel 7', false]]) {
+      const c = await browser.newContext({ ...devices[dev], locale: 'de-DE' });
+      await routeApis(c);
+      await c.addInitScript(sel);
+      await c.addInitScript((sys) => {
+        Object.defineProperty(navigator, 'standalone', { get: () => true });
+        window.__shared = null; window.__copied = null;
+        if (sys) navigator.share = async (d) => { window.__shared = d; };
+        else delete Navigator.prototype.share;
+        Object.defineProperty(navigator, 'clipboard', { get: () => ({ writeText: async (t) => { window.__copied = t; } }) });
+      }, sys);
+      const p = await c.newPage();
+      const e4 = []; watch(p, e4);
+      await p.goto(BASE);
+      await p.waitForSelector('.hero-temp');
+      const hdr = await p.evaluate(() => ({ acts: [...document.querySelectorAll('#view-heute .hdr-actions > *')].map((e) => e.dataset.action).join(),
+        icon: document.querySelector('[data-action="share"] use')?.getAttribute('href') }));
+      check(`${label} installiert: Stern und Teilen, kein Aktualisieren`, hdr.acts === 'toggle-fav,share', hdr.acts);
+      check(`${label} installiert: Teilen-Symbol der Plattform`, hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), hdr.icon);
+      await p.screenshot({ path: path.join(OUT, `52-teilen-${label.toLowerCase()}-kopf.png`) });
+      await p.click('[data-action="share"]');
+      await p.waitForSelector('.sheet.show .share-preview');
+      await p.waitForFunction(() => document.querySelector('.share-preview').naturalWidth > 0);
+      await p.waitForTimeout(350);
+      const sh = await p.evaluate(() => ({ title: document.querySelector('.sheet.show .sheet-title').textContent,
+        btns: [...document.querySelectorAll('.sheet.show [data-share]')].map((b) => b.dataset.share).join(),
+        noUrl: !/github\.io|https?:/.test(document.querySelector('.sheet.show .sheet-body').textContent) }));
+      check(`${label}: Teilen-Blatt mit Vorschaubild, ohne Adresse im Text`, sh.title === 'Rainbow Radar teilen' && sh.noUrl, JSON.stringify(sh));
+      check(`${label}: Knöpfe passend zum Gerät`, sh.btns === (sys ? 'system,copy' : 'copy'), sh.btns);
+      await p.screenshot({ path: path.join(OUT, `53-teilen-${label.toLowerCase()}-blatt.png`) });
+      await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
+      await p.waitForTimeout(400);
+      const out = await p.evaluate(() => ({ shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
+      const url = 'https://jakobgemassmer.github.io/rainbow-radar/';
+      check(`${label}: teilt nur den App-Link (ohne Ort)`, sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast), JSON.stringify(out));
+      check(`${label}: Blatt danach geschlossen`, !out.open);
+      allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
+      await c.close();
+    }
   }
 
   // ---------- Auswertung ----------

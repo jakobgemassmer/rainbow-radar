@@ -13,6 +13,7 @@ import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } fro
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
+import { openShare } from './share.js';
 import { $, $$, toast } from './util.js';
 import { initTheme } from './theme.js';
 import { rainSoon, TTL as RAIN_TTL } from './rain-soon.js';
@@ -344,6 +345,7 @@ function wireGlobalActions() {
         if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
         load({ force: true });
         break;
+      case 'share': openShare(); break;
       case 'goto-places': go('orte', { focusSearch: !S.currentPlace() }); break;
       case 'warnings': if (st.warnings?.length) openWarnings(st.warnings, st.fc?.data?.tz || 'UTC'); break;
       case 'toggle-fav': {

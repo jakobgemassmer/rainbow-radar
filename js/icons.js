@@ -117,6 +117,8 @@ const UI = {
   search: '<circle cx="28" cy="28" r="15" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="m39 39 13 13" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
   close: '<path d="M18 18l28 28M46 18 18 46" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
   share: '<path d="M22 26h-6v28h32V26h-6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 38V8M22 18l10-10 10 10" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  // Android-Variante (drei verbundene Punkte, wie im Material-Design)
+  'share-android': '<g fill="none" stroke="currentColor" stroke-width="4.5"><circle cx="46" cy="14" r="7"/><circle cx="18" cy="32" r="7"/><circle cx="46" cy="50" r="7"/><path d="M24 28.5l16-11M24 35.5l16 11"/></g>',
   install: '<path d="M32 10v30M20 28l12 12 12-12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 44v8h40v-8" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
   plus: '<path d="M32 14v36M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
   minus: '<circle cx="32" cy="32" r="22" fill="currentColor"/><path d="M21 32h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',
