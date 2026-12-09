@@ -1,0 +1,350 @@
+// Ansicht "Orte": Suche, aktueller Standort, Favoriten, Einheiten, Info.
+import { canInstall } from './install.js';
+import { uiIcon, wxIcon } from './icons.js';
+import { wxIconKey, wxText } from './weathercodes.js';
+import * as S from './state.js';
+import * as U from './units.js';
+import { THEME_OPTIONS } from './theme.js';
+import { POLLEN, POLLEN_MAX, pollenSelection } from './air.js';
+import { searchPlaces, getCurrentMany, errorText } from './api.js';
+import { esc, debounce, placeSubtitle, $ } from './util.js';
+import { fmtTime } from './time.js';
+
+export const APP_VERSION = '1.0.0';
+
+let root;
+let handlers;
+let editMode = false;
+let searchCtrl = null;
+let lastResults = [];
+let favCurrent = {};
+let favLoadPending = false;
+
+export function initPlaces(el, h) {
+  root = el;
+  handlers = h; // { onSelect(place), onGps(), gpsState() }
+  root.innerHTML = `
+    <header class="large-title">
+      <h1 id="places-title">Orte</h1>
+      <button type="button" class="text-btn" id="edit-btn" data-action="edit" aria-pressed="false">Bearbeiten</button>
+    </header>
+    <form class="search" role="search" id="search-form" autocomplete="off">
+      <label for="q" class="sr-only">Ort suchen</label>
+      ${uiIcon('search', 'ui-ic search-ic')}
+      <input type="search" id="q" name="q" placeholder="Stadt, Ort oder PLZ suchen" enterkeyhint="search"
+        autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" aria-describedby="search-status" aria-controls="search-results">
+      <button type="button" class="search-clear" data-action="clear-search" aria-label="Suche löschen" hidden>${uiIcon('close')}</button>
+    </form>
+    <p id="search-status" class="sr-only" aria-live="polite"></p>
+    <div id="search-results" class="search-results" hidden></div>
+    <div id="places-main">
+      <div class="group" id="gps-group"></div>
+      <p class="group-hint" id="gps-msg" role="alert" hidden></p>
+      <h2 class="group-title">Favoriten</h2>
+      <ul class="group" id="fav-list"></ul>
+      <h2 class="group-title">Einheiten</h2>
+      <div class="group" id="units"></div>
+      <h2 class="group-title">Einstellungen</h2>
+      <div class="group" id="theme"></div>
+      <div id="install-group"></div>
+      <h2 class="group-title">Info</h2>
+      <div class="group info" id="info"></div>
+    </div>`;
+
+  const q = $('#q', root);
+  const runSearch = debounce(() => doSearch(q.value), 280);
+  q.addEventListener('input', () => {
+    $('.search-clear', root).hidden = !q.value;
+    if (q.value.trim().length < 2) {
+      searchCtrl?.abort();
+      showResults(null);
+    } else runSearch();
+  });
+  $('#search-form', root).addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (lastResults[0]) choose(lastResults[0]);
+    else doSearch(q.value);
+  });
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') clearSearch();
+    if (e.key === 'ArrowDown') {
+      const first = $('#search-results .row-main', root);
+      if (first) { e.preventDefault(); first.focus(); }
+    }
+  });
+  root.addEventListener('click', onClick);
+  root.addEventListener('change', onChange);
+  renderUnits();
+  renderTheme();
+  renderInfo();
+  S.on('favorites', () => { renderFavs(); loadFavCurrent(); });
+  S.on('selection', renderFavs);
+  S.on('settings', () => keepFocus(() => { renderUnits(); renderTheme(); renderFavs(); }));
+  renderGps();
+  renderFavs();
+}
+
+export function onShowPlaces({ focusSearch = false } = {}) {
+  renderGps();
+  loadFavCurrent();
+  if (focusSearch) setTimeout(() => $('#q', root)?.focus(), 50);
+}
+
+export function setGpsMessage(msg) {
+  const el = $('#gps-msg', root);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+export function renderGps() {
+  const sel = S.getSelection();
+  const active = sel?.type === 'gps';
+  const st = handlers.gpsState?.() || {};
+  const p = active ? sel.place : null;
+  $('#gps-group', root).innerHTML = `
+    <button type="button" class="row" data-action="gps" ${active ? 'aria-current="true"' : ''} ${st.busy ? 'aria-busy="true"' : ''}>
+      <span class="row-icon row-icon-blue">${uiIcon(active ? 'location-fill' : 'location')}</span>
+      <span class="row-text">
+        <span class="row-title">Aktueller Standort</span>
+        <span class="row-sub">${st.busy ? 'Standort wird bestimmt …' : p?.name ? esc(p.name) : 'Per GPS bestimmen'}</span>
+      </span>
+      ${active ? `<span class="row-check" aria-label="ausgewählt">${uiIcon('check')}</span>` : ''}
+    </button>`;
+}
+
+export function renderInstall() {
+  const box = root && $('#install-group', root);
+  if (!box) return;
+  box.innerHTML = canInstall() ? `
+    <h2 class="group-title">App</h2>
+    <div class="group">
+      <button type="button" class="row" data-action="install">
+        <span class="row-icon row-icon-blue">${uiIcon('install')}</span>
+        <span class="row-text"><span class="row-title">Rainbow Radar installieren</span>
+        <span class="row-sub">Als App auf dem Startbildschirm</span></span>
+      </button>
+    </div>` : '';
+}
+
+async function doSearch(text) {
+  searchCtrl?.abort();
+  searchCtrl = new AbortController();
+  const status = $('#search-status', root);
+  const box = $('#search-results', root);
+  box.hidden = false;
+  box.setAttribute('aria-busy', 'true');
+  if (!lastResults.length) box.innerHTML = `<p class="search-empty">Suche …</p>`;
+  try {
+    const res = await searchPlaces(text, { signal: searchCtrl.signal });
+    lastResults = res;
+    showResults(res);
+    status.textContent = res.length ? `${res.length} Orte gefunden` : 'Keine Orte gefunden';
+  } catch (e) {
+    if (e.kind === 'aborted') return;
+    lastResults = [];
+    box.innerHTML = `<p class="search-empty">${esc(errorText(e))}</p>`;
+    status.textContent = errorText(e);
+  } finally {
+    box.removeAttribute('aria-busy');
+  }
+}
+
+function showResults(res) {
+  const box = $('#search-results', root);
+  const main = $('#places-main', root);
+  if (res == null) {
+    lastResults = [];
+    box.hidden = true;
+    box.innerHTML = '';
+    main.hidden = false;
+    return;
+  }
+  main.hidden = true;
+  box.hidden = false;
+  if (!res.length) {
+    box.innerHTML = `<p class="search-empty">Keine Orte gefunden. Prüfe die Schreibweise oder versuche eine größere Stadt in der Nähe.</p>`;
+    return;
+  }
+  box.innerHTML = `<ul class="group">${res.map((p, i) => {
+    const fav = S.isFavorite(p);
+    return `<li class="row-wrap">
+      <button type="button" class="row row-main" data-action="pick" data-i="${i}">
+        <span class="row-text"><span class="row-title">${esc(p.name)}</span><span class="row-sub">${esc(placeSubtitle(p))}</span></span>
+      </button>
+      <button type="button" class="icon-btn row-acc" data-action="fav-result" data-i="${i}" aria-pressed="${fav}"
+        aria-label="${esc(p.name)} ${fav ? 'aus Favoriten entfernen' : 'zu Favoriten hinzufügen'}">${uiIcon(fav ? 'star-fill' : 'star')}</button>
+    </li>`;
+  }).join('')}</ul>`;
+}
+
+function clearSearch() {
+  const q = $('#q', root);
+  q.value = '';
+  $('.search-clear', root).hidden = true;
+  searchCtrl?.abort();
+  showResults(null);
+}
+
+function choose(p) {
+  clearSearch();
+  handlers.onSelect(p);
+}
+
+function renderFavs() {
+  const list = $('#fav-list', root);
+  if (!list) return;
+  const favs = S.getFavorites();
+  const sel = S.getSelection();
+  $('#edit-btn', root).hidden = favs.length === 0;
+  if (!favs.length) {
+    editMode = false;
+    list.innerHTML = `<li class="row row-static"><span class="row-text"><span class="row-sub">Noch keine Favoriten. Suche einen Ort und tippe auf den Stern.</span></span></li>`;
+    return;
+  }
+  list.innerHTML = favs.map((p, i) => {
+    const k = S.placeKey(p);
+    const cur = favCurrent[k];
+    const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
+    const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
+    const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
+    return `<li class="row-wrap${editMode ? ' editing' : ''}">
+      ${editMode ? `<button type="button" class="icon-btn row-del" data-action="remove" data-i="${i}" aria-label="${esc(p.name)} entfernen">${uiIcon('minus')}</button>` : ''}
+      <button type="button" class="row row-main" data-action="pick-fav" data-i="${i}" ${active ? 'aria-current="true"' : ''} ${editMode ? 'tabindex="-1" aria-hidden="true"' : ''}>
+        <span class="row-text">
+          <span class="row-title">${esc(p.name)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
+          <span class="row-sub">${esc(placeSubtitle(p))}${time ? ` · ${time}` : ''}</span>
+        </span>
+        ${editMode ? '' : `<span class="row-wx">${wx}</span>`}
+        ${active && !editMode ? `<span class="row-dot" aria-hidden="true"></span>` : ''}
+      </button>
+      ${editMode ? `<span class="row-move">
+        <button type="button" class="icon-btn" data-action="up" data-i="${i}" aria-label="${esc(p.name)} nach oben" ${i === 0 ? 'disabled' : ''}>${uiIcon('arrow', 'ui-ic rot180')}</button>
+        <button type="button" class="icon-btn" data-action="down" data-i="${i}" aria-label="${esc(p.name)} nach unten" ${i === favs.length - 1 ? 'disabled' : ''}>${uiIcon('arrow')}</button>
+      </span>` : ''}
+    </li>`;
+  }).join('');
+}
+
+async function loadFavCurrent() {
+  const favs = S.getFavorites();
+  if (!favs.length || favLoadPending) return;
+  favLoadPending = true;
+  try {
+    favCurrent = await getCurrentMany(favs);
+    renderFavs();
+  } catch {
+    /* Favoritenliste funktioniert auch ohne Temperaturen */
+  } finally {
+    favLoadPending = false;
+  }
+}
+
+function renderUnits() {
+  const s = S.getSettings();
+  const labels = { temp: 'Temperatur', wind: 'Wind', pressure: 'Luftdruck', precip: 'Niederschlag' };
+  $('#units', root).innerHTML = Object.entries(U.UNIT_OPTIONS).map(([key, opts]) => `
+    <fieldset class="row row-static seg-row">
+      <legend class="row-title">${labels[key]}</legend>
+      <div class="seg">
+        ${opts.map(([v, l]) => `<label class="seg-opt"><input type="radio" name="u-${key}" value="${v}" ${s[key] === v ? 'checked' : ''}><span data-label="${l}">${l}</span></label>`).join('')}
+      </div>
+    </fieldset>`).join('');
+}
+
+let pollenOpen = false;
+function renderTheme() {
+  const cur = S.getSettings().theme || 'auto';
+  const sel = pollenSelection(S.getSettings().pollen);
+  const full = sel.length >= POLLEN_MAX;
+  $('#theme', root).innerHTML = `
+    <fieldset class="row row-static seg-row">
+      <legend class="row-title">Modus</legend>
+      <div class="seg">
+        ${THEME_OPTIONS.map(([v, l]) => `<label class="seg-opt"><input type="radio" name="theme" value="${v}" ${cur === v ? 'checked' : ''}><span data-label="${l}">${l}</span></label>`).join('')}
+      </div>
+    </fieldset>
+    <div class="pl-set">
+      <button type="button" class="row pl-toggle" data-action="pollen-toggle" aria-expanded="${pollenOpen}" aria-controls="pollen-list">
+        <span class="row-title">Pollen</span>
+        <span class="pl-sum">${sel.length ? esc(sel.map((p) => p.name).join(', ')) : 'Keine'}</span>
+        ${uiIcon('chevron', 'ui-ic pl-chev')}
+      </button>
+      <fieldset class="pl-list" id="pollen-list" ${pollenOpen ? '' : 'hidden'}>
+        <legend class="sr-only">Pollenarten für die Pollen-Kachel, höchstens ${POLLEN_MAX}</legend>
+        ${POLLEN.map((p) => {
+          const on = sel.includes(p);
+          return `<label class="row pl-opt"><input type="checkbox" name="pollen" value="${p.id}" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''}>
+            <span class="row-title">${esc(p.name)}</span>${uiIcon('check', 'ui-ic pl-ck')}</label>`;
+        }).join('')}
+        <p class="pl-note">Bis zu ${POLLEN_MAX} Arten für die Pollen-Kachel</p>
+      </fieldset>
+    </div>`;
+}
+
+/** Neu zeichnen, ohne dass ein fokussiertes Bedienelement den Fokus verliert */
+function keepFocus(fn) {
+  const a = document.activeElement;
+  const sel = a && root.contains(a) && a.name ? `[name="${a.name}"][value="${a.value}"]`
+    : a?.dataset?.action === 'pollen-toggle' ? '[data-action="pollen-toggle"]' : null;
+  fn();
+  if (sel) $(sel, root)?.focus();
+}
+
+function renderInfo() {
+  $('#info', root).innerHTML = `
+    <div class="row row-static info-text">
+      <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION}</p>
+      <p>Wetterdaten und Ortssuche: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>. Die Vorhersagen beruhen auf Modellen nationaler Wetterdienste (u. a. DWD, NOAA, ECMWF).</p>
+      <p>Luftqualität und Pollen: Copernicus Atmosphere Monitoring Service (CAMS) über Open-Meteo; Pollenstufen nach MeteoSchweiz.</p>
+      <p>Nur in Deutschland: amtliche Warnungen und gemessener Sonnenschein der nächsten Station vom <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutschen Wetterdienst</a> (Messwerte über <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a>).</p>
+      <p>Ortsname des GPS-Standorts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende (Nominatim, ODbL).</p>
+      <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät; die Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
+      <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
+    </div>`;
+}
+
+function onClick(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || !root.contains(btn)) return;
+  const i = +btn.dataset.i;
+  const favs = S.getFavorites();
+  switch (btn.dataset.action) {
+    case 'pick': choose(lastResults[i]); break;
+    case 'fav-result': {
+      const p = lastResults[i];
+      S.isFavorite(p) ? S.removeFavorite(p) : S.addFavorite(p);
+      showResults(lastResults);
+      $(`[data-action="fav-result"][data-i="${i}"]`, root)?.focus();
+      break;
+    }
+    case 'pick-fav': if (!editMode) handlers.onSelect(favs[i]); break;
+    case 'remove': S.removeFavorite(favs[i]); if (!S.getFavorites().length) setEdit(false); break;
+    case 'up': if (i > 0) { S.moveFavorite(i, i - 1); $(`[data-action="up"][data-i="${i - 1}"]`, root)?.focus(); } break;
+    case 'down': if (i < favs.length - 1) { S.moveFavorite(i, i + 1); $(`[data-action="down"][data-i="${i + 1}"]`, root)?.focus(); } break;
+    case 'edit': setEdit(!editMode); break;
+    case 'gps': handlers.onGps(); break;
+    case 'clear-search': clearSearch(); $('#q', root).focus(); break;
+    case 'pollen-toggle':
+      pollenOpen = !pollenOpen;
+      btn.setAttribute('aria-expanded', String(pollenOpen));
+      $('#pollen-list', root).hidden = !pollenOpen;
+      break;
+  }
+}
+
+function setEdit(on) {
+  editMode = on;
+  const b = $('#edit-btn', root);
+  b.textContent = on ? 'Fertig' : 'Bearbeiten';
+  b.setAttribute('aria-pressed', String(on));
+  b.classList.toggle('bold', on);
+  renderFavs();
+}
+
+function onChange(e) {
+  const t = e.target;
+  if (t.name?.startsWith('u-')) S.setSetting(t.name.slice(2), t.value);
+  else if (t.name === 'theme') S.setSetting('theme', t.value);
+  else if (t.name === 'pollen') S.setSetting('pollen', [...root.querySelectorAll('input[name="pollen"]:checked')].map((x) => x.value));
+}

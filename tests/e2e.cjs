@@ -1,0 +1,940 @@
+// End-to-End-Test mit Playwright (headless Chromium).
+// Liefert die App unter dem Unterpfad /rainbow-radar/ aus (wie GitHub Pages) – alles
+// außerhalb dieses Pfads ist 404, damit absolute Pfade auffallen. APIs werden simuliert.
+//
+// Aufruf:  node tests/e2e.cjs [ausgabeordner-für-screenshots]
+
+const { chromium, devices } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const mock = require('./mock.cjs');
+
+const ROOT = path.resolve(__dirname, '..');
+const PREFIX = '/rainbow-radar/';
+const OUT = process.argv[2] || path.join(ROOT, 'tests', 'out');
+fs.mkdirSync(OUT, { recursive: true });
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
+
+const notFound = [];
+const hits = {};
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  hits[u.pathname] = (hits[u.pathname] || 0) + 1;
+  if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
+  let p = path.join(ROOT, decodeURIComponent(u.pathname.slice(PREFIX.length)));
+  if (p.endsWith(path.sep) || p === ROOT) p = path.join(p, 'index.html');
+  fs.readFile(p, (err, buf) => {
+    if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+});
+
+const api = { scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0 };
+// 1×1 transparentes PNG für Kartenkacheln
+const tileCache = {};
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
+const CORS = { 'access-control-allow-origin': '*' };
+async function routeApis(ctx) {
+  await ctx.route('https://api.open-meteo.com/**', async (route) => {
+    if (api.fail === '429') return route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":true,"reason":"Minutely API request limit exceeded. Please try again in one minute."}' });
+    if (api.fail === 'net') return route.abort('internetdisconnected');
+    const u = new URL(route.request().url());
+    const lats = u.searchParams.get('latitude').split(',').map(Number);
+    const lons = u.searchParams.get('longitude').split(',').map(Number);
+    if (u.searchParams.get('minutely_15')?.includes('precipitation')) { // Radar-Modellpunkte (die Vorhersage fragt nur Sonnenschein ab)
+      api.grid++; api.gridPoints += lats.length;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
+    }
+    if (u.searchParams.has('models')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.spread(lats[0], lons[0], api.scenario)) });
+    }
+    const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario));
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify(out.length === 1 ? out[0] : out) });
+  });
+  await ctx.route('https://air-quality-api.open-meteo.com/**', (route) => {
+    const u = new URL(route.request().url());
+    api.air++;
+    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.airQuality(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'))) });
+  });
+  await ctx.route('https://geocoding-api.open-meteo.com/**', (route) => {
+    const u = new URL(route.request().url());
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(mock.geocode(u.searchParams.get('name'))) });
+  });
+  await ctx.route('https://api.rainviewer.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.rainviewer(Math.floor(Date.now() / 1000) + api.rvOffset)) }));
+  await ctx.route(/https:\/\/(tilecache\.rainviewer\.com|tile\.openstreetmap\.org)\/.*/, (route) => {
+    // Radarkacheln: ziehende Regenbänder (für die Hochrechnung), Karte: leeres PNG
+    const m = route.request().url().match(/\/radar\/mock(\d+)\/256\/(\d+)\/(\d+)\/(\d+)\//);
+    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[2], +m[3], +m[4])) : PNG;
+    route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
+  });
+  await ctx.route('https://maps.dwd.de/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwd(api.dwd)) }));
+  // Bright Sky: jede vergangene Stunde voll sonnig gemessen; ein Wert aus der Vorhersage und eine ferne Station werden ignoriert
+  await ctx.route('https://api.brightsky.dev/**', (route) => {
+    const u = new URL(route.request().url());
+    const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
+    const weather = [];
+    for (let t = Math.ceil(from / 3600) * 3600; t <= to; t += 3600) weather.push({ timestamp: new Date(t * 1000).toISOString(), sunshine: 60, source_id: 1 });
+    weather.push({ timestamp: new Date((Math.floor(to / 3600) + 1) * 3600e3).toISOString(), sunshine: 60, source_id: 2 });
+    weather.push({ timestamp: new Date((Math.floor(to / 3600) + 2) * 3600e3).toISOString(), sunshine: 60, source_id: 3 });
+    const sources = [{ id: 1, observation_type: 'current', station_name: 'BERLIN-MITTE', distance: 2100 },
+      { id: 2, observation_type: 'forecast', station_name: 'BERLIN-MITTE', distance: 2100 },
+      { id: 3, observation_type: 'current', station_name: 'WEIT WEG', distance: 40000 }];
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ weather, sources }) });
+  });
+  await ctx.route('https://nominatim.openstreetmap.org/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(mock.reverse()) }));
+}
+
+const results = [];
+function check(name, cond, info = '') {
+  results.push({ name, ok: !!cond, info });
+  console.log(`${cond ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`);
+}
+
+const location = (u) => new URL(u).hash.slice(1);
+// Echte Touch-Geste über CDP (Start x0 → Ende x1 auf Höhe y, optional senkrecht nach y1)
+async function swipe(page, x0, x1, y, y1 = y) {
+  const cdp = await page.context().newCDPSession(page);
+  const steps = 8;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / steps, y: y + ((y1 - y) * i) / steps }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+function watch(page, errors) {
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
+  page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+}
+
+(async () => {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const BASE = `http://127.0.0.1:${server.address().port}${PREFIX}`;
+  console.log('Basis-URL', BASE);
+  const browser = await chromium.launch();
+  const allErrors = [];
+
+  // ---------- 1. Android 360×800, hell: Erststart, Suche, Ort wählen ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#q');
+    check('Erststart zeigt Orte-Ansicht', await page.isVisible('#view-orte'));
+    // Vorschau für geteilte Links: Bild liegt unter demselben Pfad wie in og:image angegeben
+    const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((m) => [m.getAttribute('property'), m.content])));
+    const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
+    check('Link-Vorschau: Titel, Beschreibung, Bild (JPEG, unter 300 KB)', og['og:title'] && og['og:description'] && ogImg.ok()
+      && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024 && og['og:url'] === new URL(og['og:image']).origin + PREFIX, JSON.stringify(og));
+    await page.waitForTimeout(150);
+    check('Suchfeld hat Fokus beim Erststart', await page.evaluate(() => document.activeElement?.id === 'q'));
+    await page.screenshot({ path: path.join(OUT, '01-erststart-android-hell.png') });
+    await page.fill('#q', 'Berl');
+    await page.waitForSelector('#search-results .row-main');
+    await page.screenshot({ path: path.join(OUT, '02-suche-android-hell.png') });
+    await page.click('#search-results .row-main >> nth=0');
+    await page.waitForSelector('.hero-temp');
+    check('Heute-Ansicht nach Auswahl', (await page.textContent('#today-title')) === 'Berlin');
+    check('Kein Status-Hinweis bei aktuellen Daten', (await page.$('.status-line')) == null);
+    const hours = await page.$$eval('.hourly .hr', (els) => els.length);
+    check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
+    check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
+    {
+      const box = await page.locator('#chart24 svg').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      check('Diagramm: Wert beim Überstreichen', await page.isVisible('#chart24 .chart-tip'));
+      await page.mouse.move(box.x + box.width / 2, box.y - 60);
+      await page.waitForTimeout(1150);
+      check('Diagramm: nach max. 1 s wieder Ausgangsansicht', await page.isHidden('#chart24 .chart-tip'));
+    }
+    {
+      // Sonnenkachel: Tag, stückweise Färbung, Summe = Sonnenstunden
+      const sun = await page.evaluate(async () => {
+        const { sunDay } = await import('./js/ui-today.js');
+        // Umschalten: bis 30 Min. nach Untergang heute, danach morgen
+        const d = { daily: { time: [0, 86400], sunset: [60000, 146400] } };
+        const sw = [sunDay(d, 0, 61800).label, sunDay(d, 0, 61801).label, sunDay(d, 1, 200000).label];
+        const segs = [...document.querySelectorAll('.sun-card .sa-seg')].map((e) => e.getAttribute('class'));
+        return { title: document.querySelector('#t-sun').textContent, sw, segs, sky: document.querySelector('.sun-card').className };
+      });
+      check('Sonne: „Heute“ bis 30 Min. nach Untergang, dann „Morgen“', sun.sw.join() === 'Heute,Morgen,Heute', sun.sw.join());
+      check('Sonne: Titel mit Tag', /^Sonne · (Heute|Morgen)$/.test(sun.title), sun.title);
+      check('Sonne: Bogen eingefärbt (sonnig/teils/bewölkt), gleiche Stufen zusammengefasst', sun.segs.length >= 3
+        && sun.segs.every((c) => /lv-(sun|part|cloud)/.test(c)) && new Set(sun.segs).size >= 2
+        && sun.segs.filter((c) => c.includes('sa-end')).length === 2, sun.segs.join(' | '));
+      const sum = await page.evaluate(async () => {
+        const raw = JSON.parse(Object.entries(localStorage).find(([k]) => k.includes(':c:fc:'))[1]).raw;
+        const { normalizeForecast } = await import('./js/api.js');
+        const { sunSteps, sunRuns } = await import('./js/ui-today.js');
+        const f = normalizeForecast(raw), i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
+        const parts = sunSteps(f.hourly, 3600, r, st);
+        const q = sunSteps(f.m15, 900, r, st);
+        const runs = sunRuns(f, r, st), runsH = sunRuns({ ...f, m15: null }, r, st);
+        const cover = (rs) => rs[0].a === r && rs.at(-1).b === st && rs.every((x, k) => !k || (x.a === rs[k - 1].b && x.lv !== rs[k - 1].lv));
+        return { sum: [Math.round(parts.reduce((a, p) => a + p.s * (p.b - p.a), 0)), f.daily.sunshine[i]],
+          q: q.length, qStep: q.length > 2 ? q[2].b - q[2].a : 0, runs: runs.length, runsH: runsH.length, cover: cover(runs) && cover(runsH) };
+      });
+      check('Sonne: Stundenwerte ergeben die Sonnenstunden des Tages', Math.abs(sum.sum[0] - sum.sum[1]) <= 60, sum.sum.join(' vs '));
+      check('Sonne: Viertelstunden für morgen verfügbar', sum.q >= 38 && sum.qStep === 900, JSON.stringify(sum));
+      check('Sonne: Viertelstunden feiner als Stunden, sonst Rückfall auf Stunden', sum.runs > sum.runsH && sum.runsH >= 2 && sum.cover, JSON.stringify(sum));
+      // Messwerte (DWD-Station): ersetzen vergangene Stunden, Summe = gemessen + Vorhersage
+      const ob = await page.evaluate(async () => {
+        const raw = JSON.parse(Object.entries(localStorage).find(([k]) => k.includes(':c:fc:'))[1]).raw;
+        const { normalizeForecast } = await import('./js/api.js');
+        const { sunRuns, sunTotal, obsSteps, sunSteps, spread } = await import('./js/ui-today.js');
+        const { parseSunObs, fetchSunObs } = await import('./js/sunobs.js');
+        const f = normalizeForecast(raw), i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
+        const h0 = Math.ceil(r / 3600) * 3600; // erste volle Stunde nach Aufgang
+        const obs = parseSunObs({ weather: [
+          { timestamp: new Date(h0 * 1000).toISOString(), sunshine: 60, source_id: 1 },
+          { timestamp: new Date((h0 + 3600) * 1000).toISOString(), sunshine: 0, source_id: 1 },
+          { timestamp: new Date((h0 + 7200) * 1000).toISOString(), sunshine: 60, source_id: 2 },
+          { timestamp: new Date((h0 + 10800) * 1000).toISOString(), sunshine: 60, source_id: 3 },
+          { timestamp: new Date((h0 + 14400) * 1000).toISOString(), sunshine: 30, source_id: 4, fallback_source_ids: { sunshine: 1 } }],
+          sources: [{ id: 1, observation_type: 'current', station_name: 'TEST', distance: 2000 }, { id: 2, observation_type: 'forecast', distance: 2000 },
+            { id: 3, observation_type: 'current', distance: 30000 }, { id: 4, observation_type: 'forecast', distance: 2000 }] });
+        const meas = obsSteps(obs, r, st);
+        const runs = sunRuns(f, r, st, obs);
+        const lvAt = (t) => runs.find((x) => x.a <= t && t < x.b)?.lv;
+        const model = sunSteps(f.hourly, 3600, r, st);
+        const total = sunTotal(f, i, meas);
+        const want = f.daily.sunshine[i] - [h0, h0 + 3600, h0 + 14400].reduce((a, t) => a + f.hourly.sunshine[f.hourly.time.indexOf(t)], 0) + meas.reduce((a, m) => a + m.sec, 0);
+        const tokio = await fetchSunObs(35.68, 139.69, Math.floor(Date.now() / 1000) - 7200);
+        // Verteilung einer gemessenen Stunde auf Viertelstunden nach dem Modell
+        const q4 = [0, 1, 2, 3].map((k) => ({ a: k * 900, b: (k + 1) * 900 }));
+        const sp = (ss, sec) => spread(q4.map((q, k) => ({ ...q, s: ss[k] })), sec).map((x) => Math.round(x.s * 900));
+        const spr = [sp([1, 0, 0.5, 0], 1200), sp([1, 0, 0.5, 0], 2000), sp([0, 0, 0, 0], 1800), sp([1, 1, 1, 1], 0)];
+        return { spr, hours: obs.hours.length, station: obs.station, lv: [lvAt(h0 - 1), lvAt(h0 + 10), lvAt(h0 + 3610)], total, want,
+          contiguous: runs.every((x, k) => !k || x.a === runs[k - 1].b), tokio, model: model.length };
+      });
+      check('Messwerte: nur Station in der Nähe, keine Vorhersagewerte', ob.hours === 3 && ob.station === 'TEST', JSON.stringify(ob));
+      check('Messwerte ersetzen vergangene Stunden im Bogen', ob.lv[0] === 'sun' && ob.lv[1] === 'cloud' && ob.contiguous, JSON.stringify(ob.lv));
+      check('Messwerte: Sonnenstunden = gemessen + Vorhersage', Math.abs(ob.total - ob.want) < 1, `${ob.total} vs ${ob.want}`);
+      check('Messwerte nur in Deutschland', ob.tokio === null);
+      check('Messwerte: Stundensumme nach Modell auf Viertelstunden verteilt', JSON.stringify(ob.spr) === JSON.stringify([[800, 0, 400, 0], [900, 100, 900, 100], [450, 450, 450, 450], [0, 0, 0, 0]]), JSON.stringify(ob.spr));
+      await page.locator('.sun-card').screenshot({ path: path.join(OUT, '03b-sonne-android-hell.png') });
+    }
+    await page.click('.hr-btn >> nth=3');
+    await page.waitForSelector('#hour-detail:not([hidden])');
+    check('Stunde antippen zeigt Regendetails', (await page.textContent('#hour-detail')).includes('Regenrisiko'));
+    await page.click('.hr-btn >> nth=3');
+    check('Erneutes Antippen schließt Details', await page.isHidden('#hour-detail'));
+    // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
+    {
+      // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)
+      const computed = await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:rain') || '{}')).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
+      await page.waitForTimeout(300);
+      check('Regen in X Minuten: trocken -> keine Zeile', computed && !(await page.$('#rain-soon')));
+      await page.waitForSelector('#pollen-tile');
+      const air = await page.evaluate(() => ({
+        order: [...document.querySelectorAll('.tiles-today > .tile')].map((t) => t.id || t.querySelector('.tile-title').id),
+        aqi: document.querySelector('#aqi-tile').textContent.replace(/\s+/g, ' '),
+        head: document.querySelector('#pollen-tile .pl-head').textContent,
+        rows: [...document.querySelectorAll('#pollen-tile li')].map((li) => li.getAttribute('aria-label')),
+      }));
+      check('Luftqualität: Index, Stufe und Hauptschadstoff', /46\s*Mäßig/.test(air.aqi) && air.aqi.includes('Ozon') && api.air >= 1, air.aqi);
+      check('Pollen: drei voreingestellte Arten mit Stufe', air.head === 'Gräser mittel' && air.rows.join() === 'Gräser: mittel,Birke: gering,Erle: keine', JSON.stringify(air));
+      const days = await page.evaluate(() => [document.querySelector('#t-sun').textContent, document.querySelector('#t-pollen').textContent]);
+      check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
+      check('Kacheln: Luftqualität und Pollen nach dem UV-Index', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('pollen-tile') === air.order.indexOf('t-uv') + 2, air.order.join());
+      await page.locator('.tiles-today').screenshot({ path: path.join(OUT, '03c-kacheln-luft-pollen.png') });
+      // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
+      await page.reload({ waitUntil: 'commit' });
+      await page.waitForSelector('.hero-temp');
+      const inst = await page.evaluate(() => ({ rain: !!document.querySelector('#rain-soon'), aqi: !!document.querySelector('#aqi-tile'), pollen: !!document.querySelector('#pollen-tile') }));
+      check('Neustart: Luftkacheln sofort da', inst.aqi && inst.pollen, JSON.stringify(inst));
+    }
+    // Regen in X Minuten an einem Ort mit Regen (Testdaten: Regenband bei 10,34° O)
+    {
+      const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx2);
+      await ctx2.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 10.34 } })));
+      const p2 = await ctx2.newPage();
+      watch(p2, errors);
+      await p2.goto(BASE);
+      const nc = await p2.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => p2.evaluate(() => {
+        const el = document.querySelector('#rain-soon'), sub = el.querySelector('.nc-txt span');
+        return { title: el.querySelector('strong')?.textContent, bars: el.querySelectorAll('.nc-bars i').length, first: el.parentElement.firstElementChild === el,
+          oneLine: sub.scrollWidth <= sub.clientWidth && sub.getClientRects().length === 1 };
+      }), () => null);
+      check('Regen in X Minuten: Zeile mit Balken oben in der 24-h-Kachel', nc && nc.first && /Regen|Schnee|Schauer/.test(nc.title) && nc.bars === 19, JSON.stringify(nc));
+      check('Regen in X Minuten: Untertitel einzeilig', nc && nc.oneLine);
+      await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
+      await p2.reload({ waitUntil: 'commit' });
+      await p2.waitForSelector('.hero-temp');
+      check('Neustart: Regenzeile sofort da', !!(await p2.$('#rain-soon')));
+      await ctx2.close();
+    }
+    await page.screenshot({ path: path.join(OUT, '03-heute-android-hell.png') });
+    await page.screenshot({ path: path.join(OUT, '03b-heute-android-hell-voll.png'), fullPage: true });
+
+    // Favorit hinzufügen
+    await page.click('[data-action="toggle-fav"]');
+    check('Favorit gespeichert', await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites')).length === 1));
+
+    // Einheiten umstellen
+    const tempC = await page.textContent('.hero-temp');
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.click('label:has(input[name="u-temp"][value="f"])');
+    await page.click('label:has(input[name="u-wind"][value="mph"])');
+    await page.screenshot({ path: path.join(OUT, '04-orte-einstellungen-android-hell.png'), fullPage: true });
+    await page.click('.tabbar a[data-view="heute"]');
+    const tempF = await page.textContent('.hero-temp');
+    const c = parseInt(tempC), f = parseInt(tempF);
+    check('°F-Umrechnung', Math.abs(f - (c * 9 / 5 + 32)) <= 1.5, `${tempC} -> ${tempF}`);
+    check('mph angezeigt', (await page.textContent('#view-heute')).includes('mph'));
+    // zurück auf metrisch
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.click('label:has(input[name="u-temp"][value="c"])');
+    await page.click('label:has(input[name="u-wind"][value="kmh"])');
+
+    // Modus: System / Hell / Dunkel
+    const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const themeState = () => page.evaluate(() => ({ t: document.documentElement.dataset.theme, bar: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content).join(','), cs: getComputedStyle(document.documentElement).colorScheme }));
+    check('Einstellungen: Modus und Auswahl in einer Zeile (360 px)', await page.evaluate(() => {
+      const r = document.querySelector('#theme fieldset'), l = r.querySelector('legend').getBoundingClientRect(), g = r.querySelector('.seg').getBoundingClientRect();
+      return g.left > l.right && g.top < l.bottom;
+    }));
+    check('Einstellungen: alle Knöpfe gleich breit und rechtsbündig', await page.evaluate(() => {
+      const w = [...document.querySelectorAll('#units .seg-opt, #theme .seg-opt')].map((e) => Math.round(e.getBoundingClientRect().width));
+      const r = [...document.querySelectorAll('#units .seg, #theme .seg')].map((e) => Math.round(e.getBoundingClientRect().right));
+      return w.every((x) => x === w[0]) && r.every((x) => x === r[0]);
+    }));
+    check('Modus: „System“ vorausgewählt', await page.isChecked('input[name="theme"][value="auto"]'));
+    check('System-Modus im hellen System: hell', (await bodyBg()) !== 'rgb(0, 0, 0)' && (await themeState()).t === 'light');
+    await page.click('label:has(input[name="theme"][value="dark"])');
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)');
+    const ts = await themeState();
+    check('Dunkel gewählt: dunkler Hintergrund, Statusleiste und Bedienelemente dunkel', ts.t === 'dark' && ts.bar === '#000000,#000000' && ts.cs === 'dark', JSON.stringify(ts));
+    await page.screenshot({ path: path.join(OUT, '04c-orte-dunkel-gewaehlt.png'), fullPage: true });
+    // data-theme muss schon vor den App-Modulen stehen (js/theme-boot.js), sonst blitzt es hell auf
+    await page.reload({ waitUntil: 'commit' });
+    await page.waitForSelector('body');
+    check('Dunkel bleibt nach Neuladen (vor dem ersten Zeichnen gesetzt)', await page.evaluate(() => document.documentElement.dataset.theme === 'dark'));
+    await page.waitForSelector('input[name="theme"]');
+    check('Dunkel nach Neuladen ausgewählt', await page.isChecked('input[name="theme"][value="dark"]'));
+    await page.click('label:has(input[name="theme"][value="auto"])');
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor !== 'rgb(0, 0, 0)');
+    check('Zurück auf System: wieder hell', (await themeState()).t === 'light');
+
+    // Einstellungen: Pollenauswahl (aufklappbar, höchstens drei)
+    {
+      const st = () => page.evaluate(() => ({
+        title: [...document.querySelectorAll('.group-title')].map((h) => h.textContent),
+        open: document.querySelector('[data-action="pollen-toggle"]').getAttribute('aria-expanded'),
+        hidden: document.querySelector('#pollen-list').hidden,
+        sum: document.querySelector('.pl-sum').textContent,
+        on: [...document.querySelectorAll('input[name="pollen"]:checked')].map((i) => i.value).join(),
+        off: [...document.querySelectorAll('input[name="pollen"]:disabled')].map((i) => i.value).join(),
+        saved: (JSON.parse(localStorage.getItem('rr:v1:settings')) || {}).pollen?.join(),
+      }));
+      let s0 = await st();
+      check('Einstellungen: Rubrik heißt „Einstellungen“', s0.title.includes('Einstellungen'), s0.title.join());
+      check('Pollen: zugeklappt, Auswahl als Text', s0.open === 'false' && s0.hidden && s0.sum === 'Gräser, Birke, Erle', JSON.stringify(s0));
+      await page.click('[data-action="pollen-toggle"]');
+      s0 = await st();
+      check('Pollen: aufgeklappt, drei gewählt, Rest gesperrt', s0.open === 'true' && !s0.hidden && s0.on === 'grass,birch,alder' && s0.off === 'mugwort,ragweed,olive', JSON.stringify(s0));
+      await page.click('label:has(input[name="pollen"][value="alder"])');
+      s0 = await st();
+      check('Pollen: abgewählt -> andere wieder wählbar, bleibt offen', s0.on === 'grass,birch' && !s0.off && s0.open === 'true' && s0.saved === 'grass,birch', JSON.stringify(s0));
+      await page.click('label:has(input[name="pollen"][value="mugwort"])');
+      s0 = await st();
+      check('Pollen: Beifuß gewählt und gespeichert', s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.sum === 'Gräser, Birke, Beifuß', JSON.stringify(s0));
+      check('Pollen: Fokus bleibt nach dem Wählen erhalten', await page.evaluate(() => document.activeElement?.value === 'mugwort'));
+      await page.locator('#theme').screenshot({ path: path.join(OUT, '04d-einstellungen-pollen.png') });
+      await page.click('.tabbar a[data-view="heute"]');
+      await page.waitForSelector('#pollen-tile');
+      const rows = await page.$$eval('#pollen-tile li span', (els) => els.map((e) => e.textContent).join());
+      check('Pollen-Kachel zeigt die gewählten Arten', rows === 'Gräser,Birke,Beifuß', rows);
+      await page.click('.tabbar a[data-view="orte"]');
+      await page.click('label:has(input[name="pollen"][value="mugwort"])');
+      await page.click('label:has(input[name="pollen"][value="alder"])');
+      await page.click('[data-action="pollen-toggle"]');
+      check('Pollen: zurückgesetzt und zugeklappt', (await st()).on === 'grass,birch,alder' && (await st()).hidden);
+      // Orte beginnt immer oben, auch nach Herunterscrollen und Umweg über Heute
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await page.click('.tabbar a[data-view="heute"]');
+      await page.click('.loc-name');
+      await page.waitForSelector('#view-orte:not([hidden])');
+      const y1 = await page.evaluate(() => scrollY);
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await page.click('.tabbar a[data-view="radar"]');
+      await page.click('.tabbar a[data-view="orte"]');
+      const y2 = await page.evaluate(() => scrollY);
+      check('Orte: immer oben', y1 === 0 && y2 === 0, `${y1}, ${y2}`);
+    }
+
+    // Weitere Orte in anderen Zeitzonen
+    for (const [q, name, tz] of [['Tok', 'Tokio', 'Asia/Tokyo'], ['Los', 'Los Angeles', 'America/Los_Angeles'], ['Syd', 'Sydney', 'Australia/Sydney']]) {
+      await page.click('.tabbar a[data-view="orte"]');
+      await page.fill('#q', q);
+      await page.waitForSelector(`#search-results .row-main:has-text("${name}")`);
+      await page.click(`#search-results .row-main:has-text("${name}")`);
+      await page.waitForFunction((n) => document.querySelector('#today-title')?.textContent === n && document.querySelector('.hero-temp'), name);
+      const firstHour = await page.textContent('.hourly .hr:nth-child(2) .hr-t');
+      const expH = new Intl.DateTimeFormat('de-DE', { timeZone: tz, hour: '2-digit' }).format(new Date(Date.now() + 3600e3)).replace(/\D/g, '');
+      check(`Stundenleiste ${name} in Ortszeit`, firstHour.startsWith(expH), `${firstHour} vs ${expH}`);
+    }
+    await page.screenshot({ path: path.join(OUT, '05-heute-sydney-android-hell.png') });
+
+    // Neustart: letzter Ort (Sydney) bleibt
+    await page.reload();
+    await page.waitForSelector('.hero-temp');
+    check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
+
+    // Favoriten: Liste, Wechsel, Entfernen
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.waitForSelector('#fav-list .row-main');
+    check('Favorit Berlin in Liste', (await page.textContent('#fav-list')).includes('Berlin'));
+    await page.waitForSelector('#fav-list .row-temp');
+    check('Favorit zeigt aktuelle Temperatur', (await page.textContent('#fav-list .row-temp')).includes('°'));
+    await page.click('#fav-list .row-main');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.click('#edit-btn');
+    await page.screenshot({ path: path.join(OUT, '06-favoriten-bearbeiten.png') });
+    await page.click('#fav-list [data-action="remove"]');
+    check('Favorit entfernt', await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites')).length === 0));
+
+    // Ratenlimit mit vorhandenem Cache
+    api.fail = '429';
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.click('[data-action="refresh"]');
+    await page.waitForSelector('.badge-offline');
+    check('Ratenlimit: gespeicherte Daten + Hinweis', (await page.textContent('.status-msg')).includes('Zu viele Anfragen'));
+    await page.screenshot({ path: path.join(OUT, '07-ratenlimit.png') });
+    api.fail = null;
+
+    // Ratenlimit ohne Cache
+    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) localStorage.removeItem(k); });
+    api.fail = '429';
+    await page.reload();
+    await page.waitForSelector('.error-card');
+    check('Ratenlimit ohne Cache: Fehlerkarte', (await page.textContent('.error-card')).includes('Zu viele Anfragen'));
+    api.fail = null;
+    await page.click('.error-card [data-action="refresh"]');
+    await page.waitForSelector('.hero-temp');
+
+    // 429 wurde oben absichtlich simuliert – der Browser protokolliert das selbst
+    allErrors.push(...errors.filter((e) => !/status of 429/.test(e)).map((e) => 'Android hell: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 2. iPhone 390×844, dunkel ----------
+  {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      if (!localStorage.getItem('rr:v1:selection')) {
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1850147, name: 'Tokio', admin: 'Tokio', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.69171, tz: 'Asia/Tokyo' } }));
+        localStorage.setItem('rr:v1:favorites', JSON.stringify([{ id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 }, { id: 1850147, name: 'Tokio', admin: 'Tokio', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.69171 }]));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    check('Dark Mode aktiv (schwarzer Hintergrund)', bg === 'rgb(0, 0, 0)', bg);
+    await page.screenshot({ path: path.join(OUT, '10-heute-iphone-dunkel.png') });
+    await page.screenshot({ path: path.join(OUT, '10b-heute-iphone-dunkel-voll.png'), fullPage: true });
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.waitForSelector('#fav-list .row-temp');
+    await page.screenshot({ path: path.join(OUT, '11-orte-iphone-dunkel.png'), fullPage: true });
+    // Modus im dunklen System: Hell erzwingen, dann folgt „System“ dem Gerät live
+    await page.click('label:has(input[name="theme"][value="light"])');
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor !== 'rgb(0, 0, 0)');
+    check('Hell im dunklen System erzwungen', await page.evaluate(() => document.documentElement.dataset.theme === 'light'));
+    await page.click('label:has(input[name="theme"][value="auto"])');
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    check('System-Modus folgt Wechsel am Gerät ohne Neuladen', true);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    allErrors.push(...errors.map((e) => 'iPhone dunkel: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 3. GPS: erlaubt + verweigert ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE',
+      permissions: ['geolocation'], geolocation: { latitude: 52.39, longitude: 13.06 } });
+    await routeApis(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#gps-group .row');
+    await page.click('#gps-group .row');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Potsdam');
+    await page.screenshot({ path: path.join(OUT, '20-gps.png') });
+    // Neustart: GPS wird neu bestimmt (neue Position)
+    await ctx.setGeolocation({ latitude: 52.52, longitude: 13.40 });
+    await page.reload();
+    await page.waitForFunction(() => {
+      const s = JSON.parse(localStorage.getItem('rr:v1:selection'));
+      return s.type === 'gps' && Math.abs(s.place.lat - 52.52) < 0.001;
+    }, null, { timeout: 8000 });
+    allErrors.push(...errors.map((e) => 'GPS: ' + e));
+    await ctx.close();
+
+    const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE' });
+    await routeApis(ctx2);
+    await ctx2.addInitScript(() => {
+      navigator.geolocation.getCurrentPosition = (ok, err) => setTimeout(() => err({ code: 1, message: 'denied' }), 50);
+    });
+    const p2 = await ctx2.newPage();
+    const e2 = []; watch(p2, e2);
+    await p2.goto(BASE);
+    await p2.click('#gps-group .row');
+    await p2.waitForSelector('#gps-msg:not([hidden])');
+    check('GPS verweigert: verständliche Meldung', (await p2.textContent('#gps-msg')).includes('blockiert'));
+    await p2.screenshot({ path: path.join(OUT, '21-gps-verweigert.png') });
+    allErrors.push(...e2.map((e) => 'GPS verweigert: ' + e));
+    await ctx2.close();
+  }
+
+  // ---------- 4. Offline (Service Worker + Cache) ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      if (!localStorage.getItem('rr:v1:selection'))
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); // jetzt vom SW kontrolliert
+    await page.waitForSelector('.hero-temp');
+    check('Service Worker kontrolliert Seite', await page.evaluate(() => !!navigator.serviceWorker.controller));
+    const before = hits[PREFIX + 'js/app.js'] || 0;
+    await page.reload();
+    await page.waitForSelector('.hero-temp');
+    check('Neueste Version: Start lädt Dateien vom Server (Netz zuerst)', (hits[PREFIX + 'js/app.js'] || 0) > before);
+    // Cache als veraltet markieren, dann offline
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) {
+        const v = JSON.parse(localStorage.getItem(k)); v.fetchedAt -= 60 * 60 * 1000; localStorage.setItem(k, JSON.stringify(v));
+      }
+    });
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('.hero-temp');
+    await page.waitForSelector('.badge-offline');
+    check('Offline: App-Shell + letzte Daten mit "Stand"', (await page.textContent('.status-line')).includes('Stand'));
+    await page.screenshot({ path: path.join(OUT, '30-offline.png') });
+    await ctx.setOffline(false);
+    allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::/.test(e)).map((e) => 'Offline: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5. Vorschau (14 Tage) + Detail-Sheet, Radar, Warnungen – 360×800 hell und 390×844 dunkel ----------
+  for (const [label, opts] of [
+    ['Android hell', { viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light' }],
+    ['iPhone dunkel', { ...devices['iPhone 13'], colorScheme: 'dark' }],
+  ]) {
+    const tag = label.startsWith('Android') ? 'a' : 'i';
+    const ctx = await browser.newContext({ ...opts, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      if (!localStorage.getItem('rr:v1:selection'))
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } }));
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0;
+
+    // Wischen zwischen den Ansichten
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('.hero-temp');
+    const hero = await page.$eval('.hero', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+    await swipe(page, 300, 60, hero);
+    await page.waitForTimeout(500);
+    check(`${label}: Wischen nach links → Vorschau`, location(await page.url()) === 'vorschau' && await page.isVisible('#view-vorschau'));
+    await page.waitForSelector('.day-row');
+    await swipe(page, 60, 300, 400);
+    await page.waitForTimeout(500);
+    check(`${label}: Wischen nach rechts → Heute`, location(await page.url()) === 'heute');
+    await swipe(page, 60, 320, 400);
+    await page.waitForTimeout(500);
+    check(`${label}: Am Rand bleibt Heute`, location(await page.url()) === 'heute');
+    const strip = await page.$eval('.hourly', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+    await swipe(page, 300, 60, strip);
+    await page.waitForTimeout(500);
+    check(`${label}: Stundenleiste wischt nicht die Ansicht weg`, location(await page.url()) === 'heute');
+    await swipe(page, 200, 180, hero, 300);
+    await page.waitForTimeout(400);
+    check(`${label}: Senkrechtes Wischen wechselt nicht`, location(await page.url()) === 'heute');
+
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('.day-row');
+    check(`${label}: Vorschau zeigt 14 Tage (letzter Tag aus Stundenwerten ergänzt)`, (await page.$$('.day-row')).length === 14);
+    check(`${label}: Überschrift 14-Tage-Vorschau`, (await page.textContent('#vorschau-title')) === '14-Tage-Vorschau');
+    check(`${label}: Diagramm hat Temperatur am letzten Tag`, (await page.$$('.daychart-card .dc-val:not(.dc-min)')).length === 14);
+    check(`${label}: Tagesdiagramm gezeichnet`, (await page.$$('.daychart-card svg .dc-hit')).length === 14);
+    const fit = await page.$eval('.daychart-card', (c) => ({ svg: c.querySelector('svg').getBoundingClientRect().right, card: c.getBoundingClientRect().right, sw: c.scrollWidth, cw: c.clientWidth }));
+    check(`${label}: Diagramm passt ohne Scrollen auf den Bildschirm`, fit.svg <= fit.card && fit.sw <= fit.cw, JSON.stringify(fit));
+    await page.waitForSelector('.daychart-card .dc-spread', { timeout: 5000 }).catch(() => {});
+    check(`${label}: Spannbreite der Modelle im Diagramm`, (await page.$$('.daychart-card .dc-spread')).length === 2 && !/unsicher/.test(await page.textContent('.daychart-card')));
+    // Band reicht bis zum letzten Tag, auch wenn dort kaum noch Modelle rechnen
+    const bandEnd = await page.evaluate(() => {
+      const svg = document.querySelector('.daychart-card svg');
+      const hits = svg.querySelectorAll('.dc-hit'), last = hits[hits.length - 1];
+      const lastX = +last.getAttribute('x') + +last.getAttribute('width') / 2;
+      return [...svg.querySelectorAll('.dc-spread')].map((p) => p.getBBox().x + p.getBBox().width >= lastX - 1);
+    });
+    check(`${label}: Band bis zum letzten Tag`, bandEnd.length === 2 && bandEnd.every(Boolean), JSON.stringify(bandEnd));
+    const confs = await page.$$eval('.day-row', (rs) => rs.map((r) => r.querySelector('.conf')?.textContent.trim() || ''));
+    check(`${label}: Einigkeit der Modelle in den Tageszeilen`, confs[0] === '' && confs[4] === 'unsicher' && confs.some((c) => c === 'recht sicher'), confs.slice(0, 8).join('|'));
+    check(`${label}: keine Bereiche in der Tagesliste`, !(await page.$('.daylist .sc-range')));
+    check(`${label}: Heute-Diagramm ohne Band`, !(await page.$('#view-heute .spread-band')));
+    const segs = await page.$$eval('.day-row', (r) => r[1].querySelectorAll('.seg-cell').length);
+    check(`${label}: vier Tagesabschnitte je Tag`, segs === 4, String(segs));
+    await page.screenshot({ path: path.join(OUT, `40${tag}-vorschau.png`) });
+    await page.screenshot({ path: path.join(OUT, `40${tag}b-vorschau-voll.png`), fullPage: true });
+
+    // Detail-Sheet: heute mit Markierung der aktuellen Uhrzeit
+    await page.click('.day-row >> nth=0');
+    await page.waitForSelector('.sheet.show .chart-svg');
+    await page.waitForTimeout(300);
+    check(`${label}: Jetzt-Strich im Stundenverlauf von heute`, (await page.$$('.sheet .now-mark line')).length === 1);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    await page.click('.day-row >> nth=1');
+    await page.waitForSelector('.sheet.show');
+    await page.waitForTimeout(400);
+    const t1 = await page.textContent('.sheet-title');
+    check(`${label}: Detail-Sheet öffnet`, !!t1, t1);
+    check(`${label}: Detail mit Stundenverlauf`, (await page.$('.sheet svg path.tline')) != null);
+    const note = await page.textContent('.sheet .unc-note').catch(() => '');
+    check(`${label}: Detail mit Modellvergleich`, /Modelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
+    check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
+    check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
+    await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
+    await page.click('.sheet [data-nav="1"]');
+    await page.waitForTimeout(150);
+    const t2 = await page.textContent('.sheet-title');
+    check(`${label}: Nächster Tag im Sheet`, t2 !== t1, `${t1} → ${t2}`);
+    // seitlich wischen blättert zwischen den Tagen
+    const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);
+    await swipe(page, 320, 80, sy);
+    await page.waitForTimeout(400);
+    const t3 = await page.textContent('.sheet-title');
+    check(`${label}: Wischen nach links → nächster Tag`, t3 !== t2 && await page.isVisible('.sheet.show'), `${t2} → ${t3}`);
+    await swipe(page, 80, 320, sy);
+    await page.waitForTimeout(400);
+    check(`${label}: Wischen nach rechts → vorheriger Tag`, (await page.textContent('.sheet-title')) === t2);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    check(`${label}: Escape schließt Sheet`, !(await page.$('.sheet.show')));
+    await page.click('.dc-hit >> nth=9');
+    await page.waitForSelector('.sheet.show');
+    check(`${label}: Modellvergleich auch an Tag 10`, /Modelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
+    await page.goBack();
+    await page.waitForTimeout(500);
+    check(`${label}: Zurück schließt Sheet, bleibt in Vorschau`, !(await page.$('.sheet.show')) && await page.isVisible('#view-vorschau'));
+
+    // Radar
+    await page.click('.tabbar a[data-view="radar"]');
+    await page.waitForSelector('.leaflet-container');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForTimeout(800);
+    const tl = await page.evaluate(() => { const r = document.querySelector('.tl'); return { max: +r.max, val: +r.value }; });
+    check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
+    check(`${label}: Hochrechnung in 5-min-Schritten`, await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 19; r.dispatchEvent(new Event('input', { bubbles: true })); const t = document.querySelector('.tl-time').textContent; r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true })); return t; }).then((t) => /:\d5$/.test(t)), '');
+    const kind0 = await page.textContent('.tl-kind');
+    check(`${label}: Radar startet bei "jetzt" (Messung)`, tl.val < tl.max && kind0.length > 0, kind0);
+    check(`${label}: Radarkacheln geladen`, (await page.$$('.leaflet-pane .radar-tiles canvas.leaflet-tile')).length > 0);
+    check(`${label}: Standort-Marker`, (await page.$('.loc-pin')) != null);
+    // Schneeflocken: nur über Schneegebieten, bewegen sich (außer bei „Bewegung reduzieren“)
+    const flakes = async () => page.evaluate(() => {
+      // nur der sichtbare Teil der Leinwand (sie ragt über den Kartenausschnitt hinaus)
+      const c = document.querySelector('.snowfall'); if (!c) return null;
+      const cr = c.getBoundingClientRect(), mr = document.querySelector('#map').getBoundingClientRect(), sc = c.width / cr.width;
+      const x0 = Math.max(0, Math.round((mr.left - cr.left) * sc)), y0 = Math.max(0, Math.round((mr.top - cr.top) * sc));
+      const w = Math.min(c.width - x0, Math.round(mr.width * sc)), h0 = Math.min(c.height - y0, Math.round(mr.height * sc));
+      if (w <= 0 || h0 <= 0) return { n: 0, h: 0 };
+      const t = document.createElement('canvas'); t.width = w; t.height = h0;
+      const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, x0, y0, w, h0, 0, 0, w, h0);
+      const d = g.getImageData(0, 0, w, h0).data; let n = 0, h = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 60) { n++; h = (h * 31 + i) >>> 0; }
+      return { n, h };
+    });
+    await page.waitForTimeout(1200);
+    const fl1 = await flakes(); await page.waitForTimeout(400); const fl2 = await flakes();
+    check(`${label}: Schneeflocken im Schneegebiet`, fl1 && fl1.n > 50, JSON.stringify(fl1));
+    check(`${label}: Schneeflocken bewegen sich`, fl1 && fl2 && fl1.h !== fl2.h);
+    await page.click('.layer-chip[data-layer="rain"]');
+    await page.waitForTimeout(900);
+    check(`${label}: ohne Regen-Ebene keine Flocken`, (await flakes())?.n === 0);
+    await page.click('.layer-chip[data-layer="rain"]');
+    // Flocken hängen an der Karte: beim Verschieben (Finger noch unten) wandern sie mit
+    {
+      await page.waitForTimeout(600);
+      const box = await page.locator('#map').boundingBox();
+      const r0 = await page.evaluate(() => document.querySelector('.snowfall').getBoundingClientRect().x);
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      await page.mouse.move(cx, cy); await page.mouse.down();
+      for (let k = 1; k <= 8; k++) await page.mouse.move(cx - 12 * k, cy, { steps: 2 });
+      const r1 = await page.evaluate(() => document.querySelector('.snowfall').getBoundingClientRect().x);
+      await page.mouse.up();
+      check(`${label}: Flocken wandern beim Verschieben mit der Karte`, Math.abs(r0 - r1 - 96) < 6, `${r0} → ${r1}`);
+      await page.waitForTimeout(500);
+      check(`${label}: Flocken nach dem Verschieben wieder da`, (await flakes())?.n > 50);
+    }
+    await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
+    await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(500);
+    const kind1 = await page.textContent('.tl-kind');
+    check(`${label}: Prognose-Frames beschriftet`, kind1 !== kind0, `${kind0} → ${kind1}`);
+    check(`${label}: +90 min als „Prognose · unsicher“ beschriftet`, kind1 === 'Prognose · unsicher', kind1);
+    await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete; }, null, { timeout: 15000 }).catch(() => {});
+    check(`${label}: Hochrechnungs-Bild sichtbar`, await page.evaluate(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.naturalWidth >= 512 && getComputedStyle(i).opacity !== '0'; }));
+    // Worker-Modul geladen und betriebsbereit (sonst rechnet der Hauptthread)
+    const ncWorker = page.workers().find((w) => w.url().endsWith('/js/nowcast-worker.js'));
+    check(`${label}: Hochrechnung im Web Worker`, !!ncWorker && await ncWorker.evaluate(() => typeof self.onmessage === 'function').catch(() => false), page.workers().map((w) => w.url()).join(' '));
+    await page.screenshot({ path: path.join(OUT, `43${tag}-radar-prognose.png`) });
+    await page.click('[data-map="play"]');
+    await page.waitForTimeout(1500);
+    const playing = await page.getAttribute('[data-map="play"]', 'aria-pressed');
+    const v2 = await page.evaluate(() => +document.querySelector('.tl').value);
+    await page.click('[data-map="play"]');
+    check(`${label}: Abspielen bewegt Zeitleiste`, playing === 'true' && v2 !== tl.max, `${playing} ${v2}`);
+    await page.click('label:has(input[name="map-mode"][value="tomorrow"])');
+    await page.waitForFunction(() => +document.querySelector('.tl').max >= 40, null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 30; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(500);
+    const tlMax = await page.evaluate(() => +document.querySelector('.tl').max);
+    check(`${label}: Morgen-Modus bis Ende des nächsten Tages`, tlMax >= 23 && tlMax <= 47, tlMax);
+    await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(200);
+    check(`${label}: letztes Bild 23 Uhr morgen`, /23:00/.test(await page.textContent('.tl-time').catch(() => '')), await page.textContent('.tl-time').catch(() => ''));
+    await page.screenshot({ path: path.join(OUT, `44${tag}-radar-morgen.png`) });
+    // Modell unterscheidet Regen und Schnee (Testdaten: südlich von 50,3° Schnee)
+    await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = 0; s.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => { const i = document.querySelector('.model-overlay'); return !!i && i.complete && i.naturalWidth > 32; }, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const ms = await page.evaluate(() => {
+      // nur der sichtbare Teil des Modellbildes
+      const i = document.querySelector('.model-overlay'); if (!i) return null;
+      const ir = i.getBoundingClientRect(), mr = document.querySelector('#map').getBoundingClientRect(), sc = i.naturalWidth / ir.width;
+      const x0 = Math.max(0, Math.round((mr.left - ir.left) * sc)), y0 = Math.max(0, Math.round((mr.top - ir.top) * sc));
+      const w = Math.min(i.naturalWidth - x0, Math.round(mr.width * sc)), h = Math.min(i.naturalHeight - y0, Math.round(mr.height * sc));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, x0, y0, w, h, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data; let snow = 0, rain = 0;
+      for (let k = 0; k < d.length; k += 4) { if (d[k + 3] < 100) continue; if (d[k + 2] > 150 && d[k] > d[k + 1] + 15) snow++; else rain++; }
+      return { snow, rain };
+    });
+    check(`${label}: Morgen-Modus zeigt Regen und Schnee`, ms && ms.snow > 500 && ms.rain > 500, JSON.stringify(ms));
+    await page.waitForTimeout(1200);
+    check(`${label}: Schneeflocken auch im Morgen-Modus`, (await flakes())?.n > 50);
+    await page.screenshot({ path: path.join(OUT, `44${tag}b-radar-morgen-schnee.png`) });
+    check(`${label}: Modellraster mit wenigen Abrufen`, api.grid >= 1 && api.grid <= 3, String(api.grid));
+
+    // Ebenen: Wolken zuschalten, Regen ausschalten (Auswahl bleibt gespeichert)
+    await page.click('label:has(input[name="map-mode"][value="radar"])');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.click('[data-layer="cloud"]');
+    await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
+    const cl = await page.evaluate(() => {
+      const i = document.querySelector('.cloud-overlay');
+      if (!i) return null;
+      const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; let on = 0;
+      for (let k = 3; k < d.length; k += 4) if (d[k] > 20) on++;
+      return { share: on / (d.length / 4), note: !document.querySelector('.layer-note').hidden, saved: localStorage.getItem('rr:v1:mapLayers') };
+    });
+    check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
+    check(`${label}: Wolken als Modell gekennzeichnet`, cl?.note === true);
+    check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
+    await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
+    await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(400);
+    const clFut = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 15) || '' }));
+    check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('data:image/png'), JSON.stringify(clFut));
+    await page.click('[data-layer="rain"]');
+    await page.waitForTimeout(300);
+    const noRain = await page.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.leaflet-wx-pane')).display, scale: document.querySelector('.scale').hidden,
+      kind: document.querySelector('.tl-kind').textContent, note: document.querySelector('.layer-note').hidden, pressed: document.querySelector('[data-layer="rain"]').getAttribute('aria-pressed') }));
+    check(`${label}: Regen ausschaltbar`, noRain.pane === 'none' && noRain.scale && noRain.kind === 'Wolken · Modell' && noRain.note && noRain.pressed === 'false', JSON.stringify(noRain));
+    await page.click('[data-layer="rain"]');
+    await page.click('[data-layer="cloud"]');
+    await page.waitForTimeout(300);
+    check(`${label}: Ebenen wieder wie vorher`, await page.evaluate(() => getComputedStyle(document.querySelector('.leaflet-wx-pane')).display !== 'none' && !document.querySelector('.cloud-overlay') && !document.querySelector('.scale').hidden));
+
+    // Wischen auf der Karte verschiebt nur die Karte; auf dem Bedienfeld wechselt die Ansicht
+    const mapY = await page.$eval('#map', (e) => e.getBoundingClientRect().top + 200);
+    const pts0 = api.gridPoints, req0 = api.grid;
+    await swipe(page, 300, 60, mapY);
+    await page.waitForTimeout(500);
+    check(`${label}: Wischen auf der Karte bleibt im Radar`, location(await page.url()) === 'radar');
+    // Verschieben: nur neue Gitterpunkte laden, vorhandene weiterverwenden
+    const t0 = Date.now();
+    while (api.grid === req0 && Date.now() - t0 < 18000) await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
+    const added = api.gridPoints - pts0;
+    check(`${label}: Verschieben lädt nur neue Modellpunkte`, api.grid === req0 || (added > 0 && added < 0.5 * pts0), `${added} neu, ${pts0} vorher`);
+    await swipe(page, 60, 300, mapY);
+    await page.waitForTimeout(2500);
+    check(`${label}: Zurückschieben ohne neue Abfrage`, api.gridPoints === pts0 + added, `${api.gridPoints - pts0 - added} neu`);
+    const panelY = await page.$eval('.tl-info', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+    await swipe(page, 330, 60, panelY);
+    await page.waitForTimeout(600);
+    check(`${label}: Wischen auf dem Bedienfeld → Orte`, location(await page.url()) === 'orte');
+    await swipe(page, 40, 320, 300);
+    await page.waitForTimeout(600);
+    check(`${label}: zurück zum Radar, Karte intakt`, location(await page.url()) === 'radar' &&
+      await page.evaluate(() => { const r = document.querySelector('.radar').getBoundingClientRect(); return r.left === 0 && r.width === innerWidth && !document.querySelector('.radar').style.transform; }));
+
+    // Warnungen: amtlich (DWD) + berechnet (Sturm)
+    api.scenario = 'storm'; api.dwd = true;
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.waitForSelector('[data-action="refresh"]');
+    await page.click('[data-action="refresh"]');
+    await page.waitForSelector('.warn-banner');
+    await page.waitForFunction(() => /GLÄTTE|Glätte/i.test(document.querySelector('.warn-banner')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+    const banner = await page.textContent('.warn-banner');
+    check(`${label}: Warnbanner im Kopf`, /Glätte|Sturm/i.test(banner), banner);
+    await page.screenshot({ path: path.join(OUT, `45${tag}-warnung-banner.png`) });
+    await page.click('.warn-banner');
+    await page.waitForSelector('.sheet.show .warn-item');
+    const items = await page.$$eval('.warn-item', (els) => els.map((e) => e.textContent));
+    check(`${label}: Amtliche Warnung (DWD, dedupliziert)`, items.filter((t) => t.includes('Deutscher Wetterdienst')).length === 1, String(items.length));
+    check(`${label}: Berechnete Sturmwarnung, als nicht amtlich markiert`, items.some((t) => /Sturm/.test(t) && /nicht amtlich/.test(t)));
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(OUT, `46${tag}-warnungen.png`) });
+    await page.keyboard.press('Escape');
+    api.scenario = 'normal'; api.dwd = false;
+
+    allErrors.push(...errors.map((e) => `${label} (Etappe 2/3): ` + e));
+    await ctx.close();
+  }
+
+  // ---------- 5b. Radar: neue Bilder kommen automatisch, gewählte Zeit bleibt; Hochrechnung ohne Web Worker ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } }));
+      // Uhr lässt sich vorstellen („10 min später“); kein Web Worker: Rückfall auf den Hauptthread
+      const now = Date.now; Date.now = () => now() + (window.__dt || 0);
+      window.Worker = undefined;
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    api.rvOffset = 0;
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    const setTl = (v) => page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v < 0 ? r.max : v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+    const tlState = () => page.evaluate(() => ({ time: document.querySelector('.tl-time').textContent, kind: document.querySelector('.tl-kind').textContent, val: +document.querySelector('.tl').value }));
+    const later = (min) => { api.rvOffset = min * 60; return page.evaluate((ms) => { window.__dt = ms; document.dispatchEvent(new Event('visibilitychange')); }, min * 60e3); };
+    await setTl(-1);
+    await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete; }, null, { timeout: 20000 }).catch(() => {});
+    check('Ohne Web Worker: Hochrechnung trotzdem sichtbar', await page.evaluate(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.naturalWidth >= 512; }));
+    await setTl(24); // +30 min
+    const a = await tlState();
+    check('+30 min als „Hochrechnung“', a.kind === 'Hochrechnung', a.kind);
+    const k50 = await setTl(28).then(tlState), k55 = await setTl(29).then(tlState);
+    check('Bis +50 min „Hochrechnung“, ab +55 min „Prognose · unsicher“', k50.kind === 'Hochrechnung' && k55.kind === 'Prognose · unsicher', `${k50.kind} / ${k55.kind}`);
+    await setTl(24);
+    await later(10);
+    await page.waitForFunction(() => +document.querySelector('.tl').value === 22, null, { timeout: 10000 }).catch(() => {});
+    const b = await tlState();
+    check('Neues Radarbild automatisch geladen, gewählte Uhrzeit bleibt', b.val === 22 && b.time === a.time && b.kind === 'Hochrechnung', `${JSON.stringify(a)} → ${JSON.stringify(b)}`);
+    await setTl(18);
+    const c = await tlState();
+    await later(20);
+    await page.waitForFunction((t) => document.querySelector('.tl-time').textContent !== t, c.time, { timeout: 10000 }).catch(() => {});
+    const d = await tlState();
+    check('Beim neuesten Bild: springt zum neuen Radarbild', d.val === 18 && d.kind === 'Radar · neuestes Bild' && d.time !== c.time, `${JSON.stringify(c)} → ${JSON.stringify(d)}`);
+    api.rvOffset = 0;
+    allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 6. Installieren-Knopf ----------
+  {
+    const sel = () => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+    // Android/Chrome: Knopf erst nach beforeinstallprompt, öffnet den nativen Dialog
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(ctx);
+    await ctx.addInitScript(sel);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    check('Android: ohne Installationsangebot kein Knopf', (await page.$('.install-pill')) == null);
+    await page.evaluate(() => {
+      const e = new Event('beforeinstallprompt', { cancelable: true });
+      e.prompt = () => { window.__prompted = true; };
+      e.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(e);
+    });
+    await page.waitForSelector('.install-pill');
+    await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
+    await page.click('.tabbar a[data-view="orte"]');
+    check('Android: Installieren auch in Orte', await page.isVisible('#install-group [data-action="install"]'));
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.click('.install-pill');
+    await page.waitForTimeout(200);
+    check('Android: Knopf öffnet den Installationsdialog', await page.evaluate(() => window.__prompted === true));
+    check('Android: Knopf danach ausgeblendet', (await page.$('.install-pill')) == null);
+    allErrors.push(...errors.map((e) => 'Installieren Android: ' + e));
+    await ctx.close();
+
+    // iPhone/Safari: Anleitung
+    const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE' });
+    await routeApis(ctx2);
+    await ctx2.addInitScript(sel);
+    const p2 = await ctx2.newPage();
+    const e2 = []; watch(p2, e2);
+    await p2.goto(BASE);
+    await p2.waitForSelector('.install-pill');
+    await p2.click('.install-pill');
+    await p2.waitForSelector('.sheet.show .install-steps');
+    check('iPhone: Anleitung „Zum Home-Bildschirm“', (await p2.textContent('.sheet')).includes('Zum Home-Bildschirm'));
+    await p2.waitForTimeout(400);
+    await p2.screenshot({ path: path.join(OUT, '51-installieren-iphone.png') });
+    await p2.click('.install-ok');
+    await p2.waitForTimeout(400);
+    check('iPhone: Anleitung schließt', !(await p2.$('.sheet.show')));
+    allErrors.push(...e2.map((e) => 'Installieren iPhone: ' + e));
+    await ctx2.close();
+
+    // Bereits installiert (Standalone): kein Knopf
+    const ctx3 = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE' });
+    await routeApis(ctx3);
+    await ctx3.addInitScript(sel);
+    await ctx3.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+    const p3 = await ctx3.newPage();
+    await p3.goto(BASE);
+    await p3.waitForSelector('.hero-temp');
+    check('Installierte App: kein Installieren-Knopf', (await p3.$('.install-pill')) == null && (await p3.$('#install-group [data-action]')) == null);
+    await ctx3.close();
+  }
+
+  // ---------- Auswertung ----------
+  check('Keine 404 (Pfade relativ zum Unterpfad)', notFound.length === 0, notFound.join(', '));
+  check('Keine Konsolenfehler', allErrors.length === 0, allErrors.join(' | '));
+  await browser.close();
+  server.close();
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

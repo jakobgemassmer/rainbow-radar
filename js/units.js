@@ -1,0 +1,102 @@
+// Einheiten-Umrechnung und Formatierung. Die API liefert immer metrisch
+// (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
+import { getSettings } from './state.js';
+
+const nf = new Map();
+const num = (v, d = 0) => {
+  let f = nf.get(d);
+  if (!f) nf.set(d, (f = new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })));
+  return f.format(Object.is(Math.round(v * 10 ** d), -0) ? 0 : v);
+};
+export const fmtNum = num;
+
+export const UNIT_OPTIONS = {
+  temp: [['c', '°C'], ['f', '°F']],
+  wind: [['kmh', 'km/h'], ['mph', 'mph'], ['ms', 'm/s']],
+  pressure: [['hpa', 'hPa'], ['inhg', 'inHg']],
+  precip: [['mm', 'mm'], ['in', 'in']],
+};
+
+const valid = (v) => v != null && !Number.isNaN(v);
+
+export function temp(c, withUnit = false) {
+  if (!valid(c)) return '–';
+  const s = getSettings();
+  const v = s.temp === 'f' ? c * 9 / 5 + 32 : c;
+  return num(Math.round(v)) + (withUnit ? (s.temp === 'f' ? ' °F' : ' °C') : '°');
+}
+/** Bereich "12 bis 15 °C" (gleiche Werte: "12 °C") */
+export function tempRange(lo, hi) {
+  if (!valid(lo) || !valid(hi)) return '–';
+  const f = getSettings().temp === 'f';
+  const a = Math.round(f ? lo * 9 / 5 + 32 : lo), b = Math.round(f ? hi * 9 / 5 + 32 : hi);
+  return (a === b ? num(a) : `${num(a)} bis ${num(b)}`).replace(/-/g, '−') + (f ? ' °F' : ' °C');
+}
+export const tempValue = (c) => (getSettings().temp === 'f' ? c * 9 / 5 + 32 : c);
+
+function windValue(kmh) {
+  const u = getSettings().wind;
+  return u === 'mph' ? kmh / 1.609344 : u === 'ms' ? kmh / 3.6 : kmh;
+}
+export const windUnit = () => ({ kmh: 'km/h', mph: 'mph', ms: 'm/s' })[getSettings().wind];
+export function wind(kmh, withUnit = true) {
+  if (!valid(kmh)) return '–';
+  const v = windValue(kmh);
+  return num(v, getSettings().wind === 'ms' && v < 10 ? 1 : 0) + (withUnit ? ' ' + windUnit() : '');
+}
+
+export function pressure(hpa) {
+  if (!valid(hpa)) return '–';
+  return getSettings().pressure === 'inhg' ? num(hpa * 0.0295299830714, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
+}
+
+export const precipValue = (mm) => (getSettings().precip === 'in' ? mm / 25.4 : mm);
+export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
+export function precip(mm, withUnit = true) {
+  if (!valid(mm)) return '–';
+  const inch = getSettings().precip === 'in';
+  const v = inch ? mm / 25.4 : mm;
+  const d = inch ? 2 : v > 0 && v < 10 ? 1 : 0;
+  return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
+}
+
+export function visibility(m) {
+  if (!valid(m)) return '–';
+  if (getSettings().wind === 'mph') {
+    const mi = m / 1609.344;
+    return num(mi, mi < 10 ? 1 : 0) + ' mi';
+  }
+  const km = m / 1000;
+  return km < 1 ? num(Math.round(m / 10) * 10) + ' m' : num(km, km < 10 ? 1 : 0) + ' km';
+}
+
+export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');
+
+const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const DIR_LONG = { N: 'Nord', O: 'Ost', S: 'Süd', W: 'West' };
+export const compass = (deg) => (valid(deg) ? DIRS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16] : '–');
+/** Ausgeschrieben für Screenreader, z. B. "Nordnordost" */
+export const compassLong = (deg) =>
+  valid(deg)
+    ? compass(deg).split('').map((c) => DIR_LONG[c].toLowerCase()).join('').replace(/^./, (c) => c.toUpperCase())
+    : '';
+
+export function uvLevel(uv) {
+  if (!valid(uv)) return { label: '–', cls: '' };
+  if (uv < 3) return { label: 'Niedrig', cls: 'uv-low' };
+  if (uv < 6) return { label: 'Mäßig', cls: 'uv-mod' };
+  if (uv < 8) return { label: 'Hoch', cls: 'uv-high' };
+  if (uv < 11) return { label: 'Sehr hoch', cls: 'uv-vhigh' };
+  return { label: 'Extrem', cls: 'uv-ext' };
+}
+
+/** Beaufort-Beschreibung (deutsch) für Windgeschwindigkeit in km/h */
+export function beaufortText(kmh) {
+  if (!valid(kmh)) return '';
+  const limits = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+  const names = ['Windstill', 'Leiser Zug', 'Leichte Brise', 'Schwache Brise', 'Mäßige Brise', 'Frische Brise',
+    'Starker Wind', 'Steifer Wind', 'Stürmischer Wind', 'Sturm', 'Schwerer Sturm', 'Orkanartiger Sturm', 'Orkan'];
+  let i = 0;
+  while (i < limits.length && kmh >= limits[i]) i++;
+  return names[i];
+}

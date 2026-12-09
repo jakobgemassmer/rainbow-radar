@@ -1,0 +1,12 @@
+{
+  "name": "rainbow-radar",
+  "private": true,
+  "description": "Wetter-Web-App ohne Framework, Build-Schritt oder API-Key",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/nowcast.test.mjs && node tests/spread.test.mjs && node tests/warnings.test.mjs && node tests/air.test.mjs",
+    "test:e2e": "node tests/e2e.cjs",
+    "check": "node tools/check-deps.mjs"
+  }
+}

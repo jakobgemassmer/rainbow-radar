@@ -1,0 +1,156 @@
+// Schlanke, einheitliche Wetter-Icons als SVG-Sprite (<symbol>), einmal ins DOM
+// eingefügt und per <use href="#wx-…"> referenziert. Farben über CSS-Variablen,
+// damit Hell/Dunkel automatisch passt.
+
+const SUN_RAYS = (cx, cy, r1, r2) => {
+  let d = '';
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI / 4) * i;
+    const x1 = cx + Math.cos(a) * r1, y1 = cy + Math.sin(a) * r1;
+    const x2 = cx + Math.cos(a) * r2, y2 = cy + Math.sin(a) * r2;
+    d += `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+  return d;
+};
+
+const sun = (cx, cy, s) =>
+  `<g><path d="${SUN_RAYS(cx, cy, 15 * s, 21 * s)}" stroke="var(--ic-sun)" stroke-width="${3.4 * s}" stroke-linecap="round" fill="none"/>` +
+  `<circle cx="${cx}" cy="${cy}" r="${10.5 * s}" fill="var(--ic-sun)"/></g>`;
+
+// Sichelmond, auf Kreis mit Radius 20 um (32,32) normiert
+const moon = (cx, cy, s) =>
+  `<path transform="translate(${cx} ${cy}) scale(${s}) translate(-32 -32)" d="M38 12.6A20 20 0 1 0 51.4 40 16 16 0 0 1 38 12.6Z" fill="var(--ic-moon)"/>`;
+
+// Wolke: Grundform ~ x 6..58, y 16..50
+const CLOUD = 'M19 50H46.5A11.5 11.5 0 0 0 48.3 27.2A16 16 0 0 0 18.6 25.4A12.4 12.4 0 0 0 19 50Z';
+const cloud = (tx = 0, ty = 0, s = 1, fill = 'var(--ic-cloud)') =>
+  `<path transform="translate(${tx} ${ty}) scale(${s})" d="${CLOUD}" fill="${fill}"/>`;
+
+const drop = (x, y, len = 7) =>
+  `<path d="M${x} ${y}l-2.4 ${len}" stroke="var(--ic-rain)" stroke-width="3.2" stroke-linecap="round"/>`;
+const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="1.9" fill="var(--ic-rain)"/>`;
+const flake = (x, y, r = 3.6) => {
+  let d = '';
+  for (let i = 0; i < 3; i++) {
+    const a = (Math.PI / 3) * i + Math.PI / 6;
+    d += `M${(x - Math.cos(a) * r).toFixed(1)} ${(y - Math.sin(a) * r).toFixed(1)}L${(x + Math.cos(a) * r).toFixed(1)} ${(y + Math.sin(a) * r).toFixed(1)}`;
+  }
+  return `<path d="${d}" stroke="var(--ic-snow)" stroke-width="2.2" stroke-linecap="round"/>`;
+};
+const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-snow)"/>`;
+const bolt = (tx, ty, s = 1) =>
+  `<path transform="translate(${tx} ${ty}) scale(${s})" d="M35 36 26 50h7l-3 11 11-16h-7l4-9Z" fill="var(--ic-bolt)" stroke="var(--ic-bolt)" stroke-width="1" stroke-linejoin="round"/>`;
+
+// Wolke nach oben gerückt, damit unten Platz für Niederschlag bleibt
+const upperCloud = (fill) => cloud(1, -6, 0.97, fill);
+const smallSun = sun(21, 21, 0.62);
+const smallMoon = moon(21, 21, 0.6);
+
+const below = {
+  drizzle: dot(22, 52) + dot(32, 55) + dot(42, 52),
+  rain2: drop(28, 50) + drop(40, 50),
+  rain: drop(23, 49) + drop(33, 51) + drop(43, 49),
+  heavy: drop(19, 48) + drop(27, 51) + drop(35, 48) + drop(43, 51) + drop(51, 48),
+  sleet: drop(22, 49) + flake(33, 55) + drop(44, 49),
+  snow2: flake(27, 54) + flake(39, 54),
+  snow: flake(22, 53) + flake(33, 57) + flake(44, 53),
+  snow4: flake(18, 52) + flake(28, 57) + flake(38, 52) + flake(48, 57),
+  snow5: flake(15, 52, 3.1) + flake(24.5, 57, 3.1) + flake(34, 52, 3.1) + flake(43.5, 57, 3.1) + flake(53, 52, 3.1),
+  // Hagel neben dem Blitz (Blitz belegt etwa x 26–41)
+  hail3: hail(18, 54) + hail(45, 54) + hail(51, 59),
+  hail5: hail(14, 52) + hail(21, 58) + hail(40, 58) + hail(46, 52) + hail(52, 58),
+};
+
+const ICONS = {
+  'clear-day': sun(32, 32, 1),
+  'clear-night': moon(32, 32, 1),
+  'mostly-clear-day': sun(26, 26, 0.85) + cloud(16, 20, 0.7),
+  'mostly-clear-night': moon(28, 27, 0.85) + cloud(16, 20, 0.7),
+  'partly-day': smallSun + cloud(4, 4, 0.9),
+  'partly-night': smallMoon + cloud(4, 4, 0.9),
+  cloudy: cloud(14, -2, 0.75, 'var(--ic-cloud-dark)') + cloud(0, 4, 0.95),
+  fog:
+    cloud(4, -6, 0.88) +
+    `<path d="M12 46H52M18 53H46M12 60H40" stroke="var(--ic-fog)" stroke-width="3.4" stroke-linecap="round"/>`,
+  'fog-freezing':
+    cloud(4, -6, 0.88) +
+    `<path d="M12 46H46M18 53H42M12 60H36" stroke="var(--ic-fog)" stroke-width="3.4" stroke-linecap="round"/>` +
+    flake(53, 50) + flake(48, 59),
+  drizzle: upperCloud() + below.drizzle,
+  // „Vereinzelt“: einzelner Tropfen bzw. einzelne Flocke
+  'few-drizzle': upperCloud() + dot(28, 53) + dot(38, 56),
+  'few-rain': upperCloud() + drop(34, 50),
+  'few-snow': upperCloud() + flake(33, 55),
+  'rain-light': upperCloud() + below.rain2,
+  rain: upperCloud() + below.rain,
+  'heavy-rain': upperCloud('var(--ic-cloud-dark)') + below.heavy,
+  sleet: upperCloud() + below.sleet,
+  'snow-light': upperCloud() + below.snow2,
+  snow: upperCloud() + below.snow,
+  'heavy-snow': upperCloud('var(--ic-cloud-dark)') + below.snow5,
+  'heavy-snow-showers': upperCloud('var(--ic-cloud-dark)') + below.snow4,
+  'showers-light-day': sun(20, 17, 0.55) + cloud(4, -2, 0.92) + below.rain2,
+  'showers-light-night': moon(20, 17, 0.55) + cloud(4, -2, 0.92) + below.rain2,
+  'showers-day': sun(20, 17, 0.55) + cloud(4, -2, 0.92) + below.rain,
+  'showers-night': moon(20, 17, 0.55) + cloud(4, -2, 0.92) + below.rain,
+  'snow-showers-day': sun(20, 17, 0.55) + cloud(4, -2, 0.92) + below.snow2,
+  'snow-showers-night': moon(20, 17, 0.55) + cloud(4, -2, 0.92) + below.snow2,
+  thunder: upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + drop(18, 49) + drop(48, 49),
+  'thunder-hail': upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + below.hail3,
+  'thunder-hail-heavy': upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + below.hail5,
+  wind:
+    `<path d="M8 24H38a7 7 0 1 0-7-7M8 34H48a7 7 0 1 1-7 7M8 44H30" stroke="var(--ic-fog)" stroke-width="3.6" stroke-linecap="round" fill="none"/>`,
+  unknown: cloud(0, 4, 0.95) + `<text x="32" y="44" text-anchor="middle" font-size="18" font-weight="700" fill="var(--label2)">?</text>`,
+};
+
+// UI-Symbole (Linien-Icons im SF-Symbols-Stil)
+const UI = {
+  today: '<path d="M32 10v6M32 48v6M10 32h6M48 32h6M16.4 16.4l4.3 4.3M43.3 43.3l4.3 4.3M16.4 47.6l4.3-4.3M43.3 20.7l4.3-4.3" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="10" fill="none" stroke="currentColor" stroke-width="4"/>',
+  forecast: '<rect x="10" y="14" width="44" height="40" rx="7" fill="none" stroke="currentColor" stroke-width="4"/><path d="M10 26h44M22 9v9M42 9v9" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M19 35h6M29 35h6M39 35h6M19 44h6M29 44h6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
+  radar: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="32" cy="32" r="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".7"/><path d="M32 32 47 17" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="3.5" fill="currentColor"/>',
+  places: '<path d="M32 56s-17-15.6-17-29a17 17 0 0 1 34 0c0 13.4-17 29-17 29Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="27" r="6.5" fill="none" stroke="currentColor" stroke-width="4"/>',
+  refresh: '<path d="M50 32a18 18 0 1 1-5.3-12.7" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><path d="M47 9v12H35" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  location: '<path d="M54 10 10 29.5l19 4.5 4.5 19L54 10Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+  'location-fill': '<path d="M54 10 10 29.5l19 4.5 4.5 19L54 10Z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+  star: '<path d="m32 9 6.9 14.6 16 1.9-11.8 11 3.1 15.8L32 44.4l-14.2 7.9 3.1-15.8-11.8-11 16-1.9L32 9Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+  'star-fill': '<path d="m32 9 6.9 14.6 16 1.9-11.8 11 3.1 15.8L32 44.4l-14.2 7.9 3.1-15.8-11.8-11 16-1.9L32 9Z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+  search: '<circle cx="28" cy="28" r="15" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="m39 39 13 13" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+  close: '<path d="M18 18l28 28M46 18 18 46" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+  share: '<path d="M22 26h-6v28h32V26h-6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M32 38V8M22 18l10-10 10 10" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  install: '<path d="M32 10v30M20 28l12 12 12-12" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 44v8h40v-8" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  plus: '<path d="M32 14v36M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+  minus: '<circle cx="32" cy="32" r="22" fill="currentColor"/><path d="M21 32h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',
+  check: '<path d="m15 33 11 11 23-24" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  chevron: '<path d="m24 14 18 18-18 18" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  arrow: '<path d="M32 8v44M18 38l14 14 14-14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  warning: '<path d="M32 9 57 53H7L32 9Z" fill="currentColor"/><path d="M32 25v14" stroke="var(--warn-fg, #000)" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="46" r="3" fill="var(--warn-fg, #000)"/>',
+  info: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><path d="M32 29v14" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><circle cx="32" cy="21" r="3" fill="currentColor"/>',
+  offline: '<path d="M8 25a35 35 0 0 1 48 0M15 33a25 25 0 0 1 34 0M22 41a15 15 0 0 1 20 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="49" r="3.5" fill="currentColor"/><path d="M12 12l40 40" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
+  drop: '<path d="M32 8S16 28 16 39a16 16 0 0 0 32 0C48 28 32 8 32 8Z" fill="currentColor"/>',
+  play: '<path d="M21 12.5v39a2 2 0 0 0 3 1.7l31-19.5a2 2 0 0 0 0-3.4L24 10.8a2 2 0 0 0-3 1.7Z" fill="currentColor"/>',
+  pause: '<rect x="15" y="11" width="12" height="42" rx="3" fill="currentColor"/><rect x="37" y="11" width="12" height="42" rx="3" fill="currentColor"/>',
+  'zoom-out': '<path d="M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+};
+
+
+export function injectSprite() {
+  if (document.getElementById('rr-sprite')) return;
+  const sym = (prefix, obj) =>
+    Object.entries(obj)
+      .map(([k, v]) => `<symbol id="${prefix}${k}" viewBox="0 0 64 64">${v}</symbol>`)
+      .join('');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<svg id="rr-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">${sym('wx-', ICONS)}${sym('ui-', UI)}</svg>`;
+  document.body.prepend(wrap.firstChild);
+}
+
+/** Wetter-Icon als Inline-SVG-String. label leer => dekorativ. */
+export function wxIcon(key, cls = 'wx', label = '') {
+  const k = ICONS[key] ? key : 'unknown';
+  const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  return `<svg class="${cls}" ${a11y} focusable="false"><use href="#wx-${k}"/></svg>`;
+}
+
+export function uiIcon(key, cls = 'ui-ic') {
+  return `<svg class="${cls}" aria-hidden="true" focusable="false"><use href="#ui-${key}"/></svg>`;
+}

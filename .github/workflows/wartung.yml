@@ -1,0 +1,132 @@
+# Wöchentlicher Wartungs-Check: neue Leaflet-Version oder Sicherheitslücke,
+# geänderte DWD-/Open-Meteo-/RainViewer-Schnittstellen. Befunde landen als Issue
+# (Label "wartung"); GitHub benachrichtigt dich darüber per Mail/App.
+name: Wartungs-Check
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'   # montags 05:17 UTC
+  workflow_dispatch:       # manuell: Actions → Wartungs-Check → Run workflow
+    inputs:
+      leaflet_version:
+        description: 'Leaflet-Version erzwingen (leer = neueste)'
+        required: false
+      dry_run:
+        description: 'Probelauf: alles testen, aber keinen Pull Request anlegen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Abhängigkeiten und Datenquellen prüfen
+        run: node tools/check-deps.mjs --issue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Neue Leaflet-Version: aktualisieren, alle App-Tests laufen lassen und als Pull Request
+  # zur Freigabe vorlegen. Es wird nichts automatisch übernommen.
+  leaflet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Neue Version laden (Prüfsumme wird kontrolliert)
+        id: up
+        env:
+          WANT: ${{ inputs.leaflet_version }}
+        run: node tools/update-leaflet.mjs ${WANT:+--version "$WANT"}
+      - name: Schon vorgeschlagen?
+        id: seen
+        if: steps.up.outputs.new
+        run: |
+          if git ls-remote --exit-code --heads origin "wartung/leaflet-${{ steps.up.outputs.new }}" >/dev/null; then
+            echo "Pull Request für ${{ steps.up.outputs.new }} gibt es schon – nichts zu tun."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: App-Tests mit der neuen Version
+        id: test
+        if: steps.up.outputs.new && !steps.seen.outputs.skip
+        run: |
+          npm install --no-save --no-package-lock playwright >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          set +e
+          node tests/e2e.cjs "$RUNNER_TEMP/e2e" > "$RUNNER_TEMP/e2e.log" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/e2e.log"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "summary=$(tail -n 1 "$RUNNER_TEMP/e2e.log")" >> "$GITHUB_OUTPUT"
+      - name: Pull Request öffnen
+        if: steps.up.outputs.new && !steps.seen.outputs.skip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD: ${{ steps.up.outputs.old }}
+          NEW: ${{ steps.up.outputs.new }}
+          MAJOR: ${{ steps.up.outputs.major }}
+          DOWNGRADE: ${{ steps.up.outputs.downgrade }}
+          APP: ${{ steps.up.outputs.app }}
+          CODE: ${{ steps.test.outputs.code }}
+          SUMMARY: ${{ steps.test.outputs.summary }}
+          BASE: ${{ github.event.repository.default_branch }}
+          OWNER: ${{ github.repository_owner }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          branch="wartung/leaflet-$NEW"
+          title="Leaflet $OLD → $NEW"; [ "$DOWNGRADE" = "true" ] && title="$title (Rückstufung)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A vendor js sw.js
+          git commit -m "Leaflet $OLD → $NEW (v$APP)"
+          {
+            if [ "$DOWNGRADE" = "true" ]; then
+              echo "@$OWNER – Leaflet wird auf Wunsch auf die ältere Version **$NEW** zurückgesetzt (bisher $OLD)."
+            else
+              echo "@$OWNER – Leaflet **$NEW** ist erschienen (bisher $OLD)."
+            fi
+            echo
+            if [ "$MAJOR" = "true" ]; then
+              echo "> [!WARNING]"
+              echo "> **Neue Hauptversion.** Hier ändert sich die Schnittstelle, die Radarkarte braucht sehr wahrscheinlich Anpassungen. Nicht ohne Prüfung übernehmen."
+              echo
+            fi
+            if [ "$CODE" = "0" ]; then
+              echo "✅ **Alle App-Tests bestanden** ($SUMMARY)."
+            else
+              echo "❌ **App-Tests fehlgeschlagen** ($SUMMARY) – bitte nicht übernehmen. Fehlgeschlagene Prüfungen:"
+              echo
+              echo '```'
+              grep -E '^✘' "$RUNNER_TEMP/e2e.log" | head -n 30 || true
+              echo '```'
+            fi
+            echo
+            echo "- Download von npm, Prüfsumme (sha512) gegen die Registry kontrolliert"
+            echo "- \`vendor/leaflet-$NEW/\` ersetzt \`vendor/leaflet-$OLD/\`, Verweise in \`js/radar.js\` und \`sw.js\` umgestellt"
+            echo "- App-Version auf $APP erhöht, damit installierte Apps die neue Datei laden"
+            echo "- Änderungen in Leaflet: https://github.com/Leaflet/Leaflet/blob/main/CHANGELOG.md"
+            echo
+            echo "**Übernehmen:** „Merge pull request“ klicken – danach ist die neue Version live."
+            echo "**Ablehnen:** Pull Request schließen – für diese Version kommt dann kein neuer Vorschlag."
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$DRY" = "true" ]; then
+            echo "Probelauf – kein Pull Request. Er hätte so ausgesehen:"; cat "$RUNNER_TEMP/body.md"; git show --stat HEAD
+          else
+            git push origin "$branch"
+            gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi

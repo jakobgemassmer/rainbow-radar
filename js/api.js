@@ -1,0 +1,384 @@
+// Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
+// Antworten werden in localStorage zwischengespeichert (Standard 15 Min.).
+import { cacheGet, cachePut, placeKey, storage } from './state.js';
+import { spreadUrl } from './spread.js';
+
+const FORECAST_TTL = 15 * 60 * 1000;
+export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+
+class ApiError extends Error {
+  constructor(kind, message, status) {
+    super(message);
+    this.kind = kind; // offline | ratelimit | http | empty | timeout | aborted
+    this.status = status;
+  }
+}
+
+export function errorText(err) {
+  switch (err?.kind) {
+    case 'offline': return 'Keine Internetverbindung.';
+    case 'ratelimit': return 'Zu viele Anfragen an den Wetterdienst. Bitte in ein paar Minuten erneut versuchen.';
+    case 'timeout': return 'Der Wetterdienst antwortet gerade nicht (Zeitüberschreitung).';
+    case 'empty': return 'Für diesen Ort liegen keine Wetterdaten vor.';
+    case 'http': return `Der Wetterdienst meldet einen Fehler (${err.status}).`;
+    default: return 'Die Daten konnten nicht geladen werden.';
+  }
+}
+
+export async function fetchJSON(url, { signal, timeout = 15000 } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError('offline', 'offline');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
+  const onAbort = () => ctrl.abort('aborted');
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let res;
+  try {
+    res = await fetch(url, { signal: ctrl.signal });
+  } catch (e) {
+    if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+    if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
+    throw new ApiError('offline', String(e));
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+  if (res.status === 429) throw new ApiError('ratelimit', 'rate limit', 429);
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
+  }
+  if (!res.ok || body?.error) {
+    const reason = body?.reason || '';
+    if (/limit/i.test(reason)) throw new ApiError('ratelimit', reason, res.status);
+    throw new ApiError('http', reason || res.statusText, res.status);
+  }
+  if (body == null) throw new ApiError('empty', 'empty body', res.status);
+  return body;
+}
+
+// ---------- Vorhersage ----------
+
+export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'apparent_temperature', 'is_day', 'precipitation',
+  'weather_code', 'cloud_cover', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
+export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
+  'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover',
+  'visibility', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'cape', 'sunshine_duration'];
+/** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
+export const MINUTELY_15 = ['sunshine_duration'];
+export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
+  'apparent_temperature_min', 'sunrise', 'sunset', 'daylight_duration', 'sunshine_duration', 'uv_index_max',
+  'precipitation_sum', 'precipitation_hours', 'precipitation_probability_max', 'snowfall_sum',
+  'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant'];
+
+/** Tage der Vorschau (Diagramm, Tagesliste, Modellvergleich) */
+export const FORECAST_DAYS = 14;
+
+export function forecastUrl(lat, lon) {
+  const p = new URLSearchParams({
+    latitude: (+lat).toFixed(4),
+    longitude: (+lon).toFixed(4),
+    current: CURRENT.join(','),
+    hourly: HOURLY.join(','),
+    daily: DAILY.join(','),
+    timezone: 'auto',
+    timeformat: 'unixtime',
+    forecast_days: String(FORECAST_DAYS),
+    minutely_15: MINUTELY_15.join(','),
+    past_minutely_15: '72',      // 18 h zurück: heute ab Sonnenaufgang
+    forecast_minutely_15: '192', // 48 h voraus: bis Ende morgen
+    wind_speed_unit: 'kmh',
+  });
+  return `${FORECAST_URL}?${p}`;
+}
+
+const H_MAP = {
+  temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
+  precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code',
+  pressure_msl: 'pressure', cloud_cover: 'cloud', visibility: 'vis', wind_speed_10m: 'wind',
+  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', cape: 'cape',
+  sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
+};
+const D_MAP = {
+  weather_code: 'code', temperature_2m_max: 'tmax', temperature_2m_min: 'tmin', apparent_temperature_max: 'feelsMax',
+  apparent_temperature_min: 'feelsMin', sunrise: 'sunrise', sunset: 'sunset', daylight_duration: 'daylight',
+  sunshine_duration: 'sunshine', uv_index_max: 'uvMax', precipitation_sum: 'precip', precipitation_hours: 'precipHours',
+  precipitation_probability_max: 'popMax', snowfall_sum: 'snow', wind_speed_10m_max: 'windMax',
+  wind_gusts_10m_max: 'gustMax', wind_direction_10m_dominant: 'windDir',
+};
+
+function remap(block, map) {
+  const out = { time: block?.time || [] };
+  const n = out.time.length;
+  for (const [k, v] of Object.entries(map)) {
+    const arr = block?.[k];
+    out[v] = Array.isArray(arr) && arr.length === n ? arr : new Array(n).fill(null);
+  }
+  return out;
+}
+
+// Open-Meteo liefert für den letzten Tag oft keine Tageswerte (null), obwohl ein Großteil
+// der Stunden vorhanden ist. Fehlende Tageswerte aus den Stunden ergänzen (ab 18 Stunden);
+// Tage am Ende, für die das nicht reicht, entfallen.
+const MIN_HOURS = 18;
+function fillDaily(daily, hourly) {
+  const n = daily.time.length;
+  const vals = (arr, a, b) => { const o = []; for (let i = a; i < b; i++) if (arr[i] != null) o.push(arr[i]); return o; };
+  const max = (a) => (a.length ? Math.max(...a) : null), min = (a) => (a.length ? Math.min(...a) : null);
+  const sum = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) * 10) / 10 : null);
+  let j = 0;
+  for (let d = 0; d < n; d++) {
+    if (daily.tmax[d] != null && daily.tmin[d] != null) continue;
+    const t0 = daily.time[d], t1 = d + 1 < n ? daily.time[d + 1] : t0 + 86400;
+    while (j < hourly.time.length && hourly.time[j] < t0) j++;
+    let e = j;
+    while (e < hourly.time.length && hourly.time[e] < t1) e++;
+    const temps = vals(hourly.temp, j, e);
+    if (temps.length < MIN_HOURS) continue;
+    const fill = (k, v) => { if (daily[k][d] == null) daily[k][d] = v; };
+    fill('tmax', max(temps)); fill('tmin', min(temps));
+    const feels = vals(hourly.feels, j, e); fill('feelsMax', max(feels)); fill('feelsMin', min(feels));
+    fill('code', max(vals(hourly.code, j, e)));
+    const pr = vals(hourly.precip, j, e); fill('precip', sum(pr)); fill('precipHours', pr.length ? pr.filter((x) => x > 0).length : null);
+    fill('popMax', max(vals(hourly.pop, j, e)));
+    fill('snow', sum(vals(hourly.snow, j, e)));
+    fill('uvMax', max(vals(hourly.uv, j, e)));
+    fill('windMax', max(vals(hourly.wind, j, e)));
+    fill('gustMax', max(vals(hourly.gust, j, e)));
+  }
+  let keep = n;
+  while (keep > 0 && (daily.tmax[keep - 1] == null || daily.tmin[keep - 1] == null)) keep--;
+  if (keep < n) for (const k of Object.keys(daily)) daily[k] = daily[k].slice(0, keep);
+  return daily;
+}
+
+const MAX_HOURS = 24 * 20;
+const isTimes = (t, max) => Array.isArray(t) && t.length > 0 && t.length <= max && t.every(Number.isFinite);
+/** Grobe Form der Open-Meteo-Antwort prüfen, bevor sie verwendet oder gespeichert wird */
+function validForecast(raw) {
+  return !!raw && typeof raw === 'object' && isTimes(raw.hourly?.time, MAX_HOURS)
+    && (raw.daily == null || isTimes(raw.daily.time, 31));
+}
+/** Viertelstundenwerte übernehmen, wenn vollständig in sich stimmig; sonst null (Stundenwerte genügen) */
+function quarters(m) {
+  const time = m?.time, sun = m?.sunshine_duration;
+  if (!isTimes(time, 4 * 24 * 4) || !Array.isArray(sun) || sun.length !== time.length) return null;
+  return { time, sunshine: sun };
+}
+/** Nur gültige IANA-Zeitzonen übernehmen (ungültige würden Intl werfen lassen) */
+function validTz(tz) {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return 'UTC';
+  try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
+}
+
+// Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
+// („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
+export const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
+const MIN_PRECIP = 0.1; // mm – kleinste Menge, die Open-Meteo ausweist
+/** Wetter-Code passend zur Menge: ohne Niederschlag Code der Bewölkung */
+export function dryCode(code, precip, cloud) {
+  if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;
+  return cloud == null || cloud >= 85 ? 3 : cloud >= 45 ? 2 : cloud >= 15 ? 1 : 0;
+}
+const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
+function fixCodes(hourly, daily) {
+  hourly.code = hourly.code.map((c, i) => dryCode(c, hourly.precip[i], hourly.cloud[i]));
+  // Tag ohne Niederschlag: der stärkste (bereinigte) Stunden-Code des Tages
+  daily.code = daily.code.map((c, d) => {
+    if (!WET_CODES.has(c) || daily.precip[d] == null || daily.precip[d] >= MIN_PRECIP) return c;
+    const t0 = daily.time[d], t1 = daily.time[d + 1] ?? t0 + 86400;
+    const hs = hourly.code.filter((x, i) => x != null && hourly.time[i] >= t0 && hourly.time[i] < t1);
+    return hs.length ? Math.max(...hs) : 3;
+  });
+}
+
+/** Rohantwort -> internes Modell */
+export function normalizeForecast(raw) {
+  if (!validForecast(raw)) throw new ApiError('empty', 'no hourly data');
+  const hourly = remap(raw.hourly, H_MAP);
+  const daily = fillDaily(remap(raw.daily, D_MAP), hourly);
+  fixCodes(hourly, daily);
+  const realNow = Math.floor(Date.now() / 1000);
+  // Ältere (gecachte) "current"-Werte verwerfen und stattdessen die Stundenwerte von jetzt nehmen
+  const c = raw.current && raw.current.time && realNow - raw.current.time < 3600 ? raw.current : {};
+  const now = c.time || realNow;
+  // Index der aktuellen Stunde (letzter Zeitpunkt <= jetzt)
+  let idx = hourly.time.findIndex((t) => t > now) - 1;
+  if (idx < 0) idx = now < hourly.time[0] ? 0 : hourly.time.length - 1;
+  const h = (k) => hourly[k][idx];
+  const pick = (v, k) => (v == null ? h(k) : v);
+  return {
+    lat: raw.latitude,
+    lon: raw.longitude,
+    elevation: raw.elevation,
+    tz: validTz(raw.timezone),
+    tzAbbr: typeof raw.timezone_abbreviation === 'string' ? raw.timezone_abbreviation.slice(0, 16) : '',
+    offset: raw.utc_offset_seconds || 0,
+    current: {
+      time: now,
+      temp: pick(c.temperature_2m, 'temp'),
+      feels: pick(c.apparent_temperature, 'feels'),
+      rh: pick(c.relative_humidity_2m, 'rh'),
+      isDay: (c.is_day ?? h('isDay') ?? 1) === 1,
+      precip: pick(c.precipitation, 'precip'),
+      // jetzt ohne Niederschlag (letzte 15 min und laufende Stunde): kein Regen-Code
+      code: dryCode(pick(c.weather_code, 'code'), maxOf(c.precipitation, h('precip')), pick(c.cloud_cover, 'cloud')),
+      cloud: pick(c.cloud_cover, 'cloud'),
+      pressure: pick(c.pressure_msl, 'pressure'),
+      wind: pick(c.wind_speed_10m, 'wind'),
+      windDir: pick(c.wind_direction_10m, 'windDir'),
+      gust: pick(c.wind_gusts_10m, 'gust'),
+      dew: h('dew'),
+      vis: h('vis'),
+      uv: h('uv'),
+      pop: h('pop'),
+    },
+    hourIndex: idx,
+    m15: quarters(raw.minutely_15),
+    hourly,
+    daily,
+  };
+}
+
+/**
+ * Vorhersage laden. Liefert { data, fetchedAt, fromCache, stale, error }.
+ * Bei Netzfehler mit vorhandenem Cache wird der Cache mit error zurückgegeben.
+ */
+export async function getForecast(place, { force = false, signal } = {}) {
+  const key = 'fc:' + placeKey(place);
+  const cached = cacheGet(key);
+  const fresh = cached && Date.now() - cached.fetchedAt < FORECAST_TTL;
+  if (cached && fresh && !force) {
+    return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
+  }
+  try {
+    const raw = await fetchJSON(forecastUrl(place.lat, place.lon), { signal });
+    const data = normalizeForecast(raw);
+    const fetchedAt = Date.now();
+    cachePut(key, { raw, fetchedAt });
+    return { data, fetchedAt, fromCache: false, stale: false };
+  } catch (err) {
+    if (err.kind === 'aborted') throw err;
+    if (cached) {
+      return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true, stale: true, error: err };
+    }
+    throw err;
+  }
+}
+
+/** Gecachte Vorhersage sofort (ohne Netz), oder null */
+export function peekForecast(place) {
+  const cached = cacheGet('fc:' + placeKey(place));
+  if (!cached) return null;
+  try {
+    return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true,
+      stale: Date.now() - cached.fetchedAt >= FORECAST_TTL };
+  } catch {
+    return null;
+  }
+}
+
+/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste) */
+export async function getCurrentMany(places, { signal } = {}) {
+  if (!places.length) return {};
+  const ids = places.map(placeKey).join('|');
+  const cached = storage.read('favcur', null);
+  if (cached && cached.ids === ids && Date.now() - cached.at < FORECAST_TTL) return cached.map;
+  const p = new URLSearchParams({
+    latitude: places.map((x) => (+x.lat).toFixed(4)).join(','),
+    longitude: places.map((x) => (+x.lon).toFixed(4)).join(','),
+    current: 'temperature_2m,weather_code,is_day',
+    daily: 'temperature_2m_max,temperature_2m_min',
+    forecast_days: '1',
+    timezone: 'auto',
+    timeformat: 'unixtime',
+  });
+  try {
+    let res = await fetchJSON(`${FORECAST_URL}?${p}`, { signal });
+    if (!Array.isArray(res)) res = [res];
+    const map = {};
+    res.forEach((r, i) => {
+      if (!places[i] || !r?.current) return;
+      map[placeKey(places[i])] = {
+        temp: r.current.temperature_2m, code: r.current.weather_code, isDay: r.current.is_day === 1,
+        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
+      };
+    });
+    storage.write('favcur', { ids, at: Date.now(), map });
+    return map;
+  } catch (e) {
+    if (cached) return cached.map;
+    throw e;
+  }
+}
+
+// ---------- Ortssuche ----------
+
+export function geoUrl(q) {
+  const p = new URLSearchParams({ name: q, count: '10', language: 'de', format: 'json' });
+  return `${GEO_URL}?${p}`;
+}
+
+export async function searchPlaces(query, { signal } = {}) {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const res = await fetchJSON(geoUrl(q), { signal, timeout: 8000 });
+  const s = (v, max = 100) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const results = Array.isArray(res.results) ? res.results : [];
+  return results
+    .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
+      && Math.abs(r.latitude) <= 90 && Math.abs(r.longitude) <= 180)
+    .map((r) => ({
+      id: r.id,
+      name: s(r.name),
+      admin: s(r.admin1),
+      country: s(r.country),
+      cc: s(r.country_code, 4),
+      lat: r.latitude,
+      lon: r.longitude,
+      tz: r.timezone ? validTz(r.timezone) : '',
+    }));
+}
+
+export function reverseUrl(lat, lon) {
+  const p = new URLSearchParams({
+    format: 'jsonv2', lat: (+lat).toFixed(4), lon: (+lon).toFixed(4), zoom: '10', 'accept-language': 'de',
+  });
+  return `${REVERSE_URL}?${p}`;
+}
+
+/** Ortsname für Koordinaten (nur für den GPS-Standort). Fällt still auf null zurück. */
+export async function reverseGeocode(lat, lon, { signal } = {}) {
+  try {
+    const r = await fetchJSON(reverseUrl(lat, lon), { signal, timeout: 6000 });
+    const a = r.address || {};
+    const s = (v, max = 100) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const name = s(a.city || a.town || a.village || a.municipality || a.suburb || a.county || r.name);
+    if (!name) return null;
+    return { name, admin: s(a.state), country: s(a.country), cc: s(a.country_code, 4).toUpperCase() };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Unsicherheit (mehrere Modelle) ----------
+
+const SPREAD_TTL = 60 * 60 * 1000;
+/** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
+export async function getSpreadRaw(place, { force = false, signal } = {}) {
+  const key = 'sp:' + placeKey(place);
+  const cached = cacheGet(key);
+  if (cached && !force && Date.now() - cached.fetchedAt < SPREAD_TTL) return cached.raw;
+  try {
+    const raw = await fetchJSON(spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { signal });
+    if (!validForecast(raw)) throw new ApiError('empty', 'invalid spread data');
+    cachePut(key, { raw, fetchedAt: Date.now() });
+    return raw;
+  } catch (err) {
+    if (err.kind === 'aborted') throw err;
+    return cached ? cached.raw : null;
+  }
+}

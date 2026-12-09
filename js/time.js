@@ -1,0 +1,60 @@
+// Datums-/Zeit-Helfer. Alle Zeitstempel sind Unix-Sekunden (UTC); angezeigt wird
+// immer in der Zeitzone des Ortes (IANA-Name aus Open-Meteo, timezone=auto).
+
+const cache = new Map();
+function fmt(tz, opts) {
+  const key = tz + JSON.stringify(opts);
+  let f = cache.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat('de-DE', { timeZone: tz, ...opts });
+    } catch {
+      f = new Intl.DateTimeFormat('de-DE', opts); // unbekannte Zeitzone -> Gerätezeit
+    }
+    cache.set(key, f);
+  }
+  return f;
+}
+
+const ms = (ts) => ts * 1000;
+
+export const fmtTime = (ts, tz) => fmt(tz, { hour: '2-digit', minute: '2-digit' }).format(ms(ts));
+export const fmtHour = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '') + ' Uhr';
+export const fmtHourShort = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '');
+export const fmtWeekday = (ts, tz) => fmt(tz, { weekday: 'long' }).format(ms(ts));
+export const fmtWeekdayShort = (ts, tz) => fmt(tz, { weekday: 'short' }).format(ms(ts)).replace('.', '');
+export const fmtDateLong = (ts, tz) => fmt(tz, { weekday: 'long', day: 'numeric', month: 'long' }).format(ms(ts));
+
+/** Lokale Kalenderteile eines Zeitstempels in tz: {y,m,d,h,min} */
+export function localParts(ts, tz) {
+  const parts = fmt(tz, {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+  }).formatToParts(ms(ts));
+  const o = {};
+  for (const p of parts) if (p.type !== 'literal') o[p.type] = +p.value;
+  return { y: o.year, m: o.month, d: o.day, h: o.hour % 24, min: o.minute };
+}
+
+/** "YYYY-MM-DD" in tz – als Tagesschlüssel */
+export function dayKey(ts, tz) {
+  const p = localParts(ts, tz);
+  return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+}
+
+/** Relative Angabe für "Stand": "vor 3 Min." / "um 14:05" (Gerätezeit) */
+export function fmtAgo(ms0) {
+  const diff = (Date.now() - ms0) / 60000;
+  if (diff < 1) return 'gerade eben';
+  if (diff < 60) return `vor ${Math.round(diff)} Min.`;
+  const d = new Date(ms0);
+  const sameDay = new Date().toDateString() === d.toDateString();
+  return sameDay
+    ? `um ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
+    : d.toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Dauer in Sekunden als "hh:mm" (z. B. Sonnenstunden) */
+export const fmtHM = (sec) => {
+  const m = Math.round(sec / 60);
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};

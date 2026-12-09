@@ -1,0 +1,38 @@
+// Einheitliche, einzeilige Texte in Kacheln.
+//
+// Titel, große Werte und Fußtexte aller Kacheln eines Bereichs werden gemeinsam skaliert:
+// so groß wie möglich (höchstens die normale Größe aus dem CSS), aber klein genug,
+// dass auch der längste Text in eine Zeile passt. Würde die Schrift dafür zu klein (unter
+// min · Normalgröße), bleibt sie dort stehen und die Texte dürfen umbrechen. Die Größe landet als
+// CSS-Variable am Bereich und gilt auch für verwandte Texte (Wind-, Sonnenkarte), damit alles
+// einheitlich aussieht.
+
+const GROUPS = [
+  { sel: '.tiles .tile-title', v: '--title-fs', cls: 'fit-title' },
+  { sel: '.tiles .tile-big', v: '--big-fs', cls: 'fit-big' },
+  { sel: '.tiles .tile-foot', v: '--foot-fs', cls: 'fit-foot' },
+];
+
+/**
+ * Gemeinsamer Faktor für alle Textarten, damit die Abstufung (Titel < Fußtext < Wert) überall
+ * gleich bleibt: der kleinste Faktor, mit dem jede Textart in eine Zeile passt.
+ */
+export function fitTiles(scope, min = 0.75) {
+  if (!scope) return;
+  const groups = GROUPS.map((g) => {
+    scope.style.removeProperty(g.v);
+    scope.classList.remove(`${g.cls}-wrap`);
+    scope.classList.add(g.cls);
+    return { ...g, els: [...scope.querySelectorAll(g.sel)].filter((e) => e.textContent.trim() && e.clientWidth > 0) };
+  });
+  let s = 1;
+  for (const g of groups) for (const e of g.els) if (e.scrollWidth > e.clientWidth) s = Math.min(s, e.clientWidth / e.scrollWidth);
+  if (s >= 1) return;
+  const f = s * 0.97; // etwas Luft für Rundung/Kerning
+  for (const g of groups) {
+    if (!g.els.length) continue;
+    const base = parseFloat(getComputedStyle(g.els[0]).fontSize);
+    scope.style.setProperty(g.v, `${(base * Math.max(min, f)).toFixed(2)}px`);
+    if (f < min) scope.classList.add(`${g.cls}-wrap`);
+  }
+}

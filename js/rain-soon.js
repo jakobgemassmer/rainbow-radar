@@ -1,0 +1,219 @@
+// „Regen in X Minuten“ auf „Heute“: die eigene Radar-Hochrechnung (js/nowcast.js) am gewählten Ort,
+// als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
+// gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
+// Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
+import { fetchJSON, WET_CODES, dryCode } from './api.js';
+import { loadDbzTile, TILE } from './radar-tiles.js';
+import { pointNowcast, lon2px, lat2px } from './nowcast.js';
+import { fmtTime } from './time.js';
+import { FEW } from './weathercodes.js';
+import { RV_URL, RV_HOST, RV_PATH, rvTileUrl } from './radar.js';
+
+// Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
+export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
+
+export const STEP = 5;           // Minuten zwischen zwei Punkten
+export const SPAN = 90;          // angezeigter Zeitraum (Minuten)
+const SURE = 50;          // bis hierher (ab dem neuesten Radarbild) verlässlich, wie im Radar
+const MAX_AGE = 30 * 60;         // ältere Radarbilder: keine Aussage
+const LEADS = Array.from({ length: (SPAN + 30) / STEP + 1 }, (_, k) => k * STEP); // 0…120 min ab Radarbild
+const WET = 0.35;         // nasser Anteil des Kreises um den Ort, ab dem es dort regnet
+const HEAVY = 5;          // mm/h: „kräftig“
+export const TTL = 5 * 60 * 1000; // so oft neu (RainViewer liefert alle 10 min ein Bild)
+
+// ---------------- Daten (Browser) ----------------
+
+const covCache = new Map();
+/** Hat RainViewer am Ort Radar? Unbekannt (Fehler) zählt als ja */
+async function covered(host, lat, lon) {
+  const z = 6, px = lon2px(lon, z), py = lat2px(lat, z);
+  const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
+  const url = coverageUrl(host, z, tx, ty);
+  let p = covCache.get(url);
+  if (!p) {
+    p = fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('HTTP ' + r.status))))
+      .then((b) => createImageBitmap(b))
+      .then((bmp) => {
+        const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0, TILE, TILE);
+        bmp.close?.();
+        return ctx.getImageData(0, 0, TILE, TILE).data;
+      })
+      .catch(() => null);
+    covCache.set(url, p);
+    if (covCache.size > 16) covCache.delete(covCache.keys().next().value);
+  }
+  const d = await p;
+  if (!d) return true;
+  const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4;
+  return d[i + 3] < 128;
+}
+
+/**
+ * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
+ * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near } (siehe pointNowcast)
+ */
+export async function rainSoon(place, { signal } = {}) {
+  const j = await fetchJSON(RV_URL, { timeout: 10000, signal });
+  const host = RV_HOST.test(j.host) ? j.host : 'https://tilecache.rainviewer.com';
+  const past = (j.radar?.past || []).filter((f) => RV_PATH.test(f.path) && Number.isFinite(f.time));
+  if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
+  if (!(await covered(host, place.lat, place.lon))) return null;
+  return pointNowcast({
+    loadTile: (path, z, x, y) => loadDbzTile(rvTileUrl(host, path, z, x, y)),
+    past, lat: place.lat, lon: place.lon, leads: LEADS, signal,
+  });
+}
+
+// ---------------- Auswertung (rein, ohne Browser testbar) ----------------
+
+const CLEAR_SKY = 15; // % Bewölkung laut Modell, darunter gelten Radarechos als Störung
+const MODEL_WET = 0.1;        // mm/h laut Modell: Stunde mit Niederschlag (wie in der Stundenleiste)
+
+/**
+ * Wettermodell zu einem Zeitpunkt: { cloud, wet } oder null.
+ * cloud: größerer Wert der beiden umgebenden Stunden – Echos bei wolkenlosem Himmel sind meist
+ *        Störungen (Bodenechos im Gebirge, Überreichweite).
+ * wet:   Niederschlag in der Stunde, unter der der Zeitpunkt in der Stundenleiste steht (10:05 -> „10 Uhr“).
+ */
+export function modelAt(hourly) {
+  return (t) => {
+    const i = hourly?.time?.findIndex((x) => x > t) ?? -1;
+    if (i <= 0) return null;
+    const a = hourly.cloud?.[i - 1], b = hourly.cloud?.[i], pr = hourly.precip?.[i - 1];
+    return {
+      cloud: a == null && b == null ? null : Math.max(a ?? 0, b ?? 0),
+      wet: pr == null ? null : pr >= MODEL_WET,
+      col: hourly.time[i - 1],
+    };
+  };
+}
+
+/**
+ * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, rate, snow, sure, later }], der erste ≤ jetzt.
+ * Mit Modell (modelAt): keine Echos bei klarem Himmel; im unsicheren Bereich (ab +50 min) zählt Radar-
+ * Niederschlag nur, wenn auch das Modell für diese Stunde Niederschlag hat. later: Modell hat Niederschlag.
+ */
+export function timeline(nc, now = Date.now() / 1000, model = null) {
+  const age = now - nc.t0;
+  if (age < -300 || age > MAX_AGE) return null;
+  const first = Math.max(0, Math.floor(age / 60 / STEP) * STEP);
+  const byLead = new Map(nc.steps.map((s) => [s.lead, s]));
+  const out = [];
+  for (let lead = first; lead <= first + SPAN; lead += STEP) {
+    const s = byLead.get(lead);
+    if (!s) return null;
+    const t = nc.t0 + lead * 60, m = model?.(t), sure = lead <= SURE;
+    const clutter = m?.cloud != null && m.cloud < CLEAR_SKY;
+    out.push({ t, wet: s.cover >= WET && !clutter && (sure || m?.wet !== false), rate: s.rate, cover: s.cover, snow: s.snow, sure, model: m?.wet ?? null, col: m?.col ?? null });
+  }
+  return out;
+}
+
+const WORDS = {
+  rain: { n: 'Regen', long: 'Regen', heavy: 'Kräftiger Regen', shower: 'Kurzer Schauer' },
+  snow: { n: 'Schnee', long: 'Schneefall', heavy: 'Starker Schneefall', shower: 'Kurzer Schneeschauer' },
+};
+const GAP = 4; // so viele trockene Punkte (20 min) braucht ein Ende; kürzere Lücken gehören dazu
+/** Ende einer nassen Phase ab Index i: erster Punkt einer Lücke von mind. 20 min (oder bis zum Ende), sonst -1 */
+function dryFrom(p, i) {
+  for (let k = i; k < p.length; k++) {
+    if (p[k].wet) continue;
+    let n = 0;
+    while (k + n < p.length && !p[k + n].wet) n++;
+    if (n >= GAP || k + n === p.length) return k;
+    k += n - 1;
+  }
+  return -1;
+}
+const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
+function duration(min) {
+  return min >= 60 ? 'Über 1 Stunde' : `Etwa ${min} Min.`;
+}
+
+/**
+ * Satz für „Heute“: { title, sub, kind:'rain'|'snow' } – nur wenn in den nächsten 90 Minuten Regen oder
+ * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
+ * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
+ */
+export function rainText(p, tz) {
+  if (!p?.length) return null;
+  // Unsicherer Bereich: einzelne nasse 5-min-Punkte sind Rauschen der Hochrechnung
+  p = p.map((x, k) => (x.wet && !x.sure && !p[k - 1]?.wet && !p[k + 1]?.wet ? { ...x, wet: false } : x));
+  const hm = (t) => fmtTime(t, tz);
+  const end = p.at(-1).t;
+  const wets = p.filter((x) => x.wet);
+  if (!wets.length) return null;
+  const W = WORDS[wets.filter((x) => x.snow).length * 2 >= wets.length ? 'snow' : 'rain'];
+  const kind = W === WORDS.snow ? 'snow' : 'rain';
+  // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
+  // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
+  const goesOn = (k) => p.some((x) => x.t >= p[k].t + 15 * 60 && x.model === true
+    && (x.col !== p[k].col || p[k].t - p[k].col < 30 * 60));
+  if (p[0].wet) {
+    const stop = dryFrom(p, 1);
+    if (stop < 0) {
+      const heavy = p.some((x) => x.wet && x.rate >= HEAVY);
+      return { kind, title: `${heavy ? W.heavy : W.long} hält an`, sub: `Mindestens bis ${hm(end)}` };
+    }
+    const again = p.findIndex((x, k) => k > stop && x.wet);
+    if (again >= 0) return { kind, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
+    if (goesOn(stop)) return { kind, title: `${W.long} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
+    return { kind, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+  }
+  const start = p.findIndex((x) => x.wet);
+  const stop = dryFrom(p, start + 1);
+  const heavy = p.slice(start, stop < 0 ? undefined : stop).some((x) => x.wet && x.rate >= HEAVY);
+  if (!p[start].sure) {
+    return { kind, title: `${W.n} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
+  }
+  const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
+  if (dur != null && dur <= 15 && heavy && !goesOn(stop)) {
+    return { kind, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
+  }
+  return {
+    kind,
+    title: `${heavy ? W.heavy : W.n} ab ca. ${hm(p[start].t)}`,
+    sub: dur == null ? `Hält mindestens bis ${hm(end)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
+  };
+}
+
+const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
+const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
+const NEAR = 0.05;   // nasser Anteil im Umkreis (~30 km), ab dem „in der Nähe“ Niederschlag fällt
+const PATCHY = 0.6;  // nasser Anteil am Ort darunter: lückenhaft
+
+/**
+ * Wetter-Code für „jetzt“, abgestimmt auf das Radar (es misst, das Modell rechnet). Wo beide nicht
+ * recht zusammenpassen, heißt es „Vereinzelt …“ (ein paar Tropfen möglich):
+ * - Modell Niederschlag, Radar am Ort nicht: Echos am Ort oder in der Nähe -> vereinzelt Regen/Schnee;
+ *   Modell Niesel (vom Radar schlecht erfasst) -> vereinzelt Niesel; sonst Bewölkung
+ * - Radar Niederschlag, Modell nicht: lückenhaft -> vereinzelt, sonst Regen/Schnee nach Stärke
+ * Ohne Radar bleibt der Modell-Code.
+ * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
+ */
+export function nowCode(cur, p, near = 0) {
+  const code = cur.code;
+  if (!p?.length || code == null || code >= 95 || code === 45 || code === 48) return code;
+  const x = p[0];
+  if (WET_CODES.has(code)) {
+    if (x.wet) return code;
+    const snow = SNOW_CODES.has(code) || x.snow;
+    if (x.cover > 0 || near >= NEAR) return snow ? FEW.snow : FEW.rain;
+    if (DRIZZLE_CODES.has(code)) return FEW.drizzle;
+    return dryCode(code, 0, cur.cloud);
+  }
+  if (!x.wet) return code;
+  if (x.cover < PATCHY) return x.snow ? FEW.snow : FEW.rain;
+  if (x.snow) return x.rate < 1 ? 71 : x.rate < 4 ? 73 : 75;
+  return x.rate < 2.5 ? 61 : x.rate < 7.6 ? 63 : 65;
+}
+
+/** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch, 0,2 … 30 mm/h) */
+export function barHeight(x) {
+  if (!x.wet) return 0;
+  const f = Math.log(Math.max(0.2, x.rate) / 0.2) / Math.log(30 / 0.2);
+  return Math.min(1, Math.max(0.15, (0.25 + 0.75 * Math.min(1, f)) * Math.min(1, x.cover / 0.7)));
+}

@@ -1,0 +1,277 @@
+// Simulierte API-Antworten im Format von Open-Meteo / Nominatim für die E2E-Tests.
+// Deterministisch, mit echter Zeitzonen-Logik (Intl), damit Ortszeiten prüfbar sind.
+
+const PLACES = [
+  { id: 2950159, name: 'Berlin', latitude: 52.52437, longitude: 13.41053, country: 'Deutschland', country_code: 'DE', admin1: 'Land Berlin', timezone: 'Europe/Berlin' },
+  { id: 1850147, name: 'Tokio', latitude: 35.6895, longitude: 139.69171, country: 'Japan', country_code: 'JP', admin1: 'Tokio', timezone: 'Asia/Tokyo' },
+  { id: 5368361, name: 'Los Angeles', latitude: 34.05223, longitude: -118.24368, country: 'Vereinigte Staaten', country_code: 'US', admin1: 'Kalifornien', timezone: 'America/Los_Angeles' },
+  { id: 2147714, name: 'Sydney', latitude: -33.86785, longitude: 151.20732, country: 'Australien', country_code: 'AU', admin1: 'New South Wales', timezone: 'Australia/Sydney' },
+  { id: 2867714, name: 'München', latitude: 48.13743, longitude: 11.57549, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', timezone: 'Europe/Berlin' },
+];
+
+function tzFor(lat, lon) {
+  let best = null, bd = Infinity;
+  for (const p of PLACES) {
+    const d = Math.hypot(p.latitude - lat, p.longitude - lon);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return bd < 3 ? best.timezone : 'UTC';
+}
+
+function offsetSec(ts, tz) {
+  const s = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' })
+    .formatToParts(new Date(ts * 1000)).find((p) => p.type === 'timeZoneName').value; // "GMT+09:00"
+  const m = s.match(/GMT([+-])(\d{2}):?(\d{2})?/);
+  if (!m) return 0;
+  return (m[1] === '-' ? -1 : 1) * (+m[2] * 3600 + +(m[3] || 0) * 60);
+}
+
+// Viertelstunden (18 h zurück, 48 h voraus): Sonne nach Wetter der Stunde, bei Wolkenlücken wechselnd
+function quarters(H, mid, nowTs) {
+  const PAT = { 0: [1, 1, 1, 1], 1: [1, 1, 0.4, 1], 2: [0.8, 0, 0.5, 0] };
+  const t0 = Math.floor((nowTs - 18 * 3600) / 900) * 900;
+  const time = [], sunshine_duration = [];
+  for (let k = 0; k < 264; k++) {
+    const t = t0 + k * 900;
+    const hi = Math.floor((t - 1 - mid) / 3600) + 1; // Stunde, deren Wert dieses Viertel enthält
+    const code = H.weather_code[Math.max(0, Math.min(H.weather_code.length - 1, hi))];
+    const dd = Math.floor((t - 1 - mid) / 86400), rise = mid + dd * 86400 + 7 * 3600 + 12 * 60, set = rise + 9.6 * 3600;
+    const light = Math.max(0, Math.min(t, set) - Math.max(t - 900, rise));
+    const q = ((Math.floor((t - 1) / 900) % 4) + 4) % 4;
+    time.push(t);
+    sunshine_duration.push(Math.round(light * (PAT[code]?.[q] ?? 0)));
+  }
+  return { time, sunshine_duration };
+}
+
+function localMidnight(nowTs, tz) {
+  const off = offsetSec(nowTs, tz);
+  const local = nowTs + off;
+  return local - (local % 86400) - off;
+}
+
+/** scenario: 'normal' | 'storm' | 'frost' | 'heat' | 'snow' | 'thunder' */
+function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1000)) {
+  const tz = tzFor(lat, lon);
+  const mid = localMidnight(nowTs, tz);
+  const off = offsetSec(nowTs, tz);
+  const N = 14 * 24;
+  const base = 22 - Math.abs(lat) * 0.3 + (scenario === 'heat' ? 16 : scenario === 'frost' || scenario === 'snow' ? -14 : 0);
+  const H = { time: [], temperature_2m: [], apparent_temperature: [], relative_humidity_2m: [], dew_point_2m: [],
+    precipitation_probability: [], precipitation: [], snowfall: [], weather_code: [], pressure_msl: [], cloud_cover: [],
+    visibility: [], wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], cape: [], sunshine_duration: [] };
+  for (let i = 0; i < N; i++) {
+    const t = mid + i * 3600;
+    const hr = i % 24, day = Math.floor(i / 24);
+    const temp = base + 6 * Math.sin(((hr - 9) / 24) * 2 * Math.PI) + 3 * Math.sin(day / 2.3);
+    const wetPhase = Math.sin(i / 7 + lat) > 0.55 || (day % 5 === 2 && hr >= 13 && hr <= 18);
+    let code = wetPhase ? (day % 3 === 0 ? 63 : 61) : [0, 1, 2, 3][(i + day) % 4];
+    let precip = wetPhase ? +(0.3 + ((i * 7) % 10) / 4).toFixed(1) : 0;
+    let snow = 0, gust = 18 + 10 * Math.abs(Math.sin(i / 5)), wind = gust * 0.55, cape = 50;
+    if (scenario === 'storm' && t >= nowTs + 2 * 3600 && t <= nowTs + 8 * 3600) { gust = 95; wind = 60; }
+    if (scenario === 'thunder' && day <= 1 && hr >= 15 && hr <= 18) { code = 95; precip = 6; cape = 1800; gust = 70; }
+    if (scenario === 'snow' && wetPhase) { code = 73; snow = 1.4; }
+    if (scenario === 'frost' && i < 48) { code = hr % 6 === 0 ? 61 : 3; precip = hr % 6 === 0 ? 0.4 : 0; }
+    const dew = temp - (wetPhase ? 1 : 6);
+    const isDay = hr >= 7 && hr < 17 ? 1 : 0;
+    H.time.push(t);
+    H.temperature_2m.push(+temp.toFixed(1));
+    H.apparent_temperature.push(+(temp - wind / 12).toFixed(1));
+    H.relative_humidity_2m.push(wetPhase ? 94 : 62);
+    H.dew_point_2m.push(+dew.toFixed(1));
+    H.precipitation_probability.push(wetPhase ? 80 : (i * 13) % 30);
+    H.precipitation.push(precip);
+    H.snowfall.push(snow);
+    H.weather_code.push(code);
+    H.pressure_msl.push(+(1013 + 6 * Math.sin(i / 30)).toFixed(1));
+    H.cloud_cover.push(code >= 3 ? 100 : code * 30);
+    H.visibility.push(wetPhase ? 6000 : 24140);
+    H.wind_speed_10m.push(+wind.toFixed(1));
+    H.wind_direction_10m.push((200 + i * 3) % 360);
+    H.wind_gusts_10m.push(+gust.toFixed(1));
+    H.uv_index.push(isDay ? +(Math.max(0, 6 * Math.sin(((hr - 7) / 10) * Math.PI))).toFixed(2) : 0);
+    H.is_day.push(isDay);
+    H.cape.push(cape);
+    // Sonne der VORHERGEHENDEN Stunde (wie Open-Meteo), nur zwischen Auf- (7:12) und Untergang (16:48)
+    const dd = Math.floor((t - 1 - mid) / 86400), rise = mid + dd * 86400 + 7 * 3600 + 12 * 60, set = rise + 9.6 * 3600;
+    const light = Math.max(0, Math.min(t, set) - Math.max(t - 3600, rise));
+    H.sunshine_duration.push(Math.round(light * ([1, 0.75, 0.4][code] ?? 0)));
+  }
+  const D = { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [], apparent_temperature_max: [],
+    apparent_temperature_min: [], sunrise: [], sunset: [], daylight_duration: [], sunshine_duration: [], uv_index_max: [],
+    precipitation_sum: [], precipitation_hours: [], precipitation_probability_max: [], snowfall_sum: [],
+    wind_speed_10m_max: [], wind_gusts_10m_max: [], wind_direction_10m_dominant: [] };
+  for (let d = 0; d < 14; d++) {
+    const sl = (k) => H[k].slice(d * 24, d * 24 + 24);
+    const sum = (a) => +a.reduce((x, y) => x + y, 0).toFixed(1);
+    D.time.push(mid + d * 86400);
+    D.weather_code.push(Math.max(...sl('weather_code')));
+    D.temperature_2m_max.push(Math.max(...sl('temperature_2m')));
+    D.temperature_2m_min.push(Math.min(...sl('temperature_2m')));
+    D.apparent_temperature_max.push(Math.max(...sl('apparent_temperature')));
+    D.apparent_temperature_min.push(Math.min(...sl('apparent_temperature')));
+    D.sunrise.push(mid + d * 86400 + 7 * 3600 + 12 * 60);
+    D.sunset.push(mid + d * 86400 + 16 * 3600 + 48 * 60);
+    D.daylight_duration.push(9.6 * 3600);
+    D.sunshine_duration.push(H.sunshine_duration.slice(d * 24 + 1, d * 24 + 25).reduce((x, y) => x + y, 0));
+    D.uv_index_max.push(Math.max(...sl('uv_index')));
+    D.precipitation_sum.push(sum(sl('precipitation')));
+    D.precipitation_hours.push(sl('precipitation').filter((x) => x > 0).length);
+    D.precipitation_probability_max.push(Math.max(...sl('precipitation_probability')));
+    D.snowfall_sum.push(sum(sl('snowfall')));
+    D.wind_speed_10m_max.push(Math.max(...sl('wind_speed_10m')));
+    D.wind_gusts_10m_max.push(Math.max(...sl('wind_gusts_10m')));
+    D.wind_direction_10m_dominant.push(240);
+  }
+  // Wie die echte API: letzter Tag ohne Tageswerte, die letzten Stunden fehlen
+  for (const k of Object.keys(D)) if (k !== 'time') D[k][13] = null;
+  for (const k of Object.keys(H)) if (k !== 'time') for (let i = N - 4; i < N; i++) H[k][i] = null;
+  const ci = Math.min(N - 1, Math.floor((nowTs - mid) / 3600));
+  const curT = nowTs - (nowTs % 900);
+  return {
+    latitude: lat, longitude: lon, generationtime_ms: 1, utc_offset_seconds: off, timezone: tz,
+    timezone_abbreviation: '', elevation: 40,
+    current: {
+      time: curT, interval: 900,
+      temperature_2m: H.temperature_2m[ci], relative_humidity_2m: H.relative_humidity_2m[ci],
+      apparent_temperature: H.apparent_temperature[ci], is_day: H.is_day[ci], precipitation: H.precipitation[ci],
+      weather_code: H.weather_code[ci], cloud_cover: H.cloud_cover[ci], pressure_msl: H.pressure_msl[ci],
+      wind_speed_10m: H.wind_speed_10m[ci], wind_direction_10m: H.wind_direction_10m[ci], wind_gusts_10m: H.wind_gusts_10m[ci],
+    },
+    hourly: H,
+    minutely_15: quarters(H, mid, nowTs),
+    daily: D,
+  };
+}
+
+function geocode(name) {
+  const q = name.toLowerCase();
+  const results = PLACES.filter((p) => p.name.toLowerCase().startsWith(q.slice(0, 3)));
+  return results.length ? { results } : { generationtime_ms: 0.1 };
+}
+
+function reverse(lat, lon) {
+  return { name: 'Potsdam', address: { city: 'Potsdam', state: 'Brandenburg', country: 'Deutschland', country_code: 'de' } };
+}
+
+module.exports = { forecast, geocode, reverse };
+
+// Modellraster (Mehrfachkoordinaten) für die Radar-Prognose: ein Regenband, das nach Osten zieht
+function grid(lats, lons, nowTs = Math.floor(Date.now() / 1000), past = 0) {
+  const q0 = Math.floor(nowTs / 900) * 900, h0 = Math.floor(nowTs / 3600) * 3600 - past * 3600;
+  return lats.map((la, i) => {
+    const lo = lons[i];
+    const band = (t) => {
+      const center = 10 + ((t - nowTs) / 3600) * 0.8; // Längengrad des Bandes
+      const d = Math.abs(lo - center);
+      const moving = d < 1.5 ? Math.max(0, (1.5 - d) * 3) * (1 + 0.3 * Math.sin(la)) : 0;
+      // dazu ein ortsfestes, leichtes Gebiet um Berlin (südlich von 52,8° Schnee, siehe snowfall)
+      const still = la > 51.6 && la < 53.6 && lo > 11.5 && lo < 15.5 ? 1.2 : 0;
+      return +Math.max(moving, still).toFixed(2);
+    };
+    const mt = Array.from({ length: 12 }, (_, k) => q0 + k * 900);
+    const ht = Array.from({ length: 50 + past }, (_, k) => h0 + k * 3600);
+    // Wolken: breites Band um den Regen, westlich davon aufgelockert
+    const cloud = (t) => { const d = lo - (10 + ((t - nowTs) / 3600) * 0.8); return Math.round(Math.max(d < 0 ? 15 : 0, 100 - Math.abs(d) * (d < 0 ? 45 : 22))); };
+    return {
+      latitude: la, longitude: lo, utc_offset_seconds: 0, timezone: 'GMT',
+      minutely_15: { time: mt, precipitation: mt.map((t) => +(band(t) / 4).toFixed(2)) },
+      hourly: { time: ht, precipitation: ht.map((t) => band(t)), showers: ht.map((t) => +(band(t) * (la > 51 ? 0.8 : 0.2)).toFixed(2)),
+        snowfall: ht.map((t) => (la < 52.8 ? +(band(t) * 0.7).toFixed(2) : 0)), // südlich Schnee
+        wind_speed_700hPa: ht.map(() => 45), wind_direction_700hPa: ht.map(() => 250), cloud_cover: ht.map(cloud) },
+    };
+  });
+}
+
+function rainviewer(nowTs = Math.floor(Date.now() / 1000)) {
+  const last = Math.floor(nowTs / 600) * 600;
+  const past = Array.from({ length: 13 }, (_, k) => ({ time: last - (12 - k) * 600, path: `/v2/radar/mock${k}` }));
+  return { version: '2.0', generated: nowTs, host: 'https://tilecache.rainviewer.com', radar: { past, nowcast: [] }, satellite: { infrared: [] } };
+}
+
+function dwd(withWarning) {
+  if (!withWarning) return { type: 'FeatureCollection', features: [] };
+  const now = Date.now();
+  const f = (ev, sev, grp, h0, h1) => ({ type: 'Feature', geometry: null, properties: {
+    IDENTIFIER: `mock-${ev}`, EVENT: ev, SEVERITY: sev, EC_GROUP: grp, STATUS: 'Actual', MSGTYPE: 'Alert',
+    ONSET: new Date(now + h0 * 3600e3).toISOString(), EXPIRES: new Date(now + h1 * 3600e3).toISOString(),
+    HEADLINE: `Amtliche WARNUNG vor ${ev}`, DESCRIPTION: 'Es tritt Glätte auf.', INSTRUCTION: 'Hinweis auf: Rutschgefahr.',
+    SENDERNAME: 'Deutscher Wetterdienst' } });
+  // doppelt (mehrere Gemeinden) -> muss dedupliziert werden
+  return { type: 'FeatureCollection', features: [f('GLÄTTE', 'Moderate', 'SLIPPERINESS', -1, 10), f('GLÄTTE', 'Moderate', 'SLIPPERINESS', -1, 10), f('FROST', 'Minor', 'FROST', -1, 10), f('NEBEL', 'Minor', 'FOG', 0, 5)] };
+}
+
+/** Mehrere Modelle (Parameter "models"): Abweichungen wachsen mit der Vorlaufzeit, Tag 4 besonders uneinig */
+const SPREAD_MODELS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
+function spread(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1000)) {
+  const f = forecast(lat, lon, scenario, nowTs);
+  const reach = [12, 13, 7, 10, 11, 7, 4]; // Tage je Modell
+  const dev = (m, day) => (m - 3) * (0.25 + day * 0.22) * (day === 4 ? 2.2 : 1);
+  const out = { latitude: f.latitude, longitude: f.longitude, timezone: f.timezone, utc_offset_seconds: f.utc_offset_seconds,
+    hourly: { time: f.hourly.time }, daily: { time: f.daily.time } };
+  SPREAD_MODELS.forEach((name, m) => {
+    out.hourly[`temperature_2m_${name}`] = f.hourly.time.map((t, k) => {
+      const day = Math.floor(k / 24);
+      return day < reach[m] ? +(f.hourly.temperature_2m[k] + dev(m, day)).toFixed(1) : null;
+    });
+    out.daily[`temperature_2m_max_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? +(f.daily.temperature_2m_max[d] + dev(m, d)).toFixed(1) : null));
+    out.daily[`temperature_2m_min_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? +(f.daily.temperature_2m_min[d] + dev(m, d) * 0.6).toFixed(1) : null));
+    out.daily[`precipitation_sum_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? ((d < 3 ? d === 1 : d === 4 ? m % 2 : (d + m) % 3 === 0) ? 3.2 : 0) : null));
+  });
+  return out;
+}
+
+module.exports.spread = spread;
+module.exports.grid = grid;
+module.exports.rainviewer = rainviewer;
+module.exports.dwd = dwd;
+
+// ---------- Radarkacheln (PNG) mit Regenbändern, die je Bild 6 px (Zoom 7) nach Osten ziehen ----------
+const zlib = require('zlib');
+function png(W, H, rgba) {
+  const raw = Buffer.alloc((W * 4 + 1) * H);
+  for (let y = 0; y < H; y++) { raw[y * (W * 4 + 1)] = 0; rgba.copy(raw, y * (W * 4 + 1) + 1, y * W * 4, (y + 1) * W * 4); }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const RAIN_SPEED = 6; // Pixel (Zoom 7) je 10-min-Bild
+function radarTile(k, z, tx, ty) {
+  const N = 256, buf = Buffer.alloc(N * N * 4), sc = 2 ** (7 - z);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = (tx * N + x) * sc - k * RAIN_SPEED, Y = (ty * N + y) * sc;
+    const u = (((X + 0.35 * Y) % 420) + 420) % 420;           // schräge Bänder, Abstand 420 px
+    const w = 120 + 40 * Math.sin(Y / 37);                   // wechselnde Breite
+    if (u > w) continue;
+    const i = 1 - Math.abs(u - w / 2) / (w / 2) + 0.15 * Math.sin(X / 9) * Math.cos(Y / 11);
+    const o = (y * N + x) * 4;
+    // hinterer Teil jedes Bandes als Schnee (Schnee-Palette der Kacheln mit Option „snow“)
+    const snow = u > w * 0.6;
+    const c = snow ? (i > 0.5 ? [63, 127, 255] : [159, 223, 255])
+      : i > 0.85 ? [255, 68, 0] : i > 0.65 ? [255, 238, 0] : i > 0.3 ? [0, 145, 202] : [136, 221, 238];
+    buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
+  }
+  return png(N, N, buf);
+}
+module.exports.radarTile = radarTile;
+
+/** Luftqualität (Open-Meteo Air Quality): EAQI „mäßig“ durch Ozon; Pollen heute Gräser mittel, Birke gering, Erle keine.
+ *  Südlich von 30° N (außerhalb des europäischen Pollenmodells) fehlen die Pollenwerte. */
+function airQuality(lat, lon, nowTs = Math.floor(Date.now() / 1000)) {
+  const f = forecast(lat, lon, 'normal', nowTs);
+  const off = f.utc_offset_seconds;
+  const d0 = Math.floor((nowTs + off) / 86400) * 86400 - off;
+  const time = Array.from({ length: 48 }, (_, i) => d0 + i * 3600);
+  const curve = (peak) => time.map((t, i) => (lat < 30 ? null : +(peak * (0.4 + 0.6 * Math.sin(Math.PI * (i % 24) / 24))).toFixed(1)));
+  return {
+    latitude: lat, longitude: lon, timezone: f.timezone, utc_offset_seconds: off,
+    current: { time: nowTs - (nowTs % 3600), european_aqi: 46, european_aqi_pm2_5: 31, european_aqi_pm10: 22, european_aqi_ozone: 46, european_aqi_nitrogen_dioxide: 12 },
+    hourly: { time, grass_pollen: curve(40), birch_pollen: curve(8), alder_pollen: curve(0), mugwort_pollen: curve(20), ragweed_pollen: curve(0), olive_pollen: curve(0) },
+  };
+}
+module.exports.airQuality = airQuality;

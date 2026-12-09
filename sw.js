@@ -1,0 +1,93 @@
+// Service Worker: Netz zuerst – beim Start wird immer die neueste Version geladen.
+// Der Cache dient nur als Rückfall (offline oder Netz langsamer als NET_TIMEOUT).
+// Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
+const VERSION = 'rr-shell-v1.0.0';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/app.css',
+  './js/app.js',
+  './js/fx.js',
+  './js/api.js',
+  './js/state.js',
+  './js/theme.js',
+  './js/theme-boot.js',
+  './js/units.js',
+  './js/time.js',
+  './js/weathercodes.js',
+  './js/icons.js',
+  './js/charts.js',
+  './js/util.js',
+  './js/ptr.js',
+  './js/swipe.js',
+  './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js',
+  './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
+  './js/fit.js',
+  './js/install.js',
+  './js/logo-mark.js',
+  './js/ui-today.js',
+  './js/ui-places.js',
+  './js/ui-forecast.js',
+  './js/ui-warnings.js',
+  './js/days.js',
+  './js/sheet.js',
+  './js/radar.js',
+  './js/warnings.js',
+  './js/sunobs.js',
+  './js/warn-config.js',
+  './vendor/leaflet-1.9.4/leaflet.js',
+  './vendor/leaflet-1.9.4/leaflet.css',
+  './icons/favicon.svg',
+  './icons/favicon-32.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/apple-touch-icon.png',
+];
+
+const NET_TIMEOUT = 4000;
+
+self.addEventListener('install', (e) => {
+  self.skipWaiting(); // neue Version sofort aktivieren, nicht fragen
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith('rr-shell-') && k !== VERSION).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return; // APIs & Kacheln: direkt ans Netz
+  const isNav = req.mode === 'navigate';
+  const cacheKey = isNav ? './index.html' : req;
+
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    // am HTTP-Cache vorbei revalidieren (GitHub Pages liefert max-age=600)
+    const net = fetch(isNav ? new Request(url.href, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' }))
+      .then((res) => {
+        if (res.ok && res.type === 'basic') cache.put(cacheKey, res.clone());
+        return res;
+      });
+    net.catch(() => {}); // Ablehnung wird unten behandelt
+    const fallback = () => caches.match(cacheKey, { ignoreSearch: true });
+    let timer;
+    const slow = new Promise((resolve) => { timer = setTimeout(async () => resolve(await fallback()), NET_TIMEOUT); });
+    try {
+      const res = await Promise.race([net, slow.then((r) => r || net)]);
+      clearTimeout(timer);
+      return res;
+    } catch {
+      clearTimeout(timer);
+      return (await fallback()) || Response.error();
+    }
+  })());
+});
