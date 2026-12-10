@@ -4,7 +4,7 @@ import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
 import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
-import { dayChart, hourChart, autoResize } from './charts.js';
+import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
 import { SEGMENTS, daySegments, dayHours, aggregate } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
@@ -204,7 +204,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       <div class="chart" id="daychart24" role="img" aria-label="Temperatur und Niederschlag im Tagesverlauf"></div>
       <div class="legend legend-row" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
-        <span><i class="lg-bar"></i>Niederschlag</span>
+        ${precipLegend(d.hourly, idx[0], idx.length)}
         ${ds ? '<span><i class="lg-spread"></i>Unsicherheit</span>' : ''}
       </div>
     </section>

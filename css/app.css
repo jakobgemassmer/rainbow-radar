@@ -295,7 +295,7 @@ main { outline: none; }
 .chart-svg .now-mark line { stroke: var(--label2); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: .8; }
 .chart-svg .now-mark circle { fill: var(--label2); stroke: var(--card); stroke-width: 2; }
 .chart-svg .cursor circle { stroke: var(--card); stroke-width: 2.5; }
-.chart-svg .bars rect.on { opacity: 1; fill: var(--rain-text); }
+.chart-svg .bars g.on rect { opacity: .95; }
 .chart-tip {
   position: absolute; left: 0; top: -6px; padding: 3px 8px; border-radius: 8px; pointer-events: none;
   background: var(--card); box-shadow: 0 1px 6px rgba(0,0,0,.18); font-size: 0.8125rem; white-space: nowrap;
@@ -303,13 +303,18 @@ main { outline: none; }
 }
 [data-theme="dark"] .chart-tip { background: #3a3a3c; }
 .tip-rain { color: var(--rain-text); font-weight: 600; }
+.tip-snow { color: #a77bdc; font-weight: 600; }
+.tip-temp { font-weight: 600; }
 .chart-svg { width: 100%; height: 162px; overflow: visible; }
 .chart-svg text { font-size: 11px; fill: var(--label2); font-family: var(--font); font-variant-numeric: tabular-nums; }
 .chart-svg .val { font-size: 12px; font-weight: 600; fill: var(--label); }
 .chart-svg .ygrid { stroke: var(--sep); stroke-width: 0.5; opacity: .55; }
 .chart-svg .yt { font-size: 10.5px; }
 .chart-svg .base { stroke: var(--sep); stroke-width: 1; }
-.chart-svg .bars rect { fill: var(--chart-rain); opacity: 0.85; }
+.chart-svg .bars .b-rain { fill: var(--chart-rain); opacity: .55; }
+.chart-svg .bars .b-snow { fill: #a77bdc; opacity: .65; }
+.chart-svg .pt-ax { fill: var(--chart-rain); font-size: 10.5px; }
+.chart-svg .pt-unit { font-size: 9.5px; opacity: .85; }
 .chart-svg .tline { fill: none; stroke: var(--chart-temp); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .chart-svg .pt { fill: var(--card); stroke: var(--chart-temp); stroke-width: 2; }
 .chart + .legend { padding-left: var(--chart-inset, 0px); }
@@ -317,7 +322,8 @@ main { outline: none; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .lg-line { width: 34px; height: 5px; border-radius: 3px; }
 .lg-temp { background: var(--temp-legend, transparent); }
-.lg-bar { width: 8px; height: 12px; border-radius: 2px; background: var(--chart-rain); }
+.lg-bar { width: 8px; height: 12px; border-radius: 2px; background: rgb(47 127 224 / .6); }
+.lg-split { background: linear-gradient(90deg, rgb(47 127 224 / .6) 50%, rgb(167 123 220 / .7) 50%); }
 
 /* ---------- Kacheln ---------- */
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }

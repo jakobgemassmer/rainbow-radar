@@ -167,10 +167,12 @@ function watch(page, errors) {
     const hours = await page.$$eval('.hourly .hr', (els) => els.length);
     check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
+    check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
     {
       const box = await page.locator('#chart24 svg').boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       check('Diagramm: Wert beim Überstreichen', await page.isVisible('#chart24 .chart-tip'));
+      check('Diagramm: Temperatur im Hinweis in Temperaturfarbe', await page.$eval('#chart24 .chart-tip .tip-temp', (e) => e.style.color !== ''));
       await page.mouse.move(box.x + box.width / 2, box.y - 60);
       await page.waitForTimeout(1150);
       check('Diagramm: nach max. 1 s wieder Ausgangsansicht', await page.isHidden('#chart24 .chart-tip'));

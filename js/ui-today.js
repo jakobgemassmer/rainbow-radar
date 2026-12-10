@@ -8,7 +8,7 @@ import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
 import { heroFx, precipFx, windStreaks, swayStyle, fxPhase } from './fx.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
-import { hourChart, autoResize } from './charts.js';
+import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { warningBanner } from './ui-warnings.js';
@@ -104,7 +104,7 @@ export function renderToday(root, ctx) {
       <div class="chart" id="chart24" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
-        <span><i class="lg-bar"></i>Niederschlag</span>
+        ${precipLegend(d.hourly, d.hourIndex, 25)}
       </div>
     </section>
 
