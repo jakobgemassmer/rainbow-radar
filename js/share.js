@@ -6,7 +6,7 @@ import { uiIcon } from './icons.js';
 import { toast } from './util.js';
 
 const TITLE = 'Rainbow Radar';
-const TEXT = 'Wetter, 14-Tage-Vorschau und Regenradar – ohne Konto und ohne Tracker.';
+const TEXT = 'Wetter, 14-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Konto und ohne Tracker.';
 
 /** Öffentliche Adresse der App (aus <link rel="canonical">, sonst die aktuelle). */
 export function appUrl() {

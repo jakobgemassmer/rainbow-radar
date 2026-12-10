@@ -12,10 +12,10 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifes
 const icon = fs.readFileSync(path.join(ROOT, 'icons/favicon.svg'), 'utf8');
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// Was die App von anderen Wetter-Apps abhebt (die Zeile darüber nennt schon Wetter, Vorschau, Radar)
+// Was die App von anderen Wetter-Apps abhebt (die Zeile darüber nennt schon Wetter, Vorschau, Radar, Klimadiagramm)
 // Punkte in Regenbogenfarben aus dem Logo (tools/logo-gen.cjs), gleichmäßig verteilt in Regenbogen-Reihenfolge
-const DOTS = ['#ff9500', '#34c759', '#af52de'];
-const FEATURES = ['Zeigt, wie sicher die Vorhersage ist', 'Echte Sonnenstunden der Wetterstation', 'Kein Konto, keine Tracker'];
+const DOTS = ['#ff9500', '#34c759', '#007aff', '#af52de'];
+const FEATURES = ['Zeigt, wie sicher die Vorhersage ist', 'Anzeige der Sonnenstunden', 'Klimadiagramm 1991–2020 und letztes Jahr', 'Pollenbelastung'];
 
 const html = `<!doctype html><meta charset="utf-8"><style>
   * { margin: 0; box-sizing: border-box; }

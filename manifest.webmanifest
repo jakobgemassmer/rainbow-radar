@@ -1,7 +1,7 @@
 {
   "name": "Rainbow Radar",
   "short_name": "Rainbow Radar",
-  "description": "Wetter, 14-Tage-Vorschau und Regenradar – ohne Tracking.",
+  "description": "Wetter, 14-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Tracking.",
   "lang": "de",
   "dir": "ltr",
   "id": "./",
