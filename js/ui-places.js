@@ -292,14 +292,15 @@ function keepFocus(fn) {
 }
 
 function renderInfo() {
+    const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
       <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION}</p>
       <p><strong>Wetter:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}). Luftqualität und Pollen: Copernicus CAMS über Open-Meteo. Nur in Deutschland: amtliche Warnungen und gemessener Sonnenschein vom ${a('https://www.dwd.de/', 'DWD')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}).</p>
       <p><strong>Vorhersage:</strong> Open-Meteo; Unsicherheit berechnet aus Modellen nationaler Wetterdienste (u. a. DWD, NOAA, ECMWF).</p>
       <p><strong>Radar:</strong> ${a('https://www.rainviewer.com/', 'RainViewer')}; Hochrechnung der nächsten 90 Minuten berechnet Rainbow Radar selbst. Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}.</p>
-      <p><strong>Klima:</strong> Open-Meteo Historical Weather; Meerestemperatur aus Open-Meteo Marine (erst ab 2023).</p>
-      <p>Datenschutz: keine Tracker, keine Cookies. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
+      <p><strong>Klima:</strong> Open-Meteo Historical Weather (ERA5); Meerestemperatur aus Open-Meteo Marine (erst ab 2023).</p>
+      <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
       <p><strong>Rainbow Radar</strong> · © 2026 Jakob Gemassmer · Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a>) · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">GitHub</a></p>
     </div>`;
