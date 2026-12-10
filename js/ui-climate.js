@@ -113,6 +113,7 @@ export function renderClimate(root, { place, fc, isGps }) {
 
   const el = root.querySelector('#clim-chart');
   const draw = () => {
+    fitLine(root);
     el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, sel: st.sel });
     if (st.sel != null) placeTip(el, ms, st.sel, { sea, snowy });
   };
@@ -144,6 +145,18 @@ function wire(root, place) {
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && st.sel != null) { st.sel = null; root._drawChart?.(); }
   });
+}
+
+/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis 11 px) */
+function fitLine(root) {
+  const span = root.querySelector('.clim-line span');
+  if (!span) return;
+  span.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(span).fontSize);
+  while (span.scrollWidth > span.clientWidth + 0.5 && size > 11) {
+    size -= 0.5;
+    span.style.fontSize = `${size}px`;
+  }
 }
 
 /** Aktueller Monat (0–11) in der Zeitzone des Ortes */

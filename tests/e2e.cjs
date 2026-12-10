@@ -1040,6 +1040,8 @@ function watch(page, errors) {
     check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][new Date().getMonth()]);
     check('Klima Berlin: Quelle genannt', /Open-Meteo/.test(b.src) && /ERA5/.test(b.src), b.src);
     check('Klima Berlin: nichts ragt seitlich heraus', !b.overflow);
+    const ln = await page.$eval('.clim-line span', (e) => ({ fits: e.scrollWidth <= e.clientWidth + 1, size: getComputedStyle(e).fontSize }));
+    check('Klima Berlin: Vergleichszeile passt in eine Zeile (360 px)', ln.fits, JSON.stringify(ln));
     check('Klima Berlin: Normalwerte und letztes Jahr geladen (Archiv)', api.climate - calls0 >= 1, String(api.climate - calls0));
     await page.screenshot({ path: path.join(OUT, '60-klima-berlin.png'), fullPage: true });
 
