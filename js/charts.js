@@ -295,10 +295,11 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
     svg.querySelectorAll('.bars g.on').forEach((b) => b.classList.remove('on'));
     svg.querySelector(`.bars g[data-k="${k}"]`)?.classList.add('on');
     const t = k === 0 && firstLabel ? firstLabel : fmtHourShort(hourly.time[idx[k]], tz) + ' Uhr';
-    const sn = snowCm[k], snowy = snowShare[k] >= 0.5;
+    // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
+    const sn = snowCm[k];
     const cm = inch ? `${String(Math.round((sn / 2.54) * 10) / 10).replace('.', ',')} in` : `${String(Math.round(sn * 10) / 10).replace('.', ',')} cm`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
-      (precsMm[k] > 0 ? ` · <span class="${snowy ? 'tip-snow' : 'tip-rain'}">${fmtPrecip(precsMm[k])}</span>` : '') +
+      (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
       (precsMm[k] > 0 && sn >= 0.05 ? ` <span class="tip-snow">(≈ ${cm} Schnee)</span>` : '');
     tip.hidden = false;
     const tw = tip.offsetWidth;
