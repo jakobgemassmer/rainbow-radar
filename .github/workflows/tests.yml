@@ -1,5 +1,9 @@
 # Tests bei jedem Push und Pull Request: Rechenkerne (Node) und die ganze App im Browser
 # (Playwright, Chromium, simulierte Datenquellen).
+# Veröffentlichen auf GitHub Pages nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
+# bleibt die bisherige Version online. Automatisch bei jedem Push auf main; einen anderen Branch
+# (zum Ausprobieren) per Actions → Tests → „Run workflow“ mit diesem Branch.
+# Voraussetzung: Settings → Pages → Source „GitHub Actions“.
 name: Tests
 
 on:
@@ -46,3 +50,23 @@ jobs:
           name: e2e-screenshots
           path: ${{ runner.temp }}/e2e
           retention-days: 7
+
+  deploy:
+    needs: [unit, e2e]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
