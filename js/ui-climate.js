@@ -108,7 +108,7 @@ export function renderClimate(root, { place, fc, isGps }) {
 
   root.innerHTML = head + seg + hero(ms, d, { is25, yr, cur, sea, snowy, lat: place.lat, fc, tz })
     + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${is25 ? ' · ' + yr : ''}</h2>
-        <div class="clim-chart" id="clim-chart"></div>${legend(sea, snowy)}</section>`
+        <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
     + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from });
 
   const el = root.querySelector('#clim-chart');
@@ -147,8 +147,8 @@ function tile(label, icon, value, sub) {
 function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
   const c = ms[cur];
   const tiles = [];
-  if (snowy) tiles.push(tile('Schnee', IC.flake(13), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : 'kein Schnee'));
-  tiles.push(tile('Regen', IC.drop(13), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : 'kein Regen'));
+  if (snowy) tiles.push(tile('Schnee', IC.flake(13), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
+  tiles.push(tile('Regen', IC.drop(13), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
   tiles.push(tile('Sonne', IC.sun(13), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
   if (sea) tiles.push(tile('Wasser', IC.wave(13), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
   const cols = tiles.length === 4 ? 2 : tiles.length;
@@ -175,15 +175,20 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
     </section>`;
 }
 
-function legend(sea, snowy) {
+function legend(ms, sea, snowy) {
   const grad = `linear-gradient(90deg, ${tempColor(0)}, ${tempColor(12)}, ${tempColor(22)}, ${tempColor(30)})`;
   const item = (sw, txt) => `<span class="clim-leg-i">${sw}<span>${txt}</span></span>`;
+  // Nur nennen, was die Balken zeigen: Regen, Schnee oder beides
+  const rain = ms.some((m) => (m.rainDays || 0) > 0);
+  const snow = snowy && ms.some((m) => (m.snowDays || 0) > 0);
+  const R = '<span class="clim-c-rain">Regen</span>', S = '<span class="clim-c-snow">Schnee</span>';
+  const days = rain && snow ? item('<i class="clim-sw-days clim-sw-split"></i>', `Tage mit ${R} / ${S}`)
+    : snow ? item('<i class="clim-sw-days clim-sw-snow"></i>', `Tage mit ${S}`)
+    : rain ? item('<i class="clim-sw-days"></i>', `Tage mit ${R}`) : '';
   return `<div class="clim-leg">
-      ${item(`<i class="clim-sw-temp" style="background:${grad}"></i>`, 'Temperatur (max/min)')}
+      ${item(`<i class="clim-sw-temp" style="background:${grad}"></i>`, 'Temperatur')}
       ${sea ? item(`<i class="clim-sw-water"></i>`, 'Wasser') : ''}
-      ${snowy
-        ? item('<i class="clim-sw-days clim-sw-split"></i>', 'Tage mit Niederschlag (<span class="clim-c-rain">Regen</span> / <span class="clim-c-snow">Schnee</span>)')
-        : item('<i class="clim-sw-days"></i>', 'Tage mit Niederschlag')}
+      ${days}
     </div>`;
 }
 

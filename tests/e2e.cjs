@@ -1032,7 +1032,7 @@ function watch(page, errors) {
     check('Klima Berlin: Monatskachel „üblicherweise“ mit Schnee, Regen, Sonne (kein Meer)', /· üblicherweise$/.test(b.hero) && b.tiles === 'Schnee,Regen,Sonne', `${b.hero} | ${b.tiles}`);
     check('Klima Berlin: Vergleich mit den nächsten 7 Tagen', /^Nächste 7 Tage: /.test(b.line), b.line);
     check('Klima Berlin: Diagramm mit 12 Monaten, Regen und Schnee gestapelt, ohne Wasser', b.bars === 12 && b.snowBars > 0 && b.water === 0, JSON.stringify(b));
-    check('Klima Berlin: Legende Temperatur und Niederschlag (Regen / Schnee)', /Temperatur \(max\/min\)/.test(b.legend) && /Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);
+    check('Klima Berlin: Legende „Temperatur“ und „Tage mit Regen / Schnee“', /Temperatur(?! \()/.test(b.legend) && /Tage mit Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);
     check('Klima Berlin: Tabelle 12 Monate + Jahr, Spalten ohne Meer', b.rows === 12 && b.cols === 5 && b.foot === 'Jahr' && b.cur === 1, JSON.stringify(b));
     check('Klima Berlin: Gruppe „Niederschlag“ bei Schnee', b.group === 'Temperatur,Niederschlag,Sonne', b.group);
     check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][new Date().getMonth()]);
@@ -1078,6 +1078,7 @@ function watch(page, errors) {
     const s = await p2.evaluate(climState);
     check('Klima Sydney: Kacheln Regen, Sonne, Wasser (kein Schnee)', s.tiles === 'Regen,Sonne,Wasser', s.tiles);
     check('Klima Sydney: Meer-Spalte und Wasserlinie', s.cols === 6 && s.water === 1 && /Wasser/.test(s.legend), JSON.stringify(s));
+    check('Klima Sydney: Legende nur „Tage mit Regen“', /Tage mit Regen$/.test(s.legend), s.legend);
     check('Klima Sydney: Gruppe „Regen“ ohne Schnee', s.group === 'Temperatur,Regen,Sonne' && s.snowBars === 0, s.group);
     check('Klima Sydney: Quelle nennt Meerestemperatur', /Meer/.test(s.src) && /2023/.test(s.src), s.src);
     check('Klima Sydney: nichts ragt seitlich heraus', !s.overflow);

@@ -1060,6 +1060,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .clim-sw-temp { width: 18px; height: 3px; border-radius: 2px; }
 .clim-sw-water { width: 16px; border-top: 1.5px dashed #00a8b5; }
 .clim-sw-days { width: 10px; height: 10px; border-radius: 2px; background: rgb(47 127 224 / .4); }
+.clim-sw-snow { background: rgb(167 123 220 / .6); }
 .clim-sw-split { background: linear-gradient(90deg, rgb(47 127 224 / .45) 50%, rgb(167 123 220 / .6) 50%); }
 .clim-c-rain { color: var(--chart-rain); }
 .clim-c-snow { color: #a77bdc; }
