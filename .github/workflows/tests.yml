@@ -1,7 +1,8 @@
 # Tests bei jedem Push und Pull Request: Rechenkerne (Node) und die ganze App im Browser
 # (Playwright, Chromium, simulierte Datenquellen).
-# Veröffentlichen auf GitHub Pages nur von main und nur, wenn beide Testjobs grün sind –
-# schlägt ein Test fehl, bleibt die bisherige Version online.
+# Veröffentlichen auf GitHub Pages nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
+# bleibt die bisherige Version online. Automatisch bei jedem Push auf main; einen anderen Branch
+# (zum Ausprobieren) per Actions → Tests → „Run workflow“ mit diesem Branch.
 # Voraussetzung: Settings → Pages → Source „GitHub Actions“.
 name: Tests
 
@@ -52,7 +53,7 @@ jobs:
 
   deploy:
     needs: [unit, e2e]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
