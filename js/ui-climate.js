@@ -15,7 +15,7 @@ const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt
 const SNOW = '#a77bdc'; // wie Schnee in den Niederschlagsbalken der App
 const WATER = '#00a8b5';
 
-const st = { key: null, data: null, error: null, busy: false, mode: 'normal' };
+const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null };
 let refresh = () => {};
 let stopResize = null;
 
@@ -25,7 +25,7 @@ export function setClimateRefresh(fn) { refresh = fn; }
 function load(place, { retry = false } = {}) {
   const key = placeKey(place);
   if (st.key === key && !retry && (st.busy || st.error || st.data?.year)) return;
-  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; }
+  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; }
   st.busy = true;
   getClimate(place)
     .then((data) => { if (st.key === key) { st.data = data; st.error = null; } })
@@ -112,7 +112,11 @@ export function renderClimate(root, { place, fc, isGps }) {
     + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from });
 
   const el = root.querySelector('#clim-chart');
-  const draw = () => { el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth }); };
+  const draw = () => {
+    el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, sel: st.sel });
+    if (st.sel != null) placeTip(el, ms, st.sel, { sea, snowy });
+  };
+  root._drawChart = draw;
   draw();
   stopResize = autoResize(el, draw);
 }
@@ -129,7 +133,16 @@ function wire(root, place) {
     window.scrollTo(0, y);
   });
   root.addEventListener('click', (e) => {
-    if (e.target.closest('[data-climate="retry"]') && root._place) { st.error = null; load(root._place, { retry: true }); refresh(); }
+    if (e.target.closest('[data-climate="retry"]') && root._place) { st.error = null; load(root._place, { retry: true }); refresh(); return; }
+    // Klimadiagramm: Monat antippen → Werte als Blase; erneut antippen, Blase oder daneben → schließen
+    const hit = e.target.closest('.clim-hit');
+    const next = hit && +hit.dataset.m !== st.sel ? +hit.dataset.m : null;
+    if (next === st.sel) return;
+    st.sel = next;
+    root._drawChart?.();
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && st.sel != null) { st.sel = null; root._drawChart?.(); }
   });
 }
 
@@ -192,7 +205,7 @@ function legend(ms, sea, snowy) {
     </div>`;
 }
 
-function chart(ms, { cur, sea, snowy, w }) {
+function chart(ms, { cur, sea, snowy, w, sel = null }) {
   const W = Math.max(260, w || 320), H = 190, L = 28, R = 26, T = 14, B = 22;
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);
@@ -212,6 +225,7 @@ function chart(ms, { cur, sea, snowy, w }) {
   }
   let s = `<svg class="clim-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Klimadiagramm: Temperatur und Tage mit Niederschlag je Monat"><defs><linearGradient id="clim-g" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(tmax)}" y2="${y(tmin)}">${stops}</linearGradient></defs>`;
   s += `<rect x="${L + cw * cur}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-cur"/>`;
+  if (sel != null) s += `<rect x="${L + cw * sel}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-sel"/>`;
   for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - 4}" y="${y(t) + 4}" text-anchor="end" class="clim-ax">${minus(String(t))}°</text>`;
   for (let p = 0; p <= pmax; p += 10) s += `<text x="${W - R + 4}" y="${yp(p) + 4}" class="clim-ax clim-ax-r">${p}</text>`;
   // Balken: Regentage unten, Schneetage darauf; abgerundet nur oben und unten
@@ -231,8 +245,49 @@ function chart(ms, { cur, sea, snowy, w }) {
   s += `<path d="${hi}" fill="none" stroke="url(#clim-g)" stroke-width="3" stroke-linecap="round"/>`;
   s += `<path d="${smoothPath(lo)}" fill="none" stroke="url(#clim-g)" stroke-width="2.25" stroke-linecap="round"/>`;
   if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" stroke="${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
-  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle" class="clim-ax${i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
+  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
+  if (sel != null) {
+    const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" fill="${tempColor(m[k])}" class="clim-dot ${c}"/>`;
+    s += dot('tmin', 'clim-dot-lo') + dot('tmax', 'clim-dot-hi');
+  }
+  // Tippflächen je Monat (ganze Spaltenhöhe)
+  ms.forEach((_, i) => { s += `<rect x="${L + cw * i}" y="0" width="${cw}" height="${H}" class="clim-hit" data-m="${i}"/>`; });
   return s + '</svg>';
+}
+
+/** Blase mit den Werten des angetippten Monats: über dem Tag-Punkt, sonst unter dem Nacht-Punkt */
+function placeTip(el, ms, i, { sea, snowy }) {
+  const m = ms[i];
+  const rd = Math.round(m.rainDays || 0), sd = snowy ? Math.round(m.snowDays || 0) : 0;
+  const wetTxt = [rd || !sd ? `${IC.drop(12)}${rd}` : '', sd ? `${IC.flake(12)}${sd}` : ''].filter(Boolean).join('<span class="clim-tip-s"> · </span>');
+  const more = [m.sun != null ? `${IC.sun(12)}${f1(m.sun)} h/Tag` : '', sea?.[i] != null ? `${IC.wave(12)}${deg(sea[i])}` : '']
+    .filter(Boolean).join('<span class="clim-tip-s"> · </span>');
+  const tip = document.createElement('div');
+  tip.className = 'clim-tip';
+  tip.setAttribute('role', 'status');
+  tip.innerHTML = `<b>${MONTHS[i]}</b>
+    <div class="clim-tip-t"><span style="color:${tempColor(m.tmax)}">${deg(m.tmax)}</span><span class="clim-tip-s"> / </span><span style="color:${tempColor(m.tmin)}">${deg(m.tmin)}</span></div>
+    <div><span class="clim-tip-s">Tage: </span>${wetTxt}</div>${more ? `<div>${more}</div>` : ''}`;
+  el.append(tip);
+  const svg = el.querySelector('.clim-svg');
+  const hi = el.querySelector('.clim-dot-hi'), lo = el.querySelector('.clim-dot-lo');
+  const cx = +hi.getAttribute('cx'), yHi = +hi.getAttribute('cy'), yLo = +lo.getAttribute('cy');
+  const w = tip.offsetWidth, h = tip.offsetHeight, bw = svg.clientWidth || el.clientWidth;
+  const left = Math.max(0, Math.min(bw - w, cx - w / 2));
+  const top = yHi - h - 12;
+  if (top >= -10) {
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--ax', `${cx - left}px`);
+    return;
+  }
+  // Kein Platz darüber: seitlich neben den Punkten, zur Mitte des Diagramms hin
+  const right = cx < bw / 2, mid = (yHi + yLo) / 2;
+  const t = Math.max(-8, Math.min(svg.clientHeight - 24 - h, mid - h / 2));
+  tip.classList.add(right ? 'clim-tip-right' : 'clim-tip-left');
+  tip.style.left = `${right ? cx + 16 : cx - 16 - w}px`;
+  tip.style.top = `${t}px`;
+  tip.style.setProperty('--ay', `${Math.max(12, Math.min(h - 12, mid - t))}px`);
 }
 
 function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {

@@ -1045,7 +1045,22 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .clim-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .clim-line span { overflow: hidden; text-overflow: ellipsis; }
 
-.clim-chart { margin-top: 8px; min-height: 190px; }
+.clim-chart { position: relative; margin-top: 8px; min-height: 190px; }
+.clim-hit { fill: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.clim-sel { fill: var(--accent); opacity: .13; }
+.clim-svg .clim-ax-sel { fill: var(--accent); font-weight: 700; }
+.clim-dot { stroke: var(--card); stroke-width: 2; pointer-events: none; }
+.clim-tip { position: absolute; z-index: 2; background: var(--card); color: var(--label); border-radius: 12px;
+  padding: 8px 10px 7px; box-shadow: 0 4px 18px rgb(0 0 0 / .18), 0 0 0 .5px var(--sep); font-size: .75rem; line-height: 1.4; white-space: nowrap; }
+[data-theme="dark"] .clim-tip { background: #2c2c2e; box-shadow: 0 4px 18px rgb(0 0 0 / .5); }
+.clim-tip b { font-size: .8125rem; }
+.clim-tip .clim-ic { vertical-align: -2px; margin-right: 3px; }
+.clim-tip-t { font-size: 1rem; font-weight: 700; letter-spacing: -.01em; }
+.clim-tip-s { color: var(--label2); font-weight: 400; }
+.clim-tip::after { content: ''; position: absolute; left: var(--ax); bottom: -5px; width: 10px; height: 10px; background: inherit;
+  transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
+.clim-tip-right::after, .clim-tip-left::after { left: -5px; top: var(--ay); bottom: auto; transform: translateY(-50%) rotate(45deg); }
+.clim-tip-left::after { left: auto; right: -5px; }
 .clim-svg { display: block; font-size: 11px; overflow: visible; }
 .clim-grid { stroke: var(--sep); stroke-width: 0.5; }
 .clim-ax { fill: var(--label2); }

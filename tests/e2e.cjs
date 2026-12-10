@@ -1041,6 +1041,22 @@ function watch(page, errors) {
     check('Klima Berlin: Normalwerte und letztes Jahr geladen (Archiv)', api.climate - calls0 >= 1, String(api.climate - calls0));
     await page.screenshot({ path: path.join(OUT, '60-klima-berlin.png'), fullPage: true });
 
+    // Diagramm: Monat antippen → Blase mit Werten; Blase antippen → zu
+    await page.tap('.clim-hit[data-m="1"]');
+    await page.waitForSelector('.clim-tip');
+    const tip = await page.evaluate(() => { const t = document.querySelector('.clim-tip'), c = document.querySelector('#clim-chart').getBoundingClientRect(), r = t.getBoundingClientRect();
+      return { txt: t.textContent.replace(/\s+/g, ' ').trim(), icons: t.querySelectorAll('.clim-ic').length, dots: document.querySelectorAll('.clim-dot').length,
+        sel: document.querySelector('.clim-ax-sel')?.textContent, inside: r.left >= c.left - 1 && r.right <= c.right + 1 }; });
+    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne', /^Februar .*° \/ .*° Tage: .*h\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F', JSON.stringify(tip));
+    check('Klima Diagramm: Blase bleibt im Diagramm', tip.inside);
+    await page.tap('.clim-hit[data-m="6"]');
+    const tip2 = await page.textContent('.clim-tip').catch((e) => 'FEHLT ' + e.message.slice(0, 80));
+    check('Klima Diagramm: anderer Monat wechselt die Blase', /^\s*Juli\s/.test(tip2), tip2);
+    await page.screenshot({ path: path.join(OUT, '60b-klima-berlin-blase.png') });
+    await page.tap('.clim-tip');
+    check('Klima Diagramm: Blase antippen schließt sie', (await page.$('.clim-tip')) == null && (await page.$$('.clim-dot')).length === 0);
+    check('Klima Diagramm: Antippen wechselt nicht den Tab', location(await page.url()) === 'klima');
+
     // Umschalten auf das letzte Jahr
     await page.click(`.clim-seg label:has-text("${year}")`);
     await page.waitForFunction((y) => document.querySelector('.clim-hero .card-title')?.textContent.endsWith(y), year);
@@ -1083,6 +1099,8 @@ function watch(page, errors) {
     check('Klima Sydney: Quelle nennt Meerestemperatur', /Meer/.test(s.src) && /2023/.test(s.src), s.src);
     check('Klima Sydney: nichts ragt seitlich heraus', !s.overflow);
     await p2.screenshot({ path: path.join(OUT, '62-klima-sydney-dunkel.png'), fullPage: true });
+    await p2.tap('.clim-hit[data-m="0"]');
+    check('Klima Sydney: Blase mit Wassertemperatur', /Januar/.test(await p2.textContent('.clim-tip')) && (await p2.$$('.clim-tip .clim-ic')).length === 3);
     allErrors.push(...e2.map((e) => 'Klima Sydney: ' + e));
     await c2.close();
 
