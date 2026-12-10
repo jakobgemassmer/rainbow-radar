@@ -9,7 +9,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 - **Heute:** aktuelles Wetter, Information zu Regen/Schnee in nächsten 90 Minuten, Stundenansicht für 24 Stunden, Sonnenbogen mit Sonnenschein, Wind, Detailkacheln zu Luftfeuchtigkeit, UV, Luftqualität und Pollen (nur Europa), Niederschlag und Luftdruck
 - **Vorschau:** 14 Tage mit Diagramm und Tagesabschnitten, Unsicherheitsangabe aus dem Vergleich von bis zu 7 Wettermodellen
 - **Radar:** Niederschlag der letzten 90 Minuten, eigene Hochrechnung für die nächsten 90 Minuten, lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell
-- **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm (Temperatur, Tage mit Regen und Schnee, an Küsten Wassertemperatur; Monat antippen zeigt die Werte) und Klimatabelle – Mittel 1991–2020 oder das letzte volle Jahr
+- **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm und Klimatabelle (Temperatur, Tage mit Regen und Schnee, Sonnenstunden und Wassertemperatur) – Mittel 1991–2020 sowie das letzte volle Jahr
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
 - **Orte:** Suche, Favoriten, GPS-Standort
 - **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
