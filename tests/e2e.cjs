@@ -1031,7 +1031,7 @@ function watch(page, errors) {
     const b = await page.evaluate(climState);
     check('Klima Berlin: Kopf mit Ort und Zeitraum-Schalter', b.title === 'Klima' && (await page.textContent('#view-klima .lt-sub')).includes('Berlin') &&
       (await page.textContent('.clim-seg')).includes('1991–2020') && (await page.textContent('.clim-seg')).includes(year), JSON.stringify(b));
-    check('Klima Berlin: Monatskachel „üblicherweise“ mit Schnee, Regen, Sonne (kein Meer)', /· üblicherweise$/.test(b.hero) && b.tiles === 'Schnee,Regen,Sonne', `${b.hero} | ${b.tiles}`);
+    check('Klima Berlin: Monatskachel „üblicherweise“ mit Regen, Schnee, Sonne (kein Meer)', /· üblicherweise$/.test(b.hero) && b.tiles === 'Regen,Schnee,Sonne', `${b.hero} | ${b.tiles}`);
     check('Klima Berlin: Vergleich mit den nächsten 7 Tagen', /^Nächste 7 Tage: /.test(b.line), b.line);
     check('Klima Berlin: Diagramm mit 12 Monaten, Regen und Schnee gestapelt, ohne Wasser', b.bars === 12 && b.snowBars > 0 && b.water === 0, JSON.stringify(b));
     check('Klima Berlin: Legende „Temperatur“ und „Tage mit Regen / Schnee“', /Temperatur(?! \()/.test(b.legend) && /Tage mit Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);

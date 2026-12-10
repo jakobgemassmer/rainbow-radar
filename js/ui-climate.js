@@ -160,8 +160,8 @@ function tile(label, icon, value, sub) {
 function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
   const c = ms[cur];
   const tiles = [];
-  if (snowy) tiles.push(tile('Schnee', IC.flake(13), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
   tiles.push(tile('Regen', IC.drop(13), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
+  if (snowy) tiles.push(tile('Schnee', IC.flake(13), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
   tiles.push(tile('Sonne', IC.sun(13), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
   if (sea) tiles.push(tile('Wasser', IC.wave(13), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
   const cols = tiles.length === 4 ? 2 : tiles.length;
