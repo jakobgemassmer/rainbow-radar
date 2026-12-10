@@ -212,8 +212,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   const temps = ms.flatMap((m, i) => [m.tmax, m.tmin, sea?.[i]]).filter((v) => v != null).map(tv);
   const step = getSettings().temp === 'f' ? 10 : 5;
   const tmin = Math.floor(Math.min(...temps, tv(0)) / step) * step, tmax = Math.ceil(Math.max(...temps) / step) * step;
-  const wet = (m) => (m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0);
-  const pmax = Math.max(20, Math.ceil(Math.max(...ms.map(wet)) / 10) * 10);
+  const pmax = 35; // Tage mit Niederschlag: überall gleich skaliert (ein Monat hat höchstens 31)
   const y = (t) => T + (H - T - B) * (1 - (t - tmin) / (tmax - tmin || 1));
   const yp = (p) => H - B - (H - T - B) * (p / pmax);
   const x = (i) => L + cw * i + cw / 2;
@@ -227,7 +226,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   s += `<rect x="${L + cw * cur}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-cur"/>`;
   if (sel != null) s += `<rect x="${L + cw * sel}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-sel"/>`;
   for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - 4}" y="${y(t) + 4}" text-anchor="end" class="clim-ax">${minus(String(t))}°</text>`;
-  for (let p = 0; p <= pmax; p += 10) s += `<text x="${W - R + 4}" y="${yp(p) + 4}" class="clim-ax clim-ax-r">${p}</text>`;
+  for (let p = 0; p < pmax; p += 5) s += `<text x="${W - R + 4}" y="${yp(p) + 4}" class="clim-ax clim-ax-r">${p}</text>`;
   // Balken: Regentage unten, Schneetage darauf; abgerundet nur oben und unten
   ms.forEach((m, i) => {
     const rd = m.rainDays || 0, sd = snowy ? m.snowDays || 0 : 0;
