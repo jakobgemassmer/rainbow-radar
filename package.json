@@ -2,6 +2,7 @@
   "name": "rainbow-radar",
   "private": true,
   "description": "Wetter-Web-App ohne Framework, Build-Schritt oder API-Key",
+  "author": "Jakob Gemassmer",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

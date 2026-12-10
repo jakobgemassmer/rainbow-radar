@@ -301,6 +301,7 @@ function renderInfo() {
       <p>Ortsname des GPS-Standorts: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende (Nominatim, ODbL).</p>
       <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät; die Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
+      <p><strong>Rainbow Radar</strong> · © 2026 Jakob Gemassmer · Open Soure unter <a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a> · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">Quelltext</a></p>
     </div>`;
 }
 

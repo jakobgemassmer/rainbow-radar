@@ -45,6 +45,6 @@ Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben i
 
 Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft wöchentlich, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
 
-## Lizenz
+## Lizenz und Urheber
 
-[GNU AGPL v3](LICENSE)
+**Rainbow Radar** · © 2026 Jakob Gemassmer · [GNU AGPL v3](LICENSE)
