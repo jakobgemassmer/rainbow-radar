@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "test": "node tests/nowcast.test.mjs && node tests/spread.test.mjs && node tests/warnings.test.mjs && node tests/air.test.mjs",
+    "test": "node tests/nowcast.test.mjs && node tests/spread.test.mjs && node tests/warnings.test.mjs && node tests/air.test.mjs && node tests/climate.test.mjs",
     "test:e2e": "node tests/e2e.cjs",
     "check": "node tools/check-deps.mjs"
   }

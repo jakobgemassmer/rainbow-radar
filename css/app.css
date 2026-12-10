@@ -1016,3 +1016,70 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .pl-opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
 .pl-note { margin: 0; padding: 10px 16px 12px 32px; font-size: 0.8125rem; color: var(--label2); }
 @media (prefers-reduced-motion: reduce) { .pl-chev { transition: none; } }
+
+/* ---------- Klima (js/ui-climate.js) ---------- */
+:root {
+  --clim-tint: 0.2;    /* Deckkraft der Temperaturfarbe in der Tabelle */
+  --clim-sun: 0.42;    /* Sonnengelb bei sehr sonnigen Monaten */
+  --clim-day0: 0.05; --clim-day1: 0.28; /* Niederschlagstage: Grund- und zusätzliche Deckkraft */
+}
+:root[data-theme="dark"] { --clim-tint: 0.34; --clim-sun: 0.5; --clim-day0: 0.1; --clim-day1: 0.38; }
+.clim-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; margin: 2px 0 0; font-size: 0.9375rem; }
+.clim-seg .seg-opt input:disabled + span { opacity: .45; }
+.clim-hero { padding-bottom: 16px; }
+.clim-now { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.clim-wx { width: 44px; height: 44px; }
+.clim-temps { font-size: 2.4rem; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+.clim-sl, .clim-lo { font-size: 1.5rem; }
+.clim-sl { color: var(--label2); }
+.clim-tn { color: var(--label2); font-size: 0.9375rem; margin-top: 4px; }
+.clim-tiles { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.clim-tile { background: var(--fill); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.clim-tile > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clim-tile-l { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--label2); }
+.clim-tile-l span { overflow: hidden; text-overflow: ellipsis; }
+.clim-tile-v { font-size: 1.0625rem; font-weight: 600; margin-top: 2px; }
+.clim-tile-s { font-size: 0.6875rem; color: var(--label2); margin-top: 1px; }
+.clim-ic { flex: none; display: inline-block; vertical-align: middle; }
+.clim-line { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.9375rem; white-space: nowrap; overflow: hidden; }
+.clim-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.clim-line span { overflow: hidden; text-overflow: ellipsis; }
+
+.clim-chart { margin-top: 8px; min-height: 190px; }
+.clim-svg { display: block; font-size: 11px; overflow: visible; }
+.clim-grid { stroke: var(--sep); stroke-width: 0.5; }
+.clim-ax { fill: var(--label2); }
+.clim-ax-r { fill: var(--chart-rain); }
+.clim-ax-cur { fill: var(--label); font-weight: 700; }
+.clim-cur { fill: var(--fill); }
+.clim-bar-rain { fill: var(--chart-rain); opacity: .35; }
+.clim-bar-snow { fill: #a77bdc; opacity: .45; }
+.clim-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 0.8125rem; color: var(--label2); }
+.clim-leg-i { display: inline-flex; align-items: center; gap: 5px; }
+.clim-leg-i i { flex: none; display: inline-block; }
+.clim-sw-temp { width: 18px; height: 3px; border-radius: 2px; }
+.clim-sw-water { width: 16px; border-top: 1.5px dashed #00a8b5; }
+.clim-sw-days { width: 10px; height: 10px; border-radius: 2px; background: rgb(47 127 224 / .4); }
+.clim-sw-split { background: linear-gradient(90deg, rgb(47 127 224 / .45) 50%, rgb(167 123 220 / .6) 50%); }
+.clim-c-rain { color: var(--chart-rain); }
+.clim-c-snow { color: #a77bdc; }
+
+.clim-tw { margin: 6px -3px 0; }
+.clim-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 3px; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.clim-table td, .clim-table th { text-align: center; padding: 6px 2px; border-radius: 9px; }
+.clim-table thead th, .clim-table thead td { padding: 0 0 4px; font-size: 0.625rem; color: var(--label2); white-space: nowrap; }
+.clim-table thead span { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.clim-g { font-weight: 600; }
+.clim-h { font-weight: 500; }
+.clim-m { font-weight: 400; color: var(--label2); padding: 6px; }
+.clim-t { background: rgb(var(--c) / var(--clim-tint)); }
+.clim-s { background: rgb(250 184 0 / calc(var(--k) * var(--clim-sun))); }
+.clim-d {
+  --a: calc(var(--clim-day0) + var(--k) * var(--clim-day1));
+  background: linear-gradient(180deg, rgb(167 123 220 / calc(var(--a) * 1.15)) var(--p), rgb(47 127 224 / var(--a)) var(--p));
+}
+.clim-cur-row { font-weight: 700; }
+.clim-cur-row .clim-m { background: var(--accent); color: var(--accent-contrast); font-weight: 700; }
+.clim-gap td { padding: 0; height: 4px; }
+.clim-year td, .clim-year th { background: var(--fill); color: var(--label2); font-weight: 600; }
+.clim-src { margin-top: 10px; font-size: 0.8125rem; color: var(--label2); }

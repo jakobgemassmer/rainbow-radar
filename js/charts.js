@@ -6,7 +6,7 @@ import { wxIconKey } from './weathercodes.js';
 import { dropCount } from './days.js';
 
 /** Monotone kubische Interpolation (Fritsch–Carlson) als SVG-Pfad */
-function smoothPath(pts) {
+export function smoothPath(pts) {
   const n = pts.length;
   if (n === 0) return '';
   if (n < 3) return 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L');
@@ -78,7 +78,7 @@ const TEMP_LUT = (() => {
   return out;
 })();
 /** Farbe für eine Temperatur in °C */
-function tempColor(c) {
+export function tempColor(c) {
   const i = Math.round((Math.max(T_MIN, Math.min(T_MAX, +c || 0)) - T_MIN) * 2);
   return TEMP_LUT[i];
 }
