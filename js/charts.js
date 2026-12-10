@@ -297,10 +297,12 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
     const t = k === 0 && firstLabel ? firstLabel : fmtHourShort(hourly.time[idx[k]], tz) + ' Uhr';
     // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
     const sn = snowCm[k];
-    const cm = inch ? `${String(Math.round((sn / 2.54) * 10) / 10).replace('.', ',')} in` : `${String(Math.round(sn * 10) / 10).replace('.', ',')} cm`;
+    // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
+    const sv = Math.round((inch ? sn / 2.54 : sn) * 10) / 10;
+    const cm = `${sv < 0.1 ? '< 0,1' : '≈ ' + String(sv).replace('.', ',')} ${inch ? 'in' : 'cm'}`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
-      (precsMm[k] > 0 && sn >= 0.05 ? ` <span class="tip-snow">(≈ ${cm} Schnee)</span>` : '');
+      (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');
     tip.hidden = false;
     const tw = tip.offsetWidth;
     tip.style.transform = `translateX(${Math.max(0, Math.min(W - tw, px - tw / 2)).toFixed(0)}px)`;
