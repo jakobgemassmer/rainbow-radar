@@ -1,4 +1,4 @@
-// Wischen zwischen den Hauptansichten (Heute ⇄ Vorschau ⇄ Radar ⇄ Orte).
+// Wischen zwischen den Hauptansichten (Heute ⇄ Vorschau ⇄ Radar ⇄ Klima ⇄ Orte).
 // Nur transform/opacity, passive Listener. Bereiche, die selbst waagerecht reagieren
 // (Stundenleiste, Tagesdiagramm, Karte, Schieberegler, Diagramme), sind ausgenommen.
 import { reducedMotion } from './util.js';

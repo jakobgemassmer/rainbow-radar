@@ -30,6 +30,8 @@ const SHELL = [
   './js/ui-today.js',
   './js/ui-places.js',
   './js/ui-forecast.js',
+  './js/ui-climate.js',
+  './js/climate.js',
   './js/ui-warnings.js',
   './js/days.js',
   './js/sheet.js',

@@ -1,12 +1,35 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
-import { tempValue, precipValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
+import { tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
 import { fmtHourShort, fmtWeekdayShort } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dropCount } from './days.js';
 
+/** Schneehöhe in cm je mm Schmelzwasser (Faustregel, wie Open-Meteo) */
+export const SNOW_CM_PER_MM = 0.7;
+
+/** Regen- und Schneeanteil (mm) einer Stunde; Schneehöhe ≈ 0,7 cm je mm Schmelzwasser */
+function splitPrecip(mm, snowCm) {
+  const snow = mm > 0 && snowCm > 0 ? Math.min(mm, snowCm / SNOW_CM_PER_MM) : 0;
+  return [mm - snow, snow];
+}
+
+/** Legendeneintrag zu den Niederschlagsbalken: „Regen“, „Schnee“ oder „Regen / Schnee“ – je nachdem, was im Zeitraum fällt */
+export function precipLegend(hourly, start, count) {
+  let rain = false, snow = false;
+  for (let i = start; i < start + count && i < (hourly.precip?.length || 0); i++) {
+    const [r, s] = splitPrecip(hourly.precip[i] || 0, hourly.snow?.[i] || 0);
+    rain ||= r >= 0.05; snow ||= s >= 0.05;
+  }
+  const R = '<span class="clim-c-rain">Regen</span>', S = '<span class="clim-c-snow">Schnee</span>';
+  if (rain && snow) return `<span><i class="lg-bar lg-split"></i><span>${R} / ${S}</span></span>`;
+  if (snow) return `<span><i class="lg-bar lg-snow"></i>${S}</span>`;
+  if (rain) return `<span><i class="lg-bar"></i>${R}</span>`;
+  return '<span><i class="lg-bar"></i>Niederschlag</span>';
+}
+
 /** Monotone kubische Interpolation (Fritsch–Carlson) als SVG-Pfad */
-function smoothPath(pts) {
+export function smoothPath(pts) {
   const n = pts.length;
   if (n === 0) return '';
   if (n < 3) return 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L');
@@ -78,7 +101,7 @@ const TEMP_LUT = (() => {
   return out;
 })();
 /** Farbe für eine Temperatur in °C */
-function tempColor(c) {
+export function tempColor(c) {
   const i = Math.round((Math.max(T_MIN, Math.min(T_MAX, +c || 0)) - T_MIN) * 2);
   return TEMP_LUT[i];
 }
@@ -100,15 +123,15 @@ function tempGradient(id, yTop, yBot, tMaxC, tMinC, opacity = 1) {
 }
 
 /**
- * Verlauf Temperatur (Linie, temperaturabhängig eingefärbt) + Niederschlag (Balken), mit
- * Temperaturachse links (5°-Schritte, dezente waagerechte Hilfslinien).
+ * Verlauf Temperatur (Linie, temperaturabhängig eingefärbt) + Niederschlag (Balken: Regen blau, Schnee lila),
+ * mit Temperaturachse links (5°-Schritte, dezente waagerechte Hilfslinien) und Niederschlagsachse rechts.
  * Antippen/Wischen zeigt Uhrzeit, Temperatur und Niederschlag der Stunde.
  * opts: { hourly, tz, start, count, firstLabel, band ([u,o] °C je Stunde), now (Jetzt-Strich, Unix-s) }
  */
 export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jetzt', band = null, now = null }) {
   const W = Math.max(260, Math.round(el.clientWidth || 320));
   const H = 162;
-  const pad = { l: 30, r: 10, t: 22, b: 24 }; // links Platz für die Temperaturachse
+  const pad = { l: 30, r: 32, t: 22, b: 24 }; // links Temperatur-, rechts Niederschlagsachse
   const end = Math.min(hourly.time.length, start + count);
   const idx = [];
   for (let i = start; i < end; i++) idx.push(i);
@@ -117,7 +140,9 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const tempsC = idx.map((i) => hourly.temp[i]);
   const temps = tempsC.map((v) => (v == null ? null : tempValue(v)));
   const precsMm = idx.map((i) => hourly.precip[i] || 0);
-  const precs = precsMm.map(precipValue);
+  const snowCm = idx.map((i) => hourly.snow?.[i] || 0);
+  // Schneeanteil am Niederschlag: Schneehöhe (cm) ≈ 0,7 × Schmelzwasser (mm)
+  const snowShare = precsMm.map((p, k) => (p > 0 ? splitPrecip(p, snowCm[k])[1] / p : 0));
   const valid = temps.filter((v) => v != null);
   const validC = tempsC.filter((v) => v != null);
   // Spannbreite der Modelle (optional, nur im Tagesdetail): [unten, oben] in °C je Stunde
@@ -142,9 +167,19 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const pxPerDeg = (baseY - pad.t) / (axTop - axBot);
   const y = (v) => pad.t + (axTop - v) * pxPerDeg;
 
+  // Niederschlagsachse bis 10 mm/h, gestaucht (Wurzel): wenig Regen bleibt sichtbar, Starkregen passt hinein
   const inch = precipUnit() === 'in';
-  const pScaleMax = Math.max(inch ? 0.1 : 2, ...precs);
-  const barMaxH = plotH * 0.42;
+  // Obergrenze wächst mit, wenn eine Stunde mehr bringt (20, 50, 100 mm bzw. 0,8 / 2 / 4 in)
+  const maxMm = Math.max(0, ...precsMm);
+  const SCALES = inch
+    ? [[0.4, [0.02, 0.1, 0.2]], [0.8, [0.05, 0.2, 0.4]], [2, [0.1, 0.5, 1]], [4, [0.2, 1, 2]]]
+    : [[10, [0.5, 2, 5]], [20, [1, 5, 10]], [50, [2, 10, 25]], [100, [5, 20, 50]]];
+  const [top, tickVals] = SCALES.find(([t]) => (inch ? t * 25.4 : t) >= maxMm) || SCALES[SCALES.length - 1];
+  const pTop = inch ? top * 25.4 : top;
+  const yP = (mm) => baseY - Math.sqrt(Math.min(1, mm / pTop)) * plotH;
+  const pTicks = tickVals.map((v) => [v, String(v).replace('.', ',')]);
+  let pAxis = `<text x="${W - pad.r + 9}" y="${(pad.t + 4).toFixed(1)}" class="pt-ax pt-unit">${inch ? 'in' : 'mm'}</text>`;
+  for (const [v, lbl] of pTicks) pAxis += `<text x="${W - pad.r + 9}" y="${(yP(inch ? v * 25.4 : v) + 4).toFixed(1)}" class="pt-ax">${lbl}</text>`;
   const bw = Math.max(3, (plotW / idx.length) * 0.56);
 
   const pts = [];
@@ -161,11 +196,16 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const cMaxC = Math.max(...validC), cMinC = Math.min(...validC);
   const yTop = y(Math.max(...valid)), yBot = y(Math.min(...valid)) + 0.01;
 
+  // Balken: Regen unten, Schnee darüber; abgerundet nur oben und unten
   let bars = '';
-  precs.forEach((p, k) => {
+  precsMm.forEach((p, k) => {
     if (p <= 0) return;
-    const h = Math.max(1.5, (p / pScaleMax) * barMaxH);
-    bars += `<rect data-k="${k}" x="${(x(k) - bw / 2).toFixed(1)}" y="${(baseY - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5"/>`;
+    const bx = (x(k) - bw / 2).toFixed(1), w = bw.toFixed(1);
+    const yt = Math.min(baseY - 1.5, yP(p)), ys = baseY - (baseY - yt) * (1 - snowShare[k]);
+    bars += `<clipPath id="${gid}b${k}"><rect x="${bx}" y="${yt.toFixed(1)}" width="${w}" height="${(baseY - yt).toFixed(1)}" rx="1.5"/></clipPath>` +
+      `<g data-k="${k}" clip-path="url(#${gid}b${k})">` +
+      (snowShare[k] < 1 ? `<rect class="b-rain" x="${bx}" y="${ys.toFixed(1)}" width="${w}" height="${(baseY - ys).toFixed(1)}"/>` : '') +
+      (snowShare[k] > 0 ? `<rect class="b-snow" x="${bx}" y="${yt.toFixed(1)}" width="${w}" height="${(ys - yt).toFixed(1)}"/>` : '') + '</g>';
   });
 
   // Achsbeschriftung alle 3 Stunden
@@ -220,6 +260,7 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
     <g class="yaxis">${yAxis}</g>
     <line x1="${pad.l}" x2="${W - pad.r}" y1="${baseY}" y2="${baseY}" class="base"/>
     <g class="bars">${bars}</g>
+    <g class="paxis">${pAxis}</g>
     ${spreadPath ? '' : `<path d="${area}" fill="url(#${gid})" mask="url(#${gid}m)"/>`}
     ${spreadPath}
     <path d="${line}" class="tline" style="stroke:url(#${gid})"/>
@@ -251,17 +292,24 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
     marks.style.opacity = '0';
     cl.setAttribute('x1', px); cl.setAttribute('x2', px);
     if (temps[k] != null) { cc.setAttribute('cx', px); cc.setAttribute('cy', y(temps[k])); cc.style.fill = tempColor(tempsC[k]); }
-    svg.querySelectorAll('.bars rect.on').forEach((b) => b.classList.remove('on'));
-    svg.querySelector(`.bars rect[data-k="${k}"]`)?.classList.add('on');
+    svg.querySelectorAll('.bars g.on').forEach((b) => b.classList.remove('on'));
+    svg.querySelector(`.bars g[data-k="${k}"]`)?.classList.add('on');
     const t = k === 0 && firstLabel ? firstLabel : fmtHourShort(hourly.time[idx[k]], tz) + ' Uhr';
-    tip.innerHTML = `<b>${t}</b> · ${fmtTemp(tempsC[k])}` + (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '');
+    // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
+    const sn = snowCm[k];
+    // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
+    const sv = Math.round((inch ? sn / 2.54 : sn) * 10) / 10;
+    const cm = `${sv < 0.1 ? '< 0,1' : '≈ ' + String(sv).replace('.', ',')} ${inch ? 'in' : 'cm'}`;
+    tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
+      (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
+      (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');
     tip.hidden = false;
     const tw = tip.offsetWidth;
     tip.style.transform = `translateX(${Math.max(0, Math.min(W - tw, px - tw / 2)).toFixed(0)}px)`;
   };
   const hide = () => {
     lastK = -1; cur.style.display = 'none'; tip.hidden = true; marks.style.opacity = '';
-    svg.querySelectorAll('.bars rect.on').forEach((b) => b.classList.remove('on'));
+    svg.querySelectorAll('.bars g.on').forEach((b) => b.classList.remove('on'));
   };
   // Nach dem Loslassen bzw. Verlassen kehrt die Ansicht nach spätestens 1 s zurück
   const HIDE_MS = 1000;

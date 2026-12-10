@@ -1,0 +1,239 @@
+// Klima eines Ortes: Monatswerte 1991–2020 und des letzten vollen Jahres (Open-Meteo Archiv, ERA5-Reanalyse),
+// dazu die Meerestemperatur (Open-Meteo Marine; Tageswerte gibt es dort erst seit 2023).
+//
+// Die Mittelwerte ändern sich nicht: sie werden je Ort dauerhaft gespeichert (nur die zwölf Monatswerte,
+// nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
+import { fetchJSON } from './api.js';
+import { placeKey, storage } from './state.js';
+
+const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
+const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
+
+export const NORMAL_FROM = 1991, NORMAL_TO = 2020;
+/** Erstes Jahr mit Meerestemperatur bei Open-Meteo Marine */
+export const SEA_FROM = 2023;
+
+const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
+
+/** Tage mit Niederschlag: ab 1 mm (wie beim Deutschen Wetterdienst) */
+export const WET_DAY_MM = 1;
+/** Schneefall in cm → Wasser in mm (Open-Meteo rechnet 0,7 cm Schnee je mm Niederschlag) */
+const CM_PER_MM = 0.7;
+/** Schnee wird als eigene Spalte und Kachel gezeigt, wenn es im Mittel so viele Schneetage im Jahr gibt */
+export const SNOW_DAYS_MIN = 5;
+
+export function archiveUrl(lat, lon, from, to) {
+  const q = new URLSearchParams({
+    latitude: (+lat).toFixed(4), longitude: (+lon).toFixed(4),
+    start_date: from, end_date: to, daily: DAILY.join(','), timezone: 'auto',
+  });
+  return `${ARCHIVE_URL}?${q}`;
+}
+
+export function marineUrl(lat, lon, from, to) {
+  const q = new URLSearchParams({
+    latitude: (+lat).toFixed(4), longitude: (+lon).toFixed(4),
+    start_date: from, end_date: to, daily: 'sea_surface_temperature_mean', timezone: 'auto', cell_selection: 'sea',
+  });
+  return `${MARINE_URL}?${q}`;
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+
+/**
+ * Tageswerte → zwölf Monatswerte, gemittelt über alle Jahre im Zeitraum.
+ * Je Monat: tmax/tmin (°C, Mittel der Tageswerte), precip (mm im Monat), rainDays/snowDays (Tage im Monat),
+ * rainMm (mm je Regentag), snowCm (cm je Schneetag), sun (Sonnenstunden je Tag).
+ * Ein Tag mit Niederschlag zählt als Schneetag, wenn mindestens die Hälfte als Schnee fiel – so zählt jeder
+ * Tag nur einmal, und Regen- und Schneetage ergeben zusammen die Niederschlagstage.
+ */
+export function monthlyFromDaily(daily) {
+  const t = daily?.time || [];
+  const acc = Array.from({ length: 12 }, () => ({ tmax: [], tmin: [], sun: [], years: new Map() }));
+  for (let i = 0; i < t.length; i++) {
+    const y = +t[i].slice(0, 4), m = +t[i].slice(5, 7) - 1;
+    const a = acc[m];
+    if (!a) continue;
+    const hi = num(daily.temperature_2m_max?.[i]), lo = num(daily.temperature_2m_min?.[i]);
+    const p = num(daily.precipitation_sum?.[i]), s = num(daily.snowfall_sum?.[i]) ?? 0, sun = num(daily.sunshine_duration?.[i]);
+    if (hi != null) a.tmax.push(hi);
+    if (lo != null) a.tmin.push(lo);
+    if (sun != null) a.sun.push(sun / 3600);
+    if (p == null) continue;
+    let ym = a.years.get(y);
+    if (!ym) a.years.set(y, (ym = { len: new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), days: 0, precip: 0, rainDays: 0, snowDays: 0, rainMm: 0, snowCm: 0 }));
+    ym.days++;
+    ym.precip += p;
+    if (p >= WET_DAY_MM) {
+      if (s / CM_PER_MM >= p / 2) { ym.snowDays++; ym.snowCm += s; }
+      else { ym.rainDays++; ym.rainMm += p; }
+    }
+  }
+  return acc.map((a, m) => {
+    // nur (fast) vollständige Monate zählen, damit fehlende Tage am Ende keine Summen verfälschen
+    const full = [...a.years.values()].filter((v) => v.days >= 25);
+    // auf die volle Monatslänge hochrechnen, falls einzelne Tage fehlen
+    const per = (k) => mean(full.map((v) => (v[k] * v.len) / v.days));
+    const sum = (k) => full.reduce((x, v) => x + v[k], 0);
+    const rainDays = full.length ? per('rainDays') : null, snowDays = full.length ? per('snowDays') : null;
+    const rd = sum('rainDays'), sd = sum('snowDays');
+    return {
+      tmax: mean(a.tmax), tmin: mean(a.tmin), sun: mean(a.sun),
+      precip: full.length ? per('precip') : null,
+      rainDays, snowDays,
+      rainMm: rd ? sum('rainMm') / rd : null,
+      snowCm: sd ? sum('snowCm') / sd : null,
+    };
+  });
+}
+
+/** Meerestemperatur je Monat (Mittel aller vorhandenen Tage); null, wenn der Ort nicht am Meer liegt */
+export function seaFromDaily(daily) {
+  const t = daily?.time || [], v = daily?.sea_surface_temperature_mean || [];
+  const acc = Array.from({ length: 12 }, () => []);
+  let any = false;
+  for (let i = 0; i < t.length; i++) {
+    const x = num(v[i]);
+    if (x == null) continue;
+    acc[+t[i].slice(5, 7) - 1].push(x);
+    any = true;
+  }
+  return any ? acc.map(mean) : null;
+}
+
+/** Jahr, dessen Werte neben dem Mittel gezeigt werden: das letzte vollständige Kalenderjahr */
+export const lastYear = (now = new Date()) => now.getFullYear() - 1;
+
+// ---------- Laden und Speichern ----------
+
+const STORE = 'climate';
+const KEEP = 24; // so viele Orte bleiben gespeichert
+const VERSION = 1;
+
+function saved(key) {
+  const all = storage.read(STORE, {});
+  return all[key]?.v === VERSION ? all[key] : null;
+}
+function save(key, entry) {
+  const all = storage.read(STORE, {});
+  delete all[key];
+  all[key] = { ...entry, v: VERSION };
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) delete all[k];
+  storage.write(STORE, all);
+}
+
+/** Gespeicherte Klimadaten sofort (ohne Netz), oder null */
+export function peekClimate(place, now = new Date()) {
+  const c = saved(placeKey(place));
+  return c?.normal ? { ...c, year: c.yearNo === lastYear(now) ? c.year : null } : null;
+}
+
+const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/**
+ * Klimadaten eines Ortes: { normal, year, yearNo, sea: { normal, year } | null }.
+ * Fehlt die Meerestemperatur (kein Meer, Dienst nicht erreichbar), bleibt sea null.
+ * Wirft bei Fehlern des Archivs (ohne gespeicherte Mittelwerte), damit die Ansicht den Grund zeigen kann.
+ */
+export async function getClimate(place, { signal, now = new Date() } = {}) {
+  const key = placeKey(place);
+  const yr = lastYear(now);
+  const have = saved(key) || {};
+  const out = { normal: have.normal || null, year: have.yearNo === yr ? have.year : null, yearNo: yr, sea: have.sea ?? undefined };
+  const jobs = [];
+  if (!out.normal) {
+    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(NORMAL_FROM, 1, 1), iso(NORMAL_TO, 12, 31)), { signal, timeout: 40000 })
+      .then((raw) => { out.normal = monthlyFromDaily(raw.daily); }));
+  }
+  if (!out.year) {
+    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(yr, 1, 1), iso(yr, 12, 31)), { signal, timeout: 20000 })
+      .then((raw) => { out.year = monthlyFromDaily(raw.daily); }));
+  }
+  if (out.sea === undefined || (out.sea && out.sea.yearNo !== yr)) {
+    jobs.push(fetchJSON(marineUrl(place.lat, place.lon, iso(SEA_FROM, 1, 1), iso(yr, 12, 31)), { signal, timeout: 20000 })
+      .then((raw) => {
+        const t = raw.daily?.time || [];
+        const cut = String(yr);
+        const pick = (keep) => ({ time: t.filter(keep), sea_surface_temperature_mean: raw.daily.sea_surface_temperature_mean.filter((_, i) => keep(t[i])) });
+        const normal = seaFromDaily(raw.daily);
+        out.sea = normal ? { normal, year: seaFromDaily(pick((d) => d.startsWith(cut))), from: SEA_FROM, yearNo: yr } : null;
+      })
+      .catch((err) => { if (err.kind === 'aborted') throw err; out.sea = have.sea ?? null; /* Meer optional */ }));
+  }
+  const res = await Promise.allSettled(jobs);
+  const fail = res.find((r) => r.status === 'rejected');
+  if (out.normal) save(key, { normal: out.normal, year: out.year, yearNo: out.year ? yr : have.yearNo, sea: out.sea ?? null });
+  if (fail && (!out.normal || fail.reason?.kind === 'aborted')) throw fail.reason;
+  return { ...out, sea: out.sea ?? null };
+}
+
+// ---------- Auswertung für die Ansicht ----------
+
+/** Schnee zeigen? (im Mittel mindestens SNOW_DAYS_MIN Schneetage im Jahr) */
+export const hasSnow = (normal) => normal.reduce((a, m) => a + (m.snowDays || 0), 0) >= SNOW_DAYS_MIN;
+
+const avgTemp = (months) => mean(months.filter((m) => m.tmax != null && m.tmin != null).map((m) => (m.tmax + m.tmin) / 2));
+
+/** Wie viel wärmer (positiv) war das Jahr als das Mittel? (°C, Mittel aus Höchst- und Tiefstwerten) */
+export function yearAnomaly(year, normal) {
+  const a = avgTemp(year), b = avgTemp(normal);
+  return a == null || b == null ? null : a - b;
+}
+
+/**
+ * Üblicher Höchst- und Tiefstwert an einem Kalendertag, zwischen den Monatsmitten linear verteilt.
+ * @param doy Tag im Jahr (0 = 1. Januar)
+ */
+export function normalOnDay(normal, doy) {
+  const mid = (m) => [15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5][m];
+  let m1 = normal.findIndex((_, m) => mid(m) > doy);
+  if (m1 < 0) m1 = 12;
+  const m0 = m1 - 1;
+  const x0 = m0 < 0 ? mid(11) - 365 : mid(m0), x1 = m1 > 11 ? mid(0) + 365 : mid(m1);
+  const a = normal[(m0 + 12) % 12], b = normal[m1 % 12];
+  const f = (doy - x0) / (x1 - x0);
+  return { tmax: a.tmax + (b.tmax - a.tmax) * f, tmin: a.tmin + (b.tmin - a.tmin) * f };
+}
+
+/**
+ * Wie viel wärmer als üblich werden die nächsten Tage? Mittel aus Höchst- und Tiefstwerten der Vorhersage
+ * gegenüber dem Mittel 1991–2020 an denselben Kalendertagen. daily: { time (Unix-s), tmax, tmin }.
+ */
+export function forecastAnomaly(daily, normal, tz, days = 7) {
+  if (!daily?.time?.length) return null;
+  const diffs = [];
+  for (let i = 0; i < Math.min(days, daily.time.length); i++) {
+    const hi = num(daily.tmax[i]), lo = num(daily.tmin[i]);
+    if (hi == null || lo == null) continue;
+    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC' }).format((daily.time[i] + 12 * 3600) * 1000);
+    const d = new Date(ymd + 'T00:00:00Z');
+    const doy = Math.round((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5);
+    const n = normalOnDay(normal, Math.min(364, doy));
+    diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
+  }
+  return diffs.length >= 3 ? mean(diffs) : null;
+}
+
+/** Tageslänge in Stunden (Sonnenstand, ohne Refraktion) – für das Wettersymbol eines Monats */
+function dayLength(lat, m) {
+  const doy = [15, 45, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349][m];
+  const decl = 23.44 * Math.sin(((2 * Math.PI) / 365) * (doy - 81));
+  const x = -Math.tan((lat * Math.PI) / 180) * Math.tan((decl * Math.PI) / 180);
+  return x <= -1 ? 24 : x >= 1 ? 0 : (2 * Math.acos(x) * 180) / Math.PI / 15;
+}
+
+/** Wettersymbol, das einen Monat typisch beschreibt (Sonnenanteil, Regen- und Schneetage) */
+export function monthIcon(mo, lat, m) {
+  const wet = (mo.rainDays || 0) + (mo.snowDays || 0);
+  if ((mo.snowDays || 0) >= 3 && mo.snowDays >= wet / 2) return mo.snowDays >= 8 ? 'snow' : 'snow-light';
+  const len = dayLength(lat, m);
+  const frac = len > 0 && mo.sun != null ? mo.sun / len : 0;
+  if (wet >= 14 && frac < 0.45) return 'showers-day';
+  // ERA5 schätzt die Sonnenstunden eher hoch – die Grenzen liegen deshalb höher als bei Messwerten
+  if (frac >= 0.8) return 'clear-day';
+  if (frac >= 0.62) return 'mostly-clear-day';
+  if (frac >= 0.4) return 'partly-day';
+  return 'cloudy';
+}

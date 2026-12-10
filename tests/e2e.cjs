@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const api = { scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0 };
+const api = { scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false };
 // 1×1 transparentes PNG für Kartenkacheln
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
@@ -55,6 +55,16 @@ async function routeApis(ctx) {
     const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario));
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(out.length === 1 ? out[0] : out) });
+  });
+  // Klima: Archiv und Meerestemperatur (api.climate zählt die Anfragen, api.climateFail simuliert Fehler)
+  await ctx.route(/https:\/\/(archive|marine)-api\.open-meteo\.com\/.*/, (route) => {
+    const u = new URL(route.request().url());
+    const q = (k) => u.searchParams.get(k);
+    const isArchive = u.hostname.startsWith('archive');
+    if (isArchive) api.climate++;
+    if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}' });
+    const body = (isArchive ? mock.archive : mock.marine)(+q('latitude'), +q('longitude'), q('start_date'), q('end_date'));
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
   await ctx.route('https://air-quality-api.open-meteo.com/**', (route) => {
     const u = new URL(route.request().url());
@@ -157,10 +167,12 @@ function watch(page, errors) {
     const hours = await page.$$eval('.hourly .hr', (els) => els.length);
     check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
+    check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
     {
       const box = await page.locator('#chart24 svg').boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       check('Diagramm: Wert beim Überstreichen', await page.isVisible('#chart24 .chart-tip'));
+      check('Diagramm: Temperatur im Hinweis in Temperaturfarbe', await page.$eval('#chart24 .chart-tip .tip-temp', (e) => e.style.color !== ''));
       await page.mouse.move(box.x + box.width / 2, box.y - 60);
       await page.waitForTimeout(1150);
       check('Diagramm: nach max. 1 s wieder Ausgangsansicht', await page.isHidden('#chart24 .chart-tip'));
@@ -804,7 +816,7 @@ function watch(page, errors) {
     const panelY = await page.$eval('.tl-info', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
     await swipe(page, 330, 60, panelY);
     await page.waitForTimeout(600);
-    check(`${label}: Wischen auf dem Bedienfeld → Orte`, location(await page.url()) === 'orte');
+    check(`${label}: Wischen auf dem Bedienfeld → Klima`, location(await page.url()) === 'klima');
     await swipe(page, 40, 320, 300);
     await page.waitForTimeout(600);
     check(`${label}: zurück zum Radar, Karte intakt`, location(await page.url()) === 'radar' &&
@@ -978,6 +990,144 @@ function watch(page, errors) {
       allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
       await c.close();
     }
+  }
+
+  // ---------- 7. Klima: Normalwerte 1991–2020, letztes Jahr, Meer, Schnee, Fehler, Cache ----------
+  {
+    const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 };
+    const sydney = { id: 2147714, name: 'Sydney', admin: 'New South Wales', country: 'Australien', cc: 'AU', lat: -33.86785, lon: 151.20732, tz: 'Australia/Sydney' };
+    const year = String(new Date().getFullYear() - 1);
+    const climState = () => ({
+      title: document.querySelector('#klima-title')?.textContent,
+      hero: document.querySelector('.clim-hero .card-title')?.textContent,
+      tiles: [...document.querySelectorAll('.clim-tile-l span')].map((e) => e.textContent).join(),
+      line: document.querySelector('.clim-line')?.textContent || '',
+      rows: document.querySelectorAll('.clim-table tbody tr').length,
+      cols: document.querySelectorAll('.clim-table tbody tr:first-child td').length,
+      cur: document.querySelectorAll('.clim-table .clim-cur-row').length,
+      group: [...document.querySelectorAll('.clim-table .clim-g')].map((e) => e.textContent.trim()).join(),
+      foot: document.querySelector('.clim-year .clim-m')?.textContent,
+      bars: document.querySelectorAll('.clim-svg .clim-bar-rain').length,
+      snowBars: document.querySelectorAll('.clim-svg .clim-bar-snow').length,
+      water: document.querySelectorAll('.clim-svg .clim-water').length,
+      legend: document.querySelector('.clim-leg')?.textContent.replace(/\s+/g, ' ').trim(),
+      src: document.querySelector('.clim-src')?.textContent || '',
+      overflow: document.documentElement.scrollWidth > innerWidth,
+    });
+
+    // Berlin, Android hell: Tab zwischen Radar und Orte, Schnee statt Meer
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript((p) => { if (!localStorage.getItem('rr:v1:selection')) localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })); }, berlin);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    const tabs = await page.$$eval('.tabbar a', (as) => as.map((a) => a.dataset.view).join());
+    check('Klima: Tab zwischen Radar und Orte', tabs === 'heute,vorschau,radar,klima,orte', tabs);
+    const calls0 = api.climate;
+    await page.click('.tabbar a[data-view="klima"]');
+    await page.waitForSelector('.clim-table tbody tr', { timeout: 15000 });
+    const b = await page.evaluate(climState);
+    check('Klima Berlin: Kopf mit Ort und Zeitraum-Schalter', b.title === 'Klima' && (await page.textContent('#view-klima .lt-sub')).includes('Berlin') &&
+      (await page.textContent('.clim-seg')).includes('1991–2020') && (await page.textContent('.clim-seg')).includes(year), JSON.stringify(b));
+    check('Klima Berlin: Monatskachel „üblicherweise“ mit Regen, Schnee, Sonne (kein Meer)', /· üblicherweise$/.test(b.hero) && b.tiles === 'Regen,Schnee,Sonne', `${b.hero} | ${b.tiles}`);
+    check('Klima Berlin: Vergleich mit den nächsten 7 Tagen', /^Nächste 7 Tage: /.test(b.line), b.line);
+    check('Klima Berlin: Diagramm mit 12 Monaten, Regen und Schnee gestapelt, ohne Wasser', b.bars === 12 && b.snowBars > 0 && b.water === 0, JSON.stringify(b));
+    check('Klima Berlin: Legende „Temperatur“ und „Tage mit Regen / Schnee“', /Temperatur(?! \()/.test(b.legend) && /Tage mit Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);
+    check('Klima Berlin: Tabelle 12 Monate + Jahr, Spalten ohne Meer', b.rows === 12 && b.cols === 5 && b.foot === 'Jahr' && b.cur === 1, JSON.stringify(b));
+    check('Klima Berlin: Gruppe „Niederschlag“ bei Schnee', b.group === 'Temperatur,Niederschlag,Sonne', b.group);
+    check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][new Date().getMonth()]);
+    check('Klima Berlin: Quelle genannt', /Open-Meteo/.test(b.src) && /ERA5/.test(b.src), b.src);
+    check('Klima Berlin: nichts ragt seitlich heraus', !b.overflow);
+    const ln = await page.$eval('.clim-line span', (e) => ({ fits: e.scrollWidth <= e.clientWidth + 1, size: getComputedStyle(e).fontSize }));
+    check('Klima Berlin: Vergleichszeile passt in eine Zeile (360 px)', ln.fits, JSON.stringify(ln));
+    check('Klima Berlin: Normalwerte und letztes Jahr geladen (Archiv)', api.climate - calls0 >= 1, String(api.climate - calls0));
+    await page.screenshot({ path: path.join(OUT, '60-klima-berlin.png'), fullPage: true });
+
+    // Diagramm: Monat antippen → Blase mit Werten; Blase antippen → zu
+    await page.tap('.clim-hit[data-m="1"]');
+    await page.waitForSelector('.clim-tip');
+    const tip = await page.evaluate(() => { const t = document.querySelector('.clim-tip'), c = document.querySelector('#clim-chart').getBoundingClientRect(), r = t.getBoundingClientRect();
+      return { txt: t.textContent.replace(/\s+/g, ' ').trim(), icons: t.querySelectorAll('.clim-ic').length, dots: document.querySelectorAll('.clim-dot').length,
+        sel: document.querySelector('.clim-ax-sel')?.textContent, inside: r.left >= c.left - 1 && r.right <= c.right + 1 }; });
+    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne', /^Februar .*° \/ .*° Tage: .*h\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F', JSON.stringify(tip));
+    check('Klima Diagramm: Blase bleibt im Diagramm', tip.inside);
+    await page.tap('.clim-hit[data-m="6"]');
+    const tip2 = await page.textContent('.clim-tip').catch((e) => 'FEHLT ' + e.message.slice(0, 80));
+    check('Klima Diagramm: anderer Monat wechselt die Blase', /^\s*Juli\s/.test(tip2), tip2);
+    await page.screenshot({ path: path.join(OUT, '60b-klima-berlin-blase.png') });
+    await page.tap('.clim-tip');
+    check('Klima Diagramm: Blase antippen schließt sie', (await page.$('.clim-tip')) == null && (await page.$$('.clim-dot')).length === 0);
+    check('Klima Diagramm: Antippen wechselt nicht den Tab', location(await page.url()) === 'klima');
+
+    // Umschalten auf das letzte Jahr
+    await page.click(`.clim-seg label:has-text("${year}")`);
+    await page.waitForFunction((y) => document.querySelector('.clim-hero .card-title')?.textContent.endsWith(y), year);
+    const y = await page.evaluate(climState);
+    check(`Klima Berlin ${year}: Überschriften mit Jahr`, y.hero.endsWith(year) && (await page.textContent('#clim-table-t')).endsWith(year), y.hero);
+    check(`Klima Berlin ${year}: Vergleich mit 1991–2020`, new RegExp(`^${year} war Ø .*(wärmer|kälter|so warm).*1991–2020`).test(y.line), y.line);
+    check(`Klima Berlin ${year}: keine Vergleichslinien im Diagramm`, (await page.$$('.clim-svg .clim-ref')).length === 0);
+    await page.screenshot({ path: path.join(OUT, '61-klima-berlin-jahr.png'), fullPage: true });
+
+    // Zurück zu Heute und wieder Klima: aus dem Speicher, keine neue Abfrage
+    const calls1 = api.climate;
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.click('.tabbar a[data-view="klima"]');
+    await page.waitForSelector('.clim-table tbody tr');
+    await page.reload();
+    await page.waitForSelector('.hero-temp, .clim-table');
+    await page.click('.tabbar a[data-view="klima"]');
+    await page.waitForSelector('.clim-table tbody tr');
+    check('Klima: zweiter Besuch und Neustart ohne neue Archiv-Abfrage', api.climate === calls1, String(api.climate - calls1));
+    // Wischen von Klima: rechts → Radar, links → Orte
+    await swipe(page, 330, 40, 400);
+    await page.waitForTimeout(600);
+    check('Klima: Wischen nach links → Orte', location(await page.url()) === 'orte');
+    allErrors.push(...errors.map((e) => 'Klima Berlin: ' + e));
+    await ctx.close();
+
+    // Sydney, iPhone dunkel: Küstenort mit Meer, ohne Schnee
+    const c2 = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', locale: 'de-DE', timezoneId: 'Australia/Sydney' });
+    await routeApis(c2);
+    await c2.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), sydney);
+    const p2 = await c2.newPage();
+    const e2 = []; watch(p2, e2);
+    await p2.goto(BASE + '#klima');
+    await p2.waitForSelector('.clim-table tbody tr', { timeout: 15000 });
+    const s = await p2.evaluate(climState);
+    check('Klima Sydney: Kacheln Regen, Sonne, Wasser (kein Schnee)', s.tiles === 'Regen,Sonne,Wasser', s.tiles);
+    check('Klima Sydney: Meer-Spalte und Wasserlinie', s.cols === 6 && s.water === 1 && /Wasser/.test(s.legend), JSON.stringify(s));
+    check('Klima Sydney: Legende nur „Tage mit Regen“', /Tage mit Regen$/.test(s.legend), s.legend);
+    check('Klima Sydney: Gruppe „Regen“ ohne Schnee', s.group === 'Temperatur,Regen,Sonne' && s.snowBars === 0, s.group);
+    check('Klima Sydney: Quelle nennt Meerestemperatur', /Meer/.test(s.src) && /2023/.test(s.src), s.src);
+    check('Klima Sydney: nichts ragt seitlich heraus', !s.overflow);
+    await p2.screenshot({ path: path.join(OUT, '62-klima-sydney-dunkel.png'), fullPage: true });
+    await p2.tap('.clim-hit[data-m="0"]');
+    check('Klima Sydney: Blase mit Wassertemperatur', /Januar/.test(await p2.textContent('.clim-tip')) && (await p2.$$('.clim-tip .clim-ic')).length === 3);
+    allErrors.push(...e2.map((e) => 'Klima Sydney: ' + e));
+    await c2.close();
+
+    // Fehler (Tageslimit des Archivs): Hinweis mit „Erneut versuchen“, danach klappt es
+    api.climateFail = true;
+    const c3 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(c3);
+    await c3.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), { ...berlin, id: 1, name: 'Potsdam', lat: 52.39886, lon: 13.06566 });
+    const p3 = await c3.newPage();
+    const e3 = []; watch(p3, e3);
+    await p3.goto(BASE + '#klima');
+    await p3.waitForSelector('#view-klima .error-card', { timeout: 15000 });
+    check('Klima Fehler: Hinweis mit „Erneut versuchen“', await p3.isVisible('[data-climate="retry"]'));
+    await p3.screenshot({ path: path.join(OUT, '63-klima-fehler.png') });
+    const calls2 = api.climate;
+    await p3.waitForTimeout(800);
+    check('Klima Fehler: keine Endlosschleife', api.climate === calls2, String(api.climate - calls2));
+    api.climateFail = false;
+    await p3.click('[data-climate="retry"]');
+    await p3.waitForSelector('.clim-table tbody tr', { timeout: 15000 });
+    check('Klima Fehler: „Erneut versuchen“ lädt die Daten', (await p3.$$('.clim-table tbody tr')).length === 12);
+    allErrors.push(...e3.filter((e) => !/status of 429/.test(e)).map((e) => 'Klima Fehler: ' + e));
+    await c3.close();
   }
 
   // ---------- Auswertung ----------

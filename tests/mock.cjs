@@ -275,3 +275,47 @@ function airQuality(lat, lon, nowTs = Math.floor(Date.now() / 1000)) {
   };
 }
 module.exports.airQuality = airQuality;
+
+// ---------- Klima: Archiv (Tageswerte) und Meerestemperatur ----------
+// Jahresgang je nach Breite, Südhalbkugel gespiegelt; Niederschlag an jedem dritten Tag, im Winter
+// bei Frost als Schnee. Meer nur an Küstenorten (Sydney, Los Angeles), sonst null wie bei Open-Meteo.
+function seasonal(lat, iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const doy = (d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5;
+  const s = Math.cos(((doy - 200) / 365) * 2 * Math.PI) * (lat < 0 ? -1 : 1); // 1 = Hochsommer
+  const mean = 26 - Math.abs(lat) * 0.32;
+  return { s, mean, amp: Math.min(12, Math.abs(lat) * 0.2), doy };
+}
+function eachDay(start, end) {
+  const out = [];
+  for (let t = Date.parse(start + 'T00:00:00Z'); t <= Date.parse(end + 'T00:00:00Z'); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+function archive(lat, lon, start, end) {
+  const time = eachDay(start, end);
+  const tmax = [], tmin = [], pr = [], sn = [], sun = [];
+  time.forEach((iso, i) => {
+    const { s, mean, amp } = seasonal(lat, iso);
+    const year = +iso.slice(0, 4);
+    const warm = year >= 2021 ? 1.2 : 0; // die letzten Jahre wärmer als das Mittel
+    const hi = mean + amp * s + 4 + warm, lo = mean + amp * s - 4 + warm;
+    const wet = i % 3 === 0 || (s < 0 && i % 5 === 0);
+    const p = wet ? 4 + (i % 7) : i % 11 === 0 ? 0.5 : 0;
+    tmax.push(+hi.toFixed(1)); tmin.push(+lo.toFixed(1));
+    pr.push(p); sn.push(p && hi < 4 ? +(p * 0.7).toFixed(2) : 0);
+    sun.push(Math.round((7 + 4 * s) * 3600 * (wet ? 0.4 : 1)));
+  });
+  return { latitude: lat, longitude: lon, timezone: 'GMT', daily_units: {}, daily: { time, temperature_2m_max: tmax, temperature_2m_min: tmin, precipitation_sum: pr, snowfall_sum: sn, sunshine_duration: sun } };
+}
+const COASTAL = (lat, lon) => (lat < -30 && lon > 150) || (lat > 30 && lat < 40 && lon < -110);
+function marine(lat, lon, start, end) {
+  const time = eachDay(start, end);
+  const sea = time.map((iso) => {
+    if (!COASTAL(lat, lon)) return null;
+    const { s, mean } = seasonal(lat, iso);
+    return +(mean - 2 + 4 * s).toFixed(1);
+  });
+  return { latitude: lat, longitude: lon, daily: { time, sea_surface_temperature_mean: sea } };
+}
+module.exports.archive = archive;
+module.exports.marine = marine;

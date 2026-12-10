@@ -5,6 +5,7 @@ import { getForecast, peekForecast, reverseGeocode, getSpreadRaw } from './api.j
 import { computeSpread } from './spread.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
+import { renderClimate, setClimateRefresh } from './ui-climate.js';
 import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
 import { computeWarnings, fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { openWarnings } from './ui-warnings.js';
@@ -19,7 +20,7 @@ import { initTheme } from './theme.js';
 import { rainSoon, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 
-const VIEWS = ['heute', 'vorschau', 'radar', 'orte'];
+const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, gpsBusy: false, warnings: [] };
 let loadCtrl = null;
@@ -37,7 +38,7 @@ function placeCtx() {
 }
 
 // Nur die sichtbare Ansicht wird gezeichnet; die andere wird beim Umschalten nachgeholt
-const RENDERERS = { heute: renderToday, vorschau: renderForecast };
+const RENDERERS = { heute: renderToday, vorschau: renderForecast, klima: renderClimate };
 const dirty = new Set(Object.keys(RENDERERS));
 let lastData = null;
 
@@ -325,7 +326,7 @@ function show(name, { focusSearch = false } = {}) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  document.title = { heute: 'Rainbow Radar', vorschau: 'Vorschau – Rainbow Radar', radar: 'Radar – Rainbow Radar', orte: 'Orte – Rainbow Radar' }[name];
+  document.title = { heute: 'Rainbow Radar', vorschau: 'Vorschau – Rainbow Radar', radar: 'Radar – Rainbow Radar', klima: 'Klima – Rainbow Radar', orte: 'Orte – Rainbow Radar' }[name];
   // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position
   if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
   document.documentElement.classList.toggle('map-mode', name === 'radar');
@@ -385,6 +386,8 @@ function init() {
     gpsState: () => ({ busy: st.gpsBusy }),
   });
   initRadarView($('#view-radar'));
+  // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
+  setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(view.current); });
   wireGlobalActions();
 
   S.on('selection', () => { load(); if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz); });
