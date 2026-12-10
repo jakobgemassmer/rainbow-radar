@@ -323,6 +323,7 @@ main { outline: none; }
 .lg-line { width: 34px; height: 5px; border-radius: 3px; }
 .lg-temp { background: var(--temp-legend, transparent); }
 .lg-bar { width: 8px; height: 12px; border-radius: 2px; background: rgb(47 127 224 / .6); }
+.lg-snow { background: rgb(167 123 220 / .7); }
 .lg-split { background: linear-gradient(90deg, rgb(47 127 224 / .6) 50%, rgb(167 123 220 / .7) 50%); }
 
 /* ---------- Kacheln ---------- */

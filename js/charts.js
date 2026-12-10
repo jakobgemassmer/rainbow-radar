@@ -8,12 +8,24 @@ import { dropCount } from './days.js';
 /** Schneehöhe in cm je mm Schmelzwasser (Faustregel, wie Open-Meteo) */
 export const SNOW_CM_PER_MM = 0.7;
 
-/** Legendeneintrag zu den Niederschlagsbalken: „Regen / Schnee“, sobald im Zeitraum Schnee fällt */
+/** Regen- und Schneeanteil (mm) einer Stunde; Schneehöhe ≈ 0,7 cm je mm Schmelzwasser */
+function splitPrecip(mm, snowCm) {
+  const snow = mm > 0 && snowCm > 0 ? Math.min(mm, snowCm / SNOW_CM_PER_MM) : 0;
+  return [mm - snow, snow];
+}
+
+/** Legendeneintrag zu den Niederschlagsbalken: „Regen“, „Schnee“ oder „Regen / Schnee“ – je nachdem, was im Zeitraum fällt */
 export function precipLegend(hourly, start, count) {
-  const snow = (hourly.snow || []).slice(start, start + count).some((v, k) => v > 0 && (hourly.precip[start + k] || 0) > 0);
-  return snow
-    ? '<span><i class="lg-bar lg-split"></i><span><span class="clim-c-rain">Regen</span> / <span class="clim-c-snow">Schnee</span></span></span>'
-    : '<span><i class="lg-bar"></i>Niederschlag</span>';
+  let rain = false, snow = false;
+  for (let i = start; i < start + count && i < (hourly.precip?.length || 0); i++) {
+    const [r, s] = splitPrecip(hourly.precip[i] || 0, hourly.snow?.[i] || 0);
+    rain ||= r >= 0.05; snow ||= s >= 0.05;
+  }
+  const R = '<span class="clim-c-rain">Regen</span>', S = '<span class="clim-c-snow">Schnee</span>';
+  if (rain && snow) return `<span><i class="lg-bar lg-split"></i><span>${R} / ${S}</span></span>`;
+  if (snow) return `<span><i class="lg-bar lg-snow"></i>${S}</span>`;
+  if (rain) return `<span><i class="lg-bar"></i>${R}</span>`;
+  return '<span><i class="lg-bar"></i>Niederschlag</span>';
 }
 
 /** Monotone kubische Interpolation (Fritsch–Carlson) als SVG-Pfad */
@@ -130,7 +142,7 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const precsMm = idx.map((i) => hourly.precip[i] || 0);
   const snowCm = idx.map((i) => hourly.snow?.[i] || 0);
   // Schneeanteil am Niederschlag: Schneehöhe (cm) ≈ 0,7 × Schmelzwasser (mm)
-  const snowShare = precsMm.map((p, k) => (p > 0 && snowCm[k] > 0 ? Math.min(1, snowCm[k] / SNOW_CM_PER_MM / p) : 0));
+  const snowShare = precsMm.map((p, k) => (p > 0 ? splitPrecip(p, snowCm[k])[1] / p : 0));
   const valid = temps.filter((v) => v != null);
   const validC = tempsC.filter((v) => v != null);
   // Spannbreite der Modelle (optional, nur im Tagesdetail): [unten, oben] in °C je Stunde
@@ -155,11 +167,17 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const pxPerDeg = (baseY - pad.t) / (axTop - axBot);
   const y = (v) => pad.t + (axTop - v) * pxPerDeg;
 
-  // Niederschlagsachse fest bis 10 mm/h, gestaucht (Wurzel): wenig Regen bleibt sichtbar, Starkregen passt hinein
+  // Niederschlagsachse bis 10 mm/h, gestaucht (Wurzel): wenig Regen bleibt sichtbar, Starkregen passt hinein
   const inch = precipUnit() === 'in';
-  const pTop = 10;
+  // Obergrenze wächst mit, wenn eine Stunde mehr bringt (20, 50, 100 mm bzw. 0,8 / 2 / 4 in)
+  const maxMm = Math.max(0, ...precsMm);
+  const SCALES = inch
+    ? [[0.4, [0.02, 0.1, 0.2]], [0.8, [0.05, 0.2, 0.4]], [2, [0.1, 0.5, 1]], [4, [0.2, 1, 2]]]
+    : [[10, [0.5, 2, 5]], [20, [1, 5, 10]], [50, [2, 10, 25]], [100, [5, 20, 50]]];
+  const [top, tickVals] = SCALES.find(([t]) => (inch ? t * 25.4 : t) >= maxMm) || SCALES[SCALES.length - 1];
+  const pTop = inch ? top * 25.4 : top;
   const yP = (mm) => baseY - Math.sqrt(Math.min(1, mm / pTop)) * plotH;
-  const pTicks = inch ? [[0.02, '0,02'], [0.1, '0,1'], [0.2, '0,2']] : [[0.5, '0,5'], [2, '2'], [5, '5']];
+  const pTicks = tickVals.map((v) => [v, String(v).replace('.', ',')]);
   let pAxis = `<text x="${W - pad.r + 9}" y="${(pad.t + 4).toFixed(1)}" class="pt-ax pt-unit">${inch ? 'in' : 'mm'}</text>`;
   for (const [v, lbl] of pTicks) pAxis += `<text x="${W - pad.r + 9}" y="${(yP(inch ? v * 25.4 : v) + 4).toFixed(1)}" class="pt-ax">${lbl}</text>`;
   const bw = Math.max(3, (plotW / idx.length) * 0.56);
