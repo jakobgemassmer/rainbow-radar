@@ -430,7 +430,14 @@ function watch(page, errors) {
     check('Favorit zeigt aktuelle Temperatur', (await page.textContent('#fav-list .row-temp')).includes('°'));
     await page.click('#fav-list .row-main');
     await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
+    // Heute: Ortszeit neben dem Untertitel; Orte: Symbol und Temperatur wie im Hero
+    await page.waitForSelector('.hero-temp');
+    const hero = await page.evaluate(() => ({ sub: document.querySelector('.loc-sub').textContent, cond: document.querySelector('.hero-cond').textContent.trim(), temp: document.querySelector('.hero-temp').textContent.trim() }));
+    check('Heute: Ortszeit neben dem Untertitel', /· \d{1,2}:\d{2}$/.test(hero.sub), hero.sub);
     await page.click('.tabbar a[data-view="orte"]');
+    const fav = await page.evaluate(() => { const r = document.querySelector('#fav-list .row-main'); return { cond: r.querySelector('.row-wx svg')?.getAttribute('aria-label'), temp: r.querySelector('.row-temp')?.textContent.trim(), sub: r.querySelector('.row-sub').textContent }; });
+    check('Orte: Favorit zeigt Symbol und Temperatur wie der Hero', fav.cond === hero.cond && fav.temp === hero.temp, `${JSON.stringify(fav)} / ${JSON.stringify(hero)}`);
+    check('Orte und Heute: gleiche Ortszeit', fav.sub.slice(-5) === hero.sub.slice(-5), `${fav.sub} / ${hero.sub}`);
     await page.click('#edit-btn');
     await page.screenshot({ path: path.join(OUT, '06-favoriten-bearbeiten.png') });
     await page.click('#fav-list [data-action="remove"]');

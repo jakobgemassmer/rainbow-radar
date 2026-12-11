@@ -317,7 +317,8 @@ export async function getCurrentMany(places, { signal } = {}) {
   const p = new URLSearchParams({
     latitude: places.map((x) => (+x.lat).toFixed(4)).join(','),
     longitude: places.map((x) => (+x.lon).toFixed(4)).join(','),
-    current: 'temperature_2m,weather_code,is_day',
+    current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover',
+    hourly: 'precipitation,snowfall',
     daily: 'temperature_2m_max,temperature_2m_min',
     forecast_days: '1',
     timezone: 'auto',
@@ -329,8 +330,13 @@ export async function getCurrentMany(places, { signal } = {}) {
     const map = {};
     res.forEach((r, i) => {
       if (!places[i] || !r?.current) return;
+      // Symbol bereinigt wie in normalizeForecast: ohne Menge kein Regen-Code, Regen/Schnee nach Anteil der Stunde
+      const c = r.current, h = r.hourly || {};
+      const hi = (h.time || []).findIndex((t) => t > c.time) - 1;
+      const hp = hi >= 0 ? h.precipitation?.[hi] : null, hs = hi >= 0 ? h.snowfall?.[hi] : null;
+      const code = typeCode(dryCode(c.weather_code, maxOf(c.precipitation, hp), c.cloud_cover), hp, hs);
       map[placeKey(places[i])] = {
-        temp: r.current.temperature_2m, code: r.current.weather_code, isDay: r.current.is_day === 1,
+        temp: c.temperature_2m, code, isDay: c.is_day === 1,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
       };
     });
