@@ -1,5 +1,5 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
-import { wxIcon, uiIcon } from './icons.js';
+import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
@@ -10,7 +10,7 @@ import { heroFx, precipFx, windStreaks, swayStyle, fxPhase } from './fx.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText } from './api.js';
+import { errorText, precipKind } from './api.js';
 import { warningBanner } from './ui-warnings.js';
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
@@ -166,7 +166,7 @@ function showHourDetail(root, i, userAction) {
   panel.innerHTML = `
     <p class="hd-title"><strong>${esc(label)}</strong> · ${esc(wxText(code, isDay))}</p>
     <div class="hd-grid">
-      ${cell(`${uiIcon('drop', 'ui-ic drop-ic')} Regenrisiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
+      ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
       ${cell('Menge', U.precip(h.precip[i] || 0))}
       ${snow > 0 ? cell('Neuschnee', U.fmtNum(snow, 1) + ' cm') : cell('Bewölkung', U.percent(h.cloud[i]))}
       ${cell('Temperatur', `${U.temp(isNow ? d.current.temp : h.temp[i])} <span class="muted">(gef. ${U.temp(h.feels[i])})</span>`)}

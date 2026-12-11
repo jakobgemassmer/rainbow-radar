@@ -1,6 +1,6 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
-import { dryCode, typeCode, precipType } from '../js/api.js';
+import { dryCode, typeCode, precipType, precipKind } from '../js/api.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
 let fail = 0;
@@ -115,6 +115,9 @@ check('Typ nach Schneeanteil: überwiegend Schnee -> Schnee-Code gleicher Stärk
 check('Typ nach Schneeanteil: überwiegend Regen -> Regen-Code', typeCode(71, 1, 0.2) === 61 && typeCode(86, 5, 0) === 81 && typeCode(61, 1, 0.3) === 61);
 check('Typ nach Schneeanteil: ohne Menge/Angabe, Gewitter, gefrierend unverändert', typeCode(61, 0, 0.5) === 61 && typeCode(71, 1, null) === 71 && typeCode(95, 2, 2) === 95 && typeCode(66, 1, 1) === 66 && typeCode(3, 1, 1) === 3);
 check('Typ: vereinzelt Regen <-> Schnee', precipType(161, true) === 171 && precipType(171, false) === 161 && precipType(151, true) === 171);
+
+check('Risiko-Symbol: Art nach Schneeanteil', precipKind(0.6, 0.42) === 'snow' && precipKind(1, 0.35) === 'mix' && precipKind(1.2, 0) === 'rain' && precipKind(1, 0.1) === 'rain');
+check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 71, 2) === 'snow' && precipKind(0, 0, 3, -1) === 'snow' && precipKind(0, 0, 3, 4) === 'rain' && precipKind(0, 0, 61, null) === 'rain');
 
 // ---------- Pollen ----------
 const grass = POLLEN.find((p) => p.id === 'grass'), birch = POLLEN.find((p) => p.id === 'birch'), ragweed = POLLEN.find((p) => p.id === 'ragweed');

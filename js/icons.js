@@ -130,6 +130,7 @@ const UI = {
   info: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><path d="M32 29v14" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><circle cx="32" cy="21" r="3" fill="currentColor"/>',
   offline: '<path d="M8 25a35 35 0 0 1 48 0M15 33a25 25 0 0 1 34 0M22 41a15 15 0 0 1 20 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="49" r="3.5" fill="currentColor"/><path d="M12 12l40 40" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   drop: '<path d="M32 8S16 28 16 39a16 16 0 0 0 32 0C48 28 32 8 32 8Z" fill="currentColor"/>',
+  flake: '<path d="M32 9v46M12.1 20.5l39.8 23M12.1 43.5l39.8-23M26 13l6 5 6-5M26 51l6-5 6 5" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>',
   play: '<path d="M21 12.5v39a2 2 0 0 0 3 1.7l31-19.5a2 2 0 0 0 0-3.4L24 10.8a2 2 0 0 0-3 1.7Z" fill="currentColor"/>',
   pause: '<rect x="15" y="11" width="12" height="42" rx="3" fill="currentColor"/><rect x="37" y="11" width="12" height="42" rx="3" fill="currentColor"/>',
   'zoom-out': '<path d="M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
@@ -156,4 +157,10 @@ export function wxIcon(key, cls = 'wx', label = '') {
 
 export function uiIcon(key, cls = 'ui-ic') {
   return `<svg class="${cls}" aria-hidden="true" focusable="false"><use href="#ui-${key}"/></svg>`;
+}
+
+/** Symbol vor der Risiko-Angabe: Tropfen (Regen), Flocke (Schnee) oder beides (gemischt), siehe precipKind */
+export function popIcon(kind) {
+  const drop = uiIcon('drop', 'ui-ic drop-ic'), flake = uiIcon('flake', 'ui-ic flake-ic');
+  return `<span class="pop-ics">${kind === 'snow' ? flake : kind === 'mix' ? drop + flake : drop}</span>`;
 }

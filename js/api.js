@@ -199,6 +199,15 @@ export function typeCode(code, mm, cm) {
   if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
   return precipType(code, snowShare(mm, cm) >= 0.5);
 }
+const SNOW_CODE_SET = new Set([71, 73, 75, 77, 85, 86, 171]);
+/**
+ * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
+ * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
+ */
+export function precipKind(mm, cm, code, temp) {
+  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= 0.8 ? 'snow' : s <= 0.2 ? 'rain' : 'mix'; }
+  return SNOW_CODE_SET.has(code) || (temp != null && temp <= 0) ? 'snow' : 'rain';
+}
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly, daily) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));

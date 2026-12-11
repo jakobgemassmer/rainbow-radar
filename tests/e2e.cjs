@@ -246,7 +246,10 @@ function watch(page, errors) {
     }
     await page.click('.hr-btn >> nth=3');
     await page.waitForSelector('#hour-detail:not([hidden])');
-    check('Stunde antippen zeigt Regendetails', (await page.textContent('#hour-detail')).includes('Regenrisiko'));
+    check('Stunde antippen zeigt Regendetails (Risiko mit Tropfen/Flocke)', await page.evaluate(() => {
+      const k = document.querySelector('#hour-detail .hd-k');
+      return k.textContent.trim() === 'Risiko' && !!k.querySelector('.drop-ic, .flake-ic') && document.querySelector('#hour-detail').textContent.includes('Menge');
+    }));
     await page.click('.hr-btn >> nth=3');
     check('Erneutes Antippen schließt Details', await page.isHidden('#hour-detail'));
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen

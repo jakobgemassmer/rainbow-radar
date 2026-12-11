@@ -392,9 +392,14 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = 14 }) {
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + 14).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - 52}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dropCount(daily.precip[i]);
+    // überwiegend Schnee: Flocken statt Tropfen (wie die lila Balken)
+    const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] * 2 > (daily.precip[i] || 0);
+    const gap = snowy ? 7 : 5.5;
     for (let k = 0; k < dc; k++) {
-      const dx = x - ((dc - 1) * 5.5) / 2 + k * 5.5;
-      drops += `<path transform="translate(${dx.toFixed(1)} ${H - 22}) scale(.72)" d="M0 0c0 0-3.2 3.8-3.2 5.8a3.2 3.2 0 0 0 6.4 0c0-2-3.2-5.8-3.2-5.8z" class="dc-drop"/>`;
+      const dx = x - ((dc - 1) * gap) / 2 + k * gap;
+      drops += snowy
+        ? `<path transform="translate(${dx.toFixed(1)} ${H - 18})" d="M0-2.8v5.6M-2.4-1.4l4.8 2.8M-2.4 1.4l4.8-2.8" class="dc-flake"/>`
+        : `<path transform="translate(${dx.toFixed(1)} ${H - 22}) scale(.72)" d="M0 0c0 0-3.2 3.8-3.2 5.8a3.2 3.2 0 0 0 6.4 0c0-2-3.2-5.8-3.2-5.8z" class="dc-drop"/>`;
     }
   }
   let spreadBands = '';
