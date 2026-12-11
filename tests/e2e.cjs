@@ -90,9 +90,7 @@ async function routeApis(ctx) {
     const u = new URL(route.request().url());
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
     const weather = [];
-    // gemessen wechselnd sonnig/teils/bewölkt: auch wenn nach Sonnenuntergang der ganze Tag gemessen ist,
-    // bleibt der Bogen mehrfarbig (sonst schlägt „Bogen eingefärbt“ zwischen Untergang und +30 Min. fehl)
-    for (let t = Math.ceil(from / 3600) * 3600; t <= to; t += 3600) weather.push({ timestamp: new Date(t * 1000).toISOString(), sunshine: [60, 30, 0][(t / 3600) % 3], source_id: 1 });
+    for (let t = Math.ceil(from / 3600) * 3600; t <= to; t += 3600) weather.push({ timestamp: new Date(t * 1000).toISOString(), sunshine: 60, source_id: 1 });
     weather.push({ timestamp: new Date((Math.floor(to / 3600) + 1) * 3600e3).toISOString(), sunshine: 60, source_id: 2 });
     weather.push({ timestamp: new Date((Math.floor(to / 3600) + 2) * 3600e3).toISOString(), sunshine: 60, source_id: 3 });
     const sources = [{ id: 1, observation_type: 'current', station_name: 'BERLIN-MITTE', distance: 2100 },
@@ -457,7 +455,10 @@ function watch(page, errors) {
     await page.click('.tabbar a[data-view="orte"]');
     const fav = await page.evaluate(() => { const r = document.querySelector('#fav-list .row-main'); return { cond: r.querySelector('.row-wx svg')?.getAttribute('aria-label'), temp: r.querySelector('.row-temp')?.textContent.trim(), sub: r.querySelector('.row-sub').textContent }; });
     check('Orte: Favorit zeigt Symbol und Temperatur wie der Hero', fav.cond === hero.cond && fav.temp === hero.temp, `${JSON.stringify(fav)} / ${JSON.stringify(hero)}`);
-    check('Orte und Heute: gleiche Ortszeit', fav.sub.slice(-5) === hero.sub.slice(-5), `${fav.sub} / ${hero.sub}`);
+    // gleiche Ortszeit; springt zwischen beiden Ansichten die Minute um, ist eine Minute Abstand erlaubt
+    const mins = (t) => { const m = /(\d{1,2}):(\d{2})$/.exec(t); return m ? +m[1] * 60 + +m[2] : NaN; };
+    const dMin = (mins(fav.sub) - mins(hero.sub) + 1440) % 1440;
+    check('Orte und Heute: gleiche Ortszeit', dMin === 0 || dMin === 1, `${fav.sub} / ${hero.sub}`);
     // vorgeladenes Klima: sofort da, ohne neue Abfrage
     const climCalls = api.climate;
     await page.click('.tabbar a[data-view="klima"]');
