@@ -177,7 +177,7 @@ function validTz(tz) {
 // Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
 // („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
 export const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
-const MIN_PRECIP = 0.1; // mm – kleinste Menge, die Open-Meteo ausweist
+export const MIN_PRECIP = 0.1; // mm – kleinste Menge, die Open-Meteo ausweist
 /** Wetter-Code passend zur Menge: ohne Niederschlag Code der Bewölkung */
 export function dryCode(code, precip, cloud) {
   if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;

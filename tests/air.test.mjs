@@ -1,5 +1,5 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
-import { timeline, rainText, barHeight, modelAt, nowCode, STEP, SPAN } from '../js/rain-soon.js';
+import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
 import { dryCode } from '../js/api.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
@@ -69,6 +69,33 @@ check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).tit
   check('Jetzt: Modell trocken, Radar lückenhaft -> vereinzelt Regen', nowCode({ code: 3, cloud: 90 }, patchy) === 161);
   check('Jetzt: Modell klar, Radar Regen/Schnee -> nach Stärke', nowCode({ code: 0, cloud: 0 }, wet) === 63 && nowCode({ code: 3, cloud: 90 }, snow) === 71);
   check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 81, cloud: 90 }, wet) === 81 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
+}
+// „Jetzt“ und nächste Stunde: Menge, Regenrisiko, Symbol mit dem Radar abgleichen
+{
+  // Radarbild 12:00 (T0), jetzt 12:05. Stundenspalten ab 11:40 (ofs), damit wie um 12:25 mit Radarbild
+  // 12:20 die ersten 10 min der nächsten Stunde noch verlässlich (bis +50 min) abgedeckt sind
+  const H = (precip, code, pop, ofs = 20) => ({ time: [0, 1, 2].map((k) => T0 - ofs * 60 + k * 3600), precip, code, pop, snow: [0, 0, 0], cloud: [80, 80, 80] });
+  const now = T0 + 300;
+  const run = (ranges, h, opt) => { const m = modelAt(h); return radarHours(h, 0, timeline(nc(ranges, opt), now, m), now); };
+  // Modell Regen, Radar trocken: Jetzt stark, nächste Stunde leicht reduziert
+  const a = run([], H([1.5, 2, 1], [63, 63, 61], [70, 70, 60]));
+  check('Stunden: ohne Radar unverändert', radarHours(H([1, 1, 1], [61, 61, 61], [50, 50, 50]), 0, null, now).precip.join() === '1,1,1');
+  check('Stunden: Modell Regen, Radar trocken -> Jetzt fast trocken', a.precip[0] === 0.3 && a.pop[0] === 15, `${a.precip[0]} mm, ${a.pop[0]} %`);
+  check('Stunden: nächste Stunde nur leicht angepasst', a.precip[1] > 0.5 && a.precip[1] < 2 && a.pop[1] > 15 && a.pop[1] < 70, `${a.precip[1]} mm, ${a.pop[1]} %`);
+  check('Stunden: nächste Stunde Radar verlässlich trocken -> vereinzelt Regen', a.code[1] === 161, String(a.code[1]));
+  check('Stunden: übernächste Stunde bleibt Modell', a.precip[2] === 1 && a.code[2] === 61 && a.pop[2] === 60);
+  // Modell trocken, Radar: Schauer jetzt bis +70 min (4 mm/h)
+  const b = run([[0, 70]], H([0, 0, 0], [2, 2, 2], [10, 10, 10]), { rate: 4 });
+  check('Stunden: Radar Schauer, Modell trocken -> Jetzt Menge und Risiko hoch', b.precip[0] >= 2 && b.pop[0] >= 80, `${b.precip[0]} mm, ${b.pop[0]} %`);
+  check('Stunden: nächste Stunde Regen nach abgeglichener Menge', b.precip[1] > 0 && b.code[1] === 61, `${b.precip[1]} mm, Code ${b.code[1]}`);
+  // Schnee: nur das Radar hat Niederschlag -> Schneehöhe aus der Menge
+  const c = run([[0, 121]], H([0, 0, 0], [3, 3, 3], [10, 10, 10]), { rate: 1, snow: true });
+  check('Stunden: Radar Schnee -> Schneehöhe ≈ 0,7 cm je mm, Symbol Schnee', c.snow[0] > 0 && Math.abs(c.snow[0] - c.precip[0] * 0.7) < 0.01 && c.code[1] === 71, `${c.precip[0]} mm, ${c.snow[0]} cm, Code ${c.code[1]}`);
+  // Gewitter und Nebel bleiben; zu wenig verlässliche Punkte -> Symbol nur nach Menge
+  check('Stunden: Gewitter-Symbol bleibt', run([], H([3, 3, 3], [95, 95, 95], [80, 80, 80])).code[1] === 95);
+  const hl = H([0, 2, 0], [2, 63, 2], [10, 70, 10], 10); // nächste Stunde ab +50 min: kaum verlässlich
+  const late = radarHours(hl, 0, timeline(nc([]), now, modelAt(hl)), now);
+  check('Stunden: kaum verlässliches Radar in der nächsten Stunde -> Symbol bleibt', late.code[1] === 63 && late.precip[1] > 1, `${late.precip[1]} mm, Code ${late.code[1]}`);
 }
 check('Balken: trocken 0, nass mindestens 0,15, höchstens 1',
   barHeight({ wet: false, rate: 5, cover: 1 }) === 0 && barHeight({ wet: true, rate: 0.1, cover: 0.35 }) >= 0.15 && barHeight({ wet: true, rate: 80, cover: 1 }) === 1);
