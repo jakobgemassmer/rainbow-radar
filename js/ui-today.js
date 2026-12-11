@@ -1,5 +1,5 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
-import { wxIcon, uiIcon } from './icons.js';
+import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
@@ -10,9 +10,9 @@ import { heroFx, precipFx, windStreaks, swayStyle, fxPhase } from './fx.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText } from './api.js';
+import { errorText, precipKind } from './api.js';
 import { warningBanner } from './ui-warnings.js';
-import { timeline, rainText, barHeight, modelAt, nowCode } from './rain-soon.js';
+import { timeline, rainText, barHeight, modelAt, nowCode, radarHours } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { getSettings } from './state.js';
 
@@ -70,7 +70,9 @@ export function renderToday(root, ctx) {
   // Radar-Hochrechnung am Ort, abgeglichen mit dem Modell (Stundenleiste); „jetzt“ stimmt mit dem Radar überein
   const rainP = ctx.rain ? timeline(ctx.rain, nowSec, modelAt(fc.data.hourly)) : null;
   const code = nowCode(fc.data.current, rainP, ctx.rain?.near);
-  const d = code === fc.data.current.code ? fc.data : { ...fc.data, current: { ...fc.data.current, code } };
+  // „Jetzt“ und die nächste Stunde (Menge, Regenrisiko, Symbol) ebenfalls mit dem Radar abgeglichen
+  const hourly = radarHours(fc.data.hourly, fc.data.hourIndex, rainP, nowSec);
+  const d = code === fc.data.current.code && hourly === fc.data.hourly ? fc.data : { ...fc.data, current: { ...fc.data.current, code }, hourly };
   const c = d.current;
   const tz = d.tz;
   const iconKey = wxIconKey(c.code, c.isDay);
@@ -164,7 +166,7 @@ function showHourDetail(root, i, userAction) {
   panel.innerHTML = `
     <p class="hd-title"><strong>${esc(label)}</strong> · ${esc(wxText(code, isDay))}</p>
     <div class="hd-grid">
-      ${cell(`${uiIcon('drop', 'ui-ic drop-ic')} Regenrisiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
+      ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
       ${cell('Menge', U.precip(h.precip[i] || 0))}
       ${snow > 0 ? cell('Neuschnee', U.fmtNum(snow, 1) + ' cm') : cell('Bewölkung', U.percent(h.cloud[i]))}
       ${cell('Temperatur', `${U.temp(isNow ? d.current.temp : h.temp[i])} <span class="muted">(gef. ${U.temp(h.feels[i])})</span>`)}

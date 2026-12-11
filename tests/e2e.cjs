@@ -246,7 +246,10 @@ function watch(page, errors) {
     }
     await page.click('.hr-btn >> nth=3');
     await page.waitForSelector('#hour-detail:not([hidden])');
-    check('Stunde antippen zeigt Regendetails', (await page.textContent('#hour-detail')).includes('Regenrisiko'));
+    check('Stunde antippen zeigt Regendetails (Risiko mit Tropfen/Flocke)', await page.evaluate(() => {
+      const k = document.querySelector('#hour-detail .hd-k');
+      return k.textContent.trim() === 'Risiko' && !!k.querySelector('.drop-ic, .flake-ic') && document.querySelector('#hour-detail').textContent.includes('Menge');
+    }));
     await page.click('.hr-btn >> nth=3');
     check('Erneutes Antippen schließt Details', await page.isHidden('#hour-detail'));
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
@@ -289,6 +292,12 @@ function watch(page, errors) {
       }), () => null);
       check('Regen in X Minuten: Zeile mit Balken oben in der 24-h-Kachel', nc && nc.first && /Regen|Schnee|Schauer/.test(nc.title) && nc.bars === 19, JSON.stringify(nc));
       check('Regen in X Minuten: Untertitel einzeilig', nc && nc.oneLine);
+      // „Jetzt“ mit dem Radar abgeglichen: Detail (Menge, Regenrisiko) passt zur Regenzeile
+      await p2.click('.hourly li:first-child .hr-btn');
+      const jd = await p2.evaluate(() => ({ title: document.querySelector('#rain-soon strong')?.textContent || '',
+        first: document.querySelector('#rain-soon .nc-bars i')?.className, txt: document.querySelector('#hour-detail')?.textContent.replace(/\s+/g, ' ') }));
+      const mm = parseFloat((jd.txt.match(/Menge\s*([\d,]+)/) || [])[1]?.replace(',', '.'));
+      check('Jetzt-Detail mit Radar abgeglichen: nass -> Menge > 0', jd.first === 'dry' || mm > 0, JSON.stringify({ ...jd, mm }));
       check('Ohne Touch (Computer): Aktualisieren-Knopf vorhanden', await p2.isVisible('#view-heute [data-action="refresh"]'));
       await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
       await p2.reload({ waitUntil: 'commit' });

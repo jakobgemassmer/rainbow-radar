@@ -1,5 +1,5 @@
 // Ansicht "Vorschau": 14-Tage-Diagramm + Tagesliste mit vier Abschnitten; Detail-Sheet je Tag.
-import { wxIcon, uiIcon } from './icons.js';
+import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
@@ -8,7 +8,7 @@ import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
 import { SEGMENTS, daySegments, dayHours, aggregate } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText, FORECAST_DAYS } from './api.js';
+import { errorText, FORECAST_DAYS, precipKind } from './api.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
 
 let stopResize = null;
@@ -96,6 +96,7 @@ function segCell(s, full = false, range = null) {
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
   const showRain = (a.pop != null && a.pop >= 20) || a.precip >= 0.2;
+  const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
   const uv = dayTime && a.uv != null && a.uv >= 3 ? Math.round(a.uv) : null;
   return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
@@ -103,7 +104,7 @@ function segCell(s, full = false, range = null) {
     ${wxIcon(wxIconKey(a.code, s.key === 'night' || s.key === 'evening' ? false : a.isDay), 'wx sc-icon')}
     <span class="sc-temp">${U.temp(temp)}</span>
     ${range ? `<span class="sc-range">${U.tempRange(range[0], range[1])}</span>` : ''}
-    <span class="sc-rain">${showRain ? `${uiIcon('drop', 'ui-ic drop-ic')}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
+    <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
     ${full ? `<span class="sc-mm">${a.precip >= 0.1 ? U.precip(a.precip) : '–'}</span>` : ''}
     <span class="sc-wind">${windArrow(a.windDir)}${U.wind(a.wind, false)}<small> ${U.windUnit()}</small></span>
     ${full ? `<span class="sc-gust">Böen ${U.wind(a.gust, false)}</span>` : ''}

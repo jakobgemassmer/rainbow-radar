@@ -2,7 +2,7 @@
 // als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { fetchJSON, WET_CODES, dryCode } from './api.js';
+import { fetchJSON, WET_CODES, MIN_PRECIP, dryCode, typeCode, precipType } from './api.js';
 import { loadDbzTile, TILE } from './radar-tiles.js';
 import { pointNowcast, lon2px, lat2px } from './nowcast.js';
 import { fmtTime } from './time.js';
@@ -191,6 +191,7 @@ const PATCHY = 0.6;  // nasser Anteil am Ort darunter: lückenhaft
  * - Modell Niederschlag, Radar am Ort nicht: Echos am Ort oder in der Nähe -> vereinzelt Regen/Schnee;
  *   Modell Niesel (vom Radar schlecht erfasst) -> vereinzelt Niesel; sonst Bewölkung
  * - Radar Niederschlag, Modell nicht: lückenhaft -> vereinzelt, sonst Regen/Schnee nach Stärke
+ * - beide Niederschlag: Stärke laut Modell, Regen oder Schnee laut Radar
  * Ohne Radar bleibt der Modell-Code.
  * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
  */
@@ -199,8 +200,8 @@ export function nowCode(cur, p, near = 0) {
   if (!p?.length || code == null || code >= 95 || code === 45 || code === 48) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {
-    if (x.wet) return code;
-    const snow = SNOW_CODES.has(code) || x.snow;
+    if (x.wet) return precipType(code, x.snow); // Stärke laut Modell, Regen/Schnee laut Radar
+    const snow = x.cover > 0 ? x.snow : SNOW_CODES.has(code);
     if (x.cover > 0 || near >= NEAR) return snow ? FEW.snow : FEW.rain;
     if (DRIZZLE_CODES.has(code)) return FEW.drizzle;
     return dryCode(code, 0, cur.cloud);
@@ -216,4 +217,71 @@ export function barHeight(x) {
   if (!x.wet) return 0;
   const f = Math.log(Math.max(0.2, x.rate) / 0.2) / Math.log(30 / 0.2);
   return Math.min(1, Math.max(0.15, (0.25 + 0.75 * Math.min(1, f)) * Math.min(1, x.cover / 0.7)));
+}
+
+// ---------------- Stundenleiste: „Jetzt“ und nächste Stunde ans Radar angleichen ----------------
+
+const RADAR_W = 0.8;  // Gewicht des Radars, wenn es die (restliche) Stunde verlässlich abdeckt
+const UNSURE_W = 0.5; // Punkte ab +50 min zählen nur halb
+const SURE_MIN = 3;   // so viele verlässliche Punkte (15 min) braucht das Symbol der nächsten Stunde
+
+/**
+ * Menge, Regenrisiko und Symbol der Stunden „Jetzt“ und der folgenden Stunde mit der Hochrechnung
+ * abgleichen (das Modell rechnet nur alle paar Stunden neu, das Radar misst alle 10 min).
+ * Gemischt wird nach Gewicht w = 0,8 × abgedeckter Anteil der (restlichen) Stunde × Verlässlichkeit
+ * (Punkte ab +50 min halb): „Jetzt“ ≈ 80 % Radar, die nächste Stunde meist 30–60 %.
+ * - Menge: Radar = mm/h am Ort (Stärke × nasser Anteil), gemittelt über die Punkte der Stunde
+ * - Regenrisiko: Radar = Anteil der nassen Punkte
+ * - Symbol der nächsten Stunde (das von „Jetzt“ bestimmt nowCode): siehe hourCode
+ * @returns Kopie von hourly mit angepassten precip/snow/pop/code, oder hourly selbst ohne Radar
+ */
+export function radarHours(hourly, start, p, now) {
+  if (!p?.length || start == null || hourly?.time?.[start] == null) return hourly;
+  const out = { ...hourly, precip: hourly.precip.slice(), snow: hourly.snow.slice(), code: hourly.code.slice(), pop: hourly.pop.slice() };
+  for (const i of [start, start + 1]) {
+    const T = hourly.time[i];
+    if (T == null) continue;
+    const to = hourly.time[i + 1] ?? T + 3600, from = i === start ? Math.max(T, now) : T;
+    const pts = p.filter((x) => x.t < to && (i === start || x.t >= T));
+    if (!pts.length || to <= from) continue;
+    const covered = Math.min(1, (pts.length * STEP * 60) / (to - from));
+    const trust = pts.reduce((s, x) => s + (x.sure ? 1 : UNSURE_W), 0) / pts.length;
+    const w = RADAR_W * covered * trust;
+    const wet = pts.filter((x) => x.wet);
+    const radarMm = wet.reduce((s, x) => s + x.rate * x.cover, 0) / pts.length;
+    const model = hourly.precip[i] || 0;
+    let mm = Math.round(((1 - w) * model + w * radarMm) * 10) / 10;
+    if (mm < MIN_PRECIP) mm = 0;
+    // Schnee ebenso mischen: Modell nach seiner Schneehöhe, Radar nach seiner Art (1 mm ≈ 0,7 cm)
+    const modelSnowMm = Math.min(model, (hourly.snow[i] || 0) / 0.7);
+    const radarSnowMm = wet.reduce((s, x) => s + (x.snow ? x.rate * x.cover : 0), 0) / pts.length;
+    const cm = Math.min(mm, (1 - w) * modelSnowMm + w * radarSnowMm) * 0.7;
+    out.precip[i] = mm;
+    out.snow[i] = Math.round(cm * 100) / 100;
+    if (hourly.pop[i] != null) out.pop[i] = Math.round(((1 - w) * hourly.pop[i] + w * (100 * wet.length) / pts.length) / 5) * 5;
+    if (i !== start) out.code[i] = hourCode(hourly.code[i], hourly.cloud?.[i], pts, mm, out.snow[i]);
+  }
+  return out;
+}
+
+/**
+ * Symbol der nächsten Stunde: wie nowCode, aber nur mit mind. 15 min verlässlicher Radardaten (sonst
+ * zählen nur abgeglichene Menge und Schneeanteil), und statt „trocken“ höchstens „Vereinzelt …“ – der Rest der
+ * Stunde ist offen. Die Stärke richtet sich nach der abgeglichenen Menge, passend zum Balken.
+ */
+function hourCode(code, cloud, pts, mm, cm) {
+  if (code == null || code >= 95 || code === 45 || code === 48) return code;
+  const sure = pts.filter((x) => x.sure);
+  if (sure.length < SURE_MIN) return typeCode(dryCode(code, mm, cloud), mm, cm);
+  const wet = sure.filter((x) => x.wet);
+  const radarWet = wet.length * 2 >= sure.length;
+  const snow = wet.length ? wet.filter((x) => x.snow).length * 2 >= wet.length : SNOW_CODES.has(code);
+  if (WET_CODES.has(code)) {
+    if (radarWet) return precipType(code, snow);
+    return DRIZZLE_CODES.has(code) ? FEW.drizzle : snow ? FEW.snow : FEW.rain;
+  }
+  if (!radarWet) return dryCode(code, mm, cloud);
+  if (Math.max(...wet.map((x) => x.cover)) < PATCHY) return snow ? FEW.snow : FEW.rain;
+  if (snow) return mm < 1 ? 71 : mm < 4 ? 73 : 75;
+  return mm < 2.5 ? 61 : mm < 7.6 ? 63 : 65;
 }
