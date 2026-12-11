@@ -19,12 +19,44 @@ class ApiError extends Error {
 export function errorText(err) {
   switch (err?.kind) {
     case 'offline': return 'Keine Internetverbindung.';
-    case 'ratelimit': return 'Zu viele Anfragen an den Wetterdienst. Bitte in ein paar Minuten erneut versuchen.';
+    case 'ratelimit': {
+      const base = 'Zu viele Anfragen an den Wetterdienst';
+      const at = retryAt(err);
+      if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
+      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
+      if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
+      if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
+      return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
+    }
     case 'timeout': return 'Der Wetterdienst antwortet gerade nicht (Zeitüberschreitung).';
     case 'empty': return 'Für diesen Ort liegen keine Wetterdaten vor.';
     case 'http': return `Der Wetterdienst meldet einen Fehler (${err.status}).`;
     default: return 'Die Daten konnten nicht geladen werden.';
   }
+}
+
+/** Welches Kontingent erschöpft ist, laut Antwort von Open-Meteo („Hourly API request limit exceeded …“) */
+export function limitScope(reason = '') {
+  const m = /\b(minutely|hourly|daily|monthly)\b/i.exec(reason);
+  return m ? { minutely: 'minute', hourly: 'hour', daily: 'day', monthly: 'month' }[m[1].toLowerCase()] : null;
+}
+
+/** Ab wann (ms) nach einem Ratenlimit wieder Anfragen sinnvoll sind (geschätzt) */
+export function retryAt(err, now = Date.now()) {
+  const d = new Date(now);
+  switch (err?.scope) {
+    case 'minute': return now + 60 * 1000;
+    case 'hour': d.setMinutes(60, 0, 0); return d.getTime(); // nächste volle Stunde
+    case 'day': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); // Mitternacht UTC
+    case 'month': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    default: return now + 5 * 60 * 1000;
+  }
+}
+
+function rateLimit(reason, status) {
+  const e = new ApiError('ratelimit', reason || 'rate limit', status);
+  e.scope = limitScope(reason);
+  return e;
 }
 
 export async function fetchJSON(url, { signal, timeout = 15000 } = {}) {
@@ -44,16 +76,17 @@ export async function fetchJSON(url, { signal, timeout = 15000 } = {}) {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
-  if (res.status === 429) throw new ApiError('ratelimit', 'rate limit', 429);
   let body = null;
   try {
     body = await res.json();
   } catch {
+    if (res.status === 429) throw rateLimit('', 429);
     if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
   }
+  if (res.status === 429) throw rateLimit(body?.reason || '', 429);
   if (!res.ok || body?.error) {
     const reason = body?.reason || '';
-    if (/limit/i.test(reason)) throw new ApiError('ratelimit', reason, res.status);
+    if (/limit/i.test(reason)) throw rateLimit(reason, res.status);
     throw new ApiError('http', reason || res.statusText, res.status);
   }
   if (body == null) throw new ApiError('empty', 'empty body', res.status);

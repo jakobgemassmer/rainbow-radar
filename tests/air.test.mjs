@@ -1,10 +1,22 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
-import { dryCode, typeCode, precipType, precipKind } from '../js/api.js';
+import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
+
+// ---------- Ratenlimit: welches Kontingent, ab wann wieder ----------
+{
+  check('Limit: Minute/Stunde/Tag/Monat erkannt', ['Minutely API request limit exceeded. Please try again in one minute.',
+    'Hourly API request limit exceeded. Please try again in the next hour.', 'Daily API request limit exceeded. Please try again tomorrow.',
+    'Monthly API request limit exceeded.', 'rate limit'].map(limitScope).join() === 'minute,hour,day,month,');
+  const now = Date.UTC(2026, 11, 11, 13, 42);
+  const h = new Date(retryAt({ scope: 'hour' }, now));
+  check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
+  check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
+  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
+}
 
 // ---------- Regen in X Minuten ----------
 const T0 = Date.UTC(2026, 5, 1, 10, 0) / 1000; // 12:00 in Berlin

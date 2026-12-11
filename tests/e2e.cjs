@@ -431,11 +431,12 @@ function watch(page, errors) {
     }, k);
     const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
     const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
-    const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
+    const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).sp;
     for (let i = 0; i < 60 && !(await done()); i++) await page.waitForTimeout(250);
     const pre = await stored(berlin);
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
-    check('Vorladen: gewählter Ort (Sydney) mit Klima, ohne die Klima-Ansicht zu öffnen', (await stored(sydney)).klima);
+    // Klima (rund 900 Abrufe je Ort) nur für die obersten zwei Favoriten, nicht für gesuchte Orte
+    check('Vorladen: kein Klima für den gesuchten Ort (Sydney, kein Favorit)', !(await stored(sydney)).klima);
 
     // Favoriten: Liste, Wechsel, Entfernen
     await page.click('.tabbar a[data-view="orte"]');
@@ -471,7 +472,8 @@ function watch(page, errors) {
     check('Touch: kein Aktualisieren-Knopf (Nach-unten-Ziehen)', (await page.$('#view-heute [data-action="refresh"]')) == null);
     await pullToRefresh(page);
     await page.waitForSelector('.badge-offline');
-    check('Ratenlimit: gespeicherte Daten + Hinweis', (await page.textContent('.status-msg')).includes('Zu viele Anfragen'));
+    const rlMsg = await page.textContent('.status-msg');
+    check('Ratenlimit: gespeicherte Daten + Hinweis mit Minutenlimit', rlMsg.includes('Zu viele Anfragen') && rlMsg.includes('Minutenlimit'), rlMsg);
     await page.screenshot({ path: path.join(OUT, '07-ratenlimit.png') });
     api.fail = null;
 
@@ -1166,6 +1168,8 @@ function watch(page, errors) {
     await p3.goto(BASE + '#klima');
     await p3.waitForSelector('#view-klima .error-card', { timeout: 15000 });
     check('Klima Fehler: Hinweis mit „Erneut versuchen“', await p3.isVisible('[data-climate="retry"]'));
+    const clMsg = await p3.textContent('.error-card p');
+    check('Klima Fehler: nennt das Tageslimit', clMsg.includes('Tageslimit'), clMsg);
     await p3.screenshot({ path: path.join(OUT, '63-klima-fehler.png') });
     const calls2 = api.climate;
     await p3.waitForTimeout(800);

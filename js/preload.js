@@ -3,12 +3,15 @@
 // bleibt flüssig und die freien Kontingente der Wetterdienste werden geschont. Was im Zwischenspeicher
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
+import { retryAt } from './api.js';
+
 const GAP = 250; // ms Pause zwischen zwei Abrufen
 
 let steps = [];
 let ready = () => true;
 const queue = [];
 let running = false;
+let pausedUntil = 0; // nach einem Ratenlimit: bis dahin nichts vorladen
 
 /**
  * steps: [async (place) => void] – je ein Reiter/Datensatz; Fehler werden ignoriert (alles optional).
@@ -33,7 +36,7 @@ const wait = (ms) => new Promise((res) => setTimeout(res, ms));
  * Ein Ort, der schon wartet, wird nicht doppelt angemeldet.
  */
 export function preload(places, { first = false, key = (p) => `${p.lat},${p.lon}` } = {}) {
-  if (saveData()) return;
+  if (saveData() || Date.now() < pausedUntil) return;
   const list = places.filter(Boolean);
   for (const p of first ? [...list].reverse() : list) {
     const k = key(p);
@@ -56,8 +59,9 @@ async function run() {
         await idle();
         if (offline()) break;
         try { await step(p); } catch (e) {
-          // Kontingent erschöpft: Vorladen für diesmal beenden (Vorladen ist optional)
-          if (e?.kind === 'ratelimit') { queue.length = 0; break; }
+          // Kontingent erschöpft: Vorladen pausieren, bis es wieder frei ist – was du selbst öffnest,
+          // fragt weiter direkt an
+          if (e?.kind === 'ratelimit') { pausedUntil = retryAt(e); queue.length = 0; break; }
         }
         await wait(GAP);
       }

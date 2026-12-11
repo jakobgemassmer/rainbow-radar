@@ -175,8 +175,14 @@ function spreadFor(fc, place) {
 // Alle Reiter für die Favoriten und jeden neu gewählten Ort, damit ein Wechsel sofort fertig ist.
 // Jeder Schritt lässt aus, was noch frisch gespeichert ist.
 
+// Klima kostet bei Open-Meteo pro Ort einmalig rund 900 Abrufe (30 Jahre Tageswerte; frei sind etwa
+// 5000 pro Stunde): darum nur für die obersten Favoriten vorladen, sonst beim Öffnen der Klima-Ansicht
+const CLIMATE_PRELOAD = 2;
 const PRELOAD_STEPS = [
-  (p) => getForecast(p),                                   // Heute, Vorschau
+  async (p) => {                                           // Heute, Vorschau
+    const res = await getForecast(p);
+    if (res?.error?.kind === 'ratelimit') throw res.error;
+  },
   (p) => getSpreadRaw(p),                                  // Vorschau: Modellvergleich
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
@@ -187,7 +193,10 @@ const PRELOAD_STEPS = [
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < RAIN_TTL / 1000 + 10 * 60) return;
     saveRain(key, await rainSoon(p));
   },
-  (p) => (climateComplete(p) ? null : getClimate(p)),      // Klima
+  (p) => {                                                 // Klima (nur die obersten Favoriten)
+    const top = S.getFavorites().slice(0, CLIMATE_PRELOAD).map(S.placeKey);
+    return top.includes(S.placeKey(p)) && !climateComplete(p) ? getClimate(p) : null;
+  },
 ];
 
 /** Gewählter Ort zuerst, dann alle Favoriten */
