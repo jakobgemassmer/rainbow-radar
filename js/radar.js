@@ -38,7 +38,27 @@ const NC_LEADS = Array.from({ length: 18 }, (_, k) => 5 * (k + 1)); // 5…90 Mi
 const NC_SURE = 50;
 const PAST_SPAN = 90 * 60;
 const RV_TTL = 5 * 60 * 1000;      // Radarliste höchstens so alt
-const AUTO_REFRESH = 60 * 1000;    // Prüfabstand (lädt nur, wenn die Radarliste älter als RV_TTL ist)  // angezeigte Vergangenheit (Sekunden); für die Hochrechnung werden alle Bilder genutzt
+const AUTO_REFRESH = 10 * 1000;    // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
+const AUTO_REBUILD = 60 * 1000;    // sonst (und im Morgen-Modus) wie bisher einmal pro Minute auffrischen  // angezeigte Vergangenheit (Sekunden); für die Hochrechnung werden alle Bilder genutzt
+
+// RainViewer liefert alle 10 min ein Bild, meist schon unter einer Minute nach seiner Uhrzeit.
+const RV_STEP = 600, RV_GRACE = 30;      // s: Bildabstand, Wartezeit nach der Bilduhrzeit
+const RV_RETRY = 10 * 1000;              // ms: so oft nachsehen, solange das fällige Bild noch fehlt
+const RV_LATE = 10 * 60;                 // s: fehlt es länger, nur noch alle RV_TTL (Störung bei RainViewer)
+
+/**
+ * Radarliste neu laden? Richtet sich nach dem 10-min-Takt statt nach dem Alter der Liste:
+ * vor dem nächsten fälligen Bild nicht (spätestens nach 2 × RV_TTL zur Sicherheit doch),
+ * ab 30 s nach der Bilduhrzeit alle 10 s, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
+ * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
+ */
+export function radarDue(newest, fetchedAt, now = Date.now()) {
+  const age = now - fetchedAt;
+  if (!newest) return age > RV_TTL;
+  const late = now / 1000 - (newest + RV_STEP + RV_GRACE);
+  if (late < 0) return age > 2 * RV_TTL;
+  return age > (late > RV_LATE ? RV_TTL : RV_RETRY);
+}
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
 let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false;
@@ -225,8 +245,16 @@ function createMap() {
     if (document.hidden) snow.stop();
     else if (visible) { snow.start(); refresh({ auto: true }); }
   });
-  // neue Radarbilder kommen alle 10 min: regelmäßig nachsehen, solange das Radar sichtbar ist
-  setInterval(() => { if (visible && !document.hidden) refresh({ auto: true }); }, AUTO_REFRESH);
+  // neue Radarbilder kommen alle 10 min: nur solange das Radar sichtbar ist nachsehen – alle 10 s, ob
+  // ein Bild fällig ist (dann Radarliste laden), sonst einmal pro Minute die Bilderfolge auffrischen
+  let lastAuto = 0;
+  setInterval(() => {
+    if (!visible || document.hidden) return;
+    const due = mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at));
+    if (!due && Date.now() - lastAuto < AUTO_REBUILD) return;
+    lastAuto = Date.now();
+    refresh({ auto: true });
+  }, AUTO_REFRESH);
 }
 
 /** Fällt im gerade gezeigten Bild am Ort Schnee? (für die Schneeflocken) */
@@ -272,14 +300,14 @@ function toggleLayer(name, chip) {
 // ---------------- Daten ----------------
 
 /**
- * Radarliste laden (wenn älter als RV_TTL) und Bilder neu aufbauen.
+ * Radarliste laden (wenn ein neues Bild fällig ist, siehe radarDue) und Bilder neu aufbauen.
  * @param o.auto  automatisch (Zeitgeber, Rückkehr in die App): Auswahl und Abspielen bleiben,
  *                und es wird nur neu aufgebaut, wenn sich die Bilderfolge geändert hat
  */
 async function refresh({ auto = false } = {}) {
   if (!map) return;
   if (navigator.onLine === false) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
-  if (mode === 'radar' && (!rv || Date.now() - rv.at > RV_TTL)) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
+  if (mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at))) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
   if (mode === 'tomorrow') loadModel().catch(() => {});
   buildFrames(auto);
 }

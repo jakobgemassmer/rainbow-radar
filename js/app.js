@@ -6,7 +6,7 @@ import { computeSpread } from './spread.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz, radarDue } from './radar.js';
 import { computeWarnings, fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
@@ -113,7 +113,7 @@ function sunObsFor(fc, place) {
   return obsState.data;
 }
 
-// „Regen in X Minuten“: Radar-Hochrechnung am Ort (asynchron, optional; alle RAIN_TTL neu,
+// „Regen in X Minuten“: Radar-Hochrechnung am Ort (asynchron, optional; neu, sobald ein neues Radarbild fällig ist,
 // angestoßen durch das minütliche Neuzeichnen von „Heute“)
 let rainState = null;
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
@@ -131,7 +131,7 @@ function saveRain(key, data) {
 function rainFor(place) {
   const key = S.placeKey(place);
   const same = rainState?.key === key;
-  if (!same || (!rainState.busy && Date.now() - rainState.at > RAIN_TTL)) {
+  if (!same || (!rainState.busy && radarDue(rainState.data?.t0, rainState.at))) {
     const prev = same ? rainState.data : rainSaved(key);
     const rs = (rainState = { key, at: Date.now(), busy: true, data: prev });
     if (navigator.onLine === false) { rs.busy = false; return rs.data; }
