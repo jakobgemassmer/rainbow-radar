@@ -685,6 +685,16 @@ function watch(page, errors) {
     const tl = await page.evaluate(() => { const r = document.querySelector('.tl'); return { max: +r.max, val: +r.value }; });
     check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
     check(`${label}: Hochrechnung in 5-min-Schritten`, await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 19; r.dispatchEvent(new Event('input', { bubbles: true })); const t = document.querySelector('.tl-time').textContent; r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true })); return t; }).then((t) => /:\d5$/.test(t)), '');
+    // Vergangenheit ebenfalls in 5-min-Schritten: Zwischenbild als „gemessen“, gerechnet als Bild über der Karte
+    const inter = await page.evaluate(async () => {
+      const r = document.querySelector('.tl'); r.value = 17; r.dispatchEvent(new Event('input', { bubbles: true }));
+      const t = document.querySelector('.tl-time').textContent, k = document.querySelector('.tl-kind').textContent;
+      for (let i = 0; i < 100; i++) { const im = document.querySelector('.nowcast-overlay'); if (im?.src.startsWith('blob:') && im.complete) break; await new Promise((res) => setTimeout(res, 100)); }
+      const img = !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:');
+      r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true }));
+      return { t, k, img };
+    });
+    check(`${label}: Radar der letzten 90 min in 5-min-Schritten (Zwischenbild „gemessen“)`, /:\d5$/.test(inter.t) && inter.k === 'Radar · gemessen' && inter.img, JSON.stringify(inter));
     const kind0 = await page.textContent('.tl-kind');
     check(`${label}: Radar startet bei "jetzt" (Messung)`, tl.val < tl.max && kind0.length > 0, kind0);
     check(`${label}: Radarkacheln geladen`, (await page.$$('.leaflet-pane .radar-tiles canvas.leaflet-tile')).length > 0);

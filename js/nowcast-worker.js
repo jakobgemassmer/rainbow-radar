@@ -1,7 +1,8 @@
 // Rechnet die Radar-Hochrechnung (js/nowcast.js) im Hintergrund, damit die Karte flüssig bleibt.
-// Nachrichten: prepare (Bewegungsfeld schätzen), frame (ein Bild auf Abruf), series (Verlauf an einem Ort),
+// Nachrichten: prepare (Bewegungsfeld schätzen), frame (ein Bild auf Abruf), inter (Zwischenbild zwischen
+// zwei Messungen), series (Verlauf an einem Ort),
 // drop (Speicher freigeben).
-import { prepareNowcast, renderNowcastFrame, pointSeries } from './nowcast.js';
+import { prepareNowcast, renderNowcastFrame, renderInterFrame, pointSeries } from './nowcast.js';
 
 const jobs = new Map();
 const canEncode = typeof OffscreenCanvas !== 'undefined' && typeof OffscreenCanvas.prototype.convertToBlob === 'function';
@@ -12,10 +13,10 @@ self.onmessage = async ({ data: m }) => {
       const p = prepareNowcast(m);
       jobs.set(m.id, p);
       self.postMessage({ req: m.req, field: { global: p.field.global, valid: p.field.valid } });
-    } else if (m.type === 'frame') {
+    } else if (m.type === 'frame' || m.type === 'inter') {
       const p = jobs.get(m.id);
       if (!p) throw new Error('Hochrechnung nicht mehr vorhanden');
-      const { rgba, mask } = renderNowcastFrame(p, m.lead);
+      const { rgba, mask } = m.type === 'inter' ? renderInterFrame(p, m.a, m.b) : renderNowcastFrame(p, m.lead);
       if (canEncode) {
         const cv = new OffscreenCanvas(p.W, p.H);
         cv.getContext('2d').putImageData(new ImageData(rgba, p.W, p.H), 0, 0);

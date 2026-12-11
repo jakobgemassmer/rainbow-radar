@@ -385,6 +385,41 @@ export function nowcastFrame(p, lead) {
   return forecastFrame({ vals: p.cur, W: p.W, H: p.H, gw: p.gw, gh: p.gh, disp: displacementAt(p, lead), snow: p.snow });
 }
 
+// ---------------- Zwischenbilder (5 min) zwischen zwei Messungen ----------------
+
+/** Bewegungsfeld in Gegenrichtung (für das Zurückschieben des späteren Bildes) */
+const reverseField = (f) => ({ ...f, u: f.u.map((x) => -x), v: f.v.map((x) => -x) });
+
+/**
+ * Zwischenbild in der Mitte zwischen zwei Radarbildern a und b (10 min später), kodierte dBZ-Werte:
+ * a 5 min vorwärts und b 5 min rückwärts entlang der Zugbahn verschoben, dann gemittelt (wo nur eines
+ * Niederschlag zeigt, gilt dieses). So wandern Regengebiete flüssig, statt zu springen. Regen oder Schnee
+ * ortsfest wie im späteren Bild.
+ */
+export function interpolateFrame(p, a, b) {
+  const { W, H, gw, gh } = p;
+  p.half ??= {
+    fwd: trajectory(p.field, gw, gh, 0.5).to(0.5),
+    back: trajectory(reverseField(p.field), gw, gh, 0.5).to(0.5),
+  };
+  const snow = snowGrid(b, W, H);
+  const fa = forecastFrame({ vals: a, W, H, gw, gh, disp: p.half.fwd, snow });
+  const fb = forecastFrame({ vals: b, W, H, gw, gh, disp: p.half.back, snow });
+  const out = new Uint8Array(W * H);
+  for (let i = 0; i < out.length; i++) {
+    const va = fa[i], vb = fb[i];
+    if (va && vb) out[i] = Math.round(((va & 127) + (vb & 127)) / 2) | (vb & SNOW);
+    else out[i] = va || vb;
+  }
+  return out;
+}
+
+/** Wie interpolateFrame, aber fertig eingefärbt (RGBA) und mit grober Schnee-Maske */
+export function renderInterFrame(p, a, b) {
+  const vals = interpolateFrame(p, a, b);
+  return { rgba: paintSmooth(vals, p.W, p.H), mask: snowMask(vals, p.W, p.H) };
+}
+
 /** Regenrate (mm/h) aus der Reflektivität (Marshall-Palmer, Z = 200·R^1,6) */
 const dbzToRate = (dbz) => (10 ** (dbz / 10) / 200) ** (1 / 1.6);
 /** Ab hier zählt ein Pixel als Niederschlag am Boden (≈ 0,2 mm/h; schwächere Echos verdunsten oft vorher) */
@@ -499,6 +534,12 @@ async function createEngine(job, signal) {
           if (!f) throw workerFailure();
           return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaUrl(f.rgba, job.W, job.H), mask: f.mask };
         },
+        async inter(a, b) {
+          if (gone) return null;
+          const f = await ask({ type: 'inter', id, a, b }, [a.buffer, b.buffer]);
+          if (!f) throw workerFailure();
+          return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaUrl(f.rgba, job.W, job.H), mask: f.mask };
+        },
         async series(x, y, leads, r) {
           if (gone) return null;
           const s = await ask({ type: 'series', id, x, y, leads, r });
@@ -519,6 +560,10 @@ async function createEngine(job, signal) {
     field: p.field,
     async frame(lead) {
       const r = renderNowcastFrame(p, lead);
+      return { url: await rgbaUrl(r.rgba, job.W, job.H), mask: r.mask };
+    },
+    async inter(a, b) {
+      const r = renderInterFrame(p, a, b);
       return { url: await rgbaUrl(r.rgba, job.W, job.H), mask: r.mask };
     },
     async series(x, y, leads, r) { return pointSeries(p, x, y, leads, r); },
@@ -598,7 +643,7 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
     return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
-  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE };
+  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load };
 }
 
 /**
@@ -631,9 +676,9 @@ export async function pointNowcast({ loadTile, past, lat, lon, leads, signal, ra
  * @param o.maxTiles Kacheln je Richtung höchstens
  */
 export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, maxTiles = maxNowcastTiles() }) {
-  const { engine, z, last, W, H, px0, py0 } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
+  const { engine, z, last, W, H, px0, py0, load } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
   const bounds = [[px2lat(py0 + H, z), px2lon(px0, z)], [px2lat(py0, z), px2lon(px0 + W, z)]];
-  const urls = new Map(), masks = new Map();
+  const urls = new Map(), masks = new Map(); // Schlüssel: Vorlaufzeit (Minuten) oder 'i:<Pfad a>' (Zwischenbild)
   return {
     z, t0: last.time, bounds, leads, field: engine.field, view,
     region: { s: bounds[0][0], w: bounds[0][1], n: bounds[1][0], e: bounds[1][1] },
@@ -648,7 +693,24 @@ export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, 
       }
       return u;
     },
-    /** Schnee im berechneten Bild am Ort? (false, wenn außerhalb oder noch nicht berechnet) */
+    /**
+     * Blob-URL des Zwischenbildes 5 min nach dem Radarbild a ({ time, path }), vor b (10 min später);
+     * lädt beide Bilder für den Ausschnitt (Kacheln meist schon im Zwischenspeicher)
+     */
+    between(a, b) {
+      const key = 'i:' + a.path;
+      let u = urls.get(key);
+      if (!u) {
+        u = Promise.all([load(a), load(b)]).then(([ra, rb]) => {
+          if (!ra.loaded || !rb.loaded) return null;
+          return engine.inter(ra.vals, rb.vals);
+        }).then((r) => { if (!r) return null; masks.set(key, r.mask); return r.url; });
+        u.catch(() => urls.delete(key));
+        urls.set(key, u);
+      }
+      return u;
+    },
+    /** Schnee im berechneten Bild am Ort? key: Vorlaufzeit oder 'i:<Pfad>' (false, wenn außerhalb oder noch nicht berechnet) */
     snowAt(lead, lat, lon) {
       const m = masks.get(lead);
       if (!m) return false;

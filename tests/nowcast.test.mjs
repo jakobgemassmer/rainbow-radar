@@ -1,6 +1,6 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, lon2px, lat2px, px2lon, px2lat } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, lon2px, lat2px, px2lon, px2lat } from '../js/nowcast.js';
 import { modelImage, snowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
 import { enc, dec, isSnow, decodeRGBA, ubToDbz, paintSmooth, dbzColor, knownColor, paletteCheck } from '../js/radar-tiles.js';
 
@@ -73,6 +73,13 @@ check('Form bleibt erhalten (Fläche)', Math.abs(n1 - bn) / bn < 0.08, `${bn} �
   const again = nowcastFrame(p, 30);
   check('Bild auf Abruf unabhängig von der Reihenfolge', again.every((v, i) => v === F30[i]));
   const r = renderNowcastFrame(p, 30);
+  // Zwischenbild 5 min nach der Messung von vor 10 min (scene(16, -8)) und vor der neuesten (scene(24, -12))
+  const a = scene(16, -8), b = scene(24, -12), [ax, ay, an] = centroid(a), [bx2, by2] = centroid(b);
+  const im = interpolateFrame(p, a, b), [mx2, my2, mn] = centroid(im);
+  check('Zwischenbild: liegt in der Mitte zwischen beiden Messungen', Math.abs(mx2 - (ax + bx2) / 2) < 2 && Math.abs(my2 - (ay + by2) / 2) < 2, `${mx2.toFixed(1)}, ${my2.toFixed(1)} (soll ${((ax + bx2) / 2).toFixed(1)}, ${((ay + by2) / 2).toFixed(1)})`);
+  check('Zwischenbild: Fläche wie gemessen, Stärke nicht über den Messungen', Math.abs(mn - an) / an < 0.1 && im.reduce((m, v) => Math.max(m, v & 127), 0) <= Math.max(a.reduce((m, v) => Math.max(m, v & 127), 0), b.reduce((m, v) => Math.max(m, v & 127), 0)), `${an} → ${mn}`);
+  const ri = renderInterFrame(p, a, b);
+  check('Zwischenbild: eingefärbt mit Schnee-Maske', ri.rgba.length === W * H * 4 && ri.mask.w === W / SNOW_MASK);
   check('Eingefärbtes Bild und Schnee-Maske', r.rgba.length === W * H * 4 && r.mask.w === W / SNOW_MASK && !r.mask.data.some(Boolean));
   // Verlauf an einem Punkt („Regen in X Minuten“): östlich vor dem ersten Gebiet jetzt trocken, in 30 min nass
   const [s0] = pointSeries(p, 204, 208, [0], 3), [t0, t30] = pointSeries(p, 290, 196, [0, 30], 3);
