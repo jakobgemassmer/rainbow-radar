@@ -431,12 +431,14 @@ function watch(page, errors) {
     }, k);
     const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
     const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
-    const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).sp;
+    const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
     for (let i = 0; i < 60 && !(await done()); i++) await page.waitForTimeout(250);
     const pre = await stored(berlin);
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
-    // Klima (rund 900 Abrufe je Ort) nur für die obersten zwei Favoriten, nicht für gesuchte Orte
-    check('Vorladen: kein Klima für den gesuchten Ort (Sydney, kein Favorit)', !(await stored(sydney)).klima);
+    // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
+    check('Vorladen: gewählter Ort (Sydney, gesucht) mit Klima, ohne die Klima-Ansicht zu öffnen', (await stored(sydney)).klima);
+    const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
+    check('Vorladen: kein Klima für schnell übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
     // Favoriten: Liste, Wechsel, Entfernen
     await page.click('.tabbar a[data-view="orte"]');
