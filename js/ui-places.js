@@ -10,7 +10,7 @@ import { searchPlaces, getCurrentMany, errorText } from './api.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 let root;
 let handlers;
