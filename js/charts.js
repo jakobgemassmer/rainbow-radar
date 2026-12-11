@@ -223,8 +223,10 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   let nowMark = '';
   if (now != null) {
     const t0 = hourly.time[idx[0]], tN = hourly.time[idx[idx.length - 1]];
-    if (now >= t0 && now <= tN) {
-      const kf = (now - t0) / ((tN - t0) / (idx.length - 1));
+    const dt = idx.length > 1 ? (tN - t0) / (idx.length - 1) : 3600;
+    // bis zum Ende der letzten Stunde (23:00–24:00): Strich am rechten Rand, nicht verschwunden
+    if (now >= t0 && now < tN + dt) {
+      const kf = Math.min(idx.length - 1, (now - t0) / dt);
       const k0 = Math.floor(kf), f = kf - k0;
       const v0 = temps[k0], v1 = temps[Math.min(idx.length - 1, k0 + 1)];
       const nx = x(kf).toFixed(1);
