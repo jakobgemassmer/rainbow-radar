@@ -12,7 +12,7 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, precipKind } from './api.js';
 import { warningBanner } from './ui-warnings.js';
-import { timeline, rainText, barHeight, modelAt, nowCode, radarHours } from './rain-soon.js';
+import { timeline, rainText, barHeight, modelAt, heroCode, radarHours } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { getSettings } from './state.js';
 
@@ -38,9 +38,12 @@ export function renderToday(root, ctx) {
   }
 
   const title = place?.name || (isGps ? 'Aktueller Standort' : '');
-  const sub = isGps
+  // Ortszeit wie in der Favoritenliste („Orte“)
+  // (die Uhrzeit bleibt immer sichtbar, gekürzt wird nur der Text davor)
+  const clock = fc?.data?.tz ? `<span class="loc-time">&nbsp;· ${fmtTime(Math.floor(Date.now() / 1000), fc.data.tz)}</span>` : '';
+  const sub = `<span class="loc-sub-t">${isGps
     ? `${uiIcon('location-fill', 'ui-ic ui-ic-inline')} Mein Standort${place && placeSubtitle(place) ? ' · ' + esc(placeSubtitle(place)) : ''}`
-    : esc(placeSubtitle(place));
+    : esc(placeSubtitle(place))}</span>${clock}`;
 
   const header = `
     <header class="loc-header">
@@ -69,7 +72,7 @@ export function renderToday(root, ctx) {
   const nowSec = Math.floor(Date.now() / 1000);
   // Radar-Hochrechnung am Ort, abgeglichen mit dem Modell (Stundenleiste); „jetzt“ stimmt mit dem Radar überein
   const rainP = ctx.rain ? timeline(ctx.rain, nowSec, modelAt(fc.data.hourly)) : null;
-  const code = nowCode(fc.data.current, rainP, ctx.rain?.near);
+  const code = heroCode(fc.data, ctx.rain, nowSec); // wie in der Favoritenliste („Orte“)
   // „Jetzt“ und die nächste Stunde (Menge, Regenrisiko, Symbol) ebenfalls mit dem Radar abgeglichen
   const hourly = radarHours(fc.data.hourly, fc.data.hourIndex, rainP, nowSec);
   const d = code === fc.data.current.code && hourly === fc.data.hourly ? fc.data : { ...fc.data, current: { ...fc.data.current, code }, hourly };

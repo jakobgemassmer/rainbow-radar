@@ -211,7 +211,9 @@ main { outline: none; }
   font-family: var(--font-display); font-size: 2.125rem; font-weight: 700; line-height: 1.15;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.loc-sub { display: block; color: var(--label2); font-size: 0.9375rem; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc-sub { display: flex; color: var(--label2); font-size: 0.9375rem; margin-top: 2px; white-space: nowrap; }
+.loc-sub-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.loc-time { flex: none; font-variant-numeric: tabular-nums; }
 .hdr-actions { display: flex; gap: 2px; margin-right: -10px; }
 .status-line {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;

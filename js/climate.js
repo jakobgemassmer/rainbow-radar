@@ -108,7 +108,7 @@ export const lastYear = (now = new Date()) => now.getFullYear() - 1;
 // ---------- Laden und Speichern ----------
 
 const STORE = 'climate';
-const KEEP = 24; // so viele Orte bleiben gespeichert
+const KEEP = 40; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
 function saved(key) {
@@ -137,7 +137,25 @@ const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
  * Fehlt die Meerestemperatur (kein Meer, Dienst nicht erreichbar), bleibt sea null.
  * Wirft bei Fehlern des Archivs (ohne gespeicherte Mittelwerte), damit die Ansicht den Grund zeigen kann.
  */
-export async function getClimate(place, { signal, now = new Date() } = {}) {
+// laufende Abrufe je Ort: Vorladen und Klima-Ansicht teilen sich einen
+const inflight = new Map();
+export function getClimate(place, { signal, now = new Date() } = {}) {
+  if (signal) return fetchClimate(place, { signal, now });
+  const key = placeKey(place);
+  if (!inflight.has(key)) {
+    inflight.set(key, fetchClimate(place, { now }).finally(() => inflight.delete(key)));
+  }
+  return inflight.get(key);
+}
+
+/** Klimadaten vollständig und aktuell gespeichert? (dann ist kein Abruf nötig) */
+export function climateComplete(place, now = new Date()) {
+  const c = saved(placeKey(place));
+  const yr = lastYear(now);
+  return !!(c?.normal && c.yearNo === yr && c.year && (c.sea === null || c.sea?.yearNo === yr));
+}
+
+async function fetchClimate(place, { signal, now }) {
   const key = placeKey(place);
   const yr = lastYear(now);
   const have = saved(key) || {};

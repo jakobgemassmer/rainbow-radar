@@ -212,6 +212,15 @@ export function nowCode(cur, p, near = 0) {
   return x.rate < 2.5 ? 61 : x.rate < 7.6 ? 63 : 65;
 }
 
+/**
+ * Wetter-Code für „jetzt“ genau wie im Hero von „Heute“: aktuelles Wetter des Modells (data.current),
+ * abgeglichen mit der (gespeicherten) Radar-Hochrechnung am Ort. Auch für die Favoritenliste in „Orte“.
+ */
+export function heroCode(data, rain, now = Date.now() / 1000) {
+  const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
+  return nowCode(data.current, p, rain?.near);
+}
+
 /** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch, 0,2 … 30 mm/h) */
 export function barHeight(x) {
   if (!x.wet) return 0;

@@ -7,7 +7,7 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { smoothPath, tempColor, autoResize } from './charts.js';
 import {
-  getClimate, peekClimate, hasSnow, yearAnomaly, forecastAnomaly, monthIcon, NORMAL_FROM, NORMAL_TO,
+  getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon, NORMAL_FROM, NORMAL_TO,
 } from './climate.js';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -26,6 +26,7 @@ function load(place, { retry = false } = {}) {
   const key = placeKey(place);
   if (st.key === key && !retry && (st.busy || st.error || st.data?.year)) return;
   if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; }
+  if (!retry && climateComplete(place)) return; // schon vollständig (z. B. im Hintergrund vorgeladen)
   st.busy = true;
   getClimate(place)
     .then((data) => { if (st.key === key) { st.data = data; st.error = null; } })

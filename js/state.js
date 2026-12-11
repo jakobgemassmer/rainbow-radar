@@ -97,14 +97,16 @@ export function updateGpsPlace(place) {
 export const currentPlace = () => selection?.place || null;
 
 // ---------- Daten-Cache (Vorhersagen) ----------
-const CACHE_MAX = 9; // je Ort Vorhersage, Modellvergleich und Luftdaten
+// je Ort Vorhersage, Modellvergleich und Luftdaten (zusammen etwa 80 KB): Platz für alle Favoriten
+// (sie werden im Hintergrund vorgeladen), den gewählten Ort und einen gerade gesuchten
+const cacheMax = () => 3 * Math.max(3, favorites.length + 2);
 export function cacheGet(key) {
   return read('c:' + key, null);
 }
 export function cachePut(key, value) {
   const idx = read('cacheIndex', []).filter((k) => k !== key);
   idx.unshift(key);
-  while (idx.length > CACHE_MAX) write('c:' + idx.pop(), undefined);
+  while (idx.length > cacheMax()) write('c:' + idx.pop(), undefined);
   write('cacheIndex', idx);
   if (!write('c:' + key, value)) {
     // Quota: alles außer diesem Eintrag räumen und erneut versuchen

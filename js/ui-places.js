@@ -6,11 +6,12 @@ import * as S from './state.js';
 import * as U from './units.js';
 import { THEME_OPTIONS } from './theme.js';
 import { POLLEN, POLLEN_MAX, pollenSelection } from './air.js';
-import { searchPlaces, getCurrentMany, errorText } from './api.js';
+import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
+import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 
 let root;
 let handlers;
@@ -204,7 +205,7 @@ function renderFavs() {
   }
   list.innerHTML = favs.map((p, i) => {
     const k = S.placeKey(p);
-    const cur = favCurrent[k];
+    const cur = favNow(p, favCurrent[k]);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
@@ -224,6 +225,19 @@ function renderFavs() {
       </span>` : ''}
     </li>`;
   }).join('');
+}
+
+/**
+ * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
+ * 1 h alt) samt gespeicherter Radar-Hochrechnung, sonst aus der Sammelabfrage für die Liste.
+ */
+const FAV_FC_MAX_AGE = 60 * 60 * 1000;
+function favNow(p, cur) {
+  const fc = peekForecast(p);
+  if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur;
+  const c = fc.data.current;
+  const rain = S.storage.read('rain', {})[S.placeKey(p)] || null;
+  return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };
 }
 
 async function loadFavCurrent() {

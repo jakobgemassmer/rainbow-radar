@@ -427,6 +427,24 @@ function watch(page, errors) {
     await page.waitForSelector('.hero-temp');
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
 
+    // Vorladen im Hintergrund: beim Start alle Reiter für den Favoriten (Berlin), ohne ihn zu öffnen
+    const stored = (k) => page.evaluate((k) => {
+      const key = `${(+k.lat).toFixed(3)},${(+k.lon).toFixed(3)}`;
+      const get = (n) => JSON.parse(localStorage.getItem('rr:v1:' + n) || 'null');
+      return { fc: !!get('c:fc:' + key), sp: !!get('c:sp:' + key), aq: !!get('c:aq:' + key),
+        rain: key in (get('rain') || {}), klima: !!get('climate')?.[key]?.year };
+    }, k);
+    const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
+    const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
+    const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
+    for (let i = 0; i < 60 && !(await done()); i++) await page.waitForTimeout(250);
+    const pre = await stored(berlin);
+    check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
+    // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
+    check('Vorladen: gewählter Ort (Sydney, gesucht) mit Klima, ohne die Klima-Ansicht zu öffnen', (await stored(sydney)).klima);
+    const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
+    check('Vorladen: kein Klima für schnell übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
+
     // Favoriten: Liste, Wechsel, Entfernen
     await page.click('.tabbar a[data-view="orte"]');
     await page.waitForSelector('#fav-list .row-main');
@@ -435,6 +453,23 @@ function watch(page, errors) {
     check('Favorit zeigt aktuelle Temperatur', (await page.textContent('#fav-list .row-temp')).includes('°'));
     await page.click('#fav-list .row-main');
     await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
+    // Heute: Ortszeit neben dem Untertitel; Orte: Symbol und Temperatur wie im Hero
+    await page.waitForSelector('.hero-temp');
+    const hero = await page.evaluate(() => ({ sub: document.querySelector('.loc-sub').textContent, cond: document.querySelector('.hero-cond').textContent.trim(), temp: document.querySelector('.hero-temp').textContent.trim() }));
+    check('Heute: Ortszeit neben dem Untertitel', /· \d{1,2}:\d{2}$/.test(hero.sub), hero.sub);
+    await page.click('.tabbar a[data-view="orte"]');
+    const fav = await page.evaluate(() => { const r = document.querySelector('#fav-list .row-main'); return { cond: r.querySelector('.row-wx svg')?.getAttribute('aria-label'), temp: r.querySelector('.row-temp')?.textContent.trim(), sub: r.querySelector('.row-sub').textContent }; });
+    check('Orte: Favorit zeigt Symbol und Temperatur wie der Hero', fav.cond === hero.cond && fav.temp === hero.temp, `${JSON.stringify(fav)} / ${JSON.stringify(hero)}`);
+    // gleiche Ortszeit; springt zwischen beiden Ansichten die Minute um, ist eine Minute Abstand erlaubt
+    const mins = (t) => { const m = /(\d{1,2}):(\d{2})$/.exec(t); return m ? +m[1] * 60 + +m[2] : NaN; };
+    const dMin = (mins(fav.sub) - mins(hero.sub) + 1440) % 1440;
+    check('Orte und Heute: gleiche Ortszeit', dMin === 0 || dMin === 1, `${fav.sub} / ${hero.sub}`);
+    // vorgeladenes Klima: sofort da, ohne neue Abfrage
+    const climCalls = api.climate;
+    await page.click('.tabbar a[data-view="klima"]');
+    check('Vorladen: Klima des Favoriten sofort da', !!(await page.$('.clim-table tbody tr')));
+    await page.waitForTimeout(300);
+    check('Vorladen: Klima ohne neue Archiv-Abfrage', api.climate === climCalls, String(api.climate - climCalls));
     await page.click('.tabbar a[data-view="orte"]');
     await page.click('#edit-btn');
     await page.screenshot({ path: path.join(OUT, '06-favoriten-bearbeiten.png') });
@@ -447,7 +482,8 @@ function watch(page, errors) {
     check('Touch: kein Aktualisieren-Knopf (Nach-unten-Ziehen)', (await page.$('#view-heute [data-action="refresh"]')) == null);
     await pullToRefresh(page);
     await page.waitForSelector('.badge-offline');
-    check('Ratenlimit: gespeicherte Daten + Hinweis', (await page.textContent('.status-msg')).includes('Zu viele Anfragen'));
+    const rlMsg = await page.textContent('.status-msg');
+    check('Ratenlimit: gespeicherte Daten + Hinweis mit Minutenlimit', rlMsg.includes('Zu viele Anfragen') && rlMsg.includes('Minutenlimit'), rlMsg);
     await page.screenshot({ path: path.join(OUT, '07-ratenlimit.png') });
     api.fail = null;
 
@@ -1158,6 +1194,8 @@ function watch(page, errors) {
     await p3.goto(BASE + '#klima');
     await p3.waitForSelector('#view-klima .error-card', { timeout: 15000 });
     check('Klima Fehler: Hinweis mit „Erneut versuchen“', await p3.isVisible('[data-climate="retry"]'));
+    const clMsg = await p3.textContent('.error-card p');
+    check('Klima Fehler: nennt das Tageslimit', clMsg.includes('Tageslimit'), clMsg);
     await p3.screenshot({ path: path.join(OUT, '63-klima-fehler.png') });
     const calls2 = api.climate;
     await p3.waitForTimeout(800);
