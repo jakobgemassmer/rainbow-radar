@@ -1,6 +1,7 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
+import { radarDue } from '../js/radar.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
 let fail = 0;
@@ -16,6 +17,18 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
   check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
   check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
+}
+
+// ---------- Radarliste: neu laden im 10-min-Takt ----------
+{
+  const n = 1_800_000_000; // Uhrzeit (s) des neuesten Bildes, z. B. 13:10
+  const at = (sec) => (n + sec) * 1000;
+  check('Radar: vor dem nächsten Bild kein Abruf', !radarDue(n, at(60), at(9 * 60)));
+  check('Radar: Bild fällig (13:20:20) -> sofort neu, auch wenn die Liste erst 1 min alt ist', radarDue(n, at(9 * 60 + 30), at(10 * 60 + 30)));
+  check('Radar: fällig, aber gerade (vor 10 s) nachgesehen -> noch nicht', !radarDue(n, at(10 * 60 + 25), at(10 * 60 + 35)));
+  check('Radar: fällig, vor 40 s nachgesehen -> erneut', radarDue(n, at(10 * 60 + 25), at(11 * 60 + 5)));
+  check('Radar: Bild bleibt lange aus -> nur alle 5 min', !radarDue(n, at(25 * 60), at(28 * 60)) && radarDue(n, at(25 * 60), at(31 * 60)));
+  check('Radar: ohne Bild alle 5 min', !radarDue(null, at(0), at(4 * 60)) && radarDue(null, at(0), at(6 * 60)));
 }
 
 // ---------- Regen in X Minuten ----------

@@ -957,6 +957,21 @@ function watch(page, errors) {
     await page.waitForFunction((t) => document.querySelector('.tl-time').textContent !== t, c.time, { timeout: 10000 }).catch(() => {});
     const d = await tlState();
     check('Beim neuesten Bild: springt zum neuen Radarbild', d.val === 18 && d.kind === 'Radar · neuestes Bild' && d.time !== c.time, `${JSON.stringify(c)} → ${JSON.stringify(d)}`);
+    // Im Takt: Liste gerade erst geladen (5 s vor dem nächsten Bild), dann wird das Bild fällig –
+    // ohne Rückkehr in die App muss es binnen ~30 s erscheinen (früher erst, wenn die Liste 5 min alt war)
+    {
+      const shift = (sec) => { api.rvOffset = sec; return page.evaluate((ms) => { window.__dt = ms; }, sec * 1000); };
+      const real = Math.floor(Date.now() / 1000);
+      const target = Math.ceil((real + api.rvOffset + 60) / 600) * 600 + 600 - 5; // 5 s vor einem Bild
+      await shift(target - real);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForFunction(() => document.querySelector('.tl-kind').textContent === 'Radar · neuestes Bild', null, { timeout: 10000 }).catch(() => {});
+      const e = await tlState();
+      await shift(target - real + 60); // eine Minute später: neues Bild liegt bei RainViewer bereit
+      await page.waitForFunction((t) => document.querySelector('.tl-time').textContent !== t, e.time, { timeout: 45000 }).catch(() => {});
+      const f = await tlState();
+      check('Radar im 10-min-Takt: fälliges Bild kommt ohne Neustart binnen 30 s', f.kind === 'Radar · neuestes Bild' && f.time !== e.time, `${JSON.stringify(e)} → ${JSON.stringify(f)}`);
+    }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
     await ctx.close();
