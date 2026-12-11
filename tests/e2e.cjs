@@ -413,9 +413,12 @@ function watch(page, errors) {
       await page.waitForSelector(`#search-results .row-main:has-text("${name}")`);
       await page.click(`#search-results .row-main:has-text("${name}")`);
       await page.waitForFunction((n) => document.querySelector('#today-title')?.textContent === n && document.querySelector('.hero-temp'), name);
+      // vor und nach dem Ablesen: springt dazwischen die Stunde um, gilt beides
+      const hourAt = () => new Intl.DateTimeFormat('de-DE', { timeZone: tz, hour: '2-digit' }).format(new Date(Date.now() + 3600e3)).replace(/\D/g, '');
+      const expA = hourAt();
       const firstHour = await page.textContent('.hourly .hr:nth-child(2) .hr-t');
-      const expH = new Intl.DateTimeFormat('de-DE', { timeZone: tz, hour: '2-digit' }).format(new Date(Date.now() + 3600e3)).replace(/\D/g, '');
-      check(`Stundenleiste ${name} in Ortszeit`, firstHour.startsWith(expH), `${firstHour} vs ${expH}`);
+      const expH = hourAt();
+      check(`Stundenleiste ${name} in Ortszeit`, firstHour.startsWith(expA) || firstHour.startsWith(expH), `${firstHour} vs ${expA}/${expH}`);
     }
     await page.screenshot({ path: path.join(OUT, '05-heute-sydney-android-hell.png') });
 
@@ -643,6 +646,20 @@ function watch(page, errors) {
     await page.waitForSelector('.sheet.show .chart-svg');
     await page.waitForTimeout(300);
     check(`${label}: Jetzt-Strich im Stundenverlauf von heute`, (await page.$$('.sheet .now-mark line')).length === 1);
+    // unabhängig von der Uhrzeit: Strich auch in der letzten Stunde (23:00–24:00) am rechten Rand, danach keiner
+    const edge = await page.evaluate(async () => {
+      const { hourChart } = await import('./js/charts.js');
+      const el = document.createElement('div');
+      el.style.width = '320px';
+      document.body.appendChild(el);
+      const time = Array.from({ length: 24 }, (_, k) => 1e9 + k * 3600);
+      const hourly = { time, temp: time.map((_, k) => 5 + k / 4), precip: time.map(() => 0), snow: time.map(() => 0), pop: time.map(() => 0), code: time.map(() => 1), isDay: time.map(() => 1) };
+      const mark = (now) => { hourChart(el, { hourly, tz: 'UTC', start: 0, count: 24, firstLabel: null, now }); const l = el.querySelector('.now-mark line'); return l ? +l.getAttribute('x1') : null; };
+      const r = { mid: mark(time[12] + 1800), last: mark(time[23]), late: mark(time[23] + 1800), next: mark(time[23] + 3600), before: mark(time[0] - 1) };
+      el.remove();
+      return r;
+    });
+    check(`${label}: Jetzt-Strich auch 23:00–24:00 (rechter Rand), sonst keiner`, edge.mid > 0 && edge.late === edge.last && edge.late > edge.mid && edge.next === null && edge.before === null, JSON.stringify(edge));
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
     await page.click('.day-row >> nth=1');
@@ -1017,7 +1034,9 @@ function watch(page, errors) {
   {
     const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 };
     const sydney = { id: 2147714, name: 'Sydney', admin: 'New South Wales', country: 'Australien', cc: 'AU', lat: -33.86785, lon: 151.20732, tz: 'Australia/Sydney' };
-    const year = String(new Date().getFullYear() - 1);
+    // Jahr und Monat in der Zeitzone der App (Berlin), nicht der des Testrechners (GitHub: UTC)
+    const berlinNow = (o) => +new Intl.DateTimeFormat('en', { ...o, timeZone: 'Europe/Berlin' }).format(new Date());
+    const year = String(berlinNow({ year: 'numeric' }) - 1);
     const climState = () => ({
       title: document.querySelector('#klima-title')?.textContent,
       hero: document.querySelector('.clim-hero .card-title')?.textContent,
@@ -1058,7 +1077,7 @@ function watch(page, errors) {
     check('Klima Berlin: Legende „Temperatur“ und „Tage mit Regen / Schnee“', /Temperatur(?! \()/.test(b.legend) && /Tage mit Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);
     check('Klima Berlin: Tabelle 12 Monate + Jahr, Spalten ohne Meer', b.rows === 12 && b.cols === 5 && b.foot === 'Jahr' && b.cur === 1, JSON.stringify(b));
     check('Klima Berlin: Gruppe „Niederschlag“ bei Schnee', b.group === 'Temperatur,Niederschlag,Sonne', b.group);
-    check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][new Date().getMonth()]);
+    check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][berlinNow({ month: 'numeric' }) - 1]);
     check('Klima Berlin: Quelle genannt', /Open-Meteo/.test(b.src) && /ERA5/.test(b.src), b.src);
     check('Klima Berlin: nichts ragt seitlich heraus', !b.overflow);
     const ln = await page.$eval('.clim-line span', (e) => ({ fits: e.scrollWidth <= e.clientWidth + 1, size: getComputedStyle(e).fontSize }));
