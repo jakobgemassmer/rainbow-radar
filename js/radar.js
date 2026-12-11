@@ -1,5 +1,7 @@
 // Radar-Karte (Leaflet, lokal eingebunden).
-// Modus "Radar":  RainViewer-Radar der letzten 1,5 h (gemessen, selbst eingefärbt: js/radar-tiles.js)
+// Modus "Radar":  RainViewer-Radar der letzten 1,5 h (gemessen, selbst eingefärbt: js/radar-tiles.js),
+//                 alle 10 min; dazwischen je ein Zwischenbild aus beiden Messungen entlang der Zugbahn
+//                 (js/nowcast.js, interpolateFrame), damit die Zeitachse durchgehend in 5-min-Schritten läuft
 //                 + eigene Radar-Hochrechnung bis +1,5 h in 5-min-Schritten (js/nowcast.js: Zugbahn,
 //                 gerechnet im Web Worker). Bis +50 min „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, wird wie bisher das Open-Meteo-Modell gezeigt.
@@ -45,7 +47,7 @@ let mode = 'radar';
 let place = null, tz = 'UTC';
 let rv = null;           // { host, past:[{time,path}], at }
 let rvPromise = null;
-let frames = [];         // [{ t, kind:'radar'|'nowcast'|'model', path?, lead?, series? }]
+let frames = [];         // [{ t, kind:'radar'|'inter'|'nowcast'|'model', path?, a?, b?, lead?, series? }]
 let idx = 0, nowIdx = 0;
 let playing = false, timer = 0;
 let tlUnit = 1;          // Sekunden je Reglerschritt (kleinster Bildabstand) – der Regler läuft nach der Uhrzeit
@@ -241,6 +243,7 @@ function snowAtLatLng(lat, lng) {
     return !!vals && isSnow(vals[(py - ty * TILE) * TILE + (px - tx * TILE)]);
   }
   if (f.kind === 'nowcast' && nowcast && nowcastCovers()) return nowcast.snowAt(f.lead, ll.lat, ll.lng);
+  if (f.kind === 'inter' && nowcast && nowcastCovers()) return nowcast.snowAt('i:' + f.a.path, ll.lat, ll.lng);
   if (f.kind === 'model' && map.hasLayer(overlay)) return modelSnowAt(shownModel, ll.lat, ll.lng);
   return false;
 }
@@ -248,7 +251,7 @@ function snowAtLatLng(lat, lng) {
 function onMoveEnd() {
   const f = frames[idx];
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => setFrame(idx)).catch(() => {});
-  if (f?.kind === 'nowcast' && !nowcastCovers()) setFrame(idx);
+  if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) setFrame(idx);
   if (f && f.kind !== 'model' && layers.cloud && !modelCovers()) showClouds(f);
 }
 
@@ -307,10 +310,17 @@ function buildFrames(keep = false) {
   frames = [];
   if (mode === 'radar') {
     const newest = rv?.past.at(-1)?.time ?? 0;
-    for (const p of rv?.past || []) if (newest - p.time <= PAST_SPAN) frames.push({ t: p.time, kind: 'radar', path: p.path });
+    let prevP = null;
+    for (const p of rv?.past || []) {
+      if (newest - p.time > PAST_SPAN) continue;
+      // Zwischenbild in der Mitte zweier Messungen im 10-min-Abstand (braucht das Rechenwerk der Hochrechnung)
+      if (prevP && p.time - prevP.time === 600 && !ncFailed) frames.push({ t: prevP.time + 300, kind: 'inter', a: prevP, b: p });
+      frames.push({ t: p.time, kind: 'radar', path: p.path });
+      prevP = p;
+    }
     nowIdx = Math.max(0, frames.length - 1);
     const last = frames.length ? frames[frames.length - 1].t : now;
-    if (frames.length >= 2 && !ncFailed) {
+    if (rv?.past.length >= 2 && !ncFailed) {
       for (const lead of NC_LEADS) frames.push({ t: last + lead * 60, kind: 'nowcast', lead });
     } else {
       let t = Math.ceil(Math.max(last, now) / 900) * 900;
@@ -339,7 +349,7 @@ function buildFrames(keep = false) {
   }
   // Radarebenen zu Bildern, die es nicht mehr gibt, freigeben
   for (const [p, l] of radarLayers) if (!rv?.past.some((x) => x.path === p)) { if (map.hasLayer(l)) l.remove(); radarLayers.delete(p); }
-  // Regler nach Uhrzeit: Messung (10 min) und Hochrechnung (5 min) liegen gleichmäßig auf der Zeitachse
+  // Regler nach Uhrzeit: alle Bilder liegen gleichmäßig auf der Zeitachse (in der Regel 5 min)
   tlUnit = frames.slice(1).reduce((m, f, i) => Math.min(m, f.t - frames[i].t), Infinity);
   if (!Number.isFinite(tlUnit) || tlUnit <= 0) tlUnit = 1;
   const max = frames.length ? tlPos(frames.length - 1) : 0;
@@ -384,6 +394,7 @@ function setFrame(i) {
   els.kind.className = 'tl-kind ' + (label.model ? 'k-model' : 'k-measured');
   els.tl.setAttribute('aria-valuetext', `${label.time}, ${label.kind}`);
   if (f.kind === 'radar') showRadarFrame(f);
+  else if (f.kind === 'inter') showInterFrame(f);
   else if (f.kind === 'nowcast') showNowcastFrame(f);
   else showModelFrame(f);
   showClouds(f);
@@ -396,7 +407,7 @@ function frameLabel(f) {
   const time = `${sameDay ? '' : fmtWeekdayShort(f.t, tz) + ' '}${fmtTime(f.t, tz)}`;
   // Wolken sind immer Modell (Hinweis neben den Ebenen-Schaltern)
   if (!layers.rain) return { time, kind: layers.cloud ? 'Wolken · Modell' : '', model: true };
-  if (f.kind === 'radar') return { time, kind: frames.indexOf(f) === nowIdx ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
+  if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: frames.indexOf(f) === nowIdx ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
   if (f.kind === 'nowcast') return { time, kind: f.lead > NC_SURE ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
   return { time, kind: 'Prognose · Modell', model: true };
 }
@@ -418,22 +429,29 @@ function radarLayer(path) {
   return l;
 }
 
+/** Nächstes gemessenes Bild nach Index i (höchstens zwei Schritte weiter) */
+function nextRadar(i) {
+  for (let k = i + 1; k <= i + 2 && k < frames.length; k++) if (frames[k].kind === 'radar') return frames[k];
+  return null;
+}
+
 let cleanupT = 0;
-function showRadarFrame(f) {
+/** Gemessenes Bild zeigen; owner: das Bild der Zeitachse, für das es steht (ein Zwischenbild zeigt ersatzweise die vorige Messung) */
+function showRadarFrame(f, owner = f) {
   if (map.hasLayer(overlay)) overlay.remove();
   if (map.hasLayer(ncOverlay)) ncOverlay.remove();
   const cur = radarLayer(f.path);
   if (!map.hasLayer(cur)) cur.addTo(map);
   cur.setOpacity(RADAR_OPACITY);
-  // nächstes Bild beim Abspielen unsichtbar vorladen
-  const nf = frames[idx + 1];
-  if (playing && nf?.kind === 'radar') {
+  // nächstes gemessenes Bild beim Abspielen unsichtbar vorladen (dazwischen liegt meist ein Zwischenbild)
+  const nf = nextRadar(idx);
+  if (playing && nf) {
     const next = radarLayer(nf.path);
     if (!map.hasLayer(next)) next.setOpacity(0).addTo(map);
   }
   // vorige Bilder erst ausblenden, wenn das aktuelle geladen ist (kein Flackern)
   const hideOthers = () => {
-    if (frames[idx] !== f) return;
+    if (frames[idx] !== owner) return;
     for (const l of radarLayers.values()) if (l !== cur && map.hasLayer(l)) l.setOpacity(0);
     clearTimeout(cleanupT);
     cleanupT = setTimeout(cleanupRadar, 400);
@@ -444,9 +462,9 @@ function showRadarFrame(f) {
 
 function cleanupRadar() {
   const keep = new Set();
-  const f = frames[idx], nf = frames[idx + 1];
+  const f = frames[idx], nf = nextRadar(idx);
   if (f?.kind === 'radar') keep.add(radarLayer(f.path));
-  if (playing && nf?.kind === 'radar') keep.add(radarLayer(nf.path));
+  if (playing && nf) keep.add(radarLayer(nf.path));
   for (const l of radarLayers.values()) if (!keep.has(l) && map.hasLayer(l)) l.remove();
 }
 
@@ -548,6 +566,10 @@ function loadNowcast() {
     // alle Bilder im Hintergrund vorbereiten, damit das Abspielen flüssig läuft
     const pre = (k) => { if (nowcast === nc && k < NC_LEADS.length) nc.frame(NC_LEADS[k]).then(() => setTimeout(() => pre(k + 1), 0), () => {}); };
     pre(0);
+    // Zwischenbilder der Vergangenheit ebenso (vom neuesten rückwärts)
+    const inters = frames.filter((fr) => fr.kind === 'inter').reverse();
+    const preI = (k) => { if (nowcast === nc && k < inters.length) nc.between(inters[k].a, inters[k].b).then(() => setTimeout(() => preI(k + 1), 0), () => {}); };
+    preI(0);
     return nc;
   }).finally(() => { ncPromise = null; busy(-1); });
   return ncPromise;
@@ -576,6 +598,35 @@ function showNowcastFrame(f) {
     nowcast = null;
     if (!e?.worker) nowcastFailed();
     else if (frames[idx] === f) showNowcastFrame(f);
+  });
+}
+
+/** Zwischenbild zwischen zwei Messungen (gerechnet wie die Hochrechnung, als Bild über der Karte) */
+function showInterFrame(f) {
+  if (map.hasLayer(overlay)) overlay.remove();
+  if (!nowcastCovers()) {
+    // bis das Rechenwerk steht: die vorige Messung zeigen
+    showRadarFrame({ kind: 'radar', t: f.a.time, path: f.a.path }, f);
+    loadNowcast().then(() => { if (frames[idx] === f) showInterFrame(f); }).catch((e) => { if (e?.name !== 'AbortError') nowcastFailed(); });
+    return;
+  }
+  const nc = nowcast;
+  nc.between(f.a, f.b).then((url) => {
+    if (frames[idx] !== f || nowcast !== nc) return;
+    if (!url) { showRadarFrame({ kind: 'radar', t: f.a.time, path: f.a.path }, f); return; }
+    ncOverlay.setBounds(L.latLngBounds(nc.bounds));
+    ncOverlay.setUrl(url);
+    if (!map.hasLayer(ncOverlay)) ncOverlay.addTo(map);
+    const img = ncOverlay.getElement();
+    const drop = () => { if (frames[idx] === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); };
+    if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
+    // nächste Messung schon laden, damit der Wechsel nicht flackert
+    const nf = nextRadar(idx);
+    if (nf) { const next = radarLayer(nf.path); if (!map.hasLayer(next)) next.setOpacity(0).addTo(map); }
+  }, (e) => {
+    if (nowcast !== nc || frames[idx] !== f) return;
+    if (e?.worker) { nowcast.dispose(); nowcast = null; showInterFrame(f); }
+    else showRadarFrame({ kind: 'radar', t: f.a.time, path: f.a.path }, f);
   });
 }
 
@@ -715,7 +766,7 @@ function play() {
   els.play.setAttribute('aria-label', 'Pause');
   els.play.innerHTML = uiIcon('pause');
   if (frames.some((f) => f.kind === 'model')) loadModel().catch(() => {});
-  if (frames.some((f) => f.kind === 'nowcast')) loadNowcast().catch(() => {});
+  if (frames.some((f) => f.kind === 'nowcast' || f.kind === 'inter')) loadNowcast().catch(() => {});
   if (idx >= frames.length - 1) setFrame(0);
   clearTimeout(timer);
   timer = setTimeout(tick, frameDelay(idx));
