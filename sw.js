@@ -1,7 +1,7 @@
 // Service Worker: Netz zuerst – beim Start wird immer die neueste Version geladen.
 // Der Cache dient nur als Rückfall (offline oder Netz langsamer als NET_TIMEOUT).
 // Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
-const VERSION = 'rr-shell-v1.1.0';
+const VERSION = 'rr-shell-v1.1.1';
 const SHELL = [
   './',
   './index.html',
@@ -23,7 +23,7 @@ const SHELL = [
   './js/swipe.js',
   './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js',
   './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
-  './js/fit.js',
+  './js/fit.js', './js/preload.js',
   './js/install.js',
   './js/share.js',
   './js/logo-mark.js',

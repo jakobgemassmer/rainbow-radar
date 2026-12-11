@@ -19,6 +19,8 @@ import { $, $$, toast } from './util.js';
 import { initTheme } from './theme.js';
 import { rainSoon, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
+import { getClimate, climateComplete } from './climate.js';
+import { initPreload, preload } from './preload.js';
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -116,7 +118,7 @@ function sunObsFor(fc, place) {
 let rainState = null;
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
-const RAIN_KEEP = 6;
+const RAIN_KEEP = 16; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
 const rainSaved = (key) => S.storage.read('rain', {})[key] || null;
 function saveRain(key, data) {
   const all = S.storage.read('rain', {});
@@ -167,6 +169,30 @@ function spreadFor(fc, place) {
       .catch(() => { /* Modellvergleich optional */ });
   }
   return spreadState.data;
+}
+
+// ---------------- Vorladen im Hintergrund ----------------
+// Alle Reiter für die Favoriten und jeden neu gewählten Ort, damit ein Wechsel sofort fertig ist.
+// Jeder Schritt lässt aus, was noch frisch gespeichert ist.
+
+const PRELOAD_STEPS = [
+  (p) => getForecast(p),                                   // Heute, Vorschau
+  (p) => getSpreadRaw(p),                                  // Vorschau: Modellvergleich
+  (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
+  (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
+  async (p) => {                                           // Heute: Regen in X Minuten (Radar)
+    const key = S.placeKey(p);
+    if (rainState?.key === key) return; // gewählter Ort: rainFor kümmert sich
+    const saved = rainSaved(key);
+    if (saved && Date.now() / 1000 - (saved.t0 || 0) < RAIN_TTL / 1000 + 10 * 60) return;
+    saveRain(key, await rainSoon(p));
+  },
+  (p) => (climateComplete(p) ? null : getClimate(p)),      // Klima
+];
+
+/** Gewählter Ort zuerst, dann alle Favoriten */
+function preloadAll() {
+  preload([S.currentPlace(), ...S.getFavorites()], { key: S.placeKey });
 }
 
 // ---------------- Daten laden ----------------
@@ -390,9 +416,11 @@ function init() {
   setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(view.current); });
   wireGlobalActions();
 
-  S.on('selection', () => { load(); if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz); });
+  // erst vorladen, wenn die sichtbare Ansicht ihre Vorhersage hat
+  initPreload({ steps: PRELOAD_STEPS, isReady: () => !st.loading && !st.gpsBusy });
+  S.on('selection', () => { load(); preload([S.currentPlace()], { first: true, key: S.placeKey }); if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz); });
   S.on('settings', render);
-  S.on('favorites', render);
+  S.on('favorites', () => { render(); preloadAll(); });
 
   trackTouches();
   initSwipeNav({ views: VIEWS, current: () => view.current, go });
@@ -408,7 +436,7 @@ function init() {
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && st.fc && Date.now() - st.fc.fetchedAt > 15 * 60 * 1000) load();
+    if (document.visibilityState === 'visible' && st.fc && Date.now() - st.fc.fetchedAt > 15 * 60 * 1000) { load(); preloadAll(); }
   });
   // "Stand: vor x Min." aktuell halten
   setInterval(() => { if (document.visibilityState === 'visible' && view.current === 'heute' && !st.loading) render(); }, 60 * 1000);
@@ -423,6 +451,7 @@ function init() {
     load();
     if (sel.type === 'gps') relocateOnStart();
   }
+  preloadAll();
   document.documentElement.classList.add('ready');
   registerSW();
 }
