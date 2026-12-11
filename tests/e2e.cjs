@@ -90,7 +90,9 @@ async function routeApis(ctx) {
     const u = new URL(route.request().url());
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
     const weather = [];
-    for (let t = Math.ceil(from / 3600) * 3600; t <= to; t += 3600) weather.push({ timestamp: new Date(t * 1000).toISOString(), sunshine: 60, source_id: 1 });
+    // gemessen wechselnd sonnig/teils/bewölkt: auch wenn nach Sonnenuntergang der ganze Tag gemessen ist,
+    // bleibt der Bogen mehrfarbig (sonst schlägt „Bogen eingefärbt“ zwischen Untergang und +30 Min. fehl)
+    for (let t = Math.ceil(from / 3600) * 3600; t <= to; t += 3600) weather.push({ timestamp: new Date(t * 1000).toISOString(), sunshine: [60, 30, 0][(t / 3600) % 3], source_id: 1 });
     weather.push({ timestamp: new Date((Math.floor(to / 3600) + 1) * 3600e3).toISOString(), sunshine: 60, source_id: 2 });
     weather.push({ timestamp: new Date((Math.floor(to / 3600) + 2) * 3600e3).toISOString(), sunshine: 60, source_id: 3 });
     const sources = [{ id: 1, observation_type: 'current', station_name: 'BERLIN-MITTE', distance: 2100 },
