@@ -24,9 +24,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const n = 1_800_000_000; // Uhrzeit (s) des neuesten Bildes, z. B. 13:10
   const at = (sec) => (n + sec) * 1000;
   check('Radar: vor dem nächsten Bild kein Abruf', !radarDue(n, at(60), at(9 * 60)));
-  check('Radar: Bild fällig (13:20:20) -> sofort neu, auch wenn die Liste erst 1 min alt ist', radarDue(n, at(9 * 60 + 30), at(10 * 60 + 30)));
-  check('Radar: fällig, aber gerade (vor 10 s) nachgesehen -> noch nicht', !radarDue(n, at(10 * 60 + 25), at(10 * 60 + 35)));
-  check('Radar: fällig, vor 40 s nachgesehen -> erneut', radarDue(n, at(10 * 60 + 25), at(11 * 60 + 5)));
+  check('Radar: 13:20:20 noch nicht (erst 30 s nach dem Bild)', !radarDue(n, at(9 * 60 + 30), at(10 * 60 + 20)));
+  check('Radar: Bild fällig (13:20:30) -> sofort neu, auch wenn die Liste erst 1 min alt ist', radarDue(n, at(9 * 60 + 30), at(10 * 60 + 30)));
+  check('Radar: fällig, aber gerade (vor 5 s) nachgesehen -> noch nicht', !radarDue(n, at(10 * 60 + 35), at(10 * 60 + 40)));
+  check('Radar: fällig, vor 11 s nachgesehen -> erneut (alle 10 s)', radarDue(n, at(10 * 60 + 35), at(10 * 60 + 46)));
   check('Radar: Bild bleibt lange aus -> nur alle 5 min', !radarDue(n, at(25 * 60), at(28 * 60)) && radarDue(n, at(25 * 60), at(31 * 60)));
   check('Radar: ohne Bild alle 5 min', !radarDue(null, at(0), at(4 * 60)) && radarDue(null, at(0), at(6 * 60)));
 }
