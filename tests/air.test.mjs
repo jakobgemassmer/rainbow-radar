@@ -1,6 +1,6 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
-import { dryCode } from '../js/api.js';
+import { dryCode, typeCode, precipType } from '../js/api.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
 let fail = 0;
@@ -92,6 +92,13 @@ check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).tit
   const c = run([[0, 121]], H([0, 0, 0], [3, 3, 3], [10, 10, 10]), { rate: 1, snow: true });
   check('Stunden: Radar Schnee -> Schneehöhe ≈ 0,7 cm je mm, Symbol Schnee', c.snow[0] > 0 && Math.abs(c.snow[0] - c.precip[0] * 0.7) < 0.01 && c.code[1] === 71, `${c.precip[0]} mm, ${c.snow[0]} cm, Code ${c.code[1]}`);
   // Gewitter und Nebel bleiben; zu wenig verlässliche Punkte -> Symbol nur nach Menge
+  // Regen/Schnee laut Radar (Fall Kreuzberg: Modell „Leichter Regen“, Radar Schnee)
+  const sn = timeline(nc([[0, 121]], { rate: 1, snow: true }), T0 + 60), rn = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
+  check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Modellstärke', nowCode({ code: 61, cloud: 100 }, sn) === 71 && nowCode({ code: 63, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 85);
+  check('Jetzt: Modell Schnee, Radar Regen -> Regen', nowCode({ code: 73, cloud: 100 }, rn) === 63 && nowCode({ code: 85, cloud: 100 }, rn) === 80);
+  check('Jetzt: gefrierender Regen bleibt', nowCode({ code: 66, cloud: 100 }, sn) === 66);
+  const k = run([[0, 121]], { ...H([0.8, 0.6, 0.4], [61, 61, 61], [60, 60, 60]), snow: [0.4, 0.3, 0.1] }, { rate: 1, snow: true });
+  check('Stunden: Modell Regen, Radar Schnee -> nächste Stunde Schnee, Balken überwiegend Schnee', k.code[1] === 71 && k.snow[0] / 0.7 >= k.precip[0] * 0.5 && k.snow[1] / 0.7 >= k.precip[1] * 0.5, `Code ${k.code[1]}, ${k.precip[0]} mm/${k.snow[0]} cm, ${k.precip[1]} mm/${k.snow[1]} cm`);
   check('Stunden: Gewitter-Symbol bleibt', run([], H([3, 3, 3], [95, 95, 95], [80, 80, 80])).code[1] === 95);
   const hl = H([0, 2, 0], [2, 63, 2], [10, 70, 10], 10); // nächste Stunde ab +50 min: kaum verlässlich
   const late = radarHours(hl, 0, timeline(nc([]), now, modelAt(hl)), now);
@@ -103,6 +110,11 @@ check('Balken: trocken 0, nass mindestens 0,15, höchstens 1',
 // ---------- Wetter-Code passend zur Menge ----------
 check('Regen-Code ohne Menge: bedeckt', dryCode(61, 0, 100) === 3 && dryCode(80, 0, 60) === 2 && dryCode(51, 0.05, null) === 3);
 check('Regen-Code mit Menge bleibt', dryCode(61, 0.1, 100) === 61 && dryCode(61, null, 100) === 61 && dryCode(3, 0, 100) === 3 && dryCode(95, 0, 100) === 95);
+
+check('Typ nach Schneeanteil: überwiegend Schnee -> Schnee-Code gleicher Stärke', typeCode(61, 0.8, 0.4) === 71 && typeCode(63, 3, 2) === 73 && typeCode(81, 2, 1.4) === 85 && typeCode(51, 0.2, 0.14) === 71);
+check('Typ nach Schneeanteil: überwiegend Regen -> Regen-Code', typeCode(71, 1, 0.2) === 61 && typeCode(86, 5, 0) === 81 && typeCode(61, 1, 0.3) === 61);
+check('Typ nach Schneeanteil: ohne Menge/Angabe, Gewitter, gefrierend unverändert', typeCode(61, 0, 0.5) === 61 && typeCode(71, 1, null) === 71 && typeCode(95, 2, 2) === 95 && typeCode(66, 1, 1) === 66 && typeCode(3, 1, 1) === 3);
+check('Typ: vereinzelt Regen <-> Schnee', precipType(161, true) === 171 && precipType(171, false) === 161 && precipType(151, true) === 171);
 
 // ---------- Pollen ----------
 const grass = POLLEN.find((p) => p.id === 'grass'), birch = POLLEN.find((p) => p.id === 'birch'), ragweed = POLLEN.find((p) => p.id === 'ragweed');

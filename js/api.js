@@ -183,12 +183,29 @@ export function dryCode(code, precip, cloud) {
   if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;
   return cloud == null || cloud >= 85 ? 3 : cloud >= 45 ? 2 : cloud >= 15 ? 1 : 0;
 }
+
+// Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
+// Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
+// dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
+const SNOW_CM_PER_MM = 0.7;
+const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, 151: 171, 161: 171 };
+const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, 171: 161 };
+/** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
+export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
+/** Anteil Schnee an der Menge (0…1) */
+export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_CM_PER_MM / mm) : 0);
+/** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
+export function typeCode(code, mm, cm) {
+  if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
+  return precipType(code, snowShare(mm, cm) >= 0.5);
+}
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly, daily) {
-  hourly.code = hourly.code.map((c, i) => dryCode(c, hourly.precip[i], hourly.cloud[i]));
+  hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
   // Tag ohne Niederschlag: der stärkste (bereinigte) Stunden-Code des Tages
   daily.code = daily.code.map((c, d) => {
-    if (!WET_CODES.has(c) || daily.precip[d] == null || daily.precip[d] >= MIN_PRECIP) return c;
+    if (!WET_CODES.has(c) || daily.precip[d] == null) return c;
+    if (daily.precip[d] >= MIN_PRECIP) return typeCode(c, daily.precip[d], daily.snow[d]);
     const t0 = daily.time[d], t1 = daily.time[d + 1] ?? t0 + 86400;
     const hs = hourly.code.filter((x, i) => x != null && hourly.time[i] >= t0 && hourly.time[i] < t1);
     return hs.length ? Math.max(...hs) : 3;
@@ -225,7 +242,8 @@ export function normalizeForecast(raw) {
       isDay: (c.is_day ?? h('isDay') ?? 1) === 1,
       precip: pick(c.precipitation, 'precip'),
       // jetzt ohne Niederschlag (letzte 15 min und laufende Stunde): kein Regen-Code
-      code: dryCode(pick(c.weather_code, 'code'), maxOf(c.precipitation, h('precip')), pick(c.cloud_cover, 'cloud')),
+      // Regen oder Schnee nach dem Anteil der laufenden Stunde
+      code: typeCode(dryCode(pick(c.weather_code, 'code'), maxOf(c.precipitation, h('precip')), pick(c.cloud_cover, 'cloud')), h('precip'), h('snow')),
       cloud: pick(c.cloud_cover, 'cloud'),
       pressure: pick(c.pressure_msl, 'pressure'),
       wind: pick(c.wind_speed_10m, 'wind'),
