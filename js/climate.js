@@ -4,7 +4,7 @@
 // Die Mittelwerte ändern sich nicht: sie werden je Ort dauerhaft gespeichert (nur die zwölf Monatswerte,
 // nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
 import { fetchJSON } from './api.js';
-import { placeKey, storage } from './state.js';
+import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
@@ -111,10 +111,28 @@ const STORE = 'climate';
 const KEEP = 40; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
-function saved(key) {
-  const all = storage.read(STORE, {});
-  return all[key]?.v === VERSION ? all[key] : null;
+/**
+ * Klimadaten eines anderen gespeicherten Ortes werden bis zu diesem Abstand (km) mitbenutzt: Die Reanalyse
+ * hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
+ * kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
+ */
+export const CLIMATE_SAME_KM = 10;
+
+const keyPos = (k) => { const [lat, lon] = k.split(',').map(Number); return { lat, lon }; };
+
+/** Gespeicherter Eintrag für den Ort: { key, entry } – eigener Schlüssel, sonst der nächste Ort bis CLIMATE_SAME_KM */
+export function storedFor(place, all = storage.read(STORE, {})) {
+  const own = placeKey(place);
+  if (all[own]?.v === VERSION) return { key: own, entry: all[own] };
+  let best = null, bestKm = CLIMATE_SAME_KM;
+  for (const [k, e] of Object.entries(all)) {
+    if (e?.v !== VERSION || !e.normal) continue;
+    const km = distKm(place, keyPos(k));
+    if (km <= bestKm) { best = { key: k, entry: e }; bestKm = km; }
+  }
+  return best || { key: own, entry: null };
 }
+const saved = (place) => storedFor(place).entry;
 function save(key, entry) {
   const all = storage.read(STORE, {});
   delete all[key];
@@ -126,7 +144,7 @@ function save(key, entry) {
 
 /** Gespeicherte Klimadaten sofort (ohne Netz), oder null */
 export function peekClimate(place, now = new Date()) {
-  const c = saved(placeKey(place));
+  const c = saved(place);
   return c?.normal ? { ...c, year: c.yearNo === lastYear(now) ? c.year : null } : null;
 }
 
@@ -141,7 +159,7 @@ const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
 const inflight = new Map();
 export function getClimate(place, { signal, now = new Date() } = {}) {
   if (signal) return fetchClimate(place, { signal, now });
-  const key = placeKey(place);
+  const { key } = storedFor(place);
   if (!inflight.has(key)) {
     inflight.set(key, fetchClimate(place, { now }).finally(() => inflight.delete(key)));
   }
@@ -150,15 +168,17 @@ export function getClimate(place, { signal, now = new Date() } = {}) {
 
 /** Klimadaten vollständig und aktuell gespeichert? (dann ist kein Abruf nötig) */
 export function climateComplete(place, now = new Date()) {
-  const c = saved(placeKey(place));
+  const c = saved(place);
   const yr = lastYear(now);
   return !!(c?.normal && c.yearNo === yr && c.year && (c.sea === null || c.sea?.yearNo === yr));
 }
 
 async function fetchClimate(place, { signal, now }) {
-  const key = placeKey(place);
+  // ein naher gespeicherter Ort wird ergänzt (unter seinem Schlüssel, mit seinen Koordinaten), nicht verdoppelt
+  const { key, entry } = storedFor(place);
+  if (entry) place = keyPos(key);
   const yr = lastYear(now);
-  const have = saved(key) || {};
+  const have = entry || {};
   const out = { normal: have.normal || null, year: have.yearNo === yr ? have.year : null, yearNo: yr, sea: have.sea ?? undefined };
   const jobs = [];
   if (!out.normal) {

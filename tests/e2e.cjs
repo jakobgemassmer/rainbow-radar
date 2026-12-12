@@ -496,6 +496,16 @@ function watch(page, errors) {
     await page.click('#gps-group .row');
     await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Potsdam');
     await page.screenshot({ path: path.join(OUT, '20-gps.png') });
+    // Neustart mit GPS-Zittern (~160 m, andere 3. Nachkommastelle): derselbe Ort, nichts für die neue Position laden
+    const jitterReqs = [];
+    page.on('request', (r) => { if (/open-meteo\.com/.test(r.url()) && new URL(r.url()).searchParams.get('latitude')?.startsWith('52.3912')) jitterReqs.push(r.url()); });
+    await ctx.setGeolocation({ latitude: 52.3912, longitude: 13.0612 });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Potsdam');
+    await page.waitForTimeout(2500);
+    const selJ = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')));
+    check('GPS-Zittern (~160 m): Ort und Koordinaten bleiben, keine Abrufe für die neue Position',
+      selJ.type === 'gps' && selJ.place.lat === 52.39 && selJ.place.name === 'Potsdam' && jitterReqs.length === 0, `${selJ.place.lat} · ${jitterReqs.length} Abrufe`);
     // Neustart: GPS wird neu bestimmt (neue Position)
     await ctx.setGeolocation({ latitude: 52.52, longitude: 13.40 });
     await page.reload();

@@ -46,6 +46,14 @@ export function setSetting(key, value) {
 
 export const placeKey = (p) => `${(+p.lat).toFixed(3)},${(+p.lon).toFixed(3)}`;
 
+/** Abstand zweier Orte ({ lat, lon }) in km (Großkreis) */
+export function distKm(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 let favorites = read('favorites', []);
 export const getFavorites = () => favorites;
 export const isFavorite = (p) => !!p && favorites.some((f) => placeKey(f) === placeKey(p));
@@ -85,6 +93,7 @@ export function selectPlace(p) {
 export function selectGps(place = null) {
   selection = { type: 'gps', place: place ? slim(place) : selection?.type === 'gps' ? selection.place : null };
   write('selection', selection);
+  if (place) write('gpsLast', selection.place);
   emit('selection', selection);
 }
 /** Aktualisiert GPS-Koordinaten/Name ohne Auswahl-Event-Kaskade zu verlieren */
@@ -92,8 +101,27 @@ export function updateGpsPlace(place) {
   if (selection?.type !== 'gps') return;
   selection = { type: 'gps', place: slim(place) };
   write('selection', selection);
+  write('gpsLast', selection.place);
   emit('selection', selection);
 }
+/** Bis zu diesem Abstand (m) zum letzten GPS-Ort gilt eine neue Position als derselbe Ort */
+export const GPS_SAME_M = 500;
+
+/**
+ * GPS-Ort zu einer neuen Position. Innerhalb von GPS_SAME_M bleibt der bisherige Ort mit seinen Koordinaten
+ * der Bezugspunkt: placeKey ändert sich nicht, also wird nichts neu geladen (GPS-/WLAN-Ortung zittert um
+ * 10–100 m, und schon das Umspringen der 3. Nachkommastelle hieße sonst: Vorhersage, Luft, Radar und Klima
+ * neu). Der Bezugspunkt wandert nicht mit, kleine Abweichungen summieren sich also nicht auf.
+ * @returns {{ place, moved: boolean }}
+ */
+export function gpsPlace(prev, lat, lon, sameM = GPS_SAME_M) {
+  const moved = !prev || !(distKm(prev, { lat, lon }) * 1000 <= sameM);
+  return moved
+    ? { moved, place: { id: 'gps', name: '', admin: '', country: '', cc: '', lat, lon } }
+    : { moved, place: { ...prev, id: 'gps' } };
+}
+/** Letzter GPS-Ort, auch wenn inzwischen ein anderer Ort gewählt ist (Bezugspunkt gegen GPS-Zittern) */
+export const lastGpsPlace = () => (selection?.type === 'gps' && selection.place) || read('gpsLast', null);
 export const currentPlace = () => selection?.place || null;
 
 // ---------- Daten-Cache (Vorhersagen) ----------
