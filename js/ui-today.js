@@ -370,11 +370,17 @@ function tiles(d, ti, air) {
   const h = d.hourly;
   const s = d.hourIndex;
 
-  // UV
-  const uv = c.uv;
-  const uvMax = d.daily.uvMax[ti];
-  const uvPos = Math.min(100, ((c.isDay ? uv || 0 : 0) / 11) * 100);
-  const uvFoot = uvMax != null ? `Max. ${U.fmtNum(Math.round(uvMax))} – ${U.uvLevel(uvMax).label.toLowerCase()}` : '';
+  // UV und Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
+  const day = sunDay(d, ti, Math.floor(Date.now() / 1000));
+  const tomorrow = day.label === 'Morgen';
+
+  // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
+  const uvMax = d.daily.uvMax[day.i];
+  const uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
+  const uvPos = Math.min(100, ((uvShown || 0) / 11) * 100);
+  const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
+  const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
+  const uvFoot = uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`;
 
   // Niederschlag
   let sum24 = 0;
@@ -391,19 +397,16 @@ function tiles(d, ti, air) {
   const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
   const trend = ref > 1 ? 'steigend' : ref < -1 ? 'fallend' : 'konstant';
 
-  // Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
-  const pollenDay = sunDay(d, ti, Math.floor(Date.now() / 1000));
-
   return `
     ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}
     <section class="tile" aria-labelledby="t-uv">
-      <h3 class="tile-title" id="t-uv">UV-Index</h3>
-      <p class="tile-big">${c.isDay && uv != null ? U.fmtNum(Math.round(uv)) : '0'}</p>
+      <h3 class="tile-title" id="t-uv">UV · ${day.label}</h3>
+      <p class="tile-big">${uvBig}</p>
       <div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>
       <p class="tile-foot">${esc(uvFoot)}</p>
     </section>
     ${aqiTile(air?.aqi)}
-    ${pollenTile(pollenDay.label === 'Morgen' ? air?.pollenTomorrow : air?.pollen, pollenDay.label)}
+    ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
     ${tile('Niederschlag', U.precip(hourPrecip), `Diese Stunde · 24 h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
