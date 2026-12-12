@@ -269,7 +269,7 @@ function watch(page, errors) {
     await page.screenshot({ path: path.join(OUT, '04-orte-einstellungen-android-hell.png'), fullPage: true });
     await page.click('.tabbar a[data-view="heute"]');
     const tempF = await page.textContent('.hero-temp');
-    const c = parseInt(tempC), f = parseInt(tempF);
+    const c = parseInt(tempC.replace('−', '-')), f = parseInt(tempF.replace('−', '-'));
     check('°F-Umrechnung', Math.abs(f - (c * 9 / 5 + 32)) <= 1.5, `${tempC} -> ${tempF}`);
     check('mph angezeigt', (await page.textContent('#view-heute')).includes('mph'));
     // zurück auf metrisch
@@ -822,7 +822,7 @@ function watch(page, errors) {
     await page.click('label:has(input[name="map-mode"][value="radar"])');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
     await page.click('[data-layer="cloud"]');
-    await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
     const cl = await page.evaluate(() => {
       const i = document.querySelector('.cloud-overlay');
       if (!i) return null;
@@ -837,9 +837,10 @@ function watch(page, errors) {
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => document.querySelector('.cloud-overlay')?.src.startsWith('blob:'), null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(400);
     const clFut = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 15) || '' }));
-    check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('data:image/png'), JSON.stringify(clFut));
+    check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('blob:'), JSON.stringify(clFut));
     await page.click('[data-layer="rain"]');
     await page.waitForTimeout(300);
     const noRain = await page.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.leaflet-wx-pane')).display, scale: document.querySelector('.scale').hidden,
@@ -925,6 +926,16 @@ function watch(page, errors) {
     const k50 = await setTl(28).then(tlState), k55 = await setTl(29).then(tlState);
     check('Bis +50 min „Hochrechnung“, ab +55 min „Prognose · unsicher“', k50.kind === 'Hochrechnung' && k55.kind === 'Prognose · unsicher', `${k50.kind} / ${k55.kind}`);
     await setTl(24);
+    // Auffrischen ohne neue Bilder (Rückkehr in die App): Auswahl bleibt – Abspielen geht von +30 min weiter
+    // (vorher sprang die Auswahl intern auf „neuestes Bild“, das Abspielen begann dann dort)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(300);
+    await page.click('.play-btn');
+    await page.waitForTimeout(450);
+    await page.click('.play-btn');
+    const pl = await tlState();
+    check('Auffrischen ohne neue Bilder: Abspielen geht vom gewählten Bild weiter', pl.val > 24 && pl.val <= 27 && pl.kind === 'Hochrechnung', `${JSON.stringify(a)} → ${JSON.stringify(pl)}`);
+    await setTl(24);
     await later(10);
     await page.waitForFunction(() => +document.querySelector('.tl').value === 22, null, { timeout: 10000 }).catch(() => {});
     const b = await tlState();
@@ -953,6 +964,31 @@ function watch(page, errors) {
     }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5d. Hängender Web Worker: nach dem Zeitlimit rechnet der Hauptthread ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    // Worker, der Bilder und Ortsverläufe nie liefert (z. B. vom Browser angehalten)
+    const hang = fs.readFileSync(path.join(ROOT, 'js/nowcast-worker.js'), 'utf8')
+      .replace('self.onmessage = async ({ data: m }) => {', "self.onmessage = async ({ data: m }) => {\n  if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return;");
+    await ctx.route(/\/js\/nowcast-worker\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: hang }));
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.clock.install();
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 24; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(1500);
+    const hung = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
+    await page.clock.fastForward(25000); // Zeitlimit (20 s) abgelaufen
+    await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 }).catch(() => {});
+    const ok = await page.evaluate(() => ({ img: !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'), kind: document.querySelector('.tl-kind').textContent }));
+    check('Hängender Worker: Hochrechnung erscheint nach dem Zeitlimit trotzdem (Hauptthread)', !hung && ok.img && ok.kind === 'Hochrechnung', JSON.stringify({ hung, ...ok }));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Hängender Worker: ' + e));
     await ctx.close();
   }
 

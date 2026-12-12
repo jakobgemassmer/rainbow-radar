@@ -16,6 +16,7 @@
 // Der Rechenkern arbeitet auf reinen Arrays und ist ohne Browser testbar (tests/nowcast.test.mjs);
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
 import { TILE, dec, SNOW, paintSmooth } from './radar-tiles.js';
+import { rgbaToBlobUrl, revokeLater } from './util.js';
 
 export const CELL = 4; // Pixel je Rasterzelle für die Bewegungsschätzung
 
@@ -465,6 +466,8 @@ export function renderNowcastFrame(p, lead) {
 
 let worker = null, workerBroken = false, seq = 0;
 const pending = new Map();
+// Zeitlimit je Anfrage: hängt der Worker (z. B. vom Browser gedrosselt), rechnet danach der Hauptthread
+const PREPARE_TIMEOUT = 30000, ASK_TIMEOUT = 20000;
 const workerFailure = () => Object.assign(new Error('Hintergrundberechnung ausgefallen'), { worker: true });
 
 function breakWorker() {
@@ -509,20 +512,12 @@ function ask(msg, transfer = [], timeout = 0) {
   });
 }
 
-/** RGBA -> Blob-URL (PNG) im Hauptthread */
-function rgbaUrl(rgba, W, H) {
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  cv.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0);
-  return new Promise((res) => cv.toBlob((b) => res(b ? URL.createObjectURL(b) : null), 'image/png'));
-}
-
 /** Rechenwerk: Worker, sonst Hauptthread. frame(lead) -> { url, mask } */
 async function createEngine(job, signal) {
   const transfer = [job.cur.buffer, ...job.olds.map((o) => o.vals.buffer)];
   const id = ++seq;
   try {
-    const r = ask({ type: 'prepare', id, ...job }, transfer, 30000);
+    const r = ask({ type: 'prepare', id, ...job }, transfer, PREPARE_TIMEOUT);
     if (r) {
       const { field } = await r;
       let gone = false;
@@ -530,19 +525,19 @@ async function createEngine(job, signal) {
         field,
         async frame(lead) {
           if (gone) return null;
-          const f = await ask({ type: 'frame', id, lead });
+          const f = await ask({ type: 'frame', id, lead }, [], ASK_TIMEOUT);
           if (!f) throw workerFailure();
-          return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaUrl(f.rgba, job.W, job.H), mask: f.mask };
+          return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaToBlobUrl(f.rgba, job.W, job.H), mask: f.mask };
         },
         async inter(a, b) {
           if (gone) return null;
-          const f = await ask({ type: 'inter', id, a, b }, [a.buffer, b.buffer]);
+          const f = await ask({ type: 'inter', id, a, b }, [a.buffer, b.buffer], ASK_TIMEOUT);
           if (!f) throw workerFailure();
-          return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaUrl(f.rgba, job.W, job.H), mask: f.mask };
+          return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaToBlobUrl(f.rgba, job.W, job.H), mask: f.mask };
         },
         async series(x, y, leads, r) {
           if (gone) return null;
-          const s = await ask({ type: 'series', id, x, y, leads, r });
+          const s = await ask({ type: 'series', id, x, y, leads, r }, [], ASK_TIMEOUT);
           if (!s) throw workerFailure();
           return s.series;
         },
@@ -560,11 +555,11 @@ async function createEngine(job, signal) {
     field: p.field,
     async frame(lead) {
       const r = renderNowcastFrame(p, lead);
-      return { url: await rgbaUrl(r.rgba, job.W, job.H), mask: r.mask };
+      return { url: await rgbaToBlobUrl(r.rgba, job.W, job.H), mask: r.mask };
     },
     async inter(a, b) {
       const r = renderInterFrame(p, a, b);
-      return { url: await rgbaUrl(r.rgba, job.W, job.H), mask: r.mask };
+      return { url: await rgbaToBlobUrl(r.rgba, job.W, job.H), mask: r.mask };
     },
     async series(x, y, leads, r) { return pointSeries(p, x, y, leads, r); },
     drop() {},
@@ -653,7 +648,8 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
  * @param o.nearKm   Umkreis für „Regen in der Nähe“ (nur im neuesten Bild)
  * @returns { t0, steps: pointSeries(…), near: 0…1 nasser Anteil im Umkreis }
  */
-export async function pointNowcast({ loadTile, past, lat, lon, leads, signal, radiusKm = 2, nearKm = 30, zoom = 7 }) {
+export async function pointNowcast(o, retry = true) {
+  const { loadTile, past, lat, lon, leads, signal, radiusKm = 2, nearKm = 30, zoom = 7 } = o;
   const d = 0.02;
   const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: 3 });
   try {
@@ -661,6 +657,10 @@ export async function pointNowcast({ loadTile, past, lat, lon, leads, signal, ra
     const steps = await r.engine.series(x, y, leads, Math.max(1.5, radiusKm / r.kmPx));
     const [near] = await r.engine.series(x, y, [0], nearKm / r.kmPx);
     return { t0: r.last.time, steps, near: near.cover };
+  } catch (e) {
+    // Worker ausgefallen oder Zeitlimit: einmal neu, dann im Hauptthread
+    if (e?.worker && retry) return pointNowcast(o, false);
+    throw e;
   } finally {
     r.engine.drop();
   }
@@ -723,7 +723,7 @@ export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, 
       masks.clear();
       const old = [...urls.values()];
       urls.clear();
-      setTimeout(() => old.forEach((p) => p.then((x) => x && URL.revokeObjectURL(x), () => {})), 15000);
+      old.forEach((p) => p.then((x) => revokeLater(x), () => {}));
     },
   };
 }

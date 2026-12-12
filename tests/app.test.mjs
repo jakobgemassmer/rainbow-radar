@@ -9,6 +9,9 @@ import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind } from '../
 import { daySegments, dayHours, dropCount } from '../js/days.js';
 import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, SHOW_PRECIP } from '../js/wx.js';
+import * as U from '../js/units.js';
+import { asyncSlot } from '../js/util.js';
+import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -99,6 +102,56 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
 check('„Vereinzelt Schnee“ (171) zählt überall als Schnee', SNOW_CODES.has(171) && precipKind(0, 0, 171, 3) === 'snow');
 check('Stärke -> Code: Regen 61/63/65, Schnee 71/73/75', [1, 3, 8].map((r) => codeForRate(r, false)).join() === '61,63,65' && [0.5, 2, 5].map((r) => codeForRate(r, true)).join() === '71,73,75');
 
+// ---------- Darstellung: ein Minuszeichen überall ----------
+check('Minus einheitlich: −3° (Kachel) wie −3 °C (Bereich)', U.temp(-2.6) === '−3°' && U.tempRange(-3, -3) === '−3 °C' && U.tempRange(-5, 2) === '−5 bis 2 °C', `${U.temp(-2.6)} / ${U.tempRange(-5, 2)}`);
+check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '−1,3' && U.fmtNum(-0.04, 1) === '0,0' && U.fmtNum(-0.4) === '0', `${U.fmtNum(-1.25, 1)} / ${U.fmtNum(-0.04, 1)} / ${U.fmtNum(-0.4)}`);
+
+// ---------- Nachladen (asyncSlot): überholte Antworten verwerfen, Wert bis zur Antwort behalten ----------
+{
+  const pend = [];
+  let updates = 0, errors = 0;
+  const slot = asyncSlot({
+    initial: (k) => 'start-' + k,
+    load: (me, k) => (k === 'off' ? null : new Promise((res, rej) => pend.push({ res, rej }))),
+    onUpdate: () => updates++,
+    onError: () => errors++,
+  });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const v1 = slot.get('fc1', 'A', 'A');
+  const v2 = slot.get('fc1', 'A', 'A');
+  check('asyncSlot: gleicher Stand fragt nicht erneut', v1 === 'start-A' && v2 === 'start-A' && pend.length === 1, String(pend.length));
+  slot.get('fc2', 'A', 'A'); // neue Vorhersage: zweite Anfrage
+  pend[0].res('alt'); await tick();
+  check('asyncSlot: Antwort einer überholten Anfrage wird verworfen', slot.get('fc2', 'A', 'A') === 'start-A' && updates === 0);
+  pend[1].res('neu'); await tick();
+  check('asyncSlot: gültige Antwort übernommen und neu gezeichnet', slot.get('fc2', 'A', 'A') === 'neu' && updates === 1);
+  slot.get('fc3', 'A', 'A');
+  check('asyncSlot: bis zur neuen Antwort gilt der Wert desselben Ortes', slot.get('fc3', 'A', 'A') === 'neu' && slot.current.busy);
+  pend[2].res(undefined); await tick();
+  check('asyncSlot: „undefined“ behält den Wert', slot.get('fc3', 'A', 'A') === 'neu' && updates === 1 && !slot.current.busy);
+  check('asyncSlot: anderer Ort beginnt mit initial', slot.get('fc3', 'B', 'B') === 'start-B');
+  pend[3].rej(new Error('x')); await tick();
+  slot.renew(); slot.get('fc3', 'B', 'B');
+  check('asyncSlot: Fehler meldet onError, renew fragt neu an', errors === 1 && pend.length === 5, `${errors} / ${pend.length}`);
+  check('asyncSlot: nichts zu laden (null) ist nicht „busy“', slot.get('fc4', 'off', 'off') === 'start-off' && !slot.current.busy);
+}
+
+// ---------- Radarkarte: Bilderfolge (js/radar-frames.js) ----------
+{
+  const T = 1765000800; // volle 10 Minuten
+  const past = Array.from({ length: 13 }, (_, k) => ({ time: T - (12 - k) * 600, path: '/p' + k }));
+  const r = radarFrames(past, { now: T + 120 });
+  const kinds = r.frames.map((f) => f.kind[0]).join('');
+  check('Radar: 90 min gemessen (10 Bilder, 9 Zwischenbilder), dann 18 Hochrechnungs-Bilder', kinds === 'r' + 'ir'.repeat(9) + 'n'.repeat(18) && r.frames[r.nowIdx].t === T, kinds);
+  check('Radar: alle Bilder im 5-min-Abstand bis +90 min', timelineUnit(r.frames) === 300 && r.frames.at(-1).t === T + NC_LEADS.at(-1) * 60);
+  const f = radarFrames(past, { now: T + 120, ncFailed: true });
+  check('Ohne Hochrechnung: keine Zwischenbilder, Modell in 15-min-Schritten bis +1,5 h', f.frames.every((x) => x.kind === 'radar' || x.kind === 'model') && f.frames.filter((x) => x.kind === 'model').every((x) => x.t % 900 === 0) && f.frames.at(-1).t <= T + 120 + 5460);
+  check('Gleiche Liste ergibt gleiche Bilderfolge (dann bleibt die Auswahl)', sameFrames(r.frames, radarFrames(past, { now: T + 400 }).frames) && !sameFrames(r.frames, radarFrames([...past.slice(1), { time: T + 600, path: '/p13' }], { now: T + 700 }).frames));
+  check('Nächstes Bild zur Zeit (bei Gleichstand das frühere)', nearestFrame(r.frames, T + 30 * 60) === r.nowIdx + 6 && nearestFrame(r.frames, T + 150) === r.nowIdx);
+  const tm = tomorrowFrames(Date.parse('2026-12-12T21:20:00+01:00') / 1000, 'Europe/Berlin');
+  check('Morgen-Modus: stündlich von 22 Uhr bis 23 Uhr morgen', tm.length === 26 && tm.every((x) => x.series === 'hourly'), String(tm.length));
+}
+
 // ---------- App-Gerüst ----------
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
@@ -108,6 +161,17 @@ check('Stärke -> Code: Regen 61/63/65, Schnee 71/73/75', [1, 3, 8].map((r) => c
   check('Offline: jede Datei aus js/ und css/ steht in der Liste des Service Workers', !missing.length, missing.join(', '));
   const swVersion = sw.match(/VERSION = 'rr-shell-v([\d.]+)'/)?.[1];
   const appVersion = readFileSync(join(ROOT, 'js/ui-places.js'), 'utf8').match(/APP_VERSION = '([\d.]+)'/)?.[1];
+  // Startpfad: jedes Modul, das app.js (auch über Umwege) statisch importiert, wird vorgeladen – und nur diese
+  const seen = new Set();
+  (function walk(f) {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'\.\/([^']+)'/gm)) walk('js/' + m[1]);
+  })('js/app.js');
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
+  const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
+  check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
   check('Version in „Orte“ = Version des Service Workers', swVersion && swVersion === appVersion, `${appVersion} / ${swVersion}`);
 }
 

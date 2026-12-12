@@ -37,8 +37,8 @@ function load(place, { retry = false } = {}) {
 // ---------- Formatierung ----------
 
 const minus = (s) => s.replace(/-/g, '−');
-const deg = (c) => minus(U.temp(c));
-const f1 = (v) => minus(U.fmtNum(v, 1));
+const deg = (c) => U.temp(c);
+const f1 = (v) => U.fmtNum(v, 1);
 const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const inch = () => getSettings().precip === 'in';
 const mmPerDay = (mm) => (inch() ? `${U.fmtNum(mm / 25.4, 2)} in/Tag` : `${f1(mm)} mm/Tag`);
