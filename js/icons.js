@@ -136,7 +136,6 @@ const UI = {
   'zoom-out': '<path d="M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
 };
 
-
 export function injectSprite() {
   if (document.getElementById('rr-sprite')) return;
   const sym = (prefix, obj) =>

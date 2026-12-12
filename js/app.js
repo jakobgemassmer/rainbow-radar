@@ -1,12 +1,13 @@
 // Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpreadRaw } from './api.js';
+import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { computeSpread } from './spread.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz, radarDue } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { radarDue } from './radar-source.js';
 import { computeWarnings, fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
@@ -17,7 +18,7 @@ import { initInstall } from './install.js';
 import { openShare } from './share.js';
 import { $, $$, toast } from './util.js';
 import { initTheme } from './theme.js';
-import { rainSoon, TTL as RAIN_TTL } from './rain-soon.js';
+import { rainSoon, withRadar, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
@@ -26,6 +27,7 @@ const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, gpsBusy: false, warnings: [] };
 let loadCtrl = null;
+let lastTry = 0; // letzter Abruf der Vorhersage vom Netz (ms)
 
 // ---------------- Rendering ----------------
 
@@ -66,13 +68,17 @@ function render() {
   if (touching) { renderLater = true; return; }
   const ctx = placeCtx();
   const key = ctx.place ? S.placeKey(ctx.place) : null;
-  const fc = st.fcKey === key ? st.fc : null;
+  let fc = st.fcKey === key ? st.fc : null;
+  // „jetzt“ und aktuelle Stunde nachführen, auch wenn die App über Stunden offen bleibt
+  if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data }; }
   st.warnings = fc ? warningsFor(fc, ctx.place) : [];
   const spread = fc ? spreadFor(fc, ctx.place) : null;
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
-  lastData = { ...ctx, fc, loading: st.loading || st.gpsBusy, error: st.error, warnings: st.warnings, spread, sunObs, rain, air };
+  // Radarabgleich der nächsten 90 Minuten – gemeinsam für Heute und Vorschau
+  const today = fc ? withRadar(fc.data, rain) : null;
+  lastData = { ...ctx, fc, today, loading: st.loading || st.gpsBusy, error: st.error, warnings: st.warnings, spread, sunObs, rain, air };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
   if (fc) setRadarTz(fc.data.tz);
@@ -83,7 +89,9 @@ let warnState = null;
 let warnForce = false; // manuelles Aktualisieren umgeht den DWD-Zwischenspeicher
 function warningsFor(fc, place) {
   if (warnState?.fc !== fc) {
-    const ws = (warnState = { fc, calc: computeWarnings(fc.data), official: [] });
+    const key = S.placeKey(place);
+    // amtliche Warnungen desselben Ortes bis zur neuen Antwort behalten (kein Flackern zur vollen Stunde)
+    const ws = (warnState = { fc, key, calc: computeWarnings(fc.data), official: warnState?.key === key ? warnState.official : [] });
     if (navigator.onLine !== false) {
       fetchDwdWarnings(place.lat, place.lon, { force: warnForce })
         .then((list) => { if (warnState === ws && (list.length || ws.official.length)) { ws.official = list; render(); } })
@@ -157,7 +165,7 @@ function airFor(fc, place) {
   return computeAir(airState.raw);
 }
 
-// Unsicherheit: Vergleich mehrerer Modelle (asynchron, optional; bis dahin wie bisher)
+// Unsicherheit: Vergleich mehrerer Modelle (asynchron, optional; bis dahin ohne Spannbreiten)
 let spreadState = null;
 function spreadFor(fc, place) {
   const key = S.placeKey(place);
@@ -223,12 +231,13 @@ async function load({ force = false } = {}) {
     st.fcKey = peek ? key : null;
     st.error = null;
     if (peek && !peek.stale && !force) { st.loading = false; render(); return; }
-  } else if (st.fc && !st.fc.stale && !force && Date.now() - st.fc.fetchedAt < 15 * 60 * 1000) {
+  } else if (!force && isFresh(st.fc)) {
     render();
     return;
   }
 
   st.loading = true;
+  lastTry = Date.now();
   render();
   try {
     const res = await getForecast(place, { force: true, signal: ctrl.signal });
@@ -447,11 +456,17 @@ function init() {
 
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
+  const expired = () => st.fc && Date.now() - st.fc.fetchedAt > FORECAST_TTL;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && st.fc && Date.now() - st.fc.fetchedAt > 15 * 60 * 1000) { load(); preloadAll(); }
+    if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
   });
-  // "Stand: vor x Min." aktuell halten
-  setInterval(() => { if (document.visibilityState === 'visible' && view.current === 'heute' && !st.loading) render(); }, 60 * 1000);
+  // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
+  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || st.loading) return;
+    if (expired() && navigator.onLine !== false && Date.now() - lastTry > FORECAST_TTL) { load(); preloadAll(); return; }
+    if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
+  }, 60 * 1000);
 
   const sel = S.getSelection();
   const initial = location.hash.slice(1);

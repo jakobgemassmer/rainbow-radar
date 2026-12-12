@@ -4,29 +4,25 @@
 //                 (js/nowcast.js, interpolateFrame), damit die Zeitachse durchgehend in 5-min-Schritten läuft
 //                 + eigene Radar-Hochrechnung bis +1,5 h in 5-min-Schritten (js/nowcast.js: Zugbahn,
 //                 gerechnet im Web Worker). Bis +50 min „Hochrechnung“, danach „Prognose · unsicher“.
-//                 Fällt die Hochrechnung aus, wird wie bisher das Open-Meteo-Modell gezeigt.
+//                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
 // Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
 // interpoliert) lassen sich unabhängig ein- und ausschalten; die Auswahl bleibt gespeichert.
 // Hinweis: RainViewer bietet seit 2026 im freien Zugang keinen Nowcast mehr und Kacheln nur bis Zoom 7
 // (darüber wird hochskaliert).
 import { uiIcon } from './icons.js';
-import { fetchJSON, errorText } from './api.js';
+import { fetchJSON, errorText, FORECAST_URL } from './api.js';
 import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
-import { esc, reducedMotion } from './util.js';
-import { buildNowcast, lon2px, lat2px } from './nowcast.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, SNOW, loadDbzTile, peekTileVals, isSnow, radarGridLayer, paintSmooth } from './radar-tiles.js';
+import { esc, reducedMotion, rgbaToUrl } from './util.js';
+import { buildNowcast, lon2px, lat2px, snowMask } from './nowcast.js';
+import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
+import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer, paintSmooth } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { modelImage, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from './model-render.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
 
-export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
-// Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
-export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
-export const RV_PATH = /^\/[\w\/.-]{1,200}$/;
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const MODEL_URL = 'https://api.open-meteo.com/v1/forecast';
 const LEAFLET = 'vendor/leaflet-1.9.4/';
 const FRAME_MS = 650;
 const RADAR_OPACITY = 0.8;
@@ -36,36 +32,17 @@ const MODEL_TTL = 30 * 60 * 1000;
 const NC_LEADS = Array.from({ length: 18 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
 // Bis hierher (Minuten) trifft die Hochrechnung laut Nachprüfung noch gut; danach Hinweis „unsicher“
 const NC_SURE = 50;
-const PAST_SPAN = 90 * 60;
-const RV_TTL = 5 * 60 * 1000;      // Radarliste höchstens so alt
+const PAST_SPAN = 90 * 60;         // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
 const AUTO_REFRESH = 10 * 1000;    // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
-const AUTO_REBUILD = 60 * 1000;    // sonst (und im Morgen-Modus) wie bisher einmal pro Minute auffrischen  // angezeigte Vergangenheit (Sekunden); für die Hochrechnung werden alle Bilder genutzt
-
-// RainViewer liefert alle 10 min ein Bild, meist schon unter einer Minute nach seiner Uhrzeit.
-const RV_STEP = 600, RV_GRACE = 30;      // s: Bildabstand, Wartezeit nach der Bilduhrzeit
-const RV_RETRY = 10 * 1000;              // ms: so oft nachsehen, solange das fällige Bild noch fehlt
-const RV_LATE = 10 * 60;                 // s: fehlt es länger, nur noch alle RV_TTL (Störung bei RainViewer)
-
-/**
- * Radarliste neu laden? Richtet sich nach dem 10-min-Takt statt nach dem Alter der Liste:
- * vor dem nächsten fälligen Bild nicht (spätestens nach 2 × RV_TTL zur Sicherheit doch),
- * ab 30 s nach der Bilduhrzeit alle 10 s, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
- * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
- */
-export function radarDue(newest, fetchedAt, now = Date.now()) {
-  const age = now - fetchedAt;
-  if (!newest) return age > RV_TTL;
-  const late = now / 1000 - (newest + RV_STEP + RV_GRACE);
-  if (late < 0) return age > 2 * RV_TTL;
-  return age > (late > RV_LATE ? RV_TTL : RV_RETRY);
-}
+const AUTO_REBUILD = 60 * 1000;    // sonst (und im Morgen-Modus) einmal pro Minute auffrischen
+const MS = 4;                      // Pixel je Feld der Schnee-Maske im Modellbild (für die Schneeflocken)
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
 let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false;
 let root = null, els = {};
 let mode = 'radar';
 let place = null, tz = 'UTC';
-let rv = null;           // { host, past:[{time,path}], at }
+let rv = null;           // { host, past:[{time,path}], at } (js/radar-source.js, gemeinsam mit „Regen in X Minuten“)
 let rvPromise = null;
 let frames = [];         // [{ t, kind:'radar'|'inter'|'nowcast'|'model', path?, a?, b?, lead?, series? }]
 let idx = 0, nowIdx = 0;
@@ -315,11 +292,10 @@ async function refresh({ auto = false } = {}) {
 async function loadRadarList() {
   busy(+1);
   try {
-    const j = await fetchJSON(RV_URL, { timeout: 10000 });
-    const past = (j.radar?.past || []).filter((f) => RV_PATH.test(f.path) && Number.isFinite(f.time));
-    if (!past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
-    if (rv?.past.at(-1)?.time !== past.at(-1).time) ncFailed = false; // neues Radarbild: Hochrechnung erneut versuchen
-    rv = { host: RV_HOST.test(j.host) ? j.host : 'https://tilecache.rainviewer.com', past, at: Date.now() };
+    const list = await getRadarList();
+    if (!list.past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
+    if (rv?.past.at(-1)?.time !== list.past.at(-1).time) ncFailed = false; // neues Radarbild: Hochrechnung erneut versuchen
+    rv = list;
     radarErrors = 0;
     status('');
   } catch (e) {
@@ -449,6 +425,7 @@ function radarLayer(path) {
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
     l.on('load remove', () => { loadingLayers.delete(l); busy(0); });
+    l.on('tileload', () => snow?.update()); // Schnee-Maske: neue Kacheln einbeziehen
     l.on('tileerror', () => {
       if (++radarErrors >= 3) status('Radarbilder konnten nicht geladen werden.', 'error');
     });
@@ -524,6 +501,7 @@ function showModelFrame(f) {
   overlay.setBounds(L.latLngBounds([b.s, b.w], [b.n, b.e]));
   overlay.setUrl(img.url);
   if (!map.hasLayer(overlay)) overlay.addTo(map);
+  snow?.update();
 }
 
 // ---------------- Wolken ----------------
@@ -556,16 +534,11 @@ function renderClouds(m, c, dark) {
   const W = Math.max(32, Math.round(m.W / 3)), H = Math.max(32, Math.round(m.H / 3));
   const wx0 = lon2px(b.w, 7), wy0 = lat2px(b.n, 7);
   const px = cloudImage({ cover: c.cover, nx, ny, W, H, wx0, wy0, wpp: (lon2px(b.e, 7) - wx0) / W, ox: c.off.ox, oy: c.off.oy, dark });
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  cv.getContext('2d').putImageData(new ImageData(px, W, H), 0, 0);
-  return cv.toDataURL('image/png');
+  return rgbaToUrl(px, W, H);
 }
 
 // ---------------- Radar-Hochrechnung ----------------
 
-// Farbschema 2 (Universal Blue), geglättet, mit eigenen Schneefarben (radar-tiles.js rechnet beide zurück)
-export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/256/${z}/${x}/${y}/2/1_1.png`;
 const radarTileUrl = (path, z, x, y) => rvTileUrl(rv.host, path, z, x, y);
 
 function nowcastCovers() {
@@ -615,6 +588,7 @@ function showNowcastFrame(f) {
     ncOverlay.setBounds(L.latLngBounds(nc.bounds));
     ncOverlay.setUrl(url);
     if (!map.hasLayer(ncOverlay)) ncOverlay.addTo(map);
+    snow?.update();
     // Radarkacheln erst entfernen, wenn das neue Bild steht (kein Flackern)
     const img = ncOverlay.getElement();
     const drop = () => { if (frames[idx] === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.remove(); };
@@ -645,6 +619,7 @@ function showInterFrame(f) {
     ncOverlay.setBounds(L.latLngBounds(nc.bounds));
     ncOverlay.setUrl(url);
     if (!map.hasLayer(ncOverlay)) ncOverlay.addTo(map);
+    snow?.update();
     const img = ncOverlay.getElement();
     const drop = () => { if (frames[idx] === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); };
     if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
@@ -658,7 +633,7 @@ function showInterFrame(f) {
   });
 }
 
-/** Hochrechnung nicht möglich (z. B. Kacheln nicht lesbar): wie bisher Modellprognose zeigen */
+/** Hochrechnung nicht möglich (z. B. Kacheln nicht lesbar): Modellprognose zeigen */
 function nowcastFailed() {
   ncFailed = true;
   const t = frames[idx]?.t;
@@ -708,7 +683,7 @@ export function modelPointsUrl(pts) {
     minutely_15: 'precipitation', hourly: 'precipitation,showers,snowfall,wind_speed_700hPa,wind_direction_700hPa,cloud_cover',
     forecast_minutely_15: '12', past_hours: '3', forecast_hours: '50', timeformat: 'unixtime', timezone: 'GMT',
   });
-  return `${MODEL_URL}?${p}`;
+  return `${FORECAST_URL}?${p}`;
 }
 
 async function fetchPoints(pts) {
@@ -744,7 +719,7 @@ async function modelFor(bb, maxPoints) {
   return Object.assign(m, { zoom: z, W: Math.max(64, Math.round(pw * sc)), H: Math.max(64, Math.round(ph * sc)) });
 }
 
-/** Modellbild im Radar-Look (js/model-render.js) als Data-URL */
+/** Modellbild im Radar-Look (js/model-render.js) als Bild-URL mit grober Schnee-Maske */
 function renderModel(m, seriesName, k) {
   const { W, H, nx, ny, bounds: b } = m;
   const hourly = m.hourly;
@@ -764,15 +739,8 @@ function renderModel(m, seriesName, k) {
   }
   const wx0 = lon2px(b.w, 7), wy0 = lat2px(b.n, 7);
   const vals = modelImage({ rate, conv, snow, nx, ny, W, H, wx0, wy0, wpp: (lon2px(b.e, 7) - wx0) / W, ox: off.ox, oy: off.oy });
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  cv.getContext('2d').putImageData(new ImageData(paintSmooth(vals, W, H), W, H), 0, 0);
-  // grobe Schnee-Maske (je MS×MS Pixel) für die Schneeflocken
-  const mw = Math.ceil(W / MS), mh = Math.ceil(H / MS), mask = new Uint8Array(mw * mh);
-  for (let y = 0; y < H; y += MS) for (let x = 0; x < W; x += MS) mask[(y / MS) * mw + x / MS] = vals[y * W + x] >= SNOW ? 1 : 0;
-  return { url: cv.toDataURL('image/png'), mask: { w: mw, h: mh, data: mask, b, W, H } };
+  return { url: rgbaToUrl(paintSmooth(vals, W, H), W, H), mask: { ...snowMask(vals, W, H, MS), b, W, H } };
 }
-const MS = 4;
 
 /** Schnee im gezeigten Modellbild am Ort? */
 function modelSnowAt(img, lat, lon) {

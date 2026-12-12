@@ -11,7 +11,7 @@ import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 
-export const APP_VERSION = '1.1.2';
+export const APP_VERSION = '1.2.0'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
 
 let root;
 let handlers;
@@ -306,7 +306,7 @@ function keepFocus(fn) {
 }
 
 function renderInfo() {
-    const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
       <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION}</p>

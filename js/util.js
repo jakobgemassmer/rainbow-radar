@@ -30,3 +30,11 @@ export function placeSubtitle(p) {
   if (!p) return '';
   return [p.admin && p.admin !== p.name ? p.admin : '', p.country].filter(Boolean).join(', ');
 }
+
+/** RGBA-Pixel (W×H) als PNG-Data-URL (für Bildebenen auf der Karte) */
+export function rgbaToUrl(rgba, W, H) {
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cv.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0);
+  return cv.toDataURL('image/png');
+}

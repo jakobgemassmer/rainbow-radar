@@ -228,23 +228,27 @@ const cache = new Map(); // url -> Promise<Uint8Array|null>
 const MAX_TILES = 500;   // ~32 MB
 let cv = null, ctx = null;
 
+/** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); Fehler werden geworfen */
+export async function tilePixels(url) {
+  const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const bmp = await createImageBitmap(await r.blob());
+  if (!cv) {
+    cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
+    ctx = cv.getContext('2d', { willReadFrequently: true });
+  }
+  ctx.clearRect(0, 0, TILE, TILE);
+  ctx.drawImage(bmp, 0, 0, TILE, TILE);
+  bmp.close?.();
+  return ctx.getImageData(0, 0, TILE, TILE).data;
+}
+
 /** Kachel laden und dekodieren; gemeinsam genutzt von Karte und Hochrechnung (jede Kachel nur einmal laden) */
 export function loadDbzTile(url) {
   let p = cache.get(url);
   if (p) { cache.delete(url); cache.set(url, p); return p; } // LRU
-  p = fetch(url, { mode: 'cors', credentials: 'omit' })
-    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((b) => createImageBitmap(b))
-    .then((bmp) => {
-      if (!cv) {
-        cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
-        ctx = cv.getContext('2d', { willReadFrequently: true });
-      }
-      ctx.clearRect(0, 0, TILE, TILE);
-      ctx.drawImage(bmp, 0, 0, TILE, TILE);
-      bmp.close?.();
-      return decodeRGBA(ctx.getImageData(0, 0, TILE, TILE).data);
-    })
+  p = tilePixels(url)
+    .then(decodeRGBA)
     .catch(() => { cache.delete(url); return null; });
   p.then((v) => { p.value = v; });
   cache.set(url, p);
@@ -298,7 +302,7 @@ export function radarGridLayer(L, urlFor, opts) {
         const img = new ImageData(paintSmooth(big, S, S, { x: SMOOTH_PAD, y: SMOOTH_PAD, w: TILE, h: TILE }), TILE, TILE);
         tile.getContext('2d').putImageData(img, 0, 0);
         done(null, tile);
-      });
+      }).catch((e) => done(e, tile)); // sonst gälte die Kachel für Leaflet ewig als „lädt“
       return tile;
     },
   });

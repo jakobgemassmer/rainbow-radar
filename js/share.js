@@ -27,10 +27,11 @@ export function openShare() {
         <p class="share-text">Empfehle die App weiter – im Chat erscheint diese Vorschau mit Link. Es wird kein Ort und keine Einstellung mitgeschickt.</p>
         ${canShare ? `<button type="button" class="btn btn-primary share-btn" data-share="system">${uiIcon(shareIconKey(), 'ui-ic')}<span>Teilen …</span></button>` : ''}
         <button type="button" class="btn ${canShare ? 'btn-secondary' : 'btn-primary'} share-btn" data-share="copy">Link kopieren</button>`;
-      body.addEventListener('click', (e) => {
+      // onclick statt addEventListener: das Sheet wird wiederverwendet, sonst sammelten sich die Handler
+      body.onclick = (e) => {
         const b = e.target.closest('[data-share]');
         if (b) (b.dataset.share === 'system' ? shareSystem : copyLink)();
-      });
+      };
     },
   });
 }

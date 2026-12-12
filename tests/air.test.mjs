@@ -1,7 +1,7 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP, SPAN } from '../js/rain-soon.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
-import { radarDue } from '../js/radar.js';
+import { radarDue } from '../js/radar-source.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
 
 let fail = 0;

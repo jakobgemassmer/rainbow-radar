@@ -50,7 +50,6 @@ export function pressure(hpa) {
   return getSettings().pressure === 'inhg' ? num(hpa * 0.0295299830714, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
 }
 
-export const precipValue = (mm) => (getSettings().precip === 'in' ? mm / 25.4 : mm);
 export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
 export function precip(mm, withUnit = true) {
   if (!valid(mm)) return '–';

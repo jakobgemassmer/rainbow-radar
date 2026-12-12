@@ -51,7 +51,8 @@ function onKey(e) {
 }
 
 /**
- * Öffnet bzw. ersetzt den Inhalt. render(bodyEl) füllt den Inhalt.
+ * Öffnet bzw. ersetzt den Inhalt. render(bodyEl) füllt den Inhalt. Der Inhaltsbereich wird für alle Sheets
+ * wiederverwendet: Klicks darin per body.onclick behandeln (wird hier zurückgesetzt), nicht per addEventListener.
  * opts: { title, extra (HTML für Kopfzeile), onClose, onSwipe(dir) – seitliches Wischen: +1 = weiter, −1 = zurück; liefert false, wenn es nicht weitergeht }
  */
 export function openSheet({ title, extra = '', render, onClose, onSwipe }) {
@@ -59,6 +60,7 @@ export function openSheet({ title, extra = '', render, onClose, onSwipe }) {
   titleEl.textContent = title;
   extraEl.innerHTML = extra;
   body.innerHTML = '';
+  body.onclick = null;
   render(body);
   body.scrollTop = 0;
   onCloseCb = onClose || null;

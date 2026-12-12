@@ -1,7 +1,7 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
 import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, lon2px, lat2px, px2lon, px2lat } from '../js/nowcast.js';
-import { modelImage, snowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
+import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
 import { enc, dec, isSnow, decodeRGBA, ubToDbz, paintSmooth, dbzColor, knownColor, paletteCheck } from '../js/radar-tiles.js';
 
 let fail = 0;
@@ -241,7 +241,7 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
 
 // Modell: Schnee aus dem Schneefall-Anteil
 {
-  const sh = snowShare([2, 0, 2, 0, 0, 0], [1.4, 0, 0, 0, 0, 0], 3, 2); // 1,4 cm Schnee aus 2 mm = Schnee
+  const sh = gridSnowShare([2, 0, 2, 0, 0, 0], [1.4, 0, 0, 0, 0, 0], 3, 2); // 1,4 cm Schnee aus 2 mm = Schnee
   check('Modell: Schneeanteil, Lücken von Nachbarn', sh[0] === 1 && sh[2] === 0 && Math.abs(sh[1] - 0.5) < 1e-6 && sh[3] === 1, sh.join(' '));
   const rate = [3, 3, 3, 3], W = 40, H = 40;
   const img = (snow) => modelImage({ rate, conv: [0, 0, 0, 0], snow, nx: 2, ny: 2, W, H });

@@ -5,6 +5,7 @@
 // nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
 import { fetchJSON } from './api.js';
 import { placeKey, storage } from './state.js';
+import { snowToMm } from './wx.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
@@ -18,7 +19,6 @@ const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 
 /** Tage mit Niederschlag: ab 1 mm (wie beim Deutschen Wetterdienst) */
 export const WET_DAY_MM = 1;
 /** Schneefall in cm → Wasser in mm (Open-Meteo rechnet 0,7 cm Schnee je mm Niederschlag) */
-const CM_PER_MM = 0.7;
 /** Schnee wird als eigene Spalte und Kachel gezeigt, wenn es im Mittel so viele Schneetage im Jahr gibt */
 export const SNOW_DAYS_MIN = 5;
 
@@ -66,7 +66,7 @@ export function monthlyFromDaily(daily) {
     ym.days++;
     ym.precip += p;
     if (p >= WET_DAY_MM) {
-      if (s / CM_PER_MM >= p / 2) { ym.snowDays++; ym.snowCm += s; }
+      if (snowToMm(s) >= p / 2) { ym.snowDays++; ym.snowCm += s; }
       else { ym.rainDays++; ym.rainMm += p; }
     }
   }

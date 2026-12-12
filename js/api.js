@@ -2,8 +2,12 @@
 // Antworten werden in localStorage zwischengespeichert (Standard 15 Min.).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
+import { WET_CODES, SNOW_CODES, MIN_PRECIP, SHOW_PRECIP, SNOW_CM_PER_MM } from './wx.js';
 
-const FORECAST_TTL = 15 * 60 * 1000;
+/** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
+export const FORECAST_TTL = 15 * 60 * 1000;
+/** Vorhersage (Ergebnis von getForecast/peekForecast) jünger als FORECAST_TTL? */
+export const isFresh = (fc, now = Date.now()) => !!fc && !fc.stale && now - fc.fetchedAt < FORECAST_TTL;
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
@@ -209,8 +213,6 @@ function validTz(tz) {
 
 // Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
 // („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
-export const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
-export const MIN_PRECIP = 0.1; // mm – kleinste Menge, die Open-Meteo ausweist
 /** Wetter-Code passend zur Menge: ohne Niederschlag Code der Bewölkung */
 export function dryCode(code, precip, cloud) {
   if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;
@@ -220,7 +222,6 @@ export function dryCode(code, precip, cloud) {
 // Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
 // Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
 // dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
-const SNOW_CM_PER_MM = 0.7;
 const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, 151: 171, 161: 171 };
 const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, 171: 161 };
 /** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
@@ -232,37 +233,62 @@ export function typeCode(code, mm, cm) {
   if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
   return precipType(code, snowShare(mm, cm) >= 0.5);
 }
-const SNOW_CODE_SET = new Set([71, 73, 75, 77, 85, 86, 171]);
 /**
  * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
  * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
  */
 export function precipKind(mm, cm, code, temp) {
   if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= 0.8 ? 'snow' : s <= 0.2 ? 'rain' : 'mix'; }
-  return SNOW_CODE_SET.has(code) || (temp != null && temp <= 0) ? 'snow' : 'rain';
+  return SNOW_CODES.has(code) || (temp != null && temp <= 0) ? 'snow' : 'rain';
 }
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly, daily) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
-  // Tag ohne Niederschlag: der stärkste (bereinigte) Stunden-Code des Tages
+  // Tag mit weniger Niederschlag, als die Vorschau anzeigt (keine Tropfen, keine Regenangabe): kein
+  // Niederschlags-Symbol, sondern der stärkste trockene Stunden-Code des Tages – wie in den Abschnitten
   daily.code = daily.code.map((c, d) => {
     if (!WET_CODES.has(c) || daily.precip[d] == null) return c;
-    if (daily.precip[d] >= MIN_PRECIP) return typeCode(c, daily.precip[d], daily.snow[d]);
+    if (daily.precip[d] >= SHOW_PRECIP) return typeCode(c, daily.precip[d], daily.snow[d]);
     const t0 = daily.time[d], t1 = daily.time[d + 1] ?? t0 + 86400;
-    const hs = hourly.code.filter((x, i) => x != null && hourly.time[i] >= t0 && hourly.time[i] < t1);
+    const hs = [];
+    hourly.code.forEach((x, i) => {
+      if (x != null && hourly.time[i] >= t0 && hourly.time[i] < t1) hs.push(dryCode(x, 0, hourly.cloud[i]));
+    });
     return hs.length ? Math.max(...hs) : 3;
   });
 }
 
-/** Rohantwort -> internes Modell */
-export function normalizeForecast(raw) {
+/**
+ * Rohantwort -> internes Modell. „Jetzt“ (current, hourIndex) gilt für den Zeitpunkt nowMs; bleibt
+ * die App offen, bringt atNow es auf die Uhrzeit.
+ */
+export function normalizeForecast(raw, nowMs = Date.now()) {
   if (!validForecast(raw)) throw new ApiError('empty', 'no hourly data');
   const hourly = remap(raw.hourly, H_MAP);
   const daily = fillDaily(remap(raw.daily, D_MAP), hourly);
   fixCodes(hourly, daily);
-  const realNow = Math.floor(Date.now() / 1000);
-  // Ältere (gecachte) "current"-Werte verwerfen und stattdessen die Stundenwerte von jetzt nehmen
-  const c = raw.current && raw.current.time && realNow - raw.current.time < 3600 ? raw.current : {};
+  const d = {
+    lat: raw.latitude,
+    lon: raw.longitude,
+    elevation: raw.elevation,
+    tz: validTz(raw.timezone),
+    tzAbbr: typeof raw.timezone_abbreviation === 'string' ? raw.timezone_abbreviation.slice(0, 16) : '',
+    offset: raw.utc_offset_seconds || 0,
+    live: raw.current && Number.isFinite(raw.current.time) ? raw.current : null, // Werte „jetzt“ von Open-Meteo
+    m15: quarters(raw.minutely_15),
+    hourly,
+    daily,
+  };
+  return Object.assign(d, nowParts(d, nowMs));
+}
+
+const LIVE_MAX_AGE = 3600; // s: ältere (gespeicherte) „jetzt“-Werte verwerfen, dann gelten die Stundenwerte
+
+/** „Jetzt“ zum Zeitpunkt nowMs: { current, hourIndex, liveUsed } */
+function nowParts(d, nowMs) {
+  const { hourly, live } = d;
+  const realNow = Math.floor(nowMs / 1000);
+  const c = live && realNow - live.time < LIVE_MAX_AGE ? live : {};
   const now = c.time || realNow;
   // Index der aktuellen Stunde (letzter Zeitpunkt <= jetzt)
   let idx = hourly.time.findIndex((t) => t > now) - 1;
@@ -270,12 +296,7 @@ export function normalizeForecast(raw) {
   const h = (k) => hourly[k][idx];
   const pick = (v, k) => (v == null ? h(k) : v);
   return {
-    lat: raw.latitude,
-    lon: raw.longitude,
-    elevation: raw.elevation,
-    tz: validTz(raw.timezone),
-    tzAbbr: typeof raw.timezone_abbreviation === 'string' ? raw.timezone_abbreviation.slice(0, 16) : '',
-    offset: raw.utc_offset_seconds || 0,
+    liveUsed: c === live,
     current: {
       time: now,
       temp: pick(c.temperature_2m, 'temp'),
@@ -297,10 +318,16 @@ export function normalizeForecast(raw) {
       pop: h('pop'),
     },
     hourIndex: idx,
-    m15: quarters(raw.minutely_15),
-    hourly,
-    daily,
   };
+}
+
+/**
+ * Vorhersage auf die Uhrzeit bringen (App bleibt offen): beginnt eine neue Stunde oder verfallen die
+ * „jetzt“-Werte, ein neues Objekt mit neuem current/hourIndex; sonst dasselbe Objekt.
+ */
+export function atNow(d, nowMs = Date.now()) {
+  const p = nowParts(d, nowMs);
+  return p.hourIndex === d.hourIndex && p.liveUsed === d.liveUsed ? d : { ...d, ...p };
 }
 
 /**
