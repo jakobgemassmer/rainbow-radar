@@ -6,7 +6,8 @@ const nf = new Map();
 const num = (v, d = 0) => {
   let f = nf.get(d);
   if (!f) nf.set(d, (f = new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })));
-  return f.format(Object.is(Math.round(v * 10 ** d), -0) ? 0 : v);
+  // typografisches Minus (U+2212) statt Bindestrich – überall gleich, auch neben „−3 °C“ aus tempRange
+  return f.format(Object.is(Math.round(v * 10 ** d), -0) ? 0 : v).replace('-', '−');
 };
 export const fmtNum = num;
 
@@ -30,7 +31,7 @@ export function tempRange(lo, hi) {
   if (!valid(lo) || !valid(hi)) return '–';
   const f = getSettings().temp === 'f';
   const a = Math.round(f ? lo * 9 / 5 + 32 : lo), b = Math.round(f ? hi * 9 / 5 + 32 : hi);
-  return (a === b ? num(a) : `${num(a)} bis ${num(b)}`).replace(/-/g, '−') + (f ? ' °F' : ' °C');
+  return (a === b ? num(a) : `${num(a)} bis ${num(b)}`) + (f ? ' °F' : ' °C');
 }
 export const tempValue = (c) => (getSettings().temp === 'f' ? c * 9 / 5 + 32 : c);
 

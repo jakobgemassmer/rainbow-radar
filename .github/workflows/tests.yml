@@ -38,9 +38,23 @@ jobs:
         with:
           node-version: 22
       - name: Playwright installieren
+        id: pw
         run: |
           npm install --no-save --no-package-lock playwright
-          npx playwright install --with-deps chromium
+          echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      # Chromium nur neu herunterladen, wenn sich die Playwright-Version ändert
+      - name: Chromium aus dem Zwischenspeicher
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Chromium installieren
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Systempakete für Chromium
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: App-Tests
         run: node tests/e2e.cjs "$RUNNER_TEMP/e2e"
       - name: Bildschirmfotos bei Fehlern
@@ -65,8 +79,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # Nur die App veröffentlichen (ohne tests/, tools/, Testdaten); jede Datei aus der Offline-Liste muss dabei sein
+      - name: Seite zusammenstellen
+        run: |
+          mkdir _site
+          cp -r index.html sw.js manifest.webmanifest LICENSE .nojekyll js css icons vendor _site/
+          node -e "
+            const fs = require('fs');
+            const shell = [...fs.readFileSync('_site/sw.js', 'utf8').matchAll(/'\.\/([^']*)'/g)].map((m) => m[1]).filter(Boolean);
+            const missing = shell.filter((f) => !fs.existsSync('_site/' + f));
+            if (missing.length) { console.error('Fehlt in der Seite:', missing.join(', ')); process.exit(1); }
+            console.log(shell.length + ' Dateien der Offline-Liste vorhanden');
+          "
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
