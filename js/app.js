@@ -357,7 +357,6 @@ function show(name, { focusSearch = false } = {}) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  document.title = { heute: 'Rainbow Radar', vorschau: 'Vorschau – Rainbow Radar', radar: 'Radar – Rainbow Radar', klima: 'Klima – Rainbow Radar', orte: 'Orte – Rainbow Radar' }[name];
   // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position
   if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
   document.documentElement.classList.toggle('map-mode', name === 'radar');
@@ -453,7 +452,10 @@ function init() {
   }, 60 * 1000);
 
   const sel = S.getSelection();
-  const initial = location.hash.slice(1);
+  // Gespeicherte Adresse mit #orte (z. B. beim Hinzufügen zum Home-Bildschirm aus der Orte-Ansicht,
+  // wo der Installieren-Knopf steht): beim Start in Heute statt in der Ortssuche. Neuladen bleibt in Orte.
+  const reload = performance.getEntriesByType?.('navigation')[0]?.type === 'reload';
+  const initial = location.hash.slice(1) === 'orte' && !reload ? 'heute' : location.hash.slice(1);
   if (!sel) {
     go('orte', { replace: true, focusSearch: true });
     render();
