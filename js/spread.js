@@ -3,8 +3,8 @@
 // Angezeigt werden die ersten beiden Tage die Werte der automatischen Modellwahl von Open-Meteo
 // (kurzfristig fein aufgelöste Modelle). Ab Tag 3 zeigt die Vorschau die Temperatur als Median
 // aller Modelle: Die automatische Wahl hängt dort an einem einzelnen Modell (für Deutschland ICON,
-// nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Berlin, 15.12.2026: ICON 13°,
-// die übrigen Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:
+// nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Beispiel: ICON 13°, die übrigen
+// Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:
 //  - Spannbreite von Höchst-/Tiefstwert je Tag und Temperatur je Stunde,
 //  - wie viele Modelle an einem Tag Regen (≥ 1 mm) erwarten,
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.

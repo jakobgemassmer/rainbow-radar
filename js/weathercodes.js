@@ -31,12 +31,12 @@ const T = {
   85: ['Leichte Schneeschauer'],
   86: ['Starke Schneeschauer'],
   95: ['Gewitter'],
+  96: ['Gewitter mit Hagel'],
+  99: ['Schweres Gewitter mit Hagel'],
   // Eigene Codes (nicht WMO), nur für „jetzt“: Radar und Modell uneins, ein paar Tropfen möglich (js/rain-soon.js)
   151: ['Vereinzelt Nieselregen'],
   161: ['Vereinzelt Regen'],
   171: ['Vereinzelt Schnee'],
-  96: ['Gewitter mit Hagel'],
-  99: ['Schweres Gewitter mit Hagel'],
 };
 
 export function wxText(code, isDay = true) {

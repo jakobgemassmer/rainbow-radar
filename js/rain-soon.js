@@ -2,12 +2,13 @@
 // als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { fetchJSON, WET_CODES, MIN_PRECIP, dryCode, typeCode, precipType } from './api.js';
-import { loadDbzTile, TILE } from './radar-tiles.js';
+import { dryCode, typeCode, precipType } from './api.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, MIN_PRECIP, SNOW_CM_PER_MM, snowToMm, keepCode, codeForRate } from './wx.js';
+import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast, lon2px, lat2px } from './nowcast.js';
 import { fmtTime } from './time.js';
 import { FEW } from './weathercodes.js';
-import { RV_URL, RV_HOST, RV_PATH, rvTileUrl } from './radar.js';
+import { getRadarList, rvTileUrl } from './radar-source.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
 export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
@@ -31,17 +32,7 @@ async function covered(host, lat, lon) {
   const url = coverageUrl(host, z, tx, ty);
   let p = covCache.get(url);
   if (!p) {
-    p = fetch(url, { mode: 'cors', credentials: 'omit' })
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('HTTP ' + r.status))))
-      .then((b) => createImageBitmap(b))
-      .then((bmp) => {
-        const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
-        const ctx = cv.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(bmp, 0, 0, TILE, TILE);
-        bmp.close?.();
-        return ctx.getImageData(0, 0, TILE, TILE).data;
-      })
-      .catch(() => null);
+    p = tilePixels(url).catch(() => null);
     covCache.set(url, p);
     if (covCache.size > 16) covCache.delete(covCache.keys().next().value);
   }
@@ -56,9 +47,8 @@ async function covered(host, lat, lon) {
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near } (siehe pointNowcast)
  */
 export async function rainSoon(place, { signal } = {}) {
-  const j = await fetchJSON(RV_URL, { timeout: 10000, signal });
-  const host = RV_HOST.test(j.host) ? j.host : 'https://tilecache.rainviewer.com';
-  const past = (j.radar?.past || []).filter((f) => RV_PATH.test(f.path) && Number.isFinite(f.time));
+  const { host, past } = await getRadarList(); // gemeinsam mit der Radar-Ansicht und den übrigen Orten
+  if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
   if (!(await covered(host, place.lat, place.lon))) return null;
   return pointNowcast({
@@ -70,7 +60,7 @@ export async function rainSoon(place, { signal } = {}) {
 // ---------------- Auswertung (rein, ohne Browser testbar) ----------------
 
 const CLEAR_SKY = 15; // % Bewölkung laut Modell, darunter gelten Radarechos als Störung
-const MODEL_WET = 0.1;        // mm/h laut Modell: Stunde mit Niederschlag (wie in der Stundenleiste)
+const MODEL_WET = MIN_PRECIP; // mm/h laut Modell: Stunde mit Niederschlag (wie in der Stundenleiste)
 
 /**
  * Wettermodell zu einem Zeitpunkt: { cloud, wet } oder null.
@@ -180,8 +170,6 @@ export function rainText(p, tz) {
   };
 }
 
-const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
-const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
 const NEAR = 0.05;   // nasser Anteil im Umkreis (~30 km), ab dem „in der Nähe“ Niederschlag fällt
 const PATCHY = 0.6;  // nasser Anteil am Ort darunter: lückenhaft
 
@@ -197,7 +185,7 @@ const PATCHY = 0.6;  // nasser Anteil am Ort darunter: lückenhaft
  */
 export function nowCode(cur, p, near = 0) {
   const code = cur.code;
-  if (!p?.length || code == null || code >= 95 || code === 45 || code === 48) return code;
+  if (!p?.length || keepCode(code)) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {
     if (x.wet) return precipType(code, x.snow); // Stärke laut Modell, Regen/Schnee laut Radar
@@ -208,8 +196,7 @@ export function nowCode(cur, p, near = 0) {
   }
   if (!x.wet) return code;
   if (x.cover < PATCHY) return x.snow ? FEW.snow : FEW.rain;
-  if (x.snow) return x.rate < 1 ? 71 : x.rate < 4 ? 73 : 75;
-  return x.rate < 2.5 ? 61 : x.rate < 7.6 ? 63 : 65;
+  return codeForRate(x.rate, x.snow);
 }
 
 /**
@@ -219,6 +206,25 @@ export function nowCode(cur, p, near = 0) {
 export function heroCode(data, rain, now = Date.now() / 1000) {
   const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
   return nowCode(data.current, p, rain?.near);
+}
+
+/**
+ * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
+ * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (90 Minuten):
+ * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
+ * radarHours. Alle späteren Stunden bleiben Modell.
+ * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
+ */
+export function withRadar(data, rain, now = Date.now() / 1000) {
+  const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
+  const code = nowCode(data.current, p, rain?.near);
+  let hourly = radarHours(data.hourly, data.hourIndex, p, now);
+  if (code === data.current.code && hourly === data.hourly) return { data, p };
+  if (code !== data.current.code) {
+    if (hourly === data.hourly) hourly = { ...hourly, code: hourly.code.slice() };
+    hourly.code[data.hourIndex] = code;
+  }
+  return { data: { ...data, current: { ...data.current, code }, hourly }, p };
 }
 
 /** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch, 0,2 … 30 mm/h) */
@@ -261,10 +267,10 @@ export function radarHours(hourly, start, p, now) {
     const model = hourly.precip[i] || 0;
     let mm = Math.round(((1 - w) * model + w * radarMm) * 10) / 10;
     if (mm < MIN_PRECIP) mm = 0;
-    // Schnee ebenso mischen: Modell nach seiner Schneehöhe, Radar nach seiner Art (1 mm ≈ 0,7 cm)
-    const modelSnowMm = Math.min(model, (hourly.snow[i] || 0) / 0.7);
+    // Schnee ebenso mischen: Modell nach seiner Schneehöhe, Radar nach seiner Art
+    const modelSnowMm = Math.min(model, snowToMm(hourly.snow[i] || 0));
     const radarSnowMm = wet.reduce((s, x) => s + (x.snow ? x.rate * x.cover : 0), 0) / pts.length;
-    const cm = Math.min(mm, (1 - w) * modelSnowMm + w * radarSnowMm) * 0.7;
+    const cm = Math.min(mm, (1 - w) * modelSnowMm + w * radarSnowMm) * SNOW_CM_PER_MM;
     out.precip[i] = mm;
     out.snow[i] = Math.round(cm * 100) / 100;
     if (hourly.pop[i] != null) out.pop[i] = Math.round(((1 - w) * hourly.pop[i] + w * (100 * wet.length) / pts.length) / 5) * 5;
@@ -279,7 +285,7 @@ export function radarHours(hourly, start, p, now) {
  * Stunde ist offen. Die Stärke richtet sich nach der abgeglichenen Menge, passend zum Balken.
  */
 function hourCode(code, cloud, pts, mm, cm) {
-  if (code == null || code >= 95 || code === 45 || code === 48) return code;
+  if (keepCode(code)) return code;
   const sure = pts.filter((x) => x.sure);
   if (sure.length < SURE_MIN) return typeCode(dryCode(code, mm, cloud), mm, cm);
   const wet = sure.filter((x) => x.wet);
@@ -291,6 +297,5 @@ function hourCode(code, cloud, pts, mm, cm) {
   }
   if (!radarWet) return dryCode(code, mm, cloud);
   if (Math.max(...wet.map((x) => x.cover)) < PATCHY) return snow ? FEW.snow : FEW.rain;
-  if (snow) return mm < 1 ? 71 : mm < 4 ? 73 : 75;
-  return mm < 2.5 ? 61 : mm < 7.6 ? 63 : 65;
+  return codeForRate(mm, snow);
 }

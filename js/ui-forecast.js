@@ -3,20 +3,20 @@ import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
+import { fmtWeekday, fmtDateLong, fmtTime, fmtHM, dayKey } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
-import { SEGMENTS, daySegments, dayHours, aggregate } from './days.js';
+import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, FORECAST_DAYS, precipKind } from './api.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP } from './wx.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
 
 let stopResize = null;
 let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
 let openDay = null;
 
-
-export function renderForecast(root, { place, fc, error, isGps, spread = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, today = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -34,8 +34,9 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null })
       : `<section class="card"><div class="sk sk-chart" style="height:270px"></div></section><section class="card">${'<div class="sk sk-text" style="display:block;height:84px;margin:8px 0"></div>'.repeat(4)}</section>`);
     return;
   }
+  // „Heute“ mit Radarabgleich wie in der Heute-Ansicht (nur die nächsten 90 Minuten, js/rain-soon.js: withRadar),
   // ab Tag 3 Median der Modelle statt eines einzelnen Modells (js/spread.js)
-  const d = blendForecast(fc.data, spread);
+  const d = blendForecast(today?.data || fc.data, spread);
   const days = daySpreads(d.daily, spread);
   current = { d, sp: spread, days };
   const n = d.daily.time.length;
@@ -65,9 +66,12 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null })
   if (openDay != null && isSheetOpen()) showDay(Math.min(openDay, n - 1), true);
 }
 
+/** „Heute“ / „Morgen“ nach dem Datum in Ortszeit (auch wenn die App über Mitternacht offen bleibt), sonst Wochentag */
 function dayName(d, i) {
-  const t = d.daily.time[i] + 3 * 3600;
-  return i === 0 ? 'Heute' : i === 1 ? 'Morgen' : fmtWeekday(t, d.tz);
+  const t = d.daily.time[i] + DAY_MID;
+  const now = Math.floor(Date.now() / 1000);
+  const k = dayKey(t, d.tz);
+  return k === dayKey(now, d.tz) ? 'Heute' : k === dayKey(now + 86400, d.tz) ? 'Morgen' : fmtWeekday(t, d.tz);
 }
 
 /** Einigkeit der Modelle als drei Punkte (●●● sicher … ●○○ unsicher) */
@@ -77,12 +81,12 @@ function confBadge(lv, text) {
 }
 
 function dayRow(d, i, ds) {
-  const t = d.daily.time[i] + 3 * 3600;
+  const t = d.daily.time[i] + DAY_MID;
   const segs = daySegments(d, i);
   const lv = ds?.level;
   const aria = `${dayName(d, i)}, ${fmtDateLong(t, d.tz)}: ${wxText(d.daily.code[i])}, ${U.temp(d.daily.tmin[i], true)} bis ${U.temp(d.daily.tmax[i], true)}` +
     (lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
-    (d.daily.precip[i] >= 0.2 ? `, ${U.precip(d.daily.precip[i])} Niederschlag` : '') + '. Details öffnen';
+    (d.daily.precip[i] >= SHOW_PRECIP ? `, ${U.precip(d.daily.precip[i])} Niederschlag` : '') + '. Details öffnen';
   return `<li>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
       <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
@@ -95,7 +99,7 @@ function segCell(s, full = false, range = null) {
   const a = s.agg;
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
-  const showRain = (a.pop != null && a.pop >= 20) || a.precip >= 0.2;
+  const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= SHOW_PRECIP;
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
   const uv = dayTime && a.uv != null && a.uv >= 3 ? Math.round(a.uv) : null;
@@ -105,7 +109,7 @@ function segCell(s, full = false, range = null) {
     <span class="sc-temp">${U.temp(temp)}</span>
     ${range ? `<span class="sc-range">${U.tempRange(range[0], range[1])}</span>` : ''}
     <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
-    ${full ? `<span class="sc-mm">${a.precip >= 0.1 ? U.precip(a.precip) : '–'}</span>` : ''}
+    ${full ? `<span class="sc-mm">${a.precip >= MIN_PRECIP ? U.precip(a.precip) : '–'}</span>` : ''}
     <span class="sc-wind">${windArrow(a.windDir)}${U.wind(a.wind, false)}<small> ${U.windUnit()}</small></span>
     ${full ? `<span class="sc-gust">Böen ${U.wind(a.gust, false)}</span>` : ''}
     <span class="sc-uv">${uv != null ? `<i class="uv-badge ${U.uvLevel(uv).cls}">UV ${uv}</i>` : ''}</span>
@@ -127,7 +131,7 @@ function showDay(i, refresh = false) {
   i = Math.max(0, Math.min(n - 1, i));
   const wasDay = openDay != null && isSheetOpen();
   openDay = i;
-  const t = d.daily.time[i] + 3 * 3600;
+  const t = d.daily.time[i] + DAY_MID;
   const title = `${dayName(d, i)}, ${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}`;
   const extra = `
     <button type="button" class="icon-btn" data-nav="-1" aria-label="Vorheriger Tag" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron', 'ui-ic rot180')}</button>

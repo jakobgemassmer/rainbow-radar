@@ -30,3 +30,48 @@ export function placeSubtitle(p) {
   if (!p) return '';
   return [p.admin && p.admin !== p.name ? p.admin : '', p.country].filter(Boolean).join(', ');
 }
+
+/**
+ * RGBA-Pixel (W×H) als PNG-Blob-URL (für Bildebenen auf der Karte; null, wenn der Browser kein Bild liefert).
+ * Blob-URLs liegen nicht als Base64-Text im Speicher; nicht mehr gebrauchte mit revokeLater freigeben.
+ */
+export function rgbaToBlobUrl(rgba, W, H) {
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cv.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0);
+  return new Promise((res) => cv.toBlob((b) => res(b ? URL.createObjectURL(b) : null), 'image/png'));
+}
+
+/** Blob-URL verzögert freigeben: ein gerade angezeigtes Bild kann noch daran hängen */
+export const revokeLater = (url, ms = 15000) => { if (url) setTimeout(() => URL.revokeObjectURL(url), ms); };
+
+/**
+ * Ein asynchron nachgeladener Wert je Ort (Warnungen, Messwerte, Luft, Modellvergleich, Regen-Hochrechnung).
+ * get(stamp, key, ...args) fragt neu an, sobald sich stamp (meist: neue Vorhersage) oder der Ort ändert oder renew()
+ * aufgerufen wurde. Bis die Antwort da ist, gilt der bisherige Wert desselben Ortes, für einen anderen Ort initial(...args).
+ * load(slot, ...args) liefert ein Promise auf den neuen Wert (undefined = bisherigen behalten) oder null (nichts
+ * zu laden). Antworten einer überholten Anfrage werden verworfen; eine gültige ruft onUpdate auf, ein Fehler
+ * onError(slot, error).
+ */
+export function asyncSlot({ load, initial = () => null, onUpdate, onError }) {
+  let cur = null;
+  return {
+    get(stamp, key, ...args) {
+      if (!cur || cur.stamp !== stamp || cur.key !== key || cur.renew) {
+        const me = (cur = { stamp, key, value: cur?.key === key ? cur.value : initial(...args), at: Date.now(), busy: false });
+        const p = load(me, ...args);
+        if (p) {
+          me.busy = true;
+          p.then((v) => { if (cur === me && v !== undefined) { me.value = v; onUpdate(); } },
+            (e) => { if (cur === me) onError?.(me, e); })
+            .finally(() => { me.busy = false; });
+        }
+      }
+      return cur.value;
+    },
+    /** Zustand der letzten Anfrage: { stamp, key, value, at, busy } oder null */
+    get current() { return cur; },
+    /** beim nächsten get neu anfragen (Wert bleibt bis zur Antwort) */
+    renew() { if (cur) cur.renew = true; },
+  };
+}

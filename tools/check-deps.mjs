@@ -14,7 +14,9 @@ import { forecastUrl, normalizeForecast, geoUrl, reverseUrl, FORECAST_URL, FOREC
 import { spreadUrl, SPREAD_MODELS } from '../js/spread.js';
 import { dwdUrl, DWD_URL, DWD_LAYER, DWD_FIELDS, SEVERITY } from '../js/warnings.js';
 import { sunObsUrl, parseSunObs } from '../js/sunobs.js';
-import { RV_URL, RV_HOST, RV_PATH, OSM_URL, rvTileUrl, modelPointsUrl } from '../js/radar.js';
+import { OSM_URL } from '../js/radar.js';
+import { modelPointsUrl } from '../js/radar-model.js';
+import { RV_URL, RV_HOST, RV_PATH, rvTileUrl } from '../js/radar-source.js';
 import { paletteCheck, TILE } from '../js/radar-tiles.js';
 import { coverageUrl } from '../js/rain-soon.js';
 import { lon2px, lat2px } from '../js/nowcast.js';

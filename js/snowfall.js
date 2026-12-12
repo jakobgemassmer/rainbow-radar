@@ -7,11 +7,12 @@
 // Die Flocken fallen langsam und werden nur dort sichtbar, wo im gerade gezeigten Bild Schnee liegt:
 // Dafür wird in einem groben Raster (CELL Pixel) abgefragt, ob an der Stelle Schnee fällt; jede Flocke
 // blendet weich ein und aus. Bei „Bewegung reduzieren“ stehen die Flocken still. Ohne Schnee läuft
-// keine Animation.
+// keine Animation und kein Zeitgeber: Die Maske wird nur neu bestimmt, wenn sich etwas ändert
+// (anderes Bild, Kacheln nachgeladen, Karte verschoben – update() bzw. Kartenereignisse).
 
 const CELL = 12;          // Raster für die Schnee-Maske (CSS-Pixel)
 const DENSITY = 1 / 1500; // Flocken je CSS-Pixel² (über die ganze Karte verteilt; sichtbar nur im Schnee)
-const REBUILD_MS = 400;   // Maske regelmäßig neu (Kacheln laden nach)
+const REBUILD_MS = 400;   // Maske höchstens so oft neu (Kacheln laden nacheinander nach)
 const FPS = 30;
 const PAD = 0.25;         // Rand um den sichtbaren Ausschnitt (Anteil der Kartengröße je Seite)
 
@@ -30,7 +31,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
   const g = cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, gw = 0, gh = 0, mask = new Float32Array(0), anySnow = false;
   let origin = null, hidden = false; // Ebenen-Pixel der linken oberen Ecke der Leinwand
-  let flakes = [], running = false, raf = 0, timer = 0, last = 0, lastBuild = 0, drawn = false;
+  let flakes = [], running = false, raf = 0, timer = 0, last = 0, lastBuild = 0, drawn = false, dirty = true;
   const sprites = [1.4, 2.6, 4].map(sprite); // Punkt, kleiner Stern, Stern mit Seitenästen
 
   /** Vorgezeichnete Flocke: klein als Punkt, größer als sechsarmiger Stern (doppelte Auflösung) */
@@ -88,6 +89,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
     hidden = false;
     cv.style.visibility = '';
     rebuild();
+    wake();
   }
   function hide() { hidden = true; cv.style.visibility = 'hidden'; for (const f of flakes) f.a = 0; }
   map.on('moveend zoomend resize viewreset', () => { if (running) reset(); });
@@ -103,6 +105,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
   /** Schnee-Maske im Raster neu bestimmen (leicht geglättet) */
   function rebuild() {
     lastBuild = performance.now();
+    dirty = false;
     if (!origin) return;
     gw = Math.ceil(W / CELL) + 1; gh = Math.ceil(H / CELL) + 1;
     const raw = new Uint8Array(gw * gh);
@@ -152,26 +155,40 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
     g.globalAlpha = 1;
   }
 
+  /** Zeichenschleife wieder anstoßen, falls sie ruht */
+  function wake() {
+    if (running && !raf && !timer) tick(performance.now());
+  }
+
   function tick(now) {
     raf = 0; timer = 0;
     if (!running) return;
-    if (now - lastBuild > REBUILD_MS && !hidden) rebuild();
+    if (dirty && now - lastBuild > REBUILD_MS && !hidden) rebuild();
     const dt = Math.min(0.1, (now - (last || now)) / 1000);
     last = now;
     const fading = flakes.some((f) => f.a >= 0.03);
     if (hidden) { /* Zoom läuft: nichts zeichnen */ } else if (anySnow || fading) { draw(dt); drawn = true; } else if (drawn) { g.clearRect(0, 0, cv.width, cv.height); drawn = false; }
-    // ohne Schnee oder bei reduzierter Bewegung nur selten nachsehen (spart Akku)
     if ((anySnow || fading) && !hidden && !reduced()) {
       const wait = 1000 / FPS - (performance.now() - now);
       if (wait > 4) timer = setTimeout(() => { raf = requestAnimationFrame(tick); }, wait);
       else raf = requestAnimationFrame(tick);
-    } else timer = setTimeout(() => tick(performance.now()), REBUILD_MS);
+    } else if (dirty && !hidden) {
+      // Maske noch neu zu bestimmen (zu kurz nach der letzten): gleich noch einmal
+      timer = setTimeout(() => tick(performance.now()), Math.max(16, REBUILD_MS - (performance.now() - lastBuild)));
+    }
+    // sonst ruht die Schleife (spart Akku), bis update() oder die Karte sie weckt
   }
 
   return {
     /** Bild oder Ausschnitt hat sich geändert */
-    update() { if (!running || hidden) return; rebuild(); },
-    start() { if (running) return; running = true; last = 0; reset(); tick(performance.now()); },
+    update() {
+      if (!running) return;
+      dirty = true;
+      if (hidden) return; // nach dem Zoomen richtet reset() alles neu aus
+      if (performance.now() - lastBuild > REBUILD_MS) rebuild();
+      wake();
+    },
+    start() { if (running) return; running = true; last = 0; dirty = true; reset(); wake(); },
     stop() {
       running = false;
       cancelAnimationFrame(raf); clearTimeout(timer); raf = timer = 0;

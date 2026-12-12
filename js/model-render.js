@@ -1,8 +1,8 @@
 // Modellniederschlag (Open-Meteo-Punktraster) im Radar-Look darstellen – Modus "Morgen" –
 // und die Wolkenebene (Gesamtbedeckung) als weichen Schleier.
 //
-// Das Modell liefert nur Werte an einzelnen Rasterpunkten. Bisher wurden sie weich ineinander
-// geblendet, was verwaschen wirkt. Jetzt:
+// Das Modell liefert nur Werte an einzelnen Rasterpunkten. Weich ineinander geblendet wirkten sie
+// verwaschen, deshalb:
 //  - Interpolation mit Catmull-Rom (formtreu, keine "Kissen"), in √Rate (keine Überschwinger),
 //  - Zellstruktur aus fraktalem Rauschen: kräftig bei Schauern/Gewittern (Anteil "showers"),
 //    dezent bei Landregen; das Muster zieht mit dem Höhenwind (700 hPa) mit,
@@ -10,6 +10,7 @@
 //  - Schnee aus dem Schneefall-Anteil des Modells (wie beim Radar in eigener Farbe).
 // Reine Array-Funktionen, ohne Browser testbar (tests/nowcast.test.mjs).
 import { enc, rateToDbz } from './radar-tiles.js';
+import { snowToMm } from './wx.js';
 import { cellNoise, lon2px, lat2px, px2lon, px2lat } from './nowcast.js';
 
 const NOISE = 512;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)
@@ -53,15 +54,15 @@ function bilinear(g, nx, ny, gx, gy) {
 }
 
 /**
- * Schneeanteil je Rasterpunkt aus Niederschlag (mm) und Schneefall (cm; 0,7 cm ≈ 1 mm Wasser).
+ * Schneeanteil je Rasterpunkt aus Niederschlag (mm) und Schneefall (cm).
  * Punkte ohne Niederschlag übernehmen den Anteil ihrer Nachbarn (sonst würden Ränder von
  * Schneegebieten zu Regen), was übrig bleibt, gilt als Regen.
  */
-export function snowShare(precip, snowfall, nx, ny) {
+export function gridSnowShare(precip, snowfall, nx, ny) {
   const n = nx * ny, f = new Float32Array(n), known = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const p = precip[i] || 0;
-    if (p > 0.05) { f[i] = Math.min(1, (snowfall[i] || 0) / 0.7 / p); known[i] = 1; }
+    if (p > 0.05) { f[i] = Math.min(1, snowToMm(snowfall[i] || 0) / p); known[i] = 1; }
   }
   for (let pass = 0; pass < 6; pass++) {
     let changed = false;
@@ -251,7 +252,7 @@ export function pointEntry(loc, at) {
 
 /**
  * Gitter aus Cache-Einträgen zusammensetzen (Zeitachsen nach Zeitstempel ausgerichtet; der neueste
- * Eintrag bestimmt die Zeitachse). Ergebnis wie bisher: { at, bounds, nx, ny, minutely, hourly }.
+ * Eintrag bestimmt die Zeitachse). Ergebnis: { at, bounds, nx, ny, minutely, hourly }.
  */
 export function assembleModel(lattice, entries) {
   const { nx, ny, bounds } = lattice;
@@ -261,7 +262,7 @@ export function assembleModel(lattice, entries) {
   const hv = ht.map((t) => entries.map((e) => val(e.hv, e.ht0, 3600, t)));
   const hs = ht.map((t) => entries.map((e) => val(e.hs, e.ht0, 3600, t)));
   const conv = hv.map((row, k) => row.map((p, i) => (p > 0.05 ? Math.min(1, (hs[k][i] || 0) / p) : 0.5)));
-  const snow = ht.map((t, k) => snowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, 3600, t)), nx, ny));
+  const snow = ht.map((t, k) => gridSnowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, 3600, t)), nx, ny));
   const wind = ht.map((t) => meanWind(entries.map((e) => val(e.ws, e.ht0, 3600, t)), entries.map((e) => val(e.wd, e.ht0, 3600, t))));
   return {
     at: entries.reduce((a, e) => Math.min(a, e.at), Infinity), bounds, nx, ny,

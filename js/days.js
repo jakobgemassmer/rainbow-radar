@@ -1,6 +1,7 @@
 // Tageseinteilung aus Stundenwerten: Tage (Ortszeit) und Tagesabschnitte
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
+import { MIN_PRECIP, SHOW_PRECIP, SEGMENT_WET_HOURS, SEGMENT_WET_MM } from './wx.js';
 
 export const SEGMENTS = [
   { key: 'night', label: 'Nacht', from: 0, to: 6 },
@@ -8,6 +9,10 @@ export const SEGMENTS = [
   { key: 'afternoon', label: 'Nachmittag', from: 12, to: 18 },
   { key: 'evening', label: 'Abend', from: 18, to: 24 },
 ];
+
+/** Zeitstempel eines Tages (daily.time, Mitternacht Ortszeit) + DAY_MID liegt sicher in diesem Tag, auch bei
+ *  Zeitumstellung und ungenauen Mitternachts-Zeitstempeln */
+export const DAY_MID = 3 * 3600;
 
 const memo = new WeakMap();
 
@@ -22,7 +27,7 @@ export function dayHours(d) {
     map.get(k).push({ i, h });
   });
   const res = d.daily.time.map((t) => {
-    const k = dayKey(t + 3 * 3600, d.tz); // +3 h: robust gegen Mitternachts-Zeitstempel
+    const k = dayKey(t + DAY_MID, d.tz);
     return { key: k, hours: map.get(k) || [] };
   });
   memo.set(d, res);
@@ -36,9 +41,9 @@ function repCode(d, idx) {
   if (!codes.length) return null;
   const storm = codes.filter((c) => c >= 95);
   if (storm.length) return Math.max(...storm);
-  const wet = idx.filter((i) => (h.precip[i] || 0) >= 0.1 && h.code[i] >= 51);
+  const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && h.code[i] >= 51);
   const total = idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
-  if (wet.length >= 2 || total >= 1) {
+  if (wet.length >= SEGMENT_WET_HOURS || total >= SEGMENT_WET_MM) {
     const cnt = new Map();
     wet.forEach((i) => cnt.set(h.code[i], (cnt.get(h.code[i]) || 0) + 1));
     return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? Math.max(...codes);
@@ -84,7 +89,7 @@ export function aggregate(d, idx) {
     feelsMin: min(vals(h.feels, idx)),
     pop: max(vals(h.pop, idx)),
     precip: idx.reduce((s, i) => s + (h.precip[i] || 0), 0),
-    precipHours: idx.filter((i) => (h.precip[i] || 0) >= 0.1).length,
+    precipHours: idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP).length,
     snow: idx.reduce((s, i) => s + (h.snow[i] || 0), 0),
     wind: max(vals(h.wind, idx)),
     windMean: mean(vals(h.wind, idx)),
@@ -114,7 +119,7 @@ export function daySegments(d, di) {
 
 /** Regen-Kategorie für 1–3 Tropfen */
 export function dropCount(mm) {
-  if (mm == null || mm < 0.2) return 0;
+  if (mm == null || mm < SHOW_PRECIP) return 0;
   if (mm < 2) return 1;
   if (mm < 10) return 2;
   return 3;

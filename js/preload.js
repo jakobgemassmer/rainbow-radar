@@ -70,6 +70,3 @@ async function run() {
     running = false;
   }
 }
-
-/** Für Tests: wartet, bis nichts mehr vorzuladen ist */
-export const preloadIdle = () => !running && !queue.length;

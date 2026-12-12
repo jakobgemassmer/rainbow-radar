@@ -1,16 +1,14 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
 import { tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
-import { fmtHourShort, fmtWeekdayShort } from './time.js';
+import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
-import { dropCount } from './days.js';
+import { dropCount, DAY_MID } from './days.js';
+import { snowToMm } from './wx.js';
 
-/** Schneehöhe in cm je mm Schmelzwasser (Faustregel, wie Open-Meteo) */
-export const SNOW_CM_PER_MM = 0.7;
-
-/** Regen- und Schneeanteil (mm) einer Stunde; Schneehöhe ≈ 0,7 cm je mm Schmelzwasser */
+/** Regen- und Schneeanteil (mm) einer Stunde (Schneehöhe in Schmelzwasser umgerechnet) */
 function splitPrecip(mm, snowCm) {
-  const snow = mm > 0 && snowCm > 0 ? Math.min(mm, snowCm / SNOW_CM_PER_MM) : 0;
+  const snow = mm > 0 && snowCm > 0 ? Math.min(mm, snowToMm(snowCm)) : 0;
   return [mm - snow, snow];
 }
 
@@ -384,11 +382,12 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = 14 }) {
   const is = Math.min(22, colW - 2);
 
   let cols = '', labels = '', icons = '', drops = '';
+  const today = dayKey(Math.floor(Date.now() / 1000), tz);
   for (let i = 0; i < n; i++) {
-    const t = daily.time[i] + 3 * 3600;
+    const t = daily.time[i] + DAY_MID;
     const x = cx(i);
     cols += `<rect class="dc-hit" data-day="${i}" x="${(colW * i).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${H}"/>`;
-    labels += `<text x="${x.toFixed(1)}" y="15" class="dc-day${i === 0 ? ' dc-today' : ''}">${fmtWeekdayShort(t, tz).slice(0, 2)}</text>` +
+    labels += `<text x="${x.toFixed(1)}" y="15" class="dc-day${dayKey(t, tz) === today ? ' dc-today' : ''}">${fmtWeekdayShort(t, tz).slice(0, 2)}</text>` +
       `<text x="${x.toFixed(1)}" y="29" class="dc-date">${dayNum.format(new Date(t * 1000))}.</text>`;
     if (tmaxs[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmaxs[i]) - 7).toFixed(1)}" class="dc-val">${fmtTemp(tmaxs[i])}</text>`;
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + 14).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;

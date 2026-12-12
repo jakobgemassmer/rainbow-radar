@@ -1,12 +1,13 @@
 // Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpreadRaw } from './api.js';
+import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { computeSpread } from './spread.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz, radarDue } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { radarDue } from './radar-source.js';
 import { computeWarnings, fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
@@ -15,9 +16,9 @@ import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
 import { openShare } from './share.js';
-import { $, $$, toast } from './util.js';
+import { $, $$, toast, asyncSlot } from './util.js';
 import { initTheme } from './theme.js';
-import { rainSoon, TTL as RAIN_TTL } from './rain-soon.js';
+import { rainSoon, withRadar, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
@@ -26,6 +27,7 @@ const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, gpsBusy: false, warnings: [] };
 let loadCtrl = null;
+let lastTry = 0; // letzter Abruf der Vorhersage vom Netz (ms)
 
 // ---------------- Rendering ----------------
 
@@ -66,56 +68,61 @@ function render() {
   if (touching) { renderLater = true; return; }
   const ctx = placeCtx();
   const key = ctx.place ? S.placeKey(ctx.place) : null;
-  const fc = st.fcKey === key ? st.fc : null;
+  let fc = st.fcKey === key ? st.fc : null;
+  // „jetzt“ und aktuelle Stunde nachführen, auch wenn die App über Stunden offen bleibt
+  if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data }; }
   st.warnings = fc ? warningsFor(fc, ctx.place) : [];
   const spread = fc ? spreadFor(fc, ctx.place) : null;
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
-  lastData = { ...ctx, fc, loading: st.loading || st.gpsBusy, error: st.error, warnings: st.warnings, spread, sunObs, rain, air };
+  // Radarabgleich der nächsten 90 Minuten – gemeinsam für Heute und Vorschau
+  const today = fc ? withRadar(fc.data, rain) : null;
+  lastData = { ...ctx, fc, today, loading: st.loading || st.gpsBusy, error: st.error, warnings: st.warnings, spread, sunObs, rain, air };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
   if (fc) setRadarTz(fc.data.tz);
 }
 
+// Asynchron nachgeladene Zusatzdaten (optional): bis zur Antwort gilt der bisherige Wert desselben Ortes,
+// eine neue Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot)
+const offline = () => navigator.onLine === false;
+
 // Warnungen: berechnet (sofort) + amtlich vom DWD (asynchron, nur Deutschland)
-let warnState = null;
 let warnForce = false; // manuelles Aktualisieren umgeht den DWD-Zwischenspeicher
+let calcWarn = { fc: null, list: [] };
+const officialWarn = asyncSlot({
+  initial: () => [],
+  load(slot, place) {
+    if (offline()) return null;
+    const p = fetchDwdWarnings(place.lat, place.lon, { force: warnForce });
+    warnForce = false;
+    // leer bleibt leer: dann nicht neu zeichnen
+    return p.then((list) => (list.length || slot.value.length ? list : undefined));
+  },
+  onUpdate: () => render(),
+});
 function warningsFor(fc, place) {
-  if (warnState?.fc !== fc) {
-    const ws = (warnState = { fc, calc: computeWarnings(fc.data), official: [] });
-    if (navigator.onLine !== false) {
-      fetchDwdWarnings(place.lat, place.lon, { force: warnForce })
-        .then((list) => { if (warnState === ws && (list.length || ws.official.length)) { ws.official = list; render(); } })
-        .catch(() => { /* amtliche Warnungen optional */ });
-      warnForce = false;
-    }
-  }
-  return mergeWarnings(warnState.official, warnState.calc);
+  if (calcWarn.fc !== fc) calcWarn = { fc, list: computeWarnings(fc.data) };
+  return mergeWarnings(officialWarn.get(fc, S.placeKey(place), place), calcWarn.list);
 }
 
-// Gemessener Sonnenschein (nur Deutschland, asynchron, optional) für die vergangenen Stunden von heute
-let obsState = null;
-function sunObsFor(fc, place) {
-  if (obsState?.fc !== fc) {
+// Gemessener Sonnenschein (nur Deutschland) für die vergangenen Stunden von heute
+const sunObsSlot = asyncSlot({
+  load(slot, place, fc) {
     const now = Math.floor(Date.now() / 1000);
     const { sunrise, sunset } = fc.data.daily;
     // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+30 Min.) noch nicht vorbei
     const i = sunrise.findLastIndex((r) => r != null && r <= now);
-    const keep = obsState?.key === S.placeKey(place) ? obsState.data : null;
-    const os = (obsState = { fc, key: S.placeKey(place), data: keep });
-    if (i >= 0 && sunset[i] && now <= sunset[i] + 30 * 60 && navigator.onLine !== false) {
-      fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % 3600))
-        .then((obs) => { if (obsState === os && obs) { os.data = obs; render(); } })
-        .catch(() => { /* Messwerte optional */ });
-    }
-  }
-  return obsState.data;
-}
+    if (i < 0 || !sunset[i] || now > sunset[i] + 30 * 60 || offline()) return null;
+    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % 3600)).then((obs) => obs || undefined);
+  },
+  onUpdate: () => render(),
+});
+const sunObsFor = (fc, place) => sunObsSlot.get(fc, S.placeKey(place), place, fc);
 
-// „Regen in X Minuten“: Radar-Hochrechnung am Ort (asynchron, optional; neu, sobald ein neues Radarbild fällig ist,
-// angestoßen durch das minütliche Neuzeichnen von „Heute“)
-let rainState = null;
+// „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
+// (angestoßen durch das minütliche Neuzeichnen von „Heute“).
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
 const RAIN_KEEP = 16; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
@@ -128,48 +135,33 @@ function saveRain(key, data) {
   for (const k of keys.slice(0, Math.max(0, keys.length - RAIN_KEEP))) delete all[k];
   S.storage.write('rain', all);
 }
+const rainSlot = asyncSlot({
+  initial: (place) => rainSaved(S.placeKey(place)),
+  load: (slot, place) => (offline() ? null : rainSoon(place).then((data) => { saveRain(slot.key, data); return data; })),
+  onUpdate: () => render(),
+  // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als 30 min ist, nicht mehr zeigen
+  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > 30 * 60) { slot.value = null; render(); } },
+});
 function rainFor(place) {
-  const key = S.placeKey(place);
-  const same = rainState?.key === key;
-  if (!same || (!rainState.busy && radarDue(rainState.data?.t0, rainState.at))) {
-    const prev = same ? rainState.data : rainSaved(key);
-    const rs = (rainState = { key, at: Date.now(), busy: true, data: prev });
-    if (navigator.onLine === false) { rs.busy = false; return rs.data; }
-    rainSoon(place)
-      .then((data) => { saveRain(key, data); if (rainState === rs) { rs.data = data; render(); } })
-      .catch(() => { if (rainState === rs && Date.now() / 1000 - (rs.data?.t0 || 0) > 30 * 60) { rs.data = null; render(); } })
-      .finally(() => { rs.busy = false; });
-  }
-  return rainState.data;
+  const key = S.placeKey(place), cur = rainSlot.current;
+  if (cur?.key === key && !cur.busy && radarDue(cur.value?.t0, cur.at)) rainSlot.renew();
+  return rainSlot.get(key, key, place);
 }
 
-// Luftqualität und Pollen (asynchron, optional; neu mit jeder Vorhersage, Zwischenspeicher 1 h)
-let airState = null;
-function airFor(fc, place) {
-  const key = S.placeKey(place);
-  if (airState?.fc !== fc) {
-    const keep = airState?.key === key ? airState.raw : peekAir(place); // gespeicherte Werte sofort zeigen
-    const as = (airState = { fc, key, raw: keep });
-    getAirRaw(place)
-      .then((raw) => { if (airState === as && raw) { as.raw = raw; render(); } })
-      .catch(() => { /* Luftdaten optional */ });
-  }
-  return computeAir(airState.raw);
-}
+// Luftqualität und Pollen (Zwischenspeicher 1 h; gespeicherte Werte sofort zeigen)
+const airSlot = asyncSlot({
+  initial: (place) => peekAir(place),
+  load: (slot, place) => getAirRaw(place).then((raw) => raw || undefined),
+  onUpdate: () => render(),
+});
+const airFor = (fc, place) => computeAir(airSlot.get(fc, S.placeKey(place), place));
 
-// Unsicherheit: Vergleich mehrerer Modelle (asynchron, optional; bis dahin wie bisher)
-let spreadState = null;
-function spreadFor(fc, place) {
-  const key = S.placeKey(place);
-  if (spreadState?.fc !== fc) {
-    const keep = spreadState?.key === key ? spreadState.data : null;
-    const ss = (spreadState = { fc, key, data: keep });
-    getSpreadRaw(place)
-      .then((raw) => { if (spreadState === ss && raw) { ss.data = computeSpread(raw); render(); } })
-      .catch(() => { /* Modellvergleich optional */ });
-  }
-  return spreadState.data;
-}
+// Unsicherheit: Vergleich mehrerer Modelle (bis dahin ohne Spannbreiten)
+const spreadSlot = asyncSlot({
+  load: (slot, place) => getSpreadRaw(place).then((raw) => (raw ? computeSpread(raw) : undefined)),
+  onUpdate: () => render(),
+});
+const spreadFor = (fc, place) => spreadSlot.get(fc, S.placeKey(place), place);
 
 // ---------------- Vorladen im Hintergrund ----------------
 // Alle Reiter für die Favoriten und jeden neu gewählten Ort, damit ein Wechsel sofort fertig ist.
@@ -189,7 +181,7 @@ const PRELOAD_STEPS = [
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
   async (p) => {                                           // Heute: Regen in X Minuten (Radar)
     const key = S.placeKey(p);
-    if (rainState?.key === key) return; // gewählter Ort: rainFor kümmert sich
+    if (rainSlot.current?.key === key) return; // gewählter Ort: rainFor kümmert sich
     const saved = rainSaved(key);
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < RAIN_TTL / 1000 + 10 * 60) return;
     saveRain(key, await rainSoon(p));
@@ -223,12 +215,13 @@ async function load({ force = false } = {}) {
     st.fcKey = peek ? key : null;
     st.error = null;
     if (peek && !peek.stale && !force) { st.loading = false; render(); return; }
-  } else if (st.fc && !st.fc.stale && !force && Date.now() - st.fc.fetchedAt < 15 * 60 * 1000) {
+  } else if (!force && isFresh(st.fc)) {
     render();
     return;
   }
 
   st.loading = true;
+  lastTry = Date.now();
   render();
   try {
     const res = await getForecast(place, { force: true, signal: ctrl.signal });
@@ -447,11 +440,17 @@ function init() {
 
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
+  const expired = () => st.fc && Date.now() - st.fc.fetchedAt > FORECAST_TTL;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && st.fc && Date.now() - st.fc.fetchedAt > 15 * 60 * 1000) { load(); preloadAll(); }
+    if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
   });
-  // "Stand: vor x Min." aktuell halten
-  setInterval(() => { if (document.visibilityState === 'visible' && view.current === 'heute' && !st.loading) render(); }, 60 * 1000);
+  // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
+  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || st.loading) return;
+    if (expired() && navigator.onLine !== false && Date.now() - lastTry > FORECAST_TTL) { load(); preloadAll(); return; }
+    if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
+  }, 60 * 1000);
 
   const sel = S.getSelection();
   const initial = location.hash.slice(1);

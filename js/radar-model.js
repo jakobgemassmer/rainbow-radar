@@ -1,0 +1,130 @@
+// Modell-Raster der Radarkarte (Open-Meteo, ein Aufruf mit Mehrfachkoordinaten): Punktdaten mit
+// Zwischenspeicher (nur fehlende Gitterpunkte werden abgefragt) und die Bilder daraus – Niederschlag im
+// Radar-Look (Modus „Morgen“ und Rückfall ohne Hochrechnung) und Wolken (Ebene „Wolken“).
+import { fetchJSON, FORECAST_URL } from './api.js';
+import { lon2px, lat2px, snowMask } from './nowcast.js';
+import { paintSmooth } from './radar-tiles.js';
+import { modelImage, modelLattice, pointEntry, assembleModel, cloudImage } from './model-render.js';
+import { rgbaToBlobUrl, revokeLater } from './util.js';
+
+export const MODEL_TTL = 30 * 60 * 1000;
+const MODEL_MIN_INTERVAL = 15000;
+const MAX_CACHED_POINTS = 6000;
+const PER_REQUEST = 300;
+const MS = 4; // Pixel je Feld der Schnee-Maske im Modellbild (für die Schneeflocken)
+
+const pointCache = new Map(); // Gitterschlüssel -> Eintrag (model-render.js: pointEntry)
+let lastFetch = 0;
+const cachedPoint = (key) => { const e = pointCache.get(key); return e && Date.now() - e.at < MODEL_TTL ? e : null; };
+
+/** Modellwerte (Niederschlag, Höhenwind, Bewölkung) für mehrere Gitterpunkte; 3 h zurück für die Radarbilder */
+export function modelPointsUrl(pts) {
+  const p = new URLSearchParams({
+    latitude: pts.map((x) => x.lat).join(','), longitude: pts.map((x) => x.lon).join(','),
+    minutely_15: 'precipitation', hourly: 'precipitation,showers,snowfall,wind_speed_700hPa,wind_direction_700hPa,cloud_cover',
+    forecast_minutely_15: '12', past_hours: '3', forecast_hours: '50', timeformat: 'unixtime', timezone: 'GMT',
+  });
+  return `${FORECAST_URL}?${p}`;
+}
+
+async function fetchPoints(pts) {
+  for (let o = 0; o < pts.length; o += PER_REQUEST) {
+    const part = pts.slice(o, o + PER_REQUEST);
+    let res = await fetchJSON(modelPointsUrl(part), { timeout: 20000 });
+    if (!Array.isArray(res)) res = [res];
+    const at = Date.now();
+    part.forEach((x, i) => { pointCache.delete(x.key); pointCache.set(x.key, pointEntry(res[i], at)); });
+  }
+  // abgelaufene und überzählige (älteste) Einträge entfernen
+  for (const [k, e] of pointCache) if (Date.now() - e.at >= MODEL_TTL) pointCache.delete(k);
+  while (pointCache.size > MAX_CACHED_POINTS) pointCache.delete(pointCache.keys().next().value);
+}
+
+/**
+ * Modellraster für einen Ausschnitt bb { s, w, n, e } beim Kartenzoom zoom; lädt nur Gitterpunkte, die noch
+ * nicht (frisch) vorliegen, und höchstens alle 15 s
+ */
+export async function modelFor(bb, maxPoints, zoom) {
+  const lat = modelLattice(bb, maxPoints);
+  const missing = lat.points.filter((p) => !cachedPoint(p.key));
+  if (missing.length) {
+    const wait = lastFetch + MODEL_MIN_INTERVAL - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastFetch = Date.now();
+    await fetchPoints(missing);
+  }
+  const entries = lat.points.map((p) => cachedPoint(p.key) || pointCache.get(p.key));
+  if (entries.some((e) => !e)) throw new Error('Modelldaten unvollständig');
+  const m = assembleModel(lat, entries);
+  // Bildgröße: etwa ein Bildpixel je Kartenpixel (höchstens 1400)
+  const b = m.bounds;
+  const pw = lon2px(b.e, zoom) - lon2px(b.w, zoom), ph = lat2px(b.s, zoom) - lat2px(b.n, zoom);
+  const sc = Math.min(1, 1400 / Math.max(pw, ph));
+  return Object.assign(m, { zoom, W: Math.max(64, Math.round(pw * sc)), H: Math.max(64, Math.round(ph * sc)) });
+}
+
+/** Modellbild im Radar-Look (js/model-render.js): Promise<{ url (Blob), mask }> mit grober Schnee-Maske */
+export async function renderModel(m, seriesName, k) {
+  const { W, H, nx, ny, bounds: b } = m;
+  const hourly = m.hourly;
+  let rate, conv = null, snow = null, off = { ox: 0, oy: 0 };
+  if (seriesName === 'hourly') {
+    rate = hourly.v[k]; conv = hourly.conv?.[k] || null; snow = hourly.snow?.[k] || null; off = hourly.off?.[k] || off;
+  } else {
+    const t = m.minutely.t[k];
+    rate = m.minutely.v[k].map((x) => x * 4);
+    // Schaueranteil und Windversatz aus der nächstgelegenen Stunde (+ Anteil innerhalb der Stunde)
+    const h = hourly.t.findIndex((x) => x >= t);
+    const hk = Math.max(0, h < 0 ? hourly.t.length - 1 : h);
+    conv = hourly.conv?.[hk] || null;
+    snow = hourly.snow?.[hk] || null;
+    const o0 = hourly.off?.[Math.max(0, hk - 1)], o1 = hourly.off?.[hk];
+    if (o0 && o1 && hk > 0) { const f = Math.max(0, Math.min(1, 1 - (hourly.t[hk] - t) / 3600)); off = { ox: o0.ox + (o1.ox - o0.ox) * f, oy: o0.oy + (o1.oy - o0.oy) * f }; }
+  }
+  const wx0 = lon2px(b.w, 7), wy0 = lat2px(b.n, 7);
+  const vals = modelImage({ rate, conv, snow, nx, ny, W, H, wx0, wy0, wpp: (lon2px(b.e, 7) - wx0) / W, ox: off.ox, oy: off.oy });
+  const mask = { ...snowMask(vals, W, H, MS), b, W, H };
+  return { url: await rgbaToBlobUrl(paintSmooth(vals, W, H), W, H), mask };
+}
+
+/** Wolkenbild in einem Drittel der Kartenauflösung (die Bedeckung ist ohnehin grob; der Browser glättet): Promise<{ url }> */
+export async function renderClouds(m, c, dark) {
+  const { nx, ny, bounds: b } = m;
+  const W = Math.max(32, Math.round(m.W / 3)), H = Math.max(32, Math.round(m.H / 3));
+  const wx0 = lon2px(b.w, 7), wy0 = lat2px(b.n, 7);
+  const px = cloudImage({ cover: c.cover, nx, ny, W, H, wx0, wy0, wpp: (lon2px(b.e, 7) - wx0) / W, ox: c.off.ox, oy: c.off.oy, dark });
+  return { url: await rgbaToBlobUrl(px, W, H) };
+}
+
+/** Schnee im gezeigten Modellbild am Ort? */
+export function modelSnowAt(img, lat, lon) {
+  const m = img?.mask;
+  if (!m) return false;
+  const { b, W, H } = m;
+  const x = ((lon2px(lon, 7) - lon2px(b.w, 7)) / (lon2px(b.e, 7) - lon2px(b.w, 7))) * W;
+  const y = ((lat2px(lat, 7) - lat2px(b.n, 7)) / (lat2px(b.s, 7) - lat2px(b.n, 7))) * H;
+  if (x < 0 || y < 0 || x >= W || y >= H) return false;
+  return m.data[Math.floor(y / MS) * m.w + Math.floor(x / MS)] === 1;
+}
+
+/**
+ * Zwischenspeicher für gerechnete Bilder (Promise<{ url, … }>), höchstens max Stück. Verdrängte Bilder werden
+ * verzögert freigegeben (Blob-URL); ein fehlgeschlagenes Bild wird beim nächsten Mal neu gerechnet.
+ */
+export function imageCache(max = 80) {
+  const m = new Map();
+  const free = (p) => p.then((x) => revokeLater(x?.url), () => {});
+  return {
+    get(key, make) {
+      let p = m.get(key);
+      if (!p) {
+        p = make();
+        p.then((x) => { if (!x?.url && m.get(key) === p) m.delete(key); }, () => { if (m.get(key) === p) m.delete(key); });
+        m.set(key, p);
+        if (m.size > max) { const k = m.keys().next().value; free(m.get(k)); m.delete(k); }
+      }
+      return p;
+    },
+    clear() { for (const p of m.values()) free(p); m.clear(); },
+  };
+}

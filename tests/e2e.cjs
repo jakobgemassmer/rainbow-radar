@@ -33,7 +33,8 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const api = { scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false };
+// now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
+const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false };
 // 1×1 transparentes PNG für Kartenkacheln
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
@@ -50,9 +51,10 @@ async function routeApis(ctx) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
     }
     if (u.searchParams.has('models')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.spread(lats[0], lons[0], api.scenario)) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.spread(lats[0], lons[0], api.scenario, api.now?.())) });
     }
-    const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario));
+    api.forecast++;
+    const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario, api.now?.()));
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(out.length === 1 ? out[0] : out) });
   });
@@ -76,7 +78,7 @@ async function routeApis(ctx) {
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(mock.geocode(u.searchParams.get('name'))) });
   });
   await ctx.route('https://api.rainviewer.com/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.rainviewer(Math.floor(Date.now() / 1000) + api.rvOffset)) }));
+    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.rainviewer((api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) }));
   await ctx.route(/https:\/\/(tilecache\.rainviewer\.com|tile\.openstreetmap\.org)\/.*/, (route) => {
     // Radarkacheln: ziehende Regenbänder (für die Hochrechnung), Karte: leeres PNG
     const m = route.request().url().match(/\/radar\/mock(\d+)\/256\/(\d+)\/(\d+)\/(\d+)\//);
@@ -180,70 +182,15 @@ function watch(page, errors) {
       check('Diagramm: nach max. 1 s wieder Ausgangsansicht', await page.isHidden('#chart24 .chart-tip'));
     }
     {
-      // Sonnenkachel: Tag, stückweise Färbung, Summe = Sonnenstunden
-      const sun = await page.evaluate(async () => {
-        const { sunDay } = await import('./js/ui-today.js');
-        // Umschalten: bis 30 Min. nach Untergang heute, danach morgen
-        const d = { daily: { time: [0, 86400], sunset: [60000, 146400] } };
-        const sw = [sunDay(d, 0, 61800).label, sunDay(d, 0, 61801).label, sunDay(d, 1, 200000).label];
+      // Sonnenkachel im Browser (die Rechnung dahinter prüft tests/sun.test.mjs)
+      const sun = await page.evaluate(() => {
         const segs = [...document.querySelectorAll('.sun-card .sa-seg')].map((e) => e.getAttribute('class'));
-        return { title: document.querySelector('#t-sun').textContent, sw, segs, sky: document.querySelector('.sun-card').className };
+        return { title: document.querySelector('#t-sun').textContent, segs };
       });
-      check('Sonne: „Heute“ bis 30 Min. nach Untergang, dann „Morgen“', sun.sw.join() === 'Heute,Morgen,Heute', sun.sw.join());
       check('Sonne: Titel mit Tag', /^Sonne · (Heute|Morgen)$/.test(sun.title), sun.title);
       check('Sonne: Bogen eingefärbt (sonnig/teils/bewölkt), gleiche Stufen zusammengefasst', sun.segs.length >= 3
         && sun.segs.every((c) => /lv-(sun|part|cloud)/.test(c)) && new Set(sun.segs).size >= 2
         && sun.segs.filter((c) => c.includes('sa-end')).length === 2, sun.segs.join(' | '));
-      const sum = await page.evaluate(async () => {
-        const raw = JSON.parse(Object.entries(localStorage).find(([k]) => k.includes(':c:fc:'))[1]).raw;
-        const { normalizeForecast } = await import('./js/api.js');
-        const { sunSteps, sunRuns } = await import('./js/ui-today.js');
-        const f = normalizeForecast(raw), i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
-        const parts = sunSteps(f.hourly, 3600, r, st);
-        const q = sunSteps(f.m15, 900, r, st);
-        const runs = sunRuns(f, r, st), runsH = sunRuns({ ...f, m15: null }, r, st);
-        const cover = (rs) => rs[0].a === r && rs.at(-1).b === st && rs.every((x, k) => !k || (x.a === rs[k - 1].b && x.lv !== rs[k - 1].lv));
-        return { sum: [Math.round(parts.reduce((a, p) => a + p.s * (p.b - p.a), 0)), f.daily.sunshine[i]],
-          q: q.length, qStep: q.length > 2 ? q[2].b - q[2].a : 0, runs: runs.length, runsH: runsH.length, cover: cover(runs) && cover(runsH) };
-      });
-      check('Sonne: Stundenwerte ergeben die Sonnenstunden des Tages', Math.abs(sum.sum[0] - sum.sum[1]) <= 60, sum.sum.join(' vs '));
-      check('Sonne: Viertelstunden für morgen verfügbar', sum.q >= 38 && sum.qStep === 900, JSON.stringify(sum));
-      check('Sonne: Viertelstunden feiner als Stunden, sonst Rückfall auf Stunden', sum.runs > sum.runsH && sum.runsH >= 2 && sum.cover, JSON.stringify(sum));
-      // Messwerte (DWD-Station): ersetzen vergangene Stunden, Summe = gemessen + Vorhersage
-      const ob = await page.evaluate(async () => {
-        const raw = JSON.parse(Object.entries(localStorage).find(([k]) => k.includes(':c:fc:'))[1]).raw;
-        const { normalizeForecast } = await import('./js/api.js');
-        const { sunRuns, sunTotal, obsSteps, sunSteps, spread } = await import('./js/ui-today.js');
-        const { parseSunObs, fetchSunObs } = await import('./js/sunobs.js');
-        const f = normalizeForecast(raw), i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
-        const h0 = Math.ceil(r / 3600) * 3600; // erste volle Stunde nach Aufgang
-        const obs = parseSunObs({ weather: [
-          { timestamp: new Date(h0 * 1000).toISOString(), sunshine: 60, source_id: 1 },
-          { timestamp: new Date((h0 + 3600) * 1000).toISOString(), sunshine: 0, source_id: 1 },
-          { timestamp: new Date((h0 + 7200) * 1000).toISOString(), sunshine: 60, source_id: 2 },
-          { timestamp: new Date((h0 + 10800) * 1000).toISOString(), sunshine: 60, source_id: 3 },
-          { timestamp: new Date((h0 + 14400) * 1000).toISOString(), sunshine: 30, source_id: 4, fallback_source_ids: { sunshine: 1 } }],
-          sources: [{ id: 1, observation_type: 'current', station_name: 'TEST', distance: 2000 }, { id: 2, observation_type: 'forecast', distance: 2000 },
-            { id: 3, observation_type: 'current', distance: 30000 }, { id: 4, observation_type: 'forecast', distance: 2000 }] });
-        const meas = obsSteps(obs, r, st);
-        const runs = sunRuns(f, r, st, obs);
-        const lvAt = (t) => runs.find((x) => x.a <= t && t < x.b)?.lv;
-        const model = sunSteps(f.hourly, 3600, r, st);
-        const total = sunTotal(f, i, meas);
-        const want = f.daily.sunshine[i] - [h0, h0 + 3600, h0 + 14400].reduce((a, t) => a + f.hourly.sunshine[f.hourly.time.indexOf(t)], 0) + meas.reduce((a, m) => a + m.sec, 0);
-        const tokio = await fetchSunObs(35.68, 139.69, Math.floor(Date.now() / 1000) - 7200);
-        // Verteilung einer gemessenen Stunde auf Viertelstunden nach dem Modell
-        const q4 = [0, 1, 2, 3].map((k) => ({ a: k * 900, b: (k + 1) * 900 }));
-        const sp = (ss, sec) => spread(q4.map((q, k) => ({ ...q, s: ss[k] })), sec).map((x) => Math.round(x.s * 900));
-        const spr = [sp([1, 0, 0.5, 0], 1200), sp([1, 0, 0.5, 0], 2000), sp([0, 0, 0, 0], 1800), sp([1, 1, 1, 1], 0)];
-        return { spr, hours: obs.hours.length, station: obs.station, lv: [lvAt(h0 - 1), lvAt(h0 + 10), lvAt(h0 + 3610)], total, want,
-          contiguous: runs.every((x, k) => !k || x.a === runs[k - 1].b), tokio, model: model.length };
-      });
-      check('Messwerte: nur Station in der Nähe, keine Vorhersagewerte', ob.hours === 3 && ob.station === 'TEST', JSON.stringify(ob));
-      check('Messwerte ersetzen vergangene Stunden im Bogen', ob.lv[0] === 'sun' && ob.lv[1] === 'cloud' && ob.contiguous, JSON.stringify(ob.lv));
-      check('Messwerte: Sonnenstunden = gemessen + Vorhersage', Math.abs(ob.total - ob.want) < 1, `${ob.total} vs ${ob.want}`);
-      check('Messwerte nur in Deutschland', ob.tokio === null);
-      check('Messwerte: Stundensumme nach Modell auf Viertelstunden verteilt', JSON.stringify(ob.spr) === JSON.stringify([[800, 0, 400, 0], [900, 100, 900, 100], [450, 450, 450, 450], [0, 0, 0, 0]]), JSON.stringify(ob.spr));
       await page.locator('.sun-card').screenshot({ path: path.join(OUT, '03b-sonne-android-hell.png') });
     }
     await page.click('.hr-btn >> nth=3');
@@ -322,7 +269,7 @@ function watch(page, errors) {
     await page.screenshot({ path: path.join(OUT, '04-orte-einstellungen-android-hell.png'), fullPage: true });
     await page.click('.tabbar a[data-view="heute"]');
     const tempF = await page.textContent('.hero-temp');
-    const c = parseInt(tempC), f = parseInt(tempF);
+    const c = parseInt(tempC.replace('−', '-')), f = parseInt(tempF.replace('−', '-'));
     check('°F-Umrechnung', Math.abs(f - (c * 9 / 5 + 32)) <= 1.5, `${tempC} -> ${tempF}`);
     check('mph angezeigt', (await page.textContent('#view-heute')).includes('mph'));
     // zurück auf metrisch
@@ -628,6 +575,37 @@ function watch(page, errors) {
     const errors = []; watch(page, errors);
     api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0;
 
+    if (tag === 'i') {
+      // Dunkelmodus: kurzer Rauchtest der Ansichten (Logik und Gesten prüft der helle Durchlauf)
+      await page.goto(BASE + '#vorschau');
+      await page.waitForSelector('.day-row');
+      check(`${label}: Vorschau mit 14 Tagen und Diagramm`, (await page.$$('.day-row')).length === 14 && (await page.$$('.daychart-card svg .dc-hit')).length === 14);
+      await page.screenshot({ path: path.join(OUT, `40${tag}-vorschau.png`) });
+      await page.click('.day-row >> nth=1');
+      await page.waitForSelector('.sheet.show .chart-svg');
+      await page.waitForTimeout(400);
+      check(`${label}: Tagesdetail mit Stundenverlauf`, (await page.$$('.sheet.show .chart-svg')).length > 0);
+      await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
+      await page.keyboard.press('Escape');
+      await page.click('.tabbar a[data-view="radar"]');
+      await page.waitForSelector('.leaflet-container');
+      await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+      await page.waitForTimeout(800);
+      check(`${label}: Radarkacheln geladen`, (await page.$$('.leaflet-pane .radar-tiles canvas.leaflet-tile')).length > 0);
+      await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
+      api.scenario = 'storm'; api.dwd = true;
+      await page.click('.tabbar a[data-view="heute"]');
+      await page.waitForSelector('.hero-temp');
+      await pullToRefresh(page);
+      await page.waitForSelector('.warn-banner');
+      check(`${label}: Warnbanner im Kopf`, /Glätte|Sturm/i.test(await page.textContent('.warn-banner')));
+      await page.screenshot({ path: path.join(OUT, `45${tag}-warnung-banner.png`) });
+      api.scenario = 'normal'; api.dwd = false;
+      allErrors.push(...errors.map((e) => `${label} (Etappe 2/3): ` + e));
+      await ctx.close();
+      continue;
+    }
+
     // Wischen zwischen den Ansichten
     await page.goto(BASE + '#heute');
     await page.waitForSelector('.hero-temp');
@@ -844,7 +822,7 @@ function watch(page, errors) {
     await page.click('label:has(input[name="map-mode"][value="radar"])');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
     await page.click('[data-layer="cloud"]');
-    await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
     const cl = await page.evaluate(() => {
       const i = document.querySelector('.cloud-overlay');
       if (!i) return null;
@@ -859,9 +837,10 @@ function watch(page, errors) {
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => document.querySelector('.cloud-overlay')?.src.startsWith('blob:'), null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(400);
     const clFut = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 15) || '' }));
-    check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('data:image/png'), JSON.stringify(clFut));
+    check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('blob:'), JSON.stringify(clFut));
     await page.click('[data-layer="rain"]');
     await page.waitForTimeout(300);
     const noRain = await page.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.leaflet-wx-pane')).display, scale: document.querySelector('.scale').hidden,
@@ -947,6 +926,16 @@ function watch(page, errors) {
     const k50 = await setTl(28).then(tlState), k55 = await setTl(29).then(tlState);
     check('Bis +50 min „Hochrechnung“, ab +55 min „Prognose · unsicher“', k50.kind === 'Hochrechnung' && k55.kind === 'Prognose · unsicher', `${k50.kind} / ${k55.kind}`);
     await setTl(24);
+    // Auffrischen ohne neue Bilder (Rückkehr in die App): Auswahl bleibt – Abspielen geht von +30 min weiter
+    // (vorher sprang die Auswahl intern auf „neuestes Bild“, das Abspielen begann dann dort)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(300);
+    await page.click('.play-btn');
+    await page.waitForTimeout(450);
+    await page.click('.play-btn');
+    const pl = await tlState();
+    check('Auffrischen ohne neue Bilder: Abspielen geht vom gewählten Bild weiter', pl.val > 24 && pl.val <= 27 && pl.kind === 'Hochrechnung', `${JSON.stringify(a)} → ${JSON.stringify(pl)}`);
+    await setTl(24);
     await later(10);
     await page.waitForFunction(() => +document.querySelector('.tl').value === 22, null, { timeout: 10000 }).catch(() => {});
     const b = await tlState();
@@ -975,6 +964,76 @@ function watch(page, errors) {
     }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5d. Hängender Web Worker: nach dem Zeitlimit rechnet der Hauptthread ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    // Worker, der Bilder und Ortsverläufe nie liefert (z. B. vom Browser angehalten)
+    const hang = fs.readFileSync(path.join(ROOT, 'js/nowcast-worker.js'), 'utf8')
+      .replace('self.onmessage = async ({ data: m }) => {', "self.onmessage = async ({ data: m }) => {\n  if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return;");
+    await ctx.route(/\/js\/nowcast-worker\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: hang }));
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.clock.install();
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 24; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForTimeout(1500);
+    const hung = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
+    await page.clock.fastForward(25000); // Zeitlimit (20 s) abgelaufen
+    await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 }).catch(() => {});
+    const ok = await page.evaluate(() => ({ img: !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'), kind: document.querySelector('.tl-kind').textContent }));
+    check('Hängender Worker: Hochrechnung erscheint nach dem Zeitlimit trotzdem (Hauptthread)', !hung && ok.img && ok.kind === 'Hochrechnung', JSON.stringify({ hung, ...ok }));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Hängender Worker: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5c. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    let sim = Date.parse('2026-12-12T21:20:00+01:00');
+    api.now = () => Math.floor(sim / 1000);
+    await page.clock.install({ time: sim });
+    const forward = async (ms) => { sim += ms; await page.clock.runFor(ms); await page.waitForTimeout(800); };
+    const strip = () => page.$$eval('.hourly .hr-btn', (b) => b.slice(0, 2).map((x) => [+x.dataset.hour, x.querySelector('.hr-t').textContent]));
+    const days = async () => { await page.waitForSelector('.day-row'); return page.$$eval('.day-row', (r) => r.slice(0, 2).map((x) => x.querySelector('.dr-name').textContent + ' ' + x.querySelector('.dr-date').textContent)); };
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('.hero-temp');
+    const s0 = await strip();
+    check('Uhr: Stundenleiste beginnt mit Jetzt, dann 22 Uhr', s0[0][1] === 'Jetzt' && s0[1][1] === '22 Uhr', JSON.stringify(s0));
+    // ohne Netz eine Stunde weiter: dieselben Daten, die Leiste rückt trotzdem vor
+    api.fail = 'net';
+    await forward(3600e3);
+    const s1 = await strip();
+    check('Uhr: ohne Netz rückt die Stundenleiste nach einer Stunde vor', s1[0][0] === s0[0][0] + 1 && s1[1][1] === '23 Uhr', JSON.stringify(s1));
+    // wieder mit Netz zwei Stunden weiter (00:20): neue Vorhersage, Leiste und Vorschau beim neuen Tag
+    api.fail = null;
+    const calls = api.forecast;
+    await forward(2 * 3600e3);
+    await page.waitForFunction(() => document.querySelectorAll('.hourly .hr-t')[1]?.textContent === '01 Uhr', null, { timeout: 5000 }).catch(() => {});
+    const s2 = await strip();
+    check('Uhr: bleibt die App offen, holt sie eine neue Vorhersage', api.forecast > calls, `${calls} → ${api.forecast}`);
+    check('Uhr: nach Mitternacht Jetzt, dann 01 Uhr', s2[0][1] === 'Jetzt' && s2[1][1] === '01 Uhr', JSON.stringify(s2));
+    await page.click('.tabbar a[data-view="vorschau"]');
+    const d2 = await days();
+    check('Uhr: nach Mitternacht beginnt die Vorschau mit Heute, 13. Dezember', d2[0] === 'Heute 13. Dezember' && d2[1] === 'Morgen 14. Dezember', d2.join(' | '));
+    // ohne neue Daten: nur die Uhr springt über Mitternacht, die erste Zeile bleibt trotzdem „Heute“ mit dem richtigen Datum
+    api.fail = 'net';
+    await forward(24 * 3600e3);
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.click('.tabbar a[data-view="vorschau"]');
+    const d3 = await days();
+    check('Uhr: ohne Netz nach einem Tag: Vorschau nennt den 13. nicht mehr Heute', !/^Heute 13\./.test(d3[0]) && d3.some((t) => t === 'Heute 14. Dezember'), d3.join(' | '));
+    api.fail = null; api.now = null;
+    allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::|Service Worker registration blocked/.test(e)).map((e) => 'Uhr: ' + e));
     await ctx.close();
   }
 
@@ -1048,9 +1107,10 @@ function watch(page, errors) {
       await c.addInitScript((sys) => {
         Object.defineProperty(navigator, 'standalone', { get: () => true });
         window.__shared = null; window.__copied = null;
-        if (sys) navigator.share = async (d) => { window.__shared = d; };
+        window.__acts = 0;
+        if (sys) navigator.share = async (d) => { window.__shared = d; window.__acts++; };
         else delete Navigator.prototype.share;
-        Object.defineProperty(navigator, 'clipboard', { get: () => ({ writeText: async (t) => { window.__copied = t; } }) });
+        Object.defineProperty(navigator, 'clipboard', { get: () => ({ writeText: async (t) => { window.__copied = t; window.__acts++; } }) });
       }, sys);
       const p = await c.newPage();
       const e4 = []; watch(p, e4);
@@ -1061,6 +1121,12 @@ function watch(page, errors) {
       check(`${label} installiert: Stern und Teilen, kein Aktualisieren`, hdr.acts === 'toggle-fav,share', hdr.acts);
       check(`${label} installiert: Teilen-Symbol der Plattform`, hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), hdr.icon);
       await p.screenshot({ path: path.join(OUT, `52-teilen-${label.toLowerCase()}-kopf.png`) });
+      // erst einmal öffnen und schließen: beim zweiten Öffnen darf der Knopf trotzdem nur einmal wirken
+      await p.click('[data-action="share"]');
+      await p.waitForSelector('.sheet.show .share-preview');
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => !document.querySelector('.sheet.show'));
+      await p.waitForTimeout(400);
       await p.click('[data-action="share"]');
       await p.waitForSelector('.sheet.show .share-preview');
       await p.waitForFunction(() => document.querySelector('.share-preview').naturalWidth > 0);
@@ -1073,10 +1139,11 @@ function watch(page, errors) {
       await p.screenshot({ path: path.join(OUT, `53-teilen-${label.toLowerCase()}-blatt.png`) });
       await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
       await p.waitForTimeout(400);
-      const out = await p.evaluate(() => ({ shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
+      const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
       const url = 'https://jakobgemassmer.github.io/rainbow-radar/';
       check(`${label}: teilt nur den App-Link (ohne Ort)`, sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast), JSON.stringify(out));
       check(`${label}: Blatt danach geschlossen`, !out.open);
+      check(`${label}: nach zweimal Öffnen genau eine Aktion`, out.acts === 1, String(out.acts));
       allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
       await c.close();
     }
