@@ -7,6 +7,7 @@
 // Birke und Erle eingestuft (andere Anbieter fassen diese drei ebenfalls zusammen).
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
+import { dayKey } from './time.js';
 
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
@@ -89,20 +90,32 @@ export function computeAir(raw, now = Date.now() / 1000) {
     for (const [k, name] of AQI_PARTS) { const x = num(c[k]); if (x != null && x > best) { best = x; main = name; } }
     aqi = { value: Math.round(v), label, main: v >= 20 ? main : null };
   }
-  // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um)
-  const off = num(raw.utc_offset_seconds) || 0;
-  const d0 = Math.floor((now + off) / 86400) * 86400 - off;
-  const pollen = dayPollen(raw, d0), pollenTomorrow = dayPollen(raw, d0 + 86400);
+  // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um). Tage nach der
+  // Zeitzone, nicht nach dem festen Versatz des Abrufs: der stimmt am Tag der Zeitumstellung nur bis 2/3 Uhr
+  const dayOf = dayFn(raw);
+  const keys = Array.isArray(raw.hourly?.time) ? raw.hourly.time.map(dayOf) : [];
+  const today = dayOf(now), tomorrow = keys.find((k) => k > today);
+  const pollen = dayPollen(raw, keys, today), pollenTomorrow = dayPollen(raw, keys, tomorrow);
   return { aqi, pollen, pollenTomorrow };
 }
 
-/** Tagesmittel je Art für den Tag ab d0 (Ortszeit); in Europa ohne Werte (außerhalb der Saison) Stufe 0 */
-function dayPollen(raw, d0) {
-  const h = raw.hourly, d1 = d0 + 86400;
+/** Tag eines Zeitpunkts in Ortszeit (vergleichbar): nach Zeitzone, ohne gültige Zone nach dem Versatz */
+function dayFn(raw) {
+  const tz = raw.timezone;
+  try {
+    if (typeof tz === 'string' && tz) { new Intl.DateTimeFormat('de', { timeZone: tz }); return (t) => dayKey(t, tz); }
+  } catch { /* ungültige Zone */ }
+  const off = num(raw.utc_offset_seconds) || 0;
+  return (t) => Math.floor((t + off) / 86400);
+}
+
+/** Tagesmittel je Art für den Tag key (Ortszeit); in Europa ohne Werte (außerhalb der Saison) Stufe 0 */
+function dayPollen(raw, keys, key) {
+  const h = raw.hourly;
   let pollen = null;
-  if (Array.isArray(h?.time)) {
+  if (Array.isArray(h?.time) && key != null) {
     for (const p of POLLEN) {
-      const vals = (h[p.v] || []).map(num).filter((x, i) => x != null && h.time[i] >= d0 && h.time[i] < d1);
+      const vals = (h[p.v] || []).map(num).filter((x, i) => x != null && keys[i] === key);
       if (!vals.length) continue;
       const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
       (pollen ||= {})[p.id] = { value: mean, level: pollenLevel(p, mean) };

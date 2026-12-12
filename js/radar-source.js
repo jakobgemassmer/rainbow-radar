@@ -35,7 +35,7 @@ let list = null;     // { host, past:[{ time, path }], at }
 let pending = null;
 
 /** Muss die gemeinsame Liste neu geladen werden? */
-export const radarListDue = () => !list || radarDue(list.past.at(-1)?.time, list.at);
+const radarListDue = () => !list || radarDue(list.past.at(-1)?.time, list.at);
 
 /**
  * Radarliste { host, past, at } – aus dem Speicher, solange laut radarDue kein neues Bild fällig ist,

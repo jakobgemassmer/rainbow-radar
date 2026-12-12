@@ -1,7 +1,7 @@
 // Tageseinteilung aus Stundenwerten: Tage (Ortszeit) und Tagesabschnitte
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
-import { MIN_PRECIP, SHOW_PRECIP, SEGMENT_WET_HOURS, SEGMENT_WET_MM } from './wx.js';
+import { MIN_PRECIP, SHOW_PRECIP, isPrecipCode, dryCode } from './wx.js';
 
 export const SEGMENTS = [
   { key: 'night', label: 'Nacht', from: 0, to: 6 },
@@ -34,26 +34,55 @@ export function dayHours(d) {
   return res;
 }
 
-// Repräsentativer Wettercode einer Stundengruppe
+const sumPrecip = (h, idx) => idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
+
+// Repräsentativer Wettercode einer Stundengruppe: Gewitter vor „Vereinzelt …“ vor Niederschlag (ab
+// SHOW_PRECIP in Summe, häufigster nasser Code) vor trockenem Mittel
 function repCode(d, idx) {
   const h = d.hourly;
   const codes = idx.map((i) => h.code[i]).filter((c) => c != null);
   if (!codes.length) return null;
-  const storm = codes.filter((c) => c >= 95);
+  const storm = codes.filter((c) => c >= 95 && c < 100);
   if (storm.length) return Math.max(...storm);
+  const few = codes.filter((c) => c >= 100); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
+  if (few.length) return Math.max(...few);
   const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && h.code[i] >= 51);
-  const total = idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
-  if (wet.length >= SEGMENT_WET_HOURS || total >= SEGMENT_WET_MM) {
+  if (wet.length && sumPrecip(h, idx) >= SHOW_PRECIP) {
     const cnt = new Map();
     wet.forEach((i) => cnt.set(h.code[i], (cnt.get(h.code[i]) || 0) + 1));
-    return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? Math.max(...codes);
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
   }
-  // trocken: mittlere Bewölkung -> 0..3, Nebel wenn überwiegend
-  const fog = codes.filter((c) => c === 45 || c === 48).length;
-  if (fog > codes.length / 2) return 45;
+  return dryRep(d, idx);
+}
+
+// Trockenes Mittel: Nebel, wenn überwiegend, sonst gerundetes Mittel der Bewölkungs-Codes 0…3
+// (Stunden mit Regen-Code unter SHOW_PRECIP zählen nach ihrer Bewölkung)
+function dryRep(d, idx) {
+  const h = d.hourly;
+  const codes = idx.filter((i) => h.code[i] != null).map((i) => dryCode(h.code[i], 0, h.cloud[i]));
+  if (!codes.length) return null;
+  if (codes.filter((c) => c === 45 || c === 48).length > codes.length / 2) return 45;
   const dry = codes.filter((c) => c <= 3);
   if (!dry.length) return Math.max(...codes);
   return Math.round(dry.reduce((a, b) => a + b, 0) / dry.length);
+}
+
+/**
+ * Tagessymbol passend zu den Abschnitten: Gewitter oder Niederschlag nur, wenn ein Abschnitt es zeigt
+ * (dann der Code des nassesten Abschnitts), sonst das trockene Mittel von 6 bis 24 Uhr (die Nacht zählt
+ * nicht). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
+ */
+export function dayCode(d, di) {
+  const day = dayHours(d)[di];
+  if (!day?.hours.length) return null;
+  const segs = SEGMENTS.map((seg) => day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i)).filter((idx) => idx.length);
+  const coded = segs.map((idx) => ({ code: repCode(d, idx), mm: sumPrecip(d.hourly, idx) }));
+  const storm = coded.filter((s) => s.code >= 95 && s.code < 100);
+  if (storm.length) return Math.max(...storm.map((s) => s.code));
+  const wet = coded.filter((s) => isPrecipCode(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
+  if (wet.length) return wet[0].code;
+  const daytime = day.hours.filter((x) => x.h >= 6).map((x) => x.i);
+  return dryRep(d, daytime.length ? daytime : day.hours.map((x) => x.i));
 }
 
 /** Vektor-Mittel der Windrichtung */
@@ -116,6 +145,9 @@ export function daySegments(d, di) {
     return { ...seg, idx, agg, past: lastT <= nowTs };
   });
 }
+
+/** Tropfen eines Tages (0–3): nur, wenn das Tagessymbol Niederschlag zeigt – passend zu den Abschnitten */
+export const dayDrops = (daily, i) => (isPrecipCode(daily.code[i]) ? dropCount(daily.precip[i]) : 0);
 
 /** Regen-Kategorie für 1–3 Tropfen */
 export function dropCount(mm) {

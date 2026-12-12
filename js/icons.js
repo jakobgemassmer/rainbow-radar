@@ -1,6 +1,7 @@
 // Schlanke, einheitliche Wetter-Icons als SVG-Sprite (<symbol>), einmal ins DOM
 // eingefügt und per <use href="#wx-…"> referenziert. Farben über CSS-Variablen,
 // damit Hell/Dunkel automatisch passt.
+import { esc } from './util.js';
 
 const SUN_RAYS = (cx, cy, r1, r2) => {
   let d = '';
@@ -150,7 +151,7 @@ export function injectSprite() {
 /** Wetter-Icon als Inline-SVG-String. label leer => dekorativ. */
 export function wxIcon(key, cls = 'wx', label = '') {
   const k = ICONS[key] ? key : 'unknown';
-  const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  const a11y = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
   return `<svg class="${cls}" ${a11y} focusable="false"><use href="#wx-${k}"/></svg>`;
 }
 

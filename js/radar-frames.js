@@ -6,7 +6,7 @@ import { dayKey } from './time.js';
 export const NC_LEADS = Array.from({ length: 18 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
 // Bis hierher (Minuten) trifft die Hochrechnung laut Nachprüfung noch gut; danach Hinweis „unsicher“
 export const NC_SURE = 50;
-export const PAST_SPAN = 90 * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
+const PAST_SPAN = 90 * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
 
 /**
  * Modus „Radar“. past: Radarbilder [{ time, path }] aufsteigend; ncFailed: Hochrechnung nicht möglich

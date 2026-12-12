@@ -12,15 +12,14 @@ const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
 
 export const NORMAL_FROM = 1991, NORMAL_TO = 2020;
 /** Erstes Jahr mit Meerestemperatur bei Open-Meteo Marine */
-export const SEA_FROM = 2023;
+const SEA_FROM = 2023;
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
 /** Tage mit Niederschlag: ab 1 mm (wie beim Deutschen Wetterdienst) */
 export const WET_DAY_MM = 1;
-/** Schneefall in cm → Wasser in mm (Open-Meteo rechnet 0,7 cm Schnee je mm Niederschlag) */
 /** Schnee wird als eigene Spalte und Kachel gezeigt, wenn es im Mittel so viele Schneetage im Jahr gibt */
-export const SNOW_DAYS_MIN = 5;
+const SNOW_DAYS_MIN = 5;
 
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({

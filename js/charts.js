@@ -3,7 +3,7 @@
 import { tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
 import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
-import { dropCount, DAY_MID } from './days.js';
+import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
 
 /** Regen- und Schneeanteil (mm) einer Stunde (Schneehöhe in Schmelzwasser umgerechnet) */
@@ -143,6 +143,7 @@ export function hourChart(el, { hourly, tz, start, count = 25, firstLabel = 'Jet
   const snowShare = precsMm.map((p, k) => (p > 0 ? splitPrecip(p, snowCm[k])[1] / p : 0));
   const valid = temps.filter((v) => v != null);
   const validC = tempsC.filter((v) => v != null);
+  if (valid.length < 2) { el.innerHTML = ''; return; } // ohne Temperaturen keine Kurve (statt eines Absturzes)
   // Spannbreite der Modelle (optional, nur im Tagesdetail): [unten, oben] in °C je Stunde
   const bandV = band ? idx.map((_, k) => (band[k] ? band[k].map(tempValue) : null)) : null;
   const bandVals = bandV ? bandV.flat().filter((v) => v != null) : [];
@@ -392,7 +393,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = 14 }) {
     if (tmaxs[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmaxs[i]) - 7).toFixed(1)}" class="dc-val">${fmtTemp(tmaxs[i])}</text>`;
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + 14).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - 52}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
-    const dc = dropCount(daily.precip[i]);
+    const dc = dayDrops(daily, i);
     // überwiegend Schnee: Flocken statt Tropfen (wie die lila Balken)
     const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] * 2 > (daily.precip[i] || 0);
     const gap = snowy ? 7 : 5.5;

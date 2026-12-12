@@ -2,7 +2,8 @@
 // Antworten werden in localStorage zwischengespeichert (Standard 15 Min.).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
-import { WET_CODES, SNOW_CODES, MIN_PRECIP, SHOW_PRECIP, SNOW_CM_PER_MM } from './wx.js';
+import { WET_CODES, SNOW_CODES, MIN_PRECIP, SNOW_CM_PER_MM, isPrecipCode, cloudCode, dryCode } from './wx.js';
+import { dayCode } from './days.js';
 
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
 export const FORECAST_TTL = 15 * 60 * 1000;
@@ -134,7 +135,7 @@ export function forecastUrl(lat, lon) {
 
 const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
-  precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code',
+  precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
   pressure_msl: 'pressure', cloud_cover: 'cloud', visibility: 'vis', wind_speed_10m: 'wind',
   wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', cape: 'cape',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
@@ -211,12 +212,27 @@ function validTz(tz) {
   try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
 }
 
-// Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
-// („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
-/** Wetter-Code passend zur Menge: ohne Niederschlag Code der Bewölkung */
-export function dryCode(code, precip, cloud) {
-  if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;
-  return cloud == null || cloud >= 85 ? 3 : cloud >= 45 ? 2 : cloud >= 15 ? 1 : 0;
+export { dryCode } from './wx.js';
+
+// Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
+// Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
+// liest eine Stunde überall als die Stunde AB dem Zeitpunkt (Stundenleiste „10“ = 10–11 Uhr, Abschnitte,
+// Tagesgrenzen, Warnzeiten, Radarabgleich). Darum hier einmal umstellen: Wert i = Wert der Folgestunde.
+// Bewölkung und Nebel im Code gelten zum Zeitpunkt selbst und bleiben; Sonnenschein bleibt rückwärts
+// (Sonnenstunden je Stunde werden in sun.js so verrechnet). Für die letzte Stunde gibt es keinen Wert.
+const PRECEDING = ['precip', 'snow', 'pop', 'gust'];
+/** Stundenwerte auf „Stunde ab Zeitpunkt“ umstellen (normalisierte Stunden, siehe H_MAP) */
+export function toHourStart(hourly) {
+  const t = hourly.time, n = t.length;
+  const nx = (i) => i + 1 < n && t[i + 1] - t[i] === 3600;
+  const out = { ...hourly };
+  for (const k of PRECEDING) out[k] = hourly[k].map((_, i) => (nx(i) ? hourly[k][i + 1] : null));
+  out.code = hourly.code.map((c, i) => {
+    const next = nx(i) ? hourly.code[i + 1] : null;
+    if (isPrecipCode(next)) return next;
+    return isPrecipCode(c) ? cloudCode(hourly.cloud[i]) : c; // Niederschlag gehörte zur Stunde davor
+  });
+  return out;
 }
 
 // Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
@@ -242,20 +258,8 @@ export function precipKind(mm, cm, code, temp) {
   return SNOW_CODES.has(code) || (temp != null && temp <= 0) ? 'snow' : 'rain';
 }
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
-function fixCodes(hourly, daily) {
+function fixCodes(hourly) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
-  // Tag mit weniger Niederschlag, als die Vorschau anzeigt (keine Tropfen, keine Regenangabe): kein
-  // Niederschlags-Symbol, sondern der stärkste trockene Stunden-Code des Tages – wie in den Abschnitten
-  daily.code = daily.code.map((c, d) => {
-    if (!WET_CODES.has(c) || daily.precip[d] == null) return c;
-    if (daily.precip[d] >= SHOW_PRECIP) return typeCode(c, daily.precip[d], daily.snow[d]);
-    const t0 = daily.time[d], t1 = daily.time[d + 1] ?? t0 + 86400;
-    const hs = [];
-    hourly.code.forEach((x, i) => {
-      if (x != null && hourly.time[i] >= t0 && hourly.time[i] < t1) hs.push(dryCode(x, 0, hourly.cloud[i]));
-    });
-    return hs.length ? Math.max(...hs) : 3;
-  });
 }
 
 /**
@@ -264,9 +268,9 @@ function fixCodes(hourly, daily) {
  */
 export function normalizeForecast(raw, nowMs = Date.now()) {
   if (!validForecast(raw)) throw new ApiError('empty', 'no hourly data');
-  const hourly = remap(raw.hourly, H_MAP);
+  const hourly = toHourStart(remap(raw.hourly, H_MAP));
   const daily = fillDaily(remap(raw.daily, D_MAP), hourly);
-  fixCodes(hourly, daily);
+  fixCodes(hourly);
   const d = {
     lat: raw.latitude,
     lon: raw.longitude,
@@ -279,6 +283,8 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
     hourly,
     daily,
   };
+  // Tagessymbol aus den Tagesabschnitten (Open-Meteo nimmt die „schlechteste“ Stunde des Tages)
+  daily.code = daily.code.map((c, di) => dayCode(d, di) ?? c);
   return Object.assign(d, nowParts(d, nowMs));
 }
 
@@ -380,7 +386,7 @@ export async function getCurrentMany(places, { signal } = {}) {
     current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover',
     hourly: 'precipitation,snowfall',
     daily: 'temperature_2m_max,temperature_2m_min',
-    forecast_days: '1',
+    forecast_days: '2', // die laufende Stunde steht (vorhergehende Stunde, s. toHourStart) erst beim nächsten Zeitpunkt
     timezone: 'auto',
     timeformat: 'unixtime',
   });
@@ -390,13 +396,10 @@ export async function getCurrentMany(places, { signal } = {}) {
     const map = {};
     res.forEach((r, i) => {
       if (!places[i] || !r?.current) return;
-      // Symbol bereinigt wie in normalizeForecast: ohne Menge kein Regen-Code, Regen/Schnee nach Anteil der Stunde
-      const c = r.current, h = r.hourly || {};
-      const hi = (h.time || []).findIndex((t) => t > c.time) - 1;
-      const hp = hi >= 0 ? h.precipitation?.[hi] : null, hs = hi >= 0 ? h.snowfall?.[hi] : null;
-      const code = typeCode(dryCode(c.weather_code, maxOf(c.precipitation, hp), c.cloud_cover), hp, hs);
+      // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
+      const { current: c } = nowParts({ hourly: toHourStart(remap(r.hourly, H_MAP)), live: r.current }, Date.now());
       map[placeKey(places[i])] = {
-        temp: c.temperature_2m, code, isDay: c.is_day === 1,
+        temp: c.temp, code: c.code, isDay: c.isDay,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
       };
     });

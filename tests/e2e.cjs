@@ -170,6 +170,17 @@ function watch(page, errors) {
     check('Kein Status-Hinweis bei aktuellen Daten', (await page.$('.status-line')) == null);
     const hours = await page.$$eval('.hourly .hr', (els) => els.length);
     check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
+    {
+      // Neuzeichnen (Minutentakt, nachgeladene Daten) lässt die Leiste stehen
+      await page.$eval('.hourly', (e) => { e.scrollLeft = 300; });
+      await page.waitForTimeout(200); // Einrasten (scroll-snap)
+      const before = await page.$eval('.hourly', (e) => e.scrollLeft);
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.waitForTimeout(200);
+      const left = await page.$eval('.hourly', (e) => e.scrollLeft);
+      check('Stundenleiste behält den Scrollstand beim Neuzeichnen', before > 100 && Math.abs(left - before) < 2, `${before} -> ${left}`);
+      await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
+    }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
     check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
     {
