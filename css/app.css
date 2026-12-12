@@ -944,6 +944,10 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9375rem;
 }
 .install-ok { width: 100%; }
+.install-hint { margin: 0 2px 16px; padding: 12px 14px; border-radius: 12px; background: var(--fill); color: var(--label); font-size: 0.9375rem; line-height: 1.35; }
+.install-open, .install-copy { width: 100%; }
+a.install-open { display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+.install-ok + .install-open, .install-open + .install-copy { margin-top: 10px; }
 
 /* ---------- App teilen (js/share.js) ---------- */
 .share-preview { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }

@@ -26,7 +26,7 @@ const SHELL = [
   './js/radar-frames.js', './js/radar-timeline.js', './js/radar-model.js',
   './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
   './js/fit.js', './js/preload.js',
-  './js/install.js',
+  './js/install.js', './js/platform.js',
   './js/share.js',
   './js/logo-mark.js',
   './js/ui-today.js',

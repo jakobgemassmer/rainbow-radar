@@ -1114,8 +1114,54 @@ function watch(page, errors) {
     await p2.click('.install-ok');
     await p2.waitForTimeout(400);
     check('iPhone: Anleitung schließt', !(await p2.$('.sheet.show')));
+    check('iPhone Safari: kein Hinweis auf anderen Browser', !(await p2.$('.sheet.show .install-hint')));
     allErrors.push(...e2.map((e) => 'Installieren iPhone: ' + e));
     await ctx2.close();
+
+    // Andere Browser × System: richtige Anleitung bzw. Hinweis „in Safari/Chrome öffnen“ (Erkennung: tests/app.test.mjs)
+    const IOS = (v) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${v}`;
+    const AND = (v) => `Mozilla/5.0 (Linux; Android 14; K${v.startsWith('Version/4.0') ? '; wv' : ''}) AppleWebKit/537.36 (KHTML, like Gecko) ${v}`;
+    const variants = [
+      ['iPhone Chrome', devices['iPhone 13'], IOS('CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1'), { steps: true, hint: false, open: null }],
+      ['iPhone Ecosia', devices['iPhone 13'], IOS('FxiOS/11.2.0 Mobile/15E148 Safari/605.1.15'), { steps: false, hint: true, open: 'x-safari-https://' }],
+      ['iPhone Instagram', devices['iPhone 13'], IOS('Mobile/22F76 Instagram 385.0.0.26.84 (iPhone14,5; iOS 18_5; de_DE)'), { steps: false, hint: true, open: 'x-safari-https://' }],
+      ['Android Firefox', devices['Pixel 7'], 'Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0', { steps: true, hint: true, open: 'intent://' }],
+      ['Android WebView', devices['Pixel 7'], AND('Version/4.0 Chrome/138.0.0.0 Mobile Safari/537.36'), { steps: false, hint: true, open: 'intent://' }],
+    ];
+    for (const [label, dev, ua, exp] of variants) {
+      const c = await browser.newContext({ ...dev, userAgent: ua, locale: 'de-DE', permissions: ['clipboard-read', 'clipboard-write'] });
+      await routeApis(c);
+      await c.addInitScript(sel);
+      const p = await c.newPage();
+      const ev = []; watch(p, ev);
+      await p.goto(BASE);
+      await p.waitForSelector('.install-pill');
+      await p.click('.install-pill');
+      await p.waitForSelector('.sheet.show .install-ok, .sheet.show .install-open');
+      const s = await p.evaluate(() => {
+        const sh = document.querySelector('.sheet.show');
+        return { steps: !!sh.querySelector('.install-steps'), hint: sh.querySelector('.install-hint')?.textContent || '',
+          open: sh.querySelector('.install-open')?.getAttribute('href') || null, openText: sh.querySelector('.install-open')?.textContent || '',
+          copy: !!sh.querySelector('.install-copy'), chromeShare: /Adressleiste/.test(sh.textContent) };
+      });
+      const ok = s.steps === exp.steps && !!s.hint === exp.hint && (exp.open ? s.open?.startsWith(exp.open) && s.copy : !s.open && !s.copy)
+        && (label !== 'iPhone Chrome' || s.chromeShare) && (!exp.open || s.openText.includes(exp.open.startsWith('x-') ? 'Safari' : 'Chrome'));
+      check(`${label}: ${exp.hint ? 'Hinweis „in ' + (exp.open.startsWith('x-') ? 'Safari' : 'Chrome') + ' öffnen“' : 'Anleitung ohne Hinweis'}${exp.steps ? ' mit Schritten' : ''}`, ok, JSON.stringify(s));
+      if (label === 'iPhone Ecosia') {
+        await p.waitForTimeout(400);
+        await p.screenshot({ path: path.join(OUT, '52-installieren-iphone-anderer-browser.png') });
+        await p.click('.install-copy');
+        await p.waitForSelector('.toast');
+        const clip = await p.evaluate(() => navigator.clipboard.readText());
+        check('Anderer Browser: „Link kopieren“ kopiert die App-Adresse', /^https:\/\/.+\/rainbow-radar\/$/.test(clip) && /Link kopiert/.test(await p.textContent('.toast')), clip);
+      }
+      if (label === 'Android Firefox') {
+        await p.waitForTimeout(400);
+        await p.screenshot({ path: path.join(OUT, '53-installieren-android-firefox.png') });
+      }
+      allErrors.push(...ev.map((e) => `Installieren ${label}: ` + e));
+      await c.close();
+    }
 
     // Bereits installiert (Standalone): kein Knopf
     const ctx3 = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE' });

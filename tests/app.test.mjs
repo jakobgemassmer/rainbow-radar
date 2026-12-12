@@ -11,6 +11,7 @@ import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, SHOW_PRECIP } from '../js/wx.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
+import { detectBrowser, installMode, openInUrl } from '../js/platform.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -173,6 +174,48 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
   check('Version in „Orte“ = Version des Service Workers', swVersion && swVersion === appVersion, `${appVersion} / ${swVersion}`);
+}
+
+// ---------- Installieren: Browser × System ----------
+{
+  const IOS = (v) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${v}`;
+  const AND = (v) => `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) ${v}`;
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  const cases = [
+    ['iPhone Safari', IOS('Version/18.5 Mobile/15E148 Safari/604.1'), {}, 'ios', 'safari', 'ios'],
+    ['iPad Safari (meldet sich als Mac)', MAC, { platform: 'MacIntel', touchPoints: 5 }, 'ios', 'safari', 'ios'],
+    ['iPhone Chrome', IOS('CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1'), {}, 'ios', 'chrome', 'ios'],
+    ['iPhone Firefox', IOS('FxiOS/140.0 Mobile/15E148 Safari/605.1.15'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Ecosia (Firefox-Basis)', IOS('FxiOS/11.2.0 Mobile/15E148 Safari/605.1.15'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Ecosia (eigene Kennung)', IOS('Version/18.5 Mobile/15E148 Safari/604.1 Ecosia/11.2'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Edge', IOS('Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/605.1.15'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone DuckDuckGo', IOS('Version/18.5 Mobile/15E148 Safari/604.1 Ddg/18.5'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Opera', IOS('Version/18.0 Mobile/15E148 Safari/604.1 OPT/5.4.0'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Google-App', IOS('GSA/375.0.779890505 Mobile/15E148 Safari/604.1'), {}, 'ios', 'other', 'ios-elsewhere'],
+    ['iPhone Instagram', IOS('Mobile/22F76 Instagram 385.0.0.26.84 (iPhone14,5; iOS 18_5; de_DE)'), {}, 'ios', 'inapp', 'ios-elsewhere'],
+    ['iPhone Facebook', IOS('Mobile/15E148 [FBAN/FBIOS;FBAV/505.0.0.42.106;FBBV/731283019]'), {}, 'ios', 'inapp', 'ios-elsewhere'],
+    ['Android Chrome', AND('Chrome/138.0.0.0 Mobile Safari/537.36'), {}, 'android', 'chrome', 'none'],
+    ['Android Samsung Internet', AND('SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36'), {}, 'android', 'other', 'android'],
+    ['Android Edge', AND('Chrome/138.0.0.0 Mobile Safari/537.36 EdgA/138.0.3351.65'), {}, 'android', 'other', 'android'],
+    ['Android Opera', AND('Chrome/137.0.0.0 Mobile Safari/537.36 OPR/90.0.4750.80'), {}, 'android', 'other', 'android'],
+    ['Android Firefox', 'Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0', {}, 'android', 'other', 'android'],
+    ['Android Ecosia (eigene Kennung)', AND('Chrome/138.0.0.0 Mobile Safari/537.36 Ecosia/11.0'), {}, 'android', 'other', 'android'],
+    ['Android WebView (Fenster in einer App)', 'Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.0.0 Mobile Safari/537.36', {}, 'android', 'inapp', 'android-elsewhere'],
+    ['Android Instagram', 'Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.0.0 Mobile Safari/537.36 Instagram 385.0.0.47.74 Android', {}, 'android', 'inapp', 'android-elsewhere'],
+    ['Computer Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36', {}, 'other', 'other', 'none'],
+    ['Mac Safari', MAC, { platform: 'MacIntel', touchPoints: 0 }, 'other', 'other', 'none'],
+  ];
+  const wrong = cases.filter(([, ua, o, os, br, m]) => { const b = detectBrowser(ua, o); return b.os !== os || b.browser !== br || installMode(b) !== m; })
+    .map(([n, ua, o]) => `${n}: ${JSON.stringify(detectBrowser(ua, o))} ${installMode(detectBrowser(ua, o))}`);
+  check(`Installieren: Browser und Anleitung für ${cases.length} Browser × System richtig erkannt`, !wrong.length, wrong.join(' | '));
+  const all = cases.map(([, ua, o]) => detectBrowser(ua, o));
+  check('Installieren: mit Installationsdialog immer der Dialog, installiert nie ein Knopf',
+    all.every((b) => installMode(b, { prompt: true }) === 'native' && installMode(b, { prompt: true, standalone: true }) === 'none' && installMode(b, { standalone: true }) === 'none'));
+  const u = 'https://example.org/rainbow-radar/';
+  check('Installieren: „In Safari öffnen“ / „In Chrome öffnen“ (mit Rückfall auf den Link)',
+    openInUrl('ios', u) === 'x-safari-https://example.org/rainbow-radar/'
+    && openInUrl('android', u) === 'intent://example.org/rainbow-radar/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fexample.org%2Frainbow-radar%2F;end',
+    openInUrl('android', u));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');
