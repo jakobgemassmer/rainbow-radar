@@ -11,6 +11,7 @@ import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, SHOW_PRECIP } from '../js/wx.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
+import { gpsPlace, placeKey, distKm, GPS_SAME_M } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -173,6 +174,26 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
   check('Version in „Orte“ = Version des Service Workers', swVersion && swVersion === appVersion, `${appVersion} / ${swVersion}`);
+}
+
+// ---------- GPS-Zittern: kleiner Versatz bleibt derselbe Ort ----------
+{
+  const m2deg = (m) => m / 111195; // Meter in Grad Breite
+  check('Abstand: 1° Breite ≈ 111 km', Math.abs(distKm({ lat: 50, lon: 8 }, { lat: 51, lon: 8 }) - 111.2) < 0.1);
+  const prev = { id: 'gps', name: 'Frankfurt', admin: 'Hessen', country: 'Deutschland', cc: 'DE', lat: 50.11049, lon: 8.68210, tz: 'Europe/Berlin' };
+  // 120 m nach Norden: die 3. Nachkommastelle springt (früher: neuer Schlüssel, alles neu geladen)
+  const near = gpsPlace(prev, prev.lat + m2deg(120), prev.lon);
+  check('Versatz 120 m (andere 3. Nachkommastelle): derselbe Ort, gleicher Schlüssel, Name bleibt',
+    !near.moved && placeKey(near.place) === placeKey(prev) && near.place.name === 'Frankfurt' && near.place.lat === prev.lat);
+  const edge = gpsPlace(prev, prev.lat + m2deg(GPS_SAME_M - 5), prev.lon);
+  const far = gpsPlace(prev, prev.lat + m2deg(GPS_SAME_M + 5), prev.lon);
+  check(`Grenze ${GPS_SAME_M} m: knapp darunter derselbe Ort, knapp darüber ein neuer ohne Namen`,
+    !edge.moved && far.moved && far.place.name === '' && far.place.lat === prev.lat + m2deg(GPS_SAME_M + 5));
+  // viele kleine Schritte in dieselbe Richtung: der Bezugspunkt wandert nicht mit
+  let cur = prev, lat = prev.lat, n = 0;
+  for (let k = 0; k < 6; k++) { lat += m2deg(100); const r = gpsPlace(cur, lat, prev.lon); cur = r.place; if (r.moved) n++; }
+  check('6 × 100 m in eine Richtung: erst nach über 500 m ein neuer Ort (kein Mitwandern)', n === 1 && cur.lat === lat);
+  check('Ohne bisherigen GPS-Ort: neuer Ort', gpsPlace(null, 50, 8).moved);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');

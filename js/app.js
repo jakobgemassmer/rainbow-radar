@@ -285,12 +285,11 @@ function locate({ userInitiated = true } = {}) {
     async (pos) => {
       st.gpsBusy = false;
       const { latitude: lat, longitude: lon } = pos.coords;
-      const prev = S.getSelection()?.type === 'gps' ? S.getSelection().place : null;
-      const moved = !prev || Math.hypot(prev.lat - lat, prev.lon - lon) > 0.01;
-      const place = { id: 'gps', name: moved ? '' : prev.name, admin: moved ? '' : prev.admin,
-        country: moved ? '' : prev.country, cc: moved ? '' : prev.cc, lat, lon };
-      if (S.getSelection()?.type === 'gps') S.updateGpsPlace(place);
-      else S.selectGps(place);
+      // innerhalb von S.GPS_SAME_M bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
+      const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
+      if (S.getSelection()?.type !== 'gps') S.selectGps(place);
+      else if (moved) S.updateGpsPlace(place);
+      else render(); // Ort unverändert: kein Auswahl-Ereignis, nur die Ladeanzeige beenden
       if (userInitiated) go('heute');
       renderGps();
       if (moved || !place.name) {

@@ -2,7 +2,7 @@
 // Aufruf: node tests/climate.test.mjs
 import {
   monthlyFromDaily, seaFromDaily, hasSnow, yearAnomaly, normalOnDay, forecastAnomaly, monthIcon,
-  archiveUrl, marineUrl, lastYear, WET_DAY_MM,
+  archiveUrl, marineUrl, lastYear, WET_DAY_MM, storedFor, CLIMATE_SAME_KM,
 } from '../js/climate.js';
 
 let fail = 0;
@@ -87,6 +87,20 @@ const mu = new URL(marineUrl(39.57, 2.65, '2023-01-01', '2025-12-31'));
 check('Meer: nächste Meereszelle', mu.host === 'marine-api.open-meteo.com' && mu.searchParams.get('cell_selection') === 'sea'
   && mu.searchParams.get('daily') === 'sea_surface_temperature_mean');
 check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYear(new Date(2027, 0, 1)) === 2026);
+
+// ---------- Nahe Orte teilen sich gespeicherte Klimadaten ----------
+{
+  const e = (tag) => ({ v: 1, normal: [tag], year: null, yearNo: 2025, sea: null });
+  const all = { '50.110,8.682': e('Frankfurt'), '50.000,8.270': e('Mainz'), '48.137,11.575': e('München'), '50.200,8.700': { v: 0, normal: ['alt'] } };
+  const own = storedFor({ lat: 50.1101, lon: 8.6821 }, all);
+  check('Eigener Schlüssel zuerst', own.key === '50.110,8.682' && own.entry.normal[0] === 'Frankfurt');
+  const off = storedFor({ lat: 50.14, lon: 8.75 }, all); // ~6 km von Frankfurt, ~37 km von Mainz
+  check(`Naher Ort (≤ ${CLIMATE_SAME_KM} km) wird mitbenutzt, unter seinem Schlüssel`, off.key === '50.110,8.682' && off.entry.normal[0] === 'Frankfurt');
+  const far = storedFor({ lat: 50.25, lon: 8.95 }, all); // ~24 km
+  check(`Weiter als ${CLIMATE_SAME_KM} km: nichts gespeichert, eigener Schlüssel`, far.entry === null && far.key === '50.250,8.950');
+  const old = storedFor({ lat: 50.2, lon: 8.7 }, { '50.200,8.700': { v: 0, normal: ['alt'] } });
+  check('Einträge alter Version zählen nicht', old.entry === null);
+}
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Klima bestanden');
 process.exit(fail ? 1 : 0);
