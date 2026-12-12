@@ -227,7 +227,7 @@ function errorCard(err) {
 function rainBlock(p, tz) {
   const txt = rainText(p, tz);
   if (!txt) return '';
-  const icon = txt.kind === 'snow' ? 'snow' : p.some((x) => x.wet && x.rate >= 5) ? 'heavy-rain' : 'rain';
+  const icon = txt.kind === 'snow' ? 'snow' : txt.heavy ? 'heavy-rain' : 'rain';
   return `
     <div class="nc" id="rain-soon">
       <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}

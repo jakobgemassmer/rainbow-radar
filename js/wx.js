@@ -40,10 +40,31 @@ export function dryCode(code, precip, cloud) {
 export const keepCode = (code) => code == null || code >= 95 || code === 45 || code === 48;
 
 /**
- * Code nach Stärke: Regen bis 2,5 / 7,6 mm/h leicht / mäßig / stark, Schnee bis 1 / 4 (mm/h Wasser
- * aus dem Radar bzw. abgeglichene Stundenmenge).
+ * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark – Regen bis 2,5 / 7,6, Schnee bis 1 / 4 (mm/h Wasser aus
+ * dem Radar bzw. abgeglichene Stundenmenge). Dieselben Schwellen für Symbol und Satz („Kräftiger Regen“).
  */
+export function rateLevel(rate, snow) {
+  const [a, b] = snow ? [1, 4] : [2.5, 7.6];
+  return rate < a ? 0 : rate < b ? 1 : 2;
+}
+/** Stark (Stufe 2): „Kräftiger Regen“ / „Starker Schneefall“ */
+export const isHeavy = (rate, snow) => rateLevel(rate, snow) === 2;
+
+/** Code nach Stärke: Regen 61/63/65, Schnee 71/73/75 */
 export function codeForRate(rate, snow) {
-  if (snow) return rate < 1 ? 71 : rate < 4 ? 73 : 75;
-  return rate < 2.5 ? 61 : rate < 7.6 ? 63 : 65;
+  return (snow ? [71, 73, 75] : [61, 63, 65])[rateLevel(rate, snow)];
+}
+
+// Gleiche Art, Stärke nach Stufe: Regen, Schnee, Schauer, Schneeschauer (85 leicht, 86 stark)
+const LEVELS = [[61, 63, 65], [71, 73, 75], [80, 81, 82], [85, 85, 86]];
+/**
+ * Code gleicher Art mit der Stärke nach mm/h (Radar misst, Modell rechnet). Niesel wird ab mäßiger Stärke
+ * zu Regen (so viel ist kein Niesel); gefrierender Niederschlag und Schneegriesel bleiben.
+ */
+export function withRate(code, rate, snow) {
+  const lv = rateLevel(rate, snow);
+  const row = LEVELS.find((r) => r.includes(code));
+  if (row) return row[lv];
+  if (code === 51 || code === 53 || code === 55) return lv ? codeForRate(rate, false) : code;
+  return code;
 }
