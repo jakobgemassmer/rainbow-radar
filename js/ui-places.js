@@ -11,7 +11,7 @@ import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 
-export const APP_VERSION = '1.3.1'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
+export const APP_VERSION = '1.3.2'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
 
 let root;
 let handlers;
