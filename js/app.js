@@ -357,7 +357,7 @@ function show(name, { focusSearch = false } = {}) {
     else a.removeAttribute('aria-current');
   });
   document.title = { heute: 'Rainbow Radar', vorschau: 'Vorschau – Rainbow Radar', radar: 'Radar – Rainbow Radar', klima: 'Klima – Rainbow Radar', orte: 'Orte – Rainbow Radar' }[name];
-  // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position
+  // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position (bis ein anderer Ort gewählt wird)
   if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
   document.documentElement.classList.toggle('map-mode', name === 'radar');
   if (name === 'orte') onShowPlaces({ focusSearch });
@@ -422,7 +422,14 @@ function init() {
 
   // erst vorladen, wenn die sichtbare Ansicht ihre Vorhersage hat
   initPreload({ steps: PRELOAD_STEPS, isReady: () => !st.loading && !st.gpsBusy });
-  S.on('selection', () => { load(); preload([S.currentPlace()], { first: true, key: S.placeKey }); if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz); });
+  let selKey = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
+  S.on('selection', () => {
+    // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
+    const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
+    if (key !== selKey) { selKey = key; view.scroll = {}; }
+    load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
+    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
+  });
   S.on('settings', render);
   S.on('favorites', () => { render(); preloadAll(); });
 

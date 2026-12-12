@@ -306,7 +306,7 @@ function placeTip(el, ms, i, { sea, snowy }) {
 function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
   const wet = (m) => Math.round((m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0));
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
-  const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${label}"><span>${t}${icon}</span></th>`;
+  const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
   const td = (v, cls = '', style = '') => `<td${cls ? ` class="${cls}"` : ''}${style ? ` style="${style}"` : ''}>${v}</td>`;
   const tcell = (c) => (c == null ? td('–') : td(deg(c), 'clim-t', `--c:${rgbVar(c)}`));
   const dayCell = (m) => {

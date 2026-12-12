@@ -9,7 +9,7 @@ const TITLE = 'Rainbow Radar';
 const TEXT = 'Wetter, 14-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Konto und ohne Tracker.';
 
 /** Öffentliche Adresse der App (aus <link rel="canonical">, sonst die aktuelle). */
-export function appUrl() {
+function appUrl() {
   return document.querySelector('link[rel="canonical"]')?.href || new URL('./', location.href).href;
 }
 

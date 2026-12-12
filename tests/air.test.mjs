@@ -179,6 +179,17 @@ check('Pollen: Tagesmittel für morgen', a.pollenTomorrow.birch.level === 0 && a
 check('Pollen: morgen gilt der neue Tag', computeAir(raw, day0 + 30 * 3600).pollen.birch.level === 0);
 check('Außerhalb Europas: keine Pollen', computeAir({ latitude: 20, longitude: 78, current: { european_aqi: 30 }, hourly: { time, birch_pollen: time.map(() => null) } }).pollen === null);
 check('Keine Daten', computeAir(null) === null && computeAir({}).aqi === null);
+// Zeitumstellung (29.03.2026, 2 -> 3 Uhr): Abruf am Vortag mit Versatz +1 h, um 00:30 Ortszeit gilt schon der 30.03.
+{
+  const s0 = Date.UTC(2026, 2, 28, 23) / 1000; // 29.03. 00:00 MEZ
+  const t = Array.from({ length: 72 }, (_, i) => s0 + i * 3600);
+  const dst = { timezone: 'Europe/Berlin', utc_offset_seconds: 3600, latitude: 52.5, longitude: 13.4,
+    hourly: { time: t, birch_pollen: t.map((x) => (x < Date.UTC(2026, 2, 29, 22) / 1000 ? 100 : 0)) } }; // nur am 29.03.
+  const at = Date.UTC(2026, 2, 29, 22, 30) / 1000; // 30.03. 00:30 MESZ
+  const r = computeAir(dst, at);
+  check('Pollen am Tag nach der Zeitumstellung: kurz nach Mitternacht schon der neue Tag', r.pollen.birch.level === 0 && r.pollenTomorrow.birch.level === 0, JSON.stringify(r.pollen.birch));
+  check('Pollen: Vortag der Zeitumstellung (23 Stunden) vollständig', computeAir(dst, s0 + 3600).pollen.birch.level === 3);
+}
 const u = new URL(airUrl(52.52, 13.41));
 check('Abfrage: aktueller Index und alle Pollenarten', u.host === 'air-quality-api.open-meteo.com' && u.searchParams.get('current').startsWith('european_aqi,')
   && POLLEN.every((p) => u.searchParams.get('hourly').includes(p.v)) && u.searchParams.get('timeformat') === 'unixtime');

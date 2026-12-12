@@ -170,6 +170,17 @@ function watch(page, errors) {
     check('Kein Status-Hinweis bei aktuellen Daten', (await page.$('.status-line')) == null);
     const hours = await page.$$eval('.hourly .hr', (els) => els.length);
     check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
+    {
+      // Neuzeichnen (Minutentakt, nachgeladene Daten) lässt die Leiste stehen
+      await page.$eval('.hourly', (e) => { e.scrollLeft = 300; });
+      await page.waitForTimeout(200); // Einrasten (scroll-snap)
+      const before = await page.$eval('.hourly', (e) => e.scrollLeft);
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.waitForTimeout(200);
+      const left = await page.$eval('.hourly', (e) => e.scrollLeft);
+      check('Stundenleiste behält den Scrollstand beim Neuzeichnen', before > 100 && Math.abs(left - before) < 2, `${before} -> ${left}`);
+      await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
+    }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
     check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
     {
@@ -218,6 +229,8 @@ function watch(page, errors) {
       check('Pollen: drei voreingestellte Arten mit Stufe', air.head === 'Gräser mittel' && air.rows.join() === 'Gräser: mittel,Birke: gering,Erle: keine', JSON.stringify(air));
       const days = await page.evaluate(() => [document.querySelector('#t-sun').textContent, document.querySelector('#t-pollen').textContent]);
       check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
+      const uvT = await page.textContent('#t-uv');
+      check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
       check('Kacheln: Luftqualität und Pollen nach dem UV-Index', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('pollen-tile') === air.order.indexOf('t-uv') + 2, air.order.join());
       await page.locator('.tiles-today').screenshot({ path: path.join(OUT, '03c-kacheln-luft-pollen.png') });
       // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
@@ -354,7 +367,13 @@ function watch(page, errors) {
     }
 
     // Weitere Orte in anderen Zeitzonen
+    const topY = [];
     for (const [q, name, tz] of [['Tok', 'Tokio', 'Asia/Tokyo'], ['Los', 'Los Angeles', 'America/Los_Angeles'], ['Syd', 'Sydney', 'Australia/Sydney']]) {
+      // Heute und Vorschau unten verlassen: beim neuen Ort beginnen sie wieder oben
+      await page.click('.tabbar a[data-view="vorschau"]');
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await page.click('.tabbar a[data-view="heute"]');
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
       await page.click('.tabbar a[data-view="orte"]');
       await page.fill('#q', q);
       await page.waitForSelector(`#search-results .row-main:has-text("${name}")`);
@@ -366,7 +385,12 @@ function watch(page, errors) {
       const firstHour = await page.textContent('.hourly .hr:nth-child(2) .hr-t');
       const expH = hourAt();
       check(`Stundenleiste ${name} in Ortszeit`, firstHour.startsWith(expA) || firstHour.startsWith(expH), `${firstHour} vs ${expA}/${expH}`);
+      topY.push(await page.evaluate(() => scrollY));
+      await page.click('.tabbar a[data-view="vorschau"]');
+      topY.push(await page.evaluate(() => scrollY));
+      await page.click('.tabbar a[data-view="heute"]');
     }
+    check('Anderer Ort: Heute und Vorschau beginnen oben', topY.every((y) => y === 0), topY.join());
     await page.screenshot({ path: path.join(OUT, '05-heute-sydney-android-hell.png') });
 
     // Neustart: letzter Ort (Sydney) bleibt

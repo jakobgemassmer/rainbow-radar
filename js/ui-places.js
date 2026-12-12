@@ -11,7 +11,7 @@ import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 
-export const APP_VERSION = '1.3.1'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
+export const APP_VERSION = '1.3.2'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
 
 let root;
 let handlers;
@@ -240,10 +240,12 @@ function favNow(p, cur) {
   return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };
 }
 
+const favIds = (favs) => favs.map(S.placeKey).join('|');
 async function loadFavCurrent() {
   const favs = S.getFavorites();
   if (!favs.length || favLoadPending) return;
   favLoadPending = true;
+  const ids = favIds(favs);
   try {
     favCurrent = await getCurrentMany(favs);
     renderFavs();
@@ -251,6 +253,8 @@ async function loadFavCurrent() {
     /* Favoritenliste funktioniert auch ohne Temperaturen */
   } finally {
     favLoadPending = false;
+    // Liste hat sich während des Abrufs geändert (Favorit hinzugefügt): für die neue Liste nachladen
+    if (favIds(S.getFavorites()) !== ids) loadFavCurrent();
   }
 }
 

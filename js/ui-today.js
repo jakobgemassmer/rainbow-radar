@@ -22,6 +22,9 @@ import { getSettings } from './state.js';
 const hasTouch = 'ontouchstart' in window;
 
 let stopResize = null;
+// Scrollstand der Stundenleiste: Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu gezeichnet,
+// die Leiste soll dabei nicht an den Anfang springen (nur bei einem anderen Ort)
+const stripPos = { place: null, left: 0 };
 
 export function renderToday(root, ctx) {
   stopResize?.();
@@ -116,6 +119,10 @@ export function renderToday(root, ctx) {
     ${windTile(c)}
     <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>`;
 
+  const stripKey = place ? `${place.lat},${place.lon}` : '';
+  if (stripPos.place !== stripKey) Object.assign(stripPos, { place: stripKey, left: 0 });
+  else if (stripPos.left) root.querySelector('.hourly').scrollLeft = stripPos.left;
+
   const chartEl = root.querySelector('#chart24');
   const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: 25 });
   draw();
@@ -130,6 +137,7 @@ export function renderToday(root, ctx) {
   if (openHour != null) showHourDetail(root, openHour, false);
   if (!root.dataset.wired) {
     root.dataset.wired = '1';
+    root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('hourly')) stripPos.left = e.target.scrollLeft; }, { capture: true, passive: true });
     root.addEventListener('click', (e) => {
       const b = e.target.closest('[data-hour]');
       if (!b) return;
@@ -362,18 +370,26 @@ function tiles(d, ti, air) {
   const h = d.hourly;
   const s = d.hourIndex;
 
-  // UV
-  const uv = c.uv;
-  const uvMax = d.daily.uvMax[ti];
-  const uvPos = Math.min(100, ((c.isDay ? uv || 0 : 0) / 11) * 100);
-  const uvFoot = uvMax != null ? `Max. ${U.fmtNum(Math.round(uvMax))} – ${U.uvLevel(uvMax).label.toLowerCase()}` : '';
+  // UV und Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
+  const day = sunDay(d, ti, Math.floor(Date.now() / 1000));
+  const tomorrow = day.label === 'Morgen';
+
+  // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
+  const uvMax = d.daily.uvMax[day.i];
+  const uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
+  const uvPos = Math.min(100, ((uvShown || 0) / 11) * 100);
+  const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
+  const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
+  const uvFoot = uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`;
 
   // Niederschlag
   let sum24 = 0;
   let snow24 = 0;
   for (let i = s; i < Math.min(h.time.length, s + 24); i++) { sum24 += h.precip[i] || 0; snow24 += h.snow?.[i] || 0; }
+  // Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
+  const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
-  const shownPrecip = parseFloat(U.precip(c.precip ?? 0, false).replace(',', '.')) || 0;
+  const shownPrecip = parseFloat(U.precip(hourPrecip, false).replace(',', '.')) || 0;
   const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * 0.5);
 
   // Druck-Tendenz (3 h)
@@ -381,20 +397,17 @@ function tiles(d, ti, air) {
   const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
   const trend = ref > 1 ? 'steigend' : ref < -1 ? 'fallend' : 'konstant';
 
-  // Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
-  const pollenDay = sunDay(d, ti, Math.floor(Date.now() / 1000));
-
   return `
     ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}
     <section class="tile" aria-labelledby="t-uv">
-      <h3 class="tile-title" id="t-uv">UV-Index</h3>
-      <p class="tile-big">${c.isDay && uv != null ? U.fmtNum(Math.round(uv)) : '0'}</p>
+      <h3 class="tile-title" id="t-uv">UV · ${day.label}</h3>
+      <p class="tile-big">${uvBig}</p>
       <div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>
       <p class="tile-foot">${esc(uvFoot)}</p>
     </section>
     ${aqiTile(air?.aqi)}
-    ${pollenTile(pollenDay.label === 'Morgen' ? air?.pollenTomorrow : air?.pollen, pollenDay.label)}
-    ${tile('Niederschlag', U.precip(c.precip ?? 0), `Nächste 24 h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
+    ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Diese Stunde · 24 h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 

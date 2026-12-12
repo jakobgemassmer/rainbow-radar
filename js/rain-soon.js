@@ -8,6 +8,7 @@ import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast, lon2px, lat2px } from './nowcast.js';
 import { fmtTime } from './time.js';
 import { FEW } from './weathercodes.js';
+import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
@@ -224,7 +225,32 @@ export function withRadar(data, rain, now = Date.now() / 1000) {
     if (hourly === data.hourly) hourly = { ...hourly, code: hourly.code.slice() };
     hourly.code[data.hourIndex] = code;
   }
-  return { data: { ...data, current: { ...data.current, code }, hourly }, p };
+  const out = { ...data, current: { ...data.current, code }, hourly };
+  out.daily = radarDays(out, data.hourly, data.hourIndex);
+  return { data: out, p };
+}
+
+const round = (x, f) => Math.round(x * f) / f;
+/**
+ * Tageswerte der Tage mit abgeglichenen Stunden („Jetzt“ und die nächste) nachziehen: Menge und Schnee um
+ * die Änderung der Stunden, Symbol neu aus den Abschnitten (js/days.js: dayCode) – so zeigt die Vorschau
+ * „Heute“ dasselbe wie die Heute-Ansicht.
+ */
+function radarDays(d, before, start) {
+  const days = dayHours(d);
+  const touched = new Set();
+  const daily = { ...d.daily, precip: d.daily.precip.slice(), snow: d.daily.snow.slice(), code: d.daily.code.slice() };
+  for (const i of [start, start + 1]) {
+    const di = days.findIndex((x) => x.hours.some((h) => h.i === i));
+    if (di < 0) continue;
+    touched.add(di);
+    const dp = (d.hourly.precip[i] || 0) - (before.precip[i] || 0), ds = (d.hourly.snow[i] || 0) - (before.snow[i] || 0);
+    if (daily.precip[di] != null) daily.precip[di] = Math.max(0, round(daily.precip[di] + dp, 10));
+    if (daily.snow[di] != null) daily.snow[di] = Math.max(0, round(daily.snow[di] + ds, 100));
+  }
+  const next = { ...d, daily };
+  for (const di of touched) daily.code[di] = dayCode(next, di) ?? daily.code[di];
+  return daily;
 }
 
 /** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch, 0,2 … 30 mm/h) */
