@@ -120,6 +120,9 @@ ${bg}<rect width="512" height="512" rx="${rx}" fill="url(#bg)"/><g transform="tr
 `;
 fs.writeFileSync(`${OUT}/favicon.svg`, svg(112, SCALE_ANY));
 fs.writeFileSync(`${OUT}/logo-maskable.svg`, svg(0, SCALE_MASK));
+// iOS (apple-touch-icon): volle Fläche ohne Transparenz – iOS rundet selbst ab und füllt
+// transparente Ecken sonst schwarz. Motiv wie im runden Icon (SCALE_ANY), nur ohne Eckenradius.
+const appleSvg = svg(0, SCALE_ANY);
 console.log('ok', 'Skalierung', SCALE_ANY, 'maskable', SCALE_MASK.toFixed(3));
 
 // Variante ohne Hintergrund für die App selbst (Willkommensbildschirm): inline eingebunden,
@@ -140,20 +143,21 @@ console.log('ok', 'Skalierung', SCALE_ANY, 'maskable', SCALE_MASK.toFixed(3));
     `// Erzeugt von tools/logo-gen.cjs – nicht von Hand ändern.\nexport const LOGO_MARK = \`${mark}\`;\n`);
 }
 
-// PNG-Icons aus den SVGs: abgerundete Variante mit Transparenz, maskable ohne (volle Fläche).
+// PNG-Icons aus den SVGs: abgerundete Variante mit Transparenz, maskable und iOS ohne (volle Fläche).
 (async () => {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const page = await browser.newPage();
   const shots = [['favicon.svg', 512, 'icon-512.png'], ['favicon.svg', 192, 'icon-192.png'],
-    ['favicon.svg', 180, 'apple-touch-icon.png'], ['favicon.svg', 32, 'favicon-32.png'],
+    [appleSvg, 180, 'apple-touch-icon.png'], ['favicon.svg', 32, 'favicon-32.png'],
     ['logo-maskable.svg', 512, 'icon-maskable-512.png'], ['logo-maskable.svg', 192, 'icon-maskable-192.png']];
   for (const [src, size, out] of shots) {
     await page.setViewportSize({ width: size, height: size });
-    const data = fs.readFileSync(`${OUT}/${src}`).toString('base64');
+    const opaque = src === appleSvg || src.includes('maskable');
+    const data = Buffer.from(src === appleSvg ? src : fs.readFileSync(`${OUT}/${src}`)).toString('base64');
     await page.setContent(`<style>html,body{margin:0;background:transparent}img{display:block;width:${size}px;height:${size}px}</style><img src="data:image/svg+xml;base64,${data}">`);
     await page.locator('img').evaluate((img) => img.decode());
-    await page.screenshot({ path: `${OUT}/${out}`, omitBackground: !src.includes('maskable') });
+    await page.screenshot({ path: `${OUT}/${out}`, omitBackground: !opaque });
   }
   await browser.close();
 })();

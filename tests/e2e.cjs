@@ -158,6 +158,23 @@ function watch(page, errors) {
     const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
     check('Link-Vorschau: Titel, Beschreibung, Bild (JPEG, unter 300 KB)', og['og:title'] && og['og:description'] && ogImg.ok()
       && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024 && og['og:url'] === new URL(og['og:image']).origin + PREFIX, JSON.stringify(og));
+    // Home-Bildschirm (iPhone, auch aus anderen Browsern als Safari): fester Name, große PNG-Icons,
+    // iOS-Icon randlos ohne Transparenz, Manifest nur mit PNG (Safari kann keine SVG-Icons)
+    const home = await page.evaluate(async () => {
+      const img = new Image(); img.src = document.querySelector('link[rel="apple-touch-icon"]').href; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const a = g.getImageData(0, 0, c.width, c.height).data;
+      let transparent = 0; for (let i = 3; i < a.length; i += 4) if (a[i] < 255) transparent++;
+      const man = await (await fetch(document.querySelector('link[rel="manifest"]').href)).json();
+      return { title: document.title, appleTitle: document.querySelector('meta[name="apple-mobile-web-app-title"]').content,
+        short: man.short_name, size: [img.naturalWidth, img.naturalHeight], transparent,
+        bigIcon: [...document.querySelectorAll('link[rel="icon"][type="image/png"]')].some((l) => parseInt(l.sizes.value) >= 180),
+        manIcons: man.icons.map((i) => i.type + ' ' + i.sizes) };
+    });
+    check('Home-Bildschirm: Name überall „Rainbow Radar“, iOS-Icon 180 px ohne Transparenz, große PNG-Icons, Manifest nur PNG',
+      home.title === 'Rainbow Radar' && home.appleTitle === home.title && home.short === home.title && home.size.join() === '180,180'
+      && home.transparent === 0 && home.bigIcon && home.manIcons.length >= 4 && home.manIcons.every((t) => t.startsWith('image/png')), JSON.stringify(home));
     await page.waitForTimeout(150);
     check('Suchfeld hat Fokus beim Erststart', await page.evaluate(() => document.activeElement?.id === 'q'));
     await page.screenshot({ path: path.join(OUT, '01-erststart-android-hell.png') });
@@ -373,6 +390,18 @@ function watch(page, errors) {
     await page.reload();
     await page.waitForSelector('.hero-temp');
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
+    // Zum Home-Bildschirm aus der Orte-Ansicht hinzugefügt (Adresse …#orte): Titel bleibt, Start in Heute
+    // (Neuladen in Orte bleibt in Orte – prüft der Abschnitt Einstellungen)
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.waitForSelector('#view-orte:not([hidden])');
+    const orteTitle = await page.evaluate(() => [document.title, location.hash]);
+    const homeUrl = page.url();
+    await page.goto('about:blank');
+    await page.goto(homeUrl);
+    await page.waitForSelector('.hero-temp');
+    const restart = await page.evaluate(() => [document.title, location.hash, !document.querySelector('#view-heute').hidden]);
+    check('Orte-Ansicht: Seitentitel bleibt „Rainbow Radar“; Start von …#orte öffnet Heute',
+      orteTitle.join() === 'Rainbow Radar,#orte' && restart.join() === 'Rainbow Radar,#heute,true', JSON.stringify([orteTitle, restart]));
 
     // Vorladen im Hintergrund: beim Start alle Reiter für den Favoriten (Berlin), ohne ihn zu öffnen
     const stored = (k) => page.evaluate((k) => {

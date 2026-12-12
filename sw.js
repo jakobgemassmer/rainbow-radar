@@ -1,7 +1,7 @@
 // Service Worker: Netz zuerst – beim Start wird immer die neueste Version geladen.
 // Der Cache dient nur als Rückfall (offline oder Netz langsamer als NET_TIMEOUT).
 // Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
-const VERSION = 'rr-shell-v1.3.0'; // gleich APP_VERSION in js/ui-places.js (prüft tests/app.test.mjs)
+const VERSION = 'rr-shell-v1.3.1'; // gleich APP_VERSION in js/ui-places.js (prüft tests/app.test.mjs)
 const SHELL = [
   './',
   './index.html',
