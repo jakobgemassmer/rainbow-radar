@@ -6,7 +6,7 @@
 import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
-import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM } from './thresholds.js';
+import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './thresholds.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
@@ -69,7 +69,7 @@ export function monthlyFromDaily(daily) {
   }
   return acc.map((a, m) => {
     // nur (fast) vollständige Monate zählen, damit fehlende Tage am Ende keine Summen verfälschen
-    const full = [...a.years.values()].filter((v) => v.days >= 25);
+    const full = [...a.years.values()].filter((v) => v.days >= CLIMATE_FULL_MONTH_DAYS);
     // auf die volle Monatslänge hochrechnen, falls einzelne Tage fehlen
     const per = (k) => mean(full.map((v) => (v[k] * v.len) / v.days));
     const sum = (k) => full.reduce((x, v) => x + v[k], 0);
@@ -233,7 +233,7 @@ export function normalOnDay(normal, doy) {
  * Wie viel wärmer als üblich werden die nächsten Tage? Mittel aus Höchst- und Tiefstwerten der Vorhersage
  * gegenüber dem Mittel 1991–2020 an denselben Kalendertagen. daily: { time (Unix-s), tmax, tmin }.
  */
-export function forecastAnomaly(daily, normal, tz, days = 7) {
+export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) {
   if (!daily?.time?.length) return null;
   const diffs = [];
   for (let i = 0; i < Math.min(days, daily.time.length); i++) {
@@ -245,7 +245,7 @@ export function forecastAnomaly(daily, normal, tz, days = 7) {
     const n = normalOnDay(normal, Math.min(364, doy));
     diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
   }
-  return diffs.length >= 3 ? mean(diffs) : null;
+  return diffs.length >= CLIMATE_ANOMALY.minDays ? mean(diffs) : null;
 }
 
 /** Tageslänge in Stunden (Sonnenstand, ohne Refraktion) – für das Wettersymbol eines Monats */

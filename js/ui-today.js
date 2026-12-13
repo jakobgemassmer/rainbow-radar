@@ -12,7 +12,7 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, precipKind } from './api.js';
 import { SNOW_CODES, snowToMm } from './wx.js';
-import { SNOW_SHARE, PRESSURE_TREND_HPA, SKY_GLOW_MIN, TWILIGHT_MIN } from './thresholds.js';
+import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
@@ -378,7 +378,7 @@ function tiles(d, ti, air) {
   // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
   const uvMax = d.daily.uvMax[day.i];
   const uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
-  const uvPos = Math.min(100, ((uvShown || 0) / 11) * 100);
+  const uvPos = Math.min(100, ((uvShown || 0) / UV_LEVEL.extreme) * 100);
   const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
   const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
   const uvFoot = uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`;
@@ -393,10 +393,11 @@ function tiles(d, ti, air) {
   const shownPrecip = parseFloat(U.precip(hourPrecip, false).replace(',', '.')) || 0;
   const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * SNOW_SHARE);
 
-  // Druck-Tendenz (3 h)
-  const p0 = h.pressure[s], pPrev = h.pressure[s - 3] ?? null, pNext = h.pressure[s + 3] ?? null;
+  // Druck-Tendenz (PRESSURE_TREND.hours)
+  const dh = PRESSURE_TREND.hours;
+  const p0 = h.pressure[s], pPrev = h.pressure[s - dh] ?? null, pNext = h.pressure[s + dh] ?? null;
   const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
-  const trend = ref > PRESSURE_TREND_HPA ? 'steigend' : ref < -PRESSURE_TREND_HPA ? 'fallend' : 'konstant';
+  const trend = ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant';
 
   return `
     ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}

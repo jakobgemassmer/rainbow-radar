@@ -35,11 +35,11 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     ice(i) {
       const c = cfg.ice;
       const t = val(h.temp, i), p = val(h.precip, i) || 0, code = val(h.code, i);
-      if (c.freezingCodes.includes(code)) return { level: 3, title: 'Glatteis', peak: { type: 'temp', value: t } };
+      if (c.freezingCodes.includes(code)) return { level: c.freezingLevel, title: 'Glatteis', peak: { type: 'temp', value: t } };
       if (t == null || p < c.precipMin) return null;
       const snowing = (val(h.snow, i) || 0) > 0;
-      if (snowing && t <= c.snowTempMax) return { level: 2, title: 'Glätte', peak: { type: 'temp', value: t, cause: 'Durch Schnee' } };
-      if (!snowing && t >= c.rainTempMin && t <= c.rainTempMax) return { level: 2, title: 'Glätte', peak: { type: 'temp', value: t, cause: 'Durch überfrierende Nässe' } };
+      if (snowing && t <= c.snowTempMax) return { level: c.level, title: 'Glätte', peak: { type: 'temp', value: t, cause: 'Durch Schnee' } };
+      if (!snowing && t >= c.rainTempMin && t <= c.rainTempMax) return { level: c.level, title: 'Glätte', peak: { type: 'temp', value: t, cause: 'Durch überfrierende Nässe' } };
       return null;
     },
     rain(i) {

@@ -110,8 +110,12 @@ export const RADAR_PAST_MIN = 90;
 export const RAIN_GAP_MIN = 20;
 /** min – höchstens so lang ist ein „Kurzer Schauer“ (nur wenn stark). */
 export const SHOWER_MAX_MIN = 15;
-/** min nach dem Ende, ab denen weiterer Niederschlag laut Modell „lässt nach“ statt „hört auf“ ergibt. */
+/** min nach dem Ende, ab denen weiterer Niederschlag laut Modell „lässt nach“ statt „hört auf“ ergibt –
+ *  in einer späteren Stunde, oder in derselben, wenn das Ende in deren ersten RAIN_SAME_HOUR_MIN liegt. */
 export const RAIN_GOES_ON_MIN = 15;
+export const RAIN_SAME_HOUR_MIN = 30;
+/** min, ab denen der Satz „Über 1 Stunde“ bzw. „Danach über 1 Stunde trocken“ sagt. */
+export const RAIN_LONG_MIN = 60;
 
 /** Gewicht des Radars beim Abgleich der Stunden „Jetzt“ und der nächsten (Rest: Modell), wenn es die
  *  Stunde verlässlich abdeckt; Punkte nach RADAR_SURE_MIN zählen nur mit unsure. */
@@ -121,6 +125,8 @@ export const RADAR_HOUR_SURE_MIN = 15;
 
 /** mm/h, ab der die Modellkarte (Radar ohne Messung, z. B. morgens) Niederschlag zeichnet. */
 export const MODEL_MAP_RATE = 0.12;
+/** mm, ab denen ein Rasterpunkt der Modellkarte einen eigenen Schnee- bzw. Schaueranteil hat (sonst Nachbarn). */
+export const MODEL_MAP_MIN_MM = 0.05;
 
 // Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/radar-tiles.js (STOPS).
 // DWD zum Vergleich: stark ab 10 mm/h ≈ 39 dBZ, sehr stark ab 50 mm/h ≈ 50 dBZ (Marshall-Palmer).
@@ -163,8 +169,8 @@ export const UV_SHOW = 3;
 // 8. Luftdruck
 // =====================================================================================================
 
-/** hPa Änderung in 3 Stunden, ab der die Tendenz „steigend“ bzw. „fallend“ heißt (sonst „konstant“). */
-export const PRESSURE_TREND_HPA = 1;
+/** Luftdruck-Tendenz: ab hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
+export const PRESSURE_TREND = { hpa: 1, hours: 3 };
 
 // =====================================================================================================
 // 9. Luftqualität und Pollen
@@ -194,6 +200,12 @@ export const POLLEN_LEVELS_AT = {
  *  1 mm ist der internationale Standard für „nasse Tage“ (WMO). Schneetag: mindestens SNOW_SHARE der Menge
  *  Schnee (DWD: 24 h ausschließlich Schnee, 06–06 UTC). */
 export const WET_DAY_MM = 1;
+
+/** „Nächste Tage wärmer/kälter als üblich“: Mittel der nächsten days Vorhersagetage, nur mit mindestens minDays. */
+export const CLIMATE_ANOMALY = { days: 7, minDays: 3 };
+
+/** Tage mit Daten, ab denen ein Monat eines Jahres zählt (fehlende Tage am Ende verfälschen sonst Summen). */
+export const CLIMATE_FULL_MONTH_DAYS = 25;
 
 /** Schnee als eigene Spalte und Kachel, wenn es im Mittel so viele Schneetage im Jahr gibt. */
 export const SNOW_DAYS_MIN = 5;
@@ -264,9 +276,9 @@ export const WARN_CONFIG = {
   ],
 
   /** Glätte: Schneefall bei höchstens snowTempMax °C, oder Regen bei rainTempMin … rainTempMax °C (Boden
-   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht). Gefrierender Regen/Niesel
-   *  (freezingCodes) immer Glatteis. */
-  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, freezingCodes: [56, 57, 66, 67] },
+   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht): Stufe level. Gefrierender
+   *  Regen/Niesel (freezingCodes) immer „Glatteis“, Stufe freezingLevel. */
+  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, level: 2, freezingCodes: [56, 57, 66, 67], freezingLevel: 3 },
 
   /** Starkregen: Stundenmenge (mm) oder 6-Stunden-Summe (mm).
    *  DWD: 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4).

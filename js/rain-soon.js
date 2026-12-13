@@ -13,7 +13,7 @@ import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
-  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN,
+  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
 } from './thresholds.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
@@ -22,7 +22,8 @@ export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${
 export const STEP = 5;           // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
-const LEADS = Array.from({ length: (SPAN + 30) / STEP + 1 }, (_, k) => k * STEP); // 0…120 min ab Radarbild
+// 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
+const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);
 export const TTL = 5 * 60 * 1000; // so oft neu (RainViewer liefert alle 10 min ein Bild)
 
 // ---------------- Daten (Browser) ----------------
@@ -122,7 +123,7 @@ function dryFrom(p, i) {
 }
 const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
 function duration(min) {
-  return min >= 60 ? 'Über 1 Stunde' : `Etwa ${min} Min.`;
+  return min >= RAIN_LONG_MIN ? 'Über 1 Stunde' : `Etwa ${min} Min.`;
 }
 
 /**
@@ -142,12 +143,12 @@ export function rainText(p, tz) {
   const end = p.at(-1).t;
   const wets = p.filter((x) => x.wet);
   if (!wets.length) return null;
-  const W = WORDS[wets.filter((x) => x.snow).length * 2 >= wets.length ? 'snow' : 'rain'];
+  const W = WORDS[wets.filter((x) => x.snow).length >= wets.length * SNOW_SHARE ? 'snow' : 'rain'];
   const kind = W === WORDS.snow ? 'snow' : 'rain';
   // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
   // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
   const goesOn = (k) => p.some((x) => x.t >= p[k].t + RAIN_GOES_ON_MIN * 60 && x.model === true
-    && (x.col !== p[k].col || p[k].t - p[k].col < 30 * 60));
+    && (x.col !== p[k].col || p[k].t - p[k].col < RAIN_SAME_HOUR_MIN * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
   if (p[0].wet) {
@@ -160,7 +161,7 @@ export function rainText(p, tz) {
     const again = p.findIndex((x, k) => k > stop && x.wet);
     if (again >= 0) return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
     if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);
@@ -323,7 +324,7 @@ function hourCode(code, cloud, pts, mm, cm) {
   if (sure.length < SURE_MIN) return typeCode(dryCode(code, mm, cloud), mm, cm);
   const wet = sure.filter((x) => x.wet);
   const radarWet = wet.length * 2 >= sure.length;
-  const snow = wet.length ? wet.filter((x) => x.snow).length * 2 >= wet.length : SNOW_CODES.has(code);
+  const snow = wet.length ? wet.filter((x) => x.snow).length >= wet.length * SNOW_SHARE : SNOW_CODES.has(code);
   if (WET_CODES.has(code)) {
     if (radarWet) return withRate(precipType(code, snow), mm, snow);
     return DRIZZLE_CODES.has(code) ? FEW.drizzle : snow ? FEW.snow : FEW.rain;

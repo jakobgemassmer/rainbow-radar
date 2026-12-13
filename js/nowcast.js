@@ -452,7 +452,7 @@ export function pointSeries(p, x, y, leads, r) {
       const q = snow ? snow.f[((yy / SNOW_CELL) | 0) * snow.sw + ((xx / SNOW_CELL) | 0)] : -1;
       if (q >= 0 ? q >= SNOW_SHARE : v >= SNOW) sn++;
     }
-    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && sn / wet >= 0.5 };
+    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && sn / wet >= SNOW_SHARE };
   });
 }
 

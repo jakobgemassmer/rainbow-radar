@@ -30,7 +30,7 @@ export function radarFrames(past, { now, ncFailed = false }) {
   } else {
     let t = Math.ceil(Math.max(last, now) / 900) * 900;
     if (t - last < 300) t += 900;
-    for (; t <= now + 1.5 * 3600 + 60; t += 900) frames.push({ t, kind: 'model', series: 'minutely' });
+    for (; t <= now + RADAR_SPAN_MIN * 60 + 60; t += 900) frames.push({ t, kind: 'model', series: 'minutely' });
   }
   return { frames, nowIdx };
 }
