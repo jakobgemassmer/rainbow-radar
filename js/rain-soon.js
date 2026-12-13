@@ -127,7 +127,7 @@ function duration(min) {
 }
 
 /**
- * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten 90 Minuten Regen oder
+ * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
  * code: Symbol zum Satz, Stärke wie Hero und Stundenleiste (wx.js: codeForRate) – fällt schon etwas, die
@@ -219,7 +219,7 @@ export function heroCode(data, rain, now = Date.now() / 1000) {
 
 /**
  * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
- * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (90 Minuten):
+ * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (RADAR_SPAN_MIN):
  * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
  * radarHours. Alle späteren Stunden bleiben Modell.
  * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null

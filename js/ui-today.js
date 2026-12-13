@@ -12,7 +12,7 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, precipKind } from './api.js';
 import { SNOW_CODES, snowToMm } from './wx.js';
-import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './thresholds.js';
+import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
@@ -224,7 +224,9 @@ function errorCard(err) {
     </section>`;
 }
 
-/** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten 90 Minuten Regen oder Schnee fällt oder aufhört */
+/** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
+// Achse: Jetzt und drei gleiche Abstände bis zum Ende der Hochrechnung (bei 90 min: +30 / +60 / +90 min)
+const NC_AXIS = ['Jetzt', ...[1, 2, 3].map((k) => `+${Math.round((RADAR_SPAN_MIN * k) / 3)} min`)];
 function rainBlock(p, tz) {
   const txt = rainText(p, tz);
   if (!txt) return '';
@@ -235,7 +237,7 @@ function rainBlock(p, tz) {
         <p class="nc-txt"><strong>${esc(txt.title)}</strong><span>${esc(txt.sub)}</span></p>
       </div>
       <div class="nc-bars" aria-hidden="true">${p.map((x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : 6}%"></i>`).join('')}</div>
-      <div class="nc-axis" aria-hidden="true"><span>Jetzt</span><span>+30 min</span><span>+60 min</span><span>+90 min</span></div>
+      <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>
     </div>`;
 }
 
