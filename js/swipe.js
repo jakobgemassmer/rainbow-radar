@@ -2,12 +2,10 @@
 // Nur transform/opacity, passive Listener. Bereiche, die selbst waagerecht reagieren
 // (Stundenleiste, Tagesdiagramm, Karte, Schieberegler, Diagramme), sind ausgenommen.
 import { reducedMotion } from './util.js';
+import { SWIPE as S } from './config/display.js';
 
 const IGNORE = '.hourly, .leaflet-container, input, textarea, .chart-svg, #chart24, .sheet, .no-swipe';
-const LOCK = 12;          // px bis zur Richtungsentscheidung
-const DIST = 0.26;        // Anteil der Breite, ab dem gewechselt wird
-const FLICK = 0.45;       // px/ms – schnelles Wischen genügt auch bei kurzer Strecke
-const DUR = 220;
+const LOCK = S.lockPx, DIST = S.dist, FLICK = S.flick, DUR = S.ms;
 
 /**
  * @param {{ views: string[], current: () => string, go: (name: string) => void }} o
@@ -28,9 +26,9 @@ export function initSwipeNav({ views, current, go }) {
     const dir = dx < 0 ? 1 : -1;
     const w = window.innerWidth;
     // Am Rand (kein Nachbar) nur gummiartig nachgeben
-    const off = neighbor(dir) ? dx : dx * 0.2;
+    const off = neighbor(dir) ? dx : dx * S.edgeGive;
     el.style.transform = `translate3d(${off}px,0,0)`;
-    el.style.opacity = String(1 - Math.min(0.35, (Math.abs(off) / w) * 0.5));
+    el.style.opacity = String(1 - Math.min(S.fade.max, (Math.abs(off) / w) * S.fade.rate));
   };
   const clear = (node) => {
     if (!node) return;
@@ -54,7 +52,7 @@ export function initSwipeNav({ views, current, go }) {
     const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
     if (state === 'pending') {
       if (Math.abs(mx) < LOCK && Math.abs(my) < LOCK) return;
-      if (Math.abs(mx) > Math.abs(my) * 1.3) {
+      if (Math.abs(mx) > Math.abs(my) * S.dirRatio) {
         state = 'drag';
         el = target(current());
         if (el && !reducedMotion()) { el.style.transition = 'none'; el.style.willChange = 'transform, opacity'; }
@@ -70,7 +68,7 @@ export function initSwipeNav({ views, current, go }) {
     const dir = dx < 0 ? 1 : -1;
     const next = neighbor(dir);
     const v = Math.abs(dx) / Math.max(1, performance.now() - t0);
-    const commit = next && (Math.abs(dx) > window.innerWidth * DIST || (v > FLICK && Math.abs(dx) > 40));
+    const commit = next && (Math.abs(dx) > window.innerWidth * DIST || (v > FLICK && Math.abs(dx) > S.flickMinPx));
     const from = el;
     el = null;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
@@ -83,13 +81,14 @@ export function initSwipeNav({ views, current, go }) {
       from.style.transition = `transform ${DUR}ms ease-out, opacity ${DUR}ms ease-out`;
       from.style.transform = '';
       from.style.opacity = '';
-      setTimeout(() => clear(from), DUR + 20);
+      setTimeout(() => clear(from), DUR + S.cleanupMs.back);
       return;
     }
     busy = true;
     const w = window.innerWidth;
-    from.style.transition = `transform ${DUR * 0.7}ms ease-in, opacity ${DUR * 0.7}ms ease-in`;
-    from.style.transform = `translate3d(${-dir * w * 0.45}px,0,0)`;
+    const outMs = DUR * S.out.share;
+    from.style.transition = `transform ${outMs}ms ease-in, opacity ${outMs}ms ease-in`;
+    from.style.transform = `translate3d(${-dir * w * S.out.shift}px,0,0)`;
     from.style.opacity = '0';
     setTimeout(() => {
       clear(from);
@@ -97,15 +96,15 @@ export function initSwipeNav({ views, current, go }) {
       const to = target(next);
       if (to) {
         to.style.transition = 'none';
-        to.style.transform = `translate3d(${dir * w * 0.3}px,0,0)`;
+        to.style.transform = `translate3d(${dir * w * S.inShift}px,0,0)`;
         to.style.opacity = '0';
         to.getBoundingClientRect(); // Startzustand übernehmen
         to.style.transition = `transform ${DUR}ms cubic-bezier(.2,.8,.2,1), opacity ${DUR}ms ease-out`;
         to.style.transform = '';
         to.style.opacity = '';
-        setTimeout(() => { clear(to); busy = false; }, DUR + 30);
+        setTimeout(() => { clear(to); busy = false; }, DUR + S.cleanupMs.in);
       } else busy = false;
-    }, DUR * 0.7);
+    }, outMs);
   };
   window.addEventListener('touchend', end, { passive: true });
   window.addEventListener('touchcancel', () => {

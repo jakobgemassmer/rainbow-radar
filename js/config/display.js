@@ -23,8 +23,61 @@ export const DAY_MID_H = 3;
 /** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
 export const RADAR_TOMORROW_MAX_H = 48;
 
+/** Kacheltexte verkleinern, bis sie in eine Zeile passen: höchstens auf minScale, mit etwas Luft (margin) */
+export const FIT_TEXT = { minScale: 0.75, margin: 0.97 };
 /** Platzhalter beim ersten Laden: so viele Stunden in der Stundenleiste */
 export const SKELETON = { hours: 7 };
+
+// ---------------- Diagramme (js/charts.js) ----------------
+
+/** Stundendiagramm (Temperaturkurve + Niederschlagsbalken): Maße in px */
+export const HOUR_CHART = {
+  width: { min: 260, fallback: 320 }, height: 162,
+  pad: { l: 30, r: 32, t: 22, b: 24 }, // links Temperatur-, rechts Niederschlagsachse
+  tempStep: 5,            // ° – Abstand der Temperaturachse
+  minTempMarks: 4,        // mindestens so viele Achsenwerte
+  /** Niederschlagsachse (Wurzel-gestaucht): erste Obergrenze, die die größte Stundenmenge fasst, mit ihren Achsenwerten */
+  precipScales: {
+    mm: [[10, [0.5, 2, 5]], [20, [1, 5, 10]], [50, [2, 10, 25]], [100, [5, 20, 50]]],
+    in: [[0.4, [0.02, 0.1, 0.2]], [0.8, [0.05, 0.2, 0.4]], [2, [0.1, 0.5, 1]], [4, [0.2, 1, 2]]],
+  },
+  bar: { share: 0.56, minPx: 3, radius: 1.5 }, // Balkenbreite als Anteil der Stundenbreite
+  /** Zeitachse: Beschriftung alle every Stunden, bei weniger als narrowPx je every Stunden alle narrowEvery;
+   *  Abstand zum Diagrammanfang mindestens firstPx (nach „Jetzt“) bzw. px; gap zwischen Texten */
+  labels: { every: 3, narrowEvery: 6, narrowPx: 34, firstPx: 24, px: 14, gap: 4, charPx: 6 },
+  /** Textlage: Zeitachse über dem Unterrand, Achsen-Abstand, Grundlinie, Höchst-/Tiefstwert über/unter dem Punkt */
+  text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, edge: 24, top: 6 },
+  legendInset: 10,        // Legende beginnt so weit links vom Diagrammanfang
+  hideTipMs: 1000,        // Anzeige der Stunde nach dem Loslassen so lange stehen lassen
+};
+/** Tagesdiagramm der Vorschau: Maße in px */
+export const DAY_CHART = {
+  widthFallback: 358, padR: 6, height: 270, top: 62, bandBottom: 76,
+  minSpan: 6,             // ° – mindestens diese Spanne zwischen höchstem und tiefstem Wert
+  iconPx: 22,
+  dropGap: { rain: 5.5, snow: 7 },
+  /** Textlage: Wochentag, Datum, Höchstwert über / Tiefstwert unter der Kurve, Symbol und Tropfen über dem Unterrand */
+  text: { day: 15, date: 29, max: 7, min: 14, icon: 52, drop: 22, flake: 18 },
+};
+/** Klimadiagramm (js/ui-climate.js): Maße in px */
+export const CLIMATE_CHART = {
+  width: { min: 260, fallback: 320 }, height: 190,
+  pad: { l: 28, r: 26, t: 14, b: 22 },
+  tempStep: { c: 5, f: 10 },  // ° – Abstand der Temperaturachse je Einheit
+  maxDays: 35, dayStep: 5,    // Tage mit Niederschlag: überall gleich skaliert (ein Monat hat höchstens 31)
+  bar: { share: 0.56, radius: 2.5 },
+  highlight: { pad: 6, radius: 6 }, // Markierung des aktuellen bzw. gewählten Monats
+  text: { axis: 4, month: 5 },
+  /** Blase zum Monat: Abstand über dem Punkt, darf so weit über den Rand; seitlich: Abstand, Ränder, Pfeil */
+  tip: { gap: 12, overTop: 10, side: 16, sideTop: 8, sideBottom: 24, arrowMin: 12 },
+  icon: { tile: 13, tip: 12, sub: 10, precip: { h: 12.5, w: 18 } },
+  /** Vergleichszeile einzeilig halten: Schrift schrittweise (step) verkleinern, höchstens bis minPx */
+  fitFont: { minPx: 11, step: 0.5 },
+  /** Tabelle: Balken im Hintergrund voll bei so vielen Niederschlagstagen bzw. Sonnenstunden je Tag */
+  tableFull: { days: 18, sun: 11 },
+};
+/** px – Mindesthöhe eines Farbverlaufs (ein Verlauf der Höhe 0 wird nicht gezeichnet) */
+export const GRADIENT_MIN_PX = 0.01;
 
 // ---------------- „Regen in X Minuten“ ----------------
 
@@ -72,6 +125,56 @@ export const SEARCH_MS = { debounce: 280, focus: 50 };
 export const TOAST_MS = { normal: 3500, geoError: 7000, geoBlocked: 5000 };
 /** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
 export const ANNOUNCE_MS = 30;
+
+// ---------------- Gesten und Übergänge ----------------
+// Laufzeiten, die auch im CSS stehen (SHEET.slideMs, SHEET.fadeMs, PTR.settleMs), müssen zu css/tokens.css passen.
+
+/** Wischen zwischen den Hauptansichten (js/swipe.js). Strecken in px, Anteile der Bildschirmbreite */
+export const SWIPE = {
+  lockPx: 12,        // bis zur Richtungsentscheidung
+  dirRatio: 1.3,     // waagerecht, wenn so viel mehr als senkrecht
+  dist: 0.26,        // Anteil der Breite, ab dem gewechselt wird
+  flick: 0.45,       // px/ms – schnelles Wischen genügt auch bei kurzer Strecke (ab flickMinPx)
+  flickMinPx: 40,
+  ms: 220,           // Dauer des Übergangs
+  edgeGive: 0.2,     // am Rand (kein Nachbar) gibt die Ansicht nur so weit nach
+  fade: { max: 0.35, rate: 0.5 }, // beim Ziehen ausblenden: höchstens max, je Breite rate
+  out: { share: 0.7, shift: 0.45 }, // alte Ansicht: Anteil der Dauer, Weg (Anteil der Breite)
+  inShift: 0.3,      // neue Ansicht kommt von so weit her
+  cleanupMs: { back: 20, in: 30 }, // nach dem Übergang aufräumen (zusätzlich zur Dauer)
+};
+/** Blatt von unten (js/sheet.js) */
+export const SHEET = {
+  slideMs: 320,      // Ein-/Ausfahren (CSS --sheet-ms); danach wird der Inhalt geleert
+  fadeMs: 280,       // Abdunkeln des Hintergrunds (CSS --sheet-fade-ms); danach Fokus auf „Schließen“
+  lockPx: 10, dirRatio: 1.3,
+  side: { follow: 0.35, fadeMax: 0.4, fadePx: 600, switchPx: 60, inShiftPx: 60, inOpacity: 0.4 }, // seitlich zum nächsten Tag
+  closePx: 110,      // nach unten ziehen schließt ab dieser Strecke
+};
+/** Ziehen zum Aktualisieren (js/ptr.js) */
+export const PTR = {
+  thresholdPx: 72, maxPx: 110,
+  resist: 0.5,       // Anzeige folgt dem Finger mit diesem Anteil
+  offsetPx: 48,      // Startlage der Anzeige über dem Rand
+  turnDeg: 270,      // Drehung bis zur Auslöseschwelle
+  settleMs: 250,     // Zurückfedern (CSS --ptr-settle-ms)
+  vibrateMs: 8,
+};
+/** Schneeflocken auf der Radarkarte (js/snowfall.js) */
+export const SNOWFALL = {
+  cellPx: 12,               // Raster der Schnee-Maske
+  density: 1 / 1500,        // Flocken je px² (über die ganze Karte verteilt; sichtbar nur im Schnee)
+  rebuildMs: 400,           // Maske höchstens so oft neu (Kacheln laden nacheinander nach)
+  fps: 30,
+  pad: 0.25,                // Rand um den sichtbaren Ausschnitt (Anteil der Kartengröße je Seite)
+  sizes: [1.4, 2.6, 4],     // Radius: Punkt, kleiner Stern, Stern mit Seitenästen
+  mix: [0.45, 0.6],         // Anteil Punkte; vom Rest Anteil kleiner Sterne
+  speed: [14, 30],          // px/s
+  sway: [4, 12],            // px seitliches Pendeln
+  swayRate: 0.8, spinRate: 0.4, // je s
+  alpha: 0.92, minAlpha: 0.03, fadeRate: 4, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s
+  maxDtS: 0.1, minWaitMs: 16, edgePx: 4,
+};
 
 // ---------------- Wetter-Effekte (js/fx.js, js/dials.js) ----------------
 // Bereiche [von, bis]; Dauer in s je Durchlauf, Größe als Faktor, Lage in % der Fläche.

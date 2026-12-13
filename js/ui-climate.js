@@ -5,7 +5,10 @@ import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
-import { smoothPath, tempColor, autoResize } from './charts.js';
+import { tempColor, autoResize } from './charts.js';
+import { smoothPath } from './math.js';
+import { CLIMATE_CHART as CC } from './config/display.js';
+import { CLIMATE_TEMP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import {
   getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
 } from './climate.js';
@@ -42,15 +45,15 @@ const deg = (c) => U.temp(c);
 const f1 = (v) => U.fmtNum(v, 1);
 const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const inch = () => getSettings().precip === 'in';
-const mmPerDay = (mm) => (inch() ? `${U.fmtNum(mm / 25.4, 2)} in/Tag` : `${f1(mm)} mm/Tag`);
-const cmPerDay = (cm) => (inch() ? `${U.fmtNum(cm / 2.54, 1)} in/Tag` : `${f1(cm)} cm/Tag`);
-const precipSum = (mm) => (inch() ? U.fmtNum(mm / 25.4, 1) : String(Math.round(mm)));
+const mmPerDay = (mm) => (inch() ? `${U.fmtNum(U.mmToIn(mm), 2)} in/Tag` : `${f1(mm)} mm/Tag`);
+const cmPerDay = (cm) => (inch() ? `${U.fmtNum(U.cmToIn(cm), 1)} in/Tag` : `${f1(cm)} cm/Tag`);
+const precipSum = (mm) => (inch() ? U.fmtNum(U.mmToIn(mm), 1) : String(Math.round(mm)));
 /** Temperaturdifferenz in der eingestellten Einheit */
-const diffValue = (d) => (getSettings().temp === 'f' ? (d * 9) / 5 : d);
+const diffValue = (d) => (getSettings().temp === 'f' ? U.cToFDiff(d) : d);
 const rgbVar = (c) => tempColor(c).replace(/rgb\((\d+),(\d+),(\d+)\)/, '$1 $2 $3');
 
 // kleine Symbole (Tropfen, Sonne, Mond, Welle, Schneeflocke, Thermometer)
-const ico = (inner, color, size = 13, vb = '0 0 64 64', w = size) =>
+const ico = (inner, color, size = CC.icon.tile, vb = '0 0 64 64', w = size) =>
   `<svg class="clim-ic" viewBox="${vb}" width="${w}" height="${size}" aria-hidden="true" focusable="false" style="color:${color}">${inner}</svg>`;
 const P_DROP = '<path d="M32 6S14 28 14 40a18 18 0 0 0 36 0C50 28 32 6 32 6Z" fill="currentColor"/>';
 const P_SUN = '<circle cx="32" cy="32" r="12" fill="currentColor"/><path d="M32 6v8M32 50v8M6 32h8M50 32h8M13.6 13.6l5.7 5.7M44.7 44.7l5.7 5.7M13.6 50.4l5.7-5.7M44.7 19.3l5.7-5.7" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/>';
@@ -65,7 +68,7 @@ const IC = {
   wave: (s) => ico(P_WAVE, WATER, s),
   flake: (s) => ico(P_FLAKE, SNOW, s),
   thermo: (s) => ico(P_THERMO, '#e0402d', s),
-  precip: () => ico(`<path d="M22 6S4 28 4 40a18 18 0 0 0 36 0C40 28 22 6 22 6Z" fill="var(--chart-rain)"/><g transform="translate(46 12) scale(.68)">${P_FLAKE}</g>`, SNOW, 12.5, '0 0 92 64', 18),
+  precip: () => ico(`<path d="M22 6S4 28 4 40a18 18 0 0 0 36 0C40 28 22 6 22 6Z" fill="var(--chart-rain)"/><g transform="translate(46 12) scale(.68)">${P_FLAKE}</g>`, SNOW, CC.icon.precip.h, '0 0 92 64', CC.icon.precip.w),
 };
 
 // ---------- Ansicht ----------
@@ -149,14 +152,14 @@ function wire(root, place) {
   });
 }
 
-/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis 11 px) */
+/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis fitFont.minPx) */
 function fitLine(root) {
   const span = root.querySelector('.clim-line span');
   if (!span) return;
   span.style.fontSize = '';
   let size = parseFloat(getComputedStyle(span).fontSize);
-  while (span.scrollWidth > span.clientWidth + 0.5 && size > 11) {
-    size -= 0.5;
+  while (span.scrollWidth > span.clientWidth + CC.fitFont.step && size > CC.fitFont.minPx) {
+    size -= CC.fitFont.step;
     span.style.fontSize = `${size}px`;
   }
 }
@@ -175,10 +178,10 @@ function tile(label, icon, value, sub) {
 function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
   const c = ms[cur];
   const tiles = [];
-  tiles.push(tile('Regen', IC.drop(13), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
-  if (snowy) tiles.push(tile('Schnee', IC.flake(13), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
-  tiles.push(tile('Sonne', IC.sun(13), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
-  if (sea) tiles.push(tile('Wasser', IC.wave(13), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
+  tiles.push(tile('Regen', IC.drop(CC.icon.tile), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
+  if (snowy) tiles.push(tile('Schnee', IC.flake(CC.icon.tile), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
+  tiles.push(tile('Sonne', IC.sun(CC.icon.tile), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
+  if (sea) tiles.push(tile('Wasser', IC.wave(CC.icon.tile), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
   const cols = tiles.length === 4 ? 2 : tiles.length;
 
   let line = '';
@@ -188,7 +191,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
     const amount = is25 ? f1(r) : String(r);
     const what = r === 0 ? 'so warm wie' : `Ø <b>${amount}° ${v > 0 ? 'wärmer' : 'kälter'}</b> als`;
     const txt = is25 ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste 7 Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
-    line = `<p class="clim-line"><i style="background:${tempColor(anomaly > 0 ? 22 : anomaly < 0 ? 0 : 12)}"></i><span>${txt}</span></p>`;
+    line = `<p class="clim-line"><i style="background:${tempColor(anomaly > 0 ? CLIMATE_TEMP.warm : anomaly < 0 ? CLIMATE_TEMP.cold : CLIMATE_TEMP.normal)}"></i><span>${txt}</span></p>`;
   }
 
   return `<section class="card clim-hero" aria-labelledby="clim-hero-t">
@@ -204,7 +207,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
 }
 
 function legend(ms, sea, snowy) {
-  const grad = `linear-gradient(90deg, ${tempColor(0)}, ${tempColor(12)}, ${tempColor(22)}, ${tempColor(30)})`;
+  const grad = `linear-gradient(90deg, ${Object.values(CLIMATE_TEMP).map(tempColor).join(', ')})`;
   const item = (sw, txt) => `<span class="clim-leg-i">${sw}<span>${txt}</span></span>`;
   // Nur nennen, was die Balken zeigen: Regen, Schnee oder beides
   const rain = ms.some((m) => (m.rainDays || 0) > 0);
@@ -221,33 +224,36 @@ function legend(ms, sea, snowy) {
 }
 
 function chart(ms, { cur, sea, snowy, w, sel = null }) {
-  const W = Math.max(260, w || 320), H = 190, L = 28, R = 26, T = 14, B = 22;
+  const W = Math.max(CC.width.min, w || CC.width.fallback), H = CC.height;
+  const { l: L, r: R, t: T, b: B } = CC.pad;
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);
   const temps = ms.flatMap((m, i) => [m.tmax, m.tmin, sea?.[i]]).filter((v) => v != null).map(tv);
-  const step = getSettings().temp === 'f' ? 10 : 5;
+  const step = CC.tempStep[getSettings().temp === 'f' ? 'f' : 'c'];
   const tmin = Math.floor(Math.min(...temps, tv(0)) / step) * step, tmax = Math.ceil(Math.max(...temps) / step) * step;
-  const pmax = 35; // Tage mit Niederschlag: überall gleich skaliert (ein Monat hat höchstens 31)
+  const pmax = CC.maxDays; // Tage mit Niederschlag: überall gleich skaliert
   const y = (t) => T + (H - T - B) * (1 - (t - tmin) / (tmax - tmin || 1));
   const yp = (p) => H - B - (H - T - B) * (p / pmax);
   const x = (i) => L + cw * i + cw / 2;
-  const n = 12;
+  const n = TEMP_GRADIENT_STOPS.climate;
   let stops = '';
   for (let i = 0; i <= n; i++) {
     const t = tmax - ((tmax - tmin) * i) / n;
-    stops += `<stop offset="${(i / n).toFixed(3)}" stop-color="${tempColor(getSettings().temp === 'f' ? ((t - 32) * 5) / 9 : t)}"/>`;
+    stops += `<stop offset="${(i / n).toFixed(3)}" stop-color="${tempColor(getSettings().temp === 'f' ? U.fToC(t) : t)}"/>`;
   }
   let s = `<svg class="clim-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Klimadiagramm: Temperatur und Tage mit Niederschlag je Monat"><defs><linearGradient id="clim-g" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(tmax)}" y2="${y(tmin)}">${stops}</linearGradient></defs>`;
-  s += `<rect x="${L + cw * cur}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-cur"/>`;
-  if (sel != null) s += `<rect x="${L + cw * sel}" y="${T - 6}" width="${cw}" height="${H - T - B + 6}" rx="6" class="clim-sel"/>`;
-  for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - 4}" y="${y(t) + 4}" text-anchor="end" class="clim-ax">${minus(String(t))}°</text>`;
-  for (let p = 0; p < pmax; p += 5) s += `<text x="${W - R + 4}" y="${yp(p) + 4}" class="clim-ax clim-ax-r">${p}</text>`;
+  const hl = CC.highlight;
+  const band = (i, cls) => `<rect x="${L + cw * i}" y="${T - hl.pad}" width="${cw}" height="${H - T - B + hl.pad}" rx="${hl.radius}" class="${cls}"/>`;
+  s += band(cur, 'clim-cur');
+  if (sel != null) s += band(sel, 'clim-sel');
+  for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - CC.text.axis}" y="${y(t) + CC.text.axis}" text-anchor="end" class="clim-ax">${minus(String(t))}°</text>`;
+  for (let p = 0; p < pmax; p += CC.dayStep) s += `<text x="${W - R + CC.text.axis}" y="${yp(p) + CC.text.axis}" class="clim-ax clim-ax-r">${p}</text>`;
   // Balken: Regentage unten, Schneetage darauf; abgerundet nur oben und unten
   ms.forEach((m, i) => {
     const rd = m.rainDays || 0, sd = snowy ? m.snowDays || 0 : 0;
     if (rd + sd <= 0) return;
-    const bx = x(i) - cw * 0.28, bw = cw * 0.56;
-    s += `<clipPath id="clim-b${i}"><rect x="${bx}" y="${yp(rd + sd)}" width="${bw}" height="${H - B - yp(rd + sd)}" rx="2.5"/></clipPath><g clip-path="url(#clim-b${i})">`;
+    const bw = cw * CC.bar.share, bx = x(i) - bw / 2;
+    s += `<clipPath id="clim-b${i}"><rect x="${bx}" y="${yp(rd + sd)}" width="${bw}" height="${H - B - yp(rd + sd)}" rx="${CC.bar.radius}"/></clipPath><g clip-path="url(#clim-b${i})">`;
     s += `<rect x="${bx}" y="${yp(rd)}" width="${bw}" height="${H - B - yp(rd)}" class="clim-bar-rain"/>`;
     if (sd) s += `<rect x="${bx}" y="${yp(rd + sd)}" width="${bw}" height="${yp(rd) - yp(rd + sd)}" class="clim-bar-snow"/>`;
     s += '</g>';
@@ -259,7 +265,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   s += `<path d="${hi}" fill="none" stroke="url(#clim-g)" stroke-width="3" stroke-linecap="round"/>`;
   s += `<path d="${smoothPath(lo)}" fill="none" stroke="url(#clim-g)" stroke-width="2.25" stroke-linecap="round"/>`;
   if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" stroke="${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
-  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - 5}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
+  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - CC.text.month}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
   if (sel != null) {
     const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" fill="${tempColor(m[k])}" class="clim-dot ${c}"/>`;
     s += dot('tmin', 'clim-dot-lo') + dot('tmax', 'clim-dot-hi');
@@ -273,8 +279,8 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
 function placeTip(el, ms, i, { sea, snowy }) {
   const m = ms[i];
   const rd = Math.round(m.rainDays || 0), sd = snowy ? Math.round(m.snowDays || 0) : 0;
-  const wetTxt = [rd || !sd ? `${IC.drop(12)}${rd}` : '', sd ? `${IC.flake(12)}${sd}` : ''].filter(Boolean).join('<span class="clim-tip-s"> · </span>');
-  const more = [m.sun != null ? `${IC.sun(12)}${f1(m.sun)} h/Tag` : '', sea?.[i] != null ? `${IC.wave(12)}${deg(sea[i])}` : '']
+  const wetTxt = [rd || !sd ? `${IC.drop(CC.icon.tip)}${rd}` : '', sd ? `${IC.flake(CC.icon.tip)}${sd}` : ''].filter(Boolean).join('<span class="clim-tip-s"> · </span>');
+  const more = [m.sun != null ? `${IC.sun(CC.icon.tip)}${f1(m.sun)} h/Tag` : '', sea?.[i] != null ? `${IC.wave(CC.icon.tip)}${deg(sea[i])}` : '']
     .filter(Boolean).join('<span class="clim-tip-s"> · </span>');
   const tip = document.createElement('div');
   tip.className = 'clim-tip';
@@ -288,8 +294,9 @@ function placeTip(el, ms, i, { sea, snowy }) {
   const cx = +hi.getAttribute('cx'), yHi = +hi.getAttribute('cy'), yLo = +lo.getAttribute('cy');
   const w = tip.offsetWidth, h = tip.offsetHeight, bw = svg.clientWidth || el.clientWidth;
   const left = Math.max(0, Math.min(bw - w, cx - w / 2));
-  const top = yHi - h - 12;
-  if (top >= -10) {
+  const TP = CC.tip;
+  const top = yHi - h - TP.gap;
+  if (top >= -TP.overTop) {
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
     tip.style.setProperty('--ax', `${cx - left}px`);
@@ -297,11 +304,11 @@ function placeTip(el, ms, i, { sea, snowy }) {
   }
   // Kein Platz darüber: seitlich neben den Punkten, zur Mitte des Diagramms hin
   const right = cx < bw / 2, mid = (yHi + yLo) / 2;
-  const t = Math.max(-8, Math.min(svg.clientHeight - 24 - h, mid - h / 2));
+  const t = Math.max(-TP.sideTop, Math.min(svg.clientHeight - TP.sideBottom - h, mid - h / 2));
   tip.classList.add(right ? 'clim-tip-right' : 'clim-tip-left');
-  tip.style.left = `${right ? cx + 16 : cx - 16 - w}px`;
+  tip.style.left = `${right ? cx + TP.side : cx - TP.side - w}px`;
   tip.style.top = `${t}px`;
-  tip.style.setProperty('--ay', `${Math.max(12, Math.min(h - 12, mid - t))}px`);
+  tip.style.setProperty('--ay', `${Math.max(TP.arrowMin, Math.min(h - TP.arrowMin, mid - t))}px`);
 }
 
 function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
@@ -313,17 +320,18 @@ function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
   const dayCell = (m) => {
     const n = wet(m), sd = snowy ? m.snowDays || 0 : 0, all = (m.rainDays || 0) + sd;
     const p = all ? Math.round((sd / all) * 100) : 0;
-    return td(n, 'clim-d', `--k:${Math.min(1, n / 18).toFixed(2)};--p:${p}%`);
+    return td(n, 'clim-d', `--k:${Math.min(1, n / CC.tableFull.days).toFixed(2)};--p:${p}%`);
   };
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
       <th scope="row" class="clim-m">${MS[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
-      ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / 11).toFixed(2)}`)}</tr>`).join('');
+      ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`)}</tr>`).join('');
   const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const yt = (k) => avg(ms.map((m) => m[k]));
   const seaAvg = sea ? avg(sea) : null;
   const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? td(seaAvg != null ? deg(seaAvg) : '–') : ''}
       ${td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0)))}${td(ms.reduce((a, m) => a + wet(m), 0))}${td(f1(yt('sun') || 0))}</tr>`;
   const pu = U.precipUnit();
+  const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
   const src = is25
     ? `Quelle: Open-Meteo (ERA5${sea ? ', Marine' : ''}) · Jahr ${yr}`
     : `Quelle: Open-Meteo (ERA5${sea ? ', Marine' : ''}) · Mittel ${NORMAL_FROM}–${NORMAL_TO}${sea ? ` · Meer: Ø ${seaFrom}–${yr}` : ''}`;
@@ -331,11 +339,11 @@ function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
       <h2 class="card-title" id="clim-table-t">Klimatabelle${is25 ? ' · ' + yr : ''}</h2>
       <div class="clim-tw"><table class="clim-table">
         <thead>
-          <tr><td></td>${g('Temperatur', sea ? 3 : 2, IC.thermo(13))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(13))}${g('Sonne', 1, IC.sun(13))}</tr>
-          <tr><td></td>${h('Tag', IC.sun(10), 'Höchstwert am Tag')}${h('Nacht', IC.moon(10), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(10), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('h/Tag', '', 'Sonnenstunden pro Tag')}</tr>
+          <tr><td></td>${g('Temperatur', tempCols, IC.thermo(CC.icon.tile))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(CC.icon.tile))}${g('Sonne', 1, IC.sun(CC.icon.tile))}</tr>
+          <tr><td></td>${h('Tag', IC.sun(CC.icon.sub), 'Höchstwert am Tag')}${h('Nacht', IC.moon(CC.icon.sub), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(CC.icon.sub), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('h/Tag', '', 'Sonnenstunden pro Tag')}</tr>
         </thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr class="clim-gap"><td colspan="${sea ? 7 : 6}"></td></tr>${foot}</tfoot>
+        <tfoot><tr class="clim-gap"><td colspan="${1 + tempCols + 2 + 1}"></td></tr>${foot}</tfoot>
       </table></div>
       <p class="clim-src">${src}</p>
     </section>`;

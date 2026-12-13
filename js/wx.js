@@ -2,7 +2,7 @@
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
 import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './config/thresholds.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, isThunder, isFog } from './weathercodes.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
@@ -14,7 +14,7 @@ export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 // Code-Gruppen stehen bei der WMO-Tabelle (js/weathercodes.js); hier weitergereicht für die bisherigen Nutzer
 export { WET_CODES, SNOW_CODES, DRIZZLE_CODES };
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
-export const isPrecipCode = (c) => WET_CODES.has(c) || isThunder(c);
+export const isPrecipCode = (c) => WET_CODES.has(c) || isThunder(c) || FEW_CODES.has(c);
 
 /** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt (CLOUD_CODE) */
 export const cloudCode = (cloud) => CLOUD_CODES[cloud == null || cloud >= CLOUD_CODE.overcast ? 3
@@ -28,8 +28,8 @@ export function dryCode(code, precip, cloud) {
   return cloudCode(cloud);
 }
 
-/** Codes, die der Radarabgleich nicht verändert: Gewitter und Nebel */
-export const keepCode = (code) => code == null || isThunder(code) || isFog(code);
+/** Codes, die der Radarabgleich nicht verändert: Gewitter, Nebel und das schon abgeglichene „Vereinzelt …“ */
+export const keepCode = (code) => code == null || isThunder(code) || isFog(code) || FEW_CODES.has(code);
 
 /**
  * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.

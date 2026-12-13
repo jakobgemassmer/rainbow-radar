@@ -43,7 +43,7 @@ export function dayKey(ts, tz) {
 
 /** Relative Angabe für "Stand": "vor 3 Min." / "um 14:05" (Gerätezeit) */
 export function fmtAgo(ms0) {
-  const diff = (Date.now() - ms0) / 60000;
+  const diff = (Date.now() - ms0) / (60 * 1000); // Minuten
   if (diff < 1) return 'gerade eben';
   if (diff < 60) return `vor ${Math.round(diff)} Min.`;
   const d = new Date(ms0);

@@ -261,6 +261,8 @@ export const WARN_HOURS = 48;
 export const MIN_LEVEL = 2;
 /** Stunden Pause, ab denen eine Warnung als neuer Zeitraum zählt (mehr als 1 Stunde). */
 export const WARN_GAP_H = 1;
+/** h – Starkregen: Summe über so viele Stunden (sum6 in WARN_CONFIG.rain) */
+export const WARN_RAIN_SUM_H = 6;
 
 export const WARN_CONFIG = {
   /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */

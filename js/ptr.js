@@ -1,8 +1,9 @@
 // Leichtgewichtiges Pull-to-Refresh (nur transform/opacity, passive Listener).
 import { reducedMotion } from './util.js';
+import { PTR } from './config/display.js';
 
-const THRESHOLD = 72;
-const MAX = 110;
+const THRESHOLD = PTR.thresholdPx;
+const MAX = PTR.maxPx;
 
 export function initPullToRefresh(onRefresh) {
   const ind = document.getElementById('ptr');
@@ -12,7 +13,7 @@ export function initPullToRefresh(onRefresh) {
   const paint = () => {
     raf = 0;
     const p = Math.min(1, dist / THRESHOLD);
-    ind.style.transform = `translate3d(-50%, ${Math.min(dist, MAX) - 48}px, 0) rotate(${p * 270}deg)`;
+    ind.style.transform = `translate3d(-50%, ${Math.min(dist, MAX) - PTR.offsetPx}px, 0) rotate(${p * PTR.turnDeg}deg)`;
     ind.style.opacity = String(p);
     ind.classList.toggle('armed', dist >= THRESHOLD);
   };
@@ -20,7 +21,7 @@ export function initPullToRefresh(onRefresh) {
     ind.classList.add('settle');
     dist = 0;
     paint();
-    setTimeout(() => ind.classList.remove('settle', 'loading'), 250);
+    setTimeout(() => ind.classList.remove('settle', 'loading'), PTR.settleMs);
   };
 
   window.addEventListener('touchstart', (e) => {
@@ -37,7 +38,7 @@ export function initPullToRefresh(onRefresh) {
     const dy = e.touches[0].clientY - startY;
     const dx = Math.abs(e.touches[0].clientX - startX);
     if (dy <= 0 || dx > dy || window.scrollY > 0) { if (dist) { dist = 0; paint(); } return; }
-    dist = dy * 0.5;
+    dist = dy * PTR.resist;
     if (!raf) raf = requestAnimationFrame(paint);
   }, { passive: true });
 
@@ -49,7 +50,7 @@ export function initPullToRefresh(onRefresh) {
       ind.classList.add('settle', 'loading');
       dist = THRESHOLD;
       paint();
-      if (navigator.vibrate && !reducedMotion()) navigator.vibrate(8);
+      if (navigator.vibrate && !reducedMotion()) navigator.vibrate(PTR.vibrateMs);
       try { await onRefresh(); } finally { busy = false; reset(); }
     } else if (dist) {
       reset();

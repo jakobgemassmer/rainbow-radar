@@ -7,6 +7,8 @@
 // CSS-Variable am Bereich und gilt auch für verwandte Texte (Wind-, Sonnenkarte), damit alles
 // einheitlich aussieht.
 
+import { FIT_TEXT } from './config/display.js';
+
 const GROUPS = [
   { sel: '.tiles .tile-title', v: '--title-fs', cls: 'fit-title' },
   { sel: '.tiles .tile-big', v: '--big-fs', cls: 'fit-big' },
@@ -17,7 +19,7 @@ const GROUPS = [
  * Gemeinsamer Faktor für alle Textarten, damit die Abstufung (Titel < Fußtext < Wert) überall
  * gleich bleibt: der kleinste Faktor, mit dem jede Textart in eine Zeile passt.
  */
-export function fitTiles(scope, min = 0.75) {
+export function fitTiles(scope, min = FIT_TEXT.minScale) {
   if (!scope) return;
   const groups = GROUPS.map((g) => {
     scope.style.removeProperty(g.v);
@@ -28,7 +30,7 @@ export function fitTiles(scope, min = 0.75) {
   let s = 1;
   for (const g of groups) for (const e of g.els) if (e.scrollWidth > e.clientWidth) s = Math.min(s, e.clientWidth / e.scrollWidth);
   if (s >= 1) return;
-  const f = s * 0.97; // etwas Luft für Rundung/Kerning
+  const f = s * FIT_TEXT.margin; // etwas Luft für Rundung/Kerning
   for (const g of groups) {
     if (!g.els.length) continue;
     const base = parseFloat(getComputedStyle(g.els[0]).fontSize);

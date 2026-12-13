@@ -1,4 +1,4 @@
-// Zeichnungen für „Heute“: Sonnenbogen und Kompass (SVG).
+// Zeichnungen: Sonnenbogen und Kompass für „Heute“ (SVG), Schneeflocke für die Radarkarte (Canvas).
 // Wie js/icons.js reine Geometrie im eigenen Koordinatensystem (viewBox) – keine Einstellwerte.
 // Was angezeigt wird (Zeiten, Stufen, Windstärke), entscheidet js/ui-today.js.
 import { fxPhase, streakTime } from './fx.js';
@@ -95,4 +95,36 @@ export function compassRose(dir, wind, sway) {
       </g>
     </g>`}
   </svg>`;
+}
+
+// ---------------- Schneeflocke (Canvas, js/snowfall.js) ----------------
+
+/** Vorgezeichnete Flocke: klein als Punkt, größer als sechsarmiger Stern (doppelte Auflösung) */
+export function flakeSprite(r) {
+  const css = Math.ceil(r * 2 + 6), c = document.createElement('canvas');
+  c.width = c.height = css * 2;
+  const x = c.getContext('2d'), m = css / 2;
+  x.scale(2, 2);
+  // dunkler Schatten: auch auf hellem Grund und hellem Violett sichtbar
+  x.shadowColor = 'rgba(60,30,120,0.55)';
+  x.shadowBlur = 1.5;
+  x.fillStyle = x.strokeStyle = '#fff';
+  if (r < 2) {
+    x.beginPath(); x.arc(m, m, r, 0, Math.PI * 2); x.fill();
+  } else {
+    x.lineWidth = r > 3 ? 1.3 : 1.1;
+    x.lineCap = 'round';
+    x.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3, cx = Math.cos(a), sy = Math.sin(a);
+      x.moveTo(m, m); x.lineTo(m + cx * r, m + sy * r);
+      if (r > 3) { // kleine Seitenäste
+        const bx = m + cx * r * 0.55, by = m + sy * r * 0.55, b = r * 0.35;
+        x.moveTo(bx, by); x.lineTo(bx + Math.cos(a + 0.8) * b, by + Math.sin(a + 0.8) * b);
+        x.moveTo(bx, by); x.lineTo(bx + Math.cos(a - 0.8) * b, by + Math.sin(a - 0.8) * b);
+      }
+    }
+    x.stroke();
+  }
+  return { c, size: css };
 }

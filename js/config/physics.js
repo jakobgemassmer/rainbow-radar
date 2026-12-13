@@ -9,6 +9,8 @@ export const EARTH_RADIUS_KM = 6371;
 export const EARTH_CIRCUMFERENCE_KM = 40075;
 /** Grad – Web-Mercator reicht bis ±85,05° (darüber/darunter wird begrenzt) */
 export const MERCATOR_MAX_LAT = 85;
+/** ° – gültige geografische Breite (±) */
+export const MAX_LAT = 90;
 /** Grad – Modell-Raster nur bis hierhin (oberhalb ist das Raster zu verzerrt) */
 export const MODEL_MAX_LAT = 80;
 /** px – Kantenlänge einer Kartenkachel (Web-Mercator, auch RainViewer) */

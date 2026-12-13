@@ -221,7 +221,7 @@ export function normalOnDay(normal, doy) {
   let m1 = normal.findIndex((_, m) => mid(m) > doy);
   if (m1 < 0) m1 = 12;
   const m0 = m1 - 1;
-  const x0 = m0 < 0 ? mid(11) - YEAR_DAYS : mid(m0), x1 = m1 > 11 ? mid(0) + YEAR_DAYS : mid(m1);
+  const x0 = m0 < 0 ? mid(12 - 1) - YEAR_DAYS : mid(m0), x1 = m1 >= 12 ? mid(0) + YEAR_DAYS : mid(m1);
   const a = normal[(m0 + 12) % 12], b = normal[m1 % 12];
   const f = (doy - x0) / (x1 - x0);
   return { tmax: a.tmax + (b.tmax - a.tmax) * f, tmin: a.tmin + (b.tmin - a.tmin) * f };

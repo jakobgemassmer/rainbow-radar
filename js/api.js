@@ -7,8 +7,9 @@ import { dayCode } from './days.js';
 import { coord } from './util.js';
 import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
-  FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS,
-} from './config/sources.js';
+  FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+import { MAX_LAT } from './config/physics.js';
+import { TO_SNOW, TO_RAIN } from './weathercodes.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 
 const MIN_MS = 60 * 1000;
@@ -89,10 +90,10 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
   try {
     body = await res.json();
   } catch {
-    if (res.status === 429) throw rateLimit('', 429);
+    if (res.status === HTTP_TOO_MANY) throw rateLimit('', HTTP_TOO_MANY);
     if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
   }
-  if (res.status === 429) throw rateLimit(body?.reason || '', 429);
+  if (res.status === HTTP_TOO_MANY) throw rateLimit(body?.reason || '', HTTP_TOO_MANY);
   if (!res.ok || body?.error) {
     const reason = body?.reason || '';
     if (/limit/i.test(reason)) throw rateLimit(reason, res.status);
@@ -239,8 +240,6 @@ export function toHourStart(hourly) {
 // Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
 // Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
 // dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
-const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, 151: 171, 161: 171 };
-const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, 171: 161 };
 /** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
 export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
 /** Anteil Schnee an der Menge (0…1) */
@@ -425,7 +424,7 @@ export async function searchPlaces(query, { signal } = {}) {
   const results = Array.isArray(res.results) ? res.results : [];
   return results
     .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
-      && Math.abs(r.latitude) <= 90 && Math.abs(r.longitude) <= 180)
+      && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180)
     .map((r) => ({
       id: r.id,
       name: s(r.name),

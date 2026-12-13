@@ -4,7 +4,7 @@
 export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
 /** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
-export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, thunder: 95 };
+export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, thunder: 95, thunderMax: 99 };
 /** Codes nur nach Bewölkung: klar, leicht, wolkig, bedeckt (Index = Stufe) */
 export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, WMO.overcast];
 /** Codes mit Niederschlag (ohne Gewitter 95–99 und ohne „Vereinzelt …“ 151/161/171) */
@@ -16,8 +16,13 @@ export const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
 export const PLAIN_DRIZZLE_CODES = new Set([51, 53, 55]);
 /** Gleiche Art in den Stärken leicht / mäßig / stark (Schneeschauer kennt nur 85 leicht und 86 stark) */
 export const RATE_ROWS = { rain: [61, 63, 65], snow: [71, 73, 75], showers: [80, 81, 82], snowShowers: [85, 85, 86] };
+/** Eigene Codes „Vereinzelt …“ als Menge */
+export const FEW_CODES = new Set(Object.values(FEW));
 /** Gewitter (95, 96, 99) */
-export const isThunder = (code) => code >= WMO.thunder;
+export const isThunder = (code) => code >= WMO.thunder && code <= WMO.thunderMax;
+/** Gleiche Stärke, anderer Typ: Regen/Niesel/Schauer → Schnee bzw. Schnee → Regen */
+export const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, [FEW.drizzle]: FEW.snow, [FEW.rain]: FEW.snow };
+export const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, [FEW.snow]: FEW.rain };
 /** Nebel (45, 48) */
 export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
 

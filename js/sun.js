@@ -1,6 +1,7 @@
 // Sonnenkachel von „Heute“: welcher Tag gezeigt wird, Sonnenanteil je Viertelstunde bzw. Stunde, gemessene
 // Stunden (DWD-Station) und Sonnenstunden des Tages. Rein, ohne Browser (tests/sun.test.mjs).
 
+import { M15_S } from './config/sources.js';
 import { TWILIGHT_MIN, SUN_LEVEL } from './config/thresholds.js';
 
 /** Dämmerung: so lange nach Sonnenuntergang gilt noch „Heute“ (s) */
@@ -76,7 +77,7 @@ export function obsSteps(obs, rise, set) {
 
 /** Abschnitte für den Bogen: Viertelstunden (sonst Stunden), vergangene Stunden gemessen, gleiche Stufen zusammengefasst */
 export function sunRuns(d, rise, set, obs = null) {
-  let steps = sunSteps(d.m15, 900, rise, set);
+  let steps = sunSteps(d.m15, M15_S, rise, set);
   if (!steps.length) steps = sunSteps(d.hourly, 3600, rise, set);
   const meas = steps.length ? obsSteps(obs, rise, set) : [];
   for (const m of meas) {

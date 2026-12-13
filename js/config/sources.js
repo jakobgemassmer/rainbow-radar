@@ -11,6 +11,9 @@
  *  tests/app.test.mjs prüft, dass beide gleich sind. */
 export const APP_VERSION = '1.3.2';
 
+/** HTTP-Status „zu viele Anfragen“ (Abruflimit) */
+export const HTTP_TOO_MANY = 429;
+
 // ---------------- Open-Meteo ----------------
 
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';

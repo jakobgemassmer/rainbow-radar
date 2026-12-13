@@ -1,6 +1,6 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA } from './config/thresholds.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA, WARN_RAIN_SUM_H } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -48,7 +48,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     rain(i) {
       const p = val(h.precip, i) || 0;
       let sum6 = 0;
-      for (let k = Math.max(s, i - 5); k <= i; k++) sum6 += h.precip[k] || 0;
+      for (let k = Math.max(s, i - (WARN_RAIN_SUM_H - 1)); k <= i; k++) sum6 += h.precip[k] || 0;
       let hit = null;
       for (const c of cfg.rain) if (p >= c.hour || sum6 >= c.sum6) hit = { level: c.level, title: c.title };
       return hit && { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6 } };

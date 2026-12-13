@@ -2,6 +2,15 @@
 // (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
 import { getSettings } from './state.js';
 import { UV_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
+import { F_PER_C, F_OFFSET, KMH_PER_MPH, KMH_PER_MS, INHG_PER_HPA, MM_PER_INCH, CM_PER_INCH, M_PER_MILE, COMPASS_POINTS } from './config/physics.js';
+
+/** °C → °F; °F → °C; Temperaturdifferenz °C → °F */
+export const cToF = (c) => c * F_PER_C + F_OFFSET;
+export const fToC = (f) => (f - F_OFFSET) / F_PER_C;
+export const cToFDiff = (d) => d * F_PER_C;
+/** mm → in, cm → in */
+export const mmToIn = (mm) => mm / MM_PER_INCH;
+export const cmToIn = (cm) => cm / CM_PER_INCH;
 
 const nf = new Map();
 const num = (v, d = 0) => {
@@ -24,21 +33,21 @@ const valid = (v) => v != null && !Number.isNaN(v);
 export function temp(c, withUnit = false) {
   if (!valid(c)) return '–';
   const s = getSettings();
-  const v = s.temp === 'f' ? c * 9 / 5 + 32 : c;
+  const v = s.temp === 'f' ? cToF(c) : c;
   return num(Math.round(v)) + (withUnit ? (s.temp === 'f' ? ' °F' : ' °C') : '°');
 }
 /** Bereich "12 bis 15 °C" (gleiche Werte: "12 °C") */
 export function tempRange(lo, hi) {
   if (!valid(lo) || !valid(hi)) return '–';
   const f = getSettings().temp === 'f';
-  const a = Math.round(f ? lo * 9 / 5 + 32 : lo), b = Math.round(f ? hi * 9 / 5 + 32 : hi);
+  const a = Math.round(f ? cToF(lo) : lo), b = Math.round(f ? cToF(hi) : hi);
   return (a === b ? num(a) : `${num(a)} bis ${num(b)}`) + (f ? ' °F' : ' °C');
 }
-export const tempValue = (c) => (getSettings().temp === 'f' ? c * 9 / 5 + 32 : c);
+export const tempValue = (c) => (getSettings().temp === 'f' ? cToF(c) : c);
 
 function windValue(kmh) {
   const u = getSettings().wind;
-  return u === 'mph' ? kmh / 1.609344 : u === 'ms' ? kmh / 3.6 : kmh;
+  return u === 'mph' ? kmh / KMH_PER_MPH : u === 'ms' ? kmh / KMH_PER_MS : kmh;
 }
 export const windUnit = () => ({ kmh: 'km/h', mph: 'mph', ms: 'm/s' })[getSettings().wind];
 export function wind(kmh, withUnit = true) {
@@ -49,14 +58,14 @@ export function wind(kmh, withUnit = true) {
 
 export function pressure(hpa) {
   if (!valid(hpa)) return '–';
-  return getSettings().pressure === 'inhg' ? num(hpa * 0.0295299830714, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
+  return getSettings().pressure === 'inhg' ? num(hpa * INHG_PER_HPA, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
 }
 
 export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
 export function precip(mm, withUnit = true) {
   if (!valid(mm)) return '–';
   const inch = getSettings().precip === 'in';
-  const v = inch ? mm / 25.4 : mm;
+  const v = inch ? mmToIn(mm) : mm;
   const d = inch ? 2 : v > 0 && v < 10 ? 1 : 0;
   return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
 }
@@ -64,7 +73,7 @@ export function precip(mm, withUnit = true) {
 export function visibility(m) {
   if (!valid(m)) return '–';
   if (getSettings().wind === 'mph') {
-    const mi = m / 1609.344;
+    const mi = m / M_PER_MILE;
     return num(mi, mi < 10 ? 1 : 0) + ' mi';
   }
   const km = m / 1000;
@@ -75,7 +84,7 @@ export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');
 
 const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const DIR_LONG = { N: 'Nord', O: 'Ost', S: 'Süd', W: 'West' };
-export const compass = (deg) => (valid(deg) ? DIRS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16] : '–');
+export const compass = (deg) => (valid(deg) ? DIRS[Math.round((((deg % 360) + 360) % 360) / (360 / COMPASS_POINTS)) % COMPASS_POINTS] : '–');
 /** Ausgeschrieben für Screenreader, z. B. "Nordnordost" */
 export const compassLong = (deg) =>
   valid(deg)
