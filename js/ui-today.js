@@ -227,7 +227,7 @@ function errorCard(err) {
 function rainBlock(p, tz) {
   const txt = rainText(p, tz);
   if (!txt) return '';
-  const icon = txt.kind === 'snow' ? 'snow' : txt.heavy ? 'heavy-rain' : 'rain';
+  const icon = wxIconKey(txt.code); // Stärke wie Hero und Stundenleiste
   return `
     <div class="nc" id="rain-soon">
       <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}

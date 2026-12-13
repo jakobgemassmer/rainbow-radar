@@ -124,11 +124,13 @@ function duration(min) {
 }
 
 /**
- * Satz für „Heute“: { title, sub, kind:'rain'|'snow', heavy } – nur wenn in den nächsten 90 Minuten Regen oder
+ * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten 90 Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
  * „Kräftig“ ab derselben Stärke wie das Symbol „Starker Regen“ (wx.js: isHeavy); regnet es schon, nur wenn
  * es jetzt kräftig ist – wie das Symbol von „jetzt“ (nowCode). Wird es erst später kräftig, steht das darunter.
+ * code: Symbol zum Satz nach derselben Stärke (leicht / mäßig / stark wie Hero und Stundenleiste): fällt schon
+ * etwas, die Stärke jetzt, sonst die stärkste der kommenden Phase.
  */
 export function rainText(p, tz) {
   if (!p?.length) return null;
@@ -145,30 +147,33 @@ export function rainText(p, tz) {
   const goesOn = (k) => p.some((x) => x.t >= p[k].t + 15 * 60 && x.model === true
     && (x.col !== p[k].col || p[k].t - p[k].col < 30 * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
+  const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
   if (p[0].wet) {
+    const code = icon([p[0]]);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
-      if (strong(p[0])) return { kind, heavy: true, title: `${W.heavy} hält an`, sub: `Mindestens bis ${hm(end)}` };
+      if (strong(p[0])) return { kind, code, title: `${W.heavy} hält an`, sub: `Mindestens bis ${hm(end)}` };
       const more = p.find(strong);
-      return { kind, heavy: false, title: `${W.long} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}${W.more}` : `Mindestens bis ${hm(end)}` };
+      return { kind, code, title: `${W.long} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}${W.more}` : `Mindestens bis ${hm(end)}` };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
-    if (again >= 0) return { kind, heavy: false, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
-    if (goesOn(stop)) return { kind, heavy: false, title: `${W.long} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, heavy: false, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+    if (again >= 0) return { kind, code, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
+    if (goesOn(stop)) return { kind, code, title: `${W.long} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
+    return { kind, code, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);
-  const heavy = p.slice(start, stop < 0 ? undefined : stop).some(strong);
+  const phase = p.slice(start, stop < 0 ? undefined : stop);
+  const heavy = phase.some(strong), code = icon(phase);
   if (!p[start].sure) {
-    return { kind, heavy: false, title: `${W.n} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
+    return { kind, code, title: `${W.n} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
   if (dur != null && dur <= 15 && heavy && !goesOn(stop)) {
-    return { kind, heavy, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
+    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
   }
   return {
-    kind, heavy,
+    kind, code,
     title: `${heavy ? W.heavy : W.n} ab ca. ${hm(p[start].t)}`,
     sub: dur == null ? `Hält mindestens bis ${hm(end)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
   };

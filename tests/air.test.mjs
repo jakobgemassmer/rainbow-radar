@@ -56,17 +56,21 @@ check('Kräftiger Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schau
 check('Regen hört auf', say([[0, 25]]).title === 'Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
 check('Regen hört später auf', say([[0, 35]]).sub === 'Danach trocken bis mind. 13:30', JSON.stringify(say([[0, 35]])));
 check('Regen hört auf, kommt wieder', say([[0, 20], [40, 70]]).sub === 'Ab ca. 12:40 wieder Regen' && say([[0, 20], [70, 121]]).sub === 'Ab ca. 13:10 evtl. wieder Regen', JSON.stringify(say([[0, 20], [40, 70]])));
-check('Regen hält an', say([[0, 121]], { rate: 8 }).title === 'Kräftiger Regen hält an' && say([[0, 121]], { rate: 8 }).heavy && say([[0, 121]]).sub === 'Mindestens bis 13:30');
+check('Regen hält an', say([[0, 121]], { rate: 8 }).title === 'Kräftiger Regen hält an' && say([[0, 121]], { rate: 8 }).code === 65 && say([[0, 121]]).sub === 'Mindestens bis 13:30');
 check('„Kräftig“ erst ab „Starker Regen“ (7,6 mm/h) bzw. Schnee ab 4 mm/h', say([[0, 121]], { rate: 6 }).title === 'Regen hält an'
   && say([[0, 121]], { rate: 3, snow: true }).title === 'Schneefall hält an' && say([[0, 121]], { rate: 5, snow: true }).title === 'Starker Schneefall hält an');
 // Dresden: jetzt leichter Regen, ab +55 min (unsicher) kräftig -> nicht „Kräftiger Regen hält an“
 check('Hält an, später kräftiger: steht darunter', say([[0, 55, 1.5], [55, 121, 9]]).title === 'Regen hält an'
-  && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. kräftiger' && !say([[0, 55, 1.5], [55, 121, 9]]).heavy
+  && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. kräftiger' && say([[0, 55, 1.5], [55, 121, 9]]).code === 61
   && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 kräftiger', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
 check('Später: nur „möglich“', say([[70, 121]]).title === 'Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
 check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).kind === 'rain');
 check('Schnee', say([[10, 121]], { snow: true }).title === 'Schnee ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');
 check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).title === 'Regen hält an' && say([[0, 40], [55, 121]]).title === 'Regen hält an');
+// Symbol zum Satz: Stärke wie Hero und Stundenleiste (Eisleben: leichter Schnee jetzt -> zwei Flocken, nicht drei)
+check('Symbol zum Satz: Schnee nach Stärke', say([[0, 121]], { rate: 0.6, snow: true }).code === 71 && say([[0, 121]], { rate: 2, snow: true }).code === 73
+  && say([[0, 121]], { rate: 5, snow: true }).code === 75 && say([[0, 55, 0.6], [55, 121, 5]], { snow: true }).code === 71);
+check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 60, 3]]).code === 63 && say([[20, 30]], { rate: 8 }).code === 65 && say([[70, 121]], { rate: 0.5, snow: true }).code === 71);
 // Untertitel passen in eine Zeile (höchstens 32 Zeichen, auch mit Schnee-Wörtern)
 {
   const all = [[[[20, 45]]], [[[20, 30]], { rate: 8, snow: true }], [[[0, 25]]], [[[0, 35]], { snow: true }], [[[0, 20], [70, 121]], { snow: true }],
