@@ -38,14 +38,21 @@ export const MONTH_MID_DAY = frozen([15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227
 
 // ---------------- Einheiten ----------------
 
+/** mm je Zoll (Niederschlag in inch) */
 export const MM_PER_INCH = 25.4;
+/** cm je Zoll (Schnee in inch) */
 export const CM_PER_INCH = 2.54;
+/** m je Meile (Sichtweite) */
 export const M_PER_MILE = 1609.344;
+/** km/h je mph (Wind) */
 export const KMH_PER_MPH = 1.609344;
+/** km/h je m/s (Wind) */
 export const KMH_PER_MS = 3.6;
+/** inHg je hPa (Luftdruck) */
 export const INHG_PER_HPA = 0.0295299830714;
 /** °F = °C · 9/5 + 32 */
 export const F_PER_C = 9 / 5;
+/** °F bei 0 °C */
 export const F_OFFSET = 32;
 /** Himmelsrichtungen der Windrose (16) */
 export const COMPASS_POINTS = 16;

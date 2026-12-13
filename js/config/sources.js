@@ -20,16 +20,22 @@ export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 
 // ---------------- Open-Meteo ----------------
 
+/** Vorhersage (Stunden, Tage, Viertelstunden, „jetzt“) und Modellvergleich */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+/** Ortssuche */
 export const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+/** Luftqualität und Pollen */
 export const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+/** Vergangene Tageswerte (Klima 1991–2020) */
 export const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
+/** Meerestemperatur (Klima, Orte am Meer) */
 export const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
 
 /** Tage der Vorschau (Diagramm, Tagesliste, Modellvergleich) */
 export const FORECAST_DAYS = 14;
-/** Viertelstunden-Sonnenschein: Stunden zurück (heute ab Sonnenaufgang) und voraus (bis Ende morgen) */
+/** h – Viertelstundenwerte (Sonnenschein, Radarkarte „Morgen“): so weit zurück (heute ab Sonnenaufgang) … */
 export const M15_PAST_H = 18;
+/** h – … und so weit voraus (bis Ende morgen) */
 export const M15_AHEAD_H = 48;
 /** s – Abstand der Viertelstundenwerte von Open-Meteo (minutely_15) */
 export const M15_S = 900;
@@ -44,35 +50,43 @@ export const LANG = 'de';
 /** Modelle für die Spannbreite (Modellvergleich, js/spread.js) */
 export const SPREAD_MODELS = frozen(['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless']);
 
-/** Modell-Raster der Radarkarte (js/radar-model.js): Stunden zurück und voraus, Viertelstunden voraus */
+/** h – Modell-Raster der Radarkarte (js/radar-model.js): Stundenwerte so weit zurück … */
 export const MODEL_PAST_H = 3;
+/** h – … und so weit voraus */
 export const MODEL_AHEAD_H = 50;
+/** Viertelstunden voraus (fein aufgelöst, schließt an die Radar-Hochrechnung an) */
 export const MODEL_M15_AHEAD = 12;
 
-/** Klima: Bezugszeitraum (WMO-Normalperiode) und erstes Jahr mit Meerestemperatur bei Open-Meteo Marine */
+/** Klima: erstes … */
 export const NORMAL_FROM = 1991;
+/** … und letztes Jahr des Bezugszeitraums (WMO-Normalperiode) */
 export const NORMAL_TO = 2020;
+/** Erstes Jahr mit Meerestemperatur bei Open-Meteo Marine */
 export const SEA_FROM = 2023;
 
 // ---------------- Weitere Quellen ----------------
 
-/** Ortsname für den GPS-Standort; zoom 10 = Stadt/Gemeinde */
+/** Ortsname für den GPS-Standort (OpenStreetMap Nominatim) */
 export const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+/** Genauigkeit des Ortsnamens: 10 = Stadt/Gemeinde (höher: Stadtteil, Straße) */
 export const REVERSE_ZOOM = 10;
 
-/** Amtliche Warnungen des DWD (WFS) */
+/** Amtliche Warnungen des DWD (Geodienst, WFS) … */
 export const DWD_URL = 'https://maps.dwd.de/geoserver/dwd/ows';
+/** … Ebene: Warnungen je Gemeinde */
 export const DWD_LAYER = 'dwd:Warnungen_Gemeinden';
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
 
-/** Kartenkacheln */
+/** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+/** Höchster Zoom, den OpenStreetMap liefert */
 export const OSM_MAX_ZOOM = 19;
 
-/** RainViewer: Liste der Radarbilder, Kachel-Server (Rückfall), Bildabstand */
+/** RainViewer: Liste der verfügbaren Radarbilder */
 export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
+/** RainViewer: Kachel-Server, falls die Liste keinen nennt */
 export const RV_DEFAULT_HOST = 'https://tilecache.rainviewer.com';
 /** s – RainViewer liefert alle 10 min ein Bild */
 export const RV_STEP_S = 600;

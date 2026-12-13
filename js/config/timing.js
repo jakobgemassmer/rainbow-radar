@@ -11,6 +11,7 @@ import { frozen } from './freeze.js';
 
 // ---------------- Zwischenspeicher: so lange gelten Daten als aktuell ----------------
 
+/** min – so lange gilt ein gespeicherter Abruf als aktuell (danach wird neu geladen) */
 export const TTL_MIN = frozen({
   forecast: 15,       // Vorhersage (danach lädt die App neu, auch wenn sie offen bleibt); auch Favoritenliste
   spread: 60,         // Modellvergleich
@@ -26,7 +27,7 @@ export const TTL_MIN = frozen({
 });
 /** s – ältere (gespeicherte) „jetzt“-Werte von Open-Meteo verwerfen, dann gelten die Stundenwerte */
 export const LIVE_MAX_AGE_S = 3600;
-/** Nach einem Ratenlimit ohne genaue Angabe so lange warten (Minutenlimit: eine Minute) */
+/** min – nach einem Ratenlimit ohne genaue Angabe so lange warten: minute bei einem Minutenlimit, sonst unknown */
 export const RATE_RETRY_MIN = frozen({ minute: 1, unknown: 5 });
 /** s – Radarbilder dürfen so weit „in der Zukunft“ liegen (Uhren von Gerät und Server weichen ab) */
 export const CLOCK_SKEW_S = 300;
@@ -35,6 +36,7 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
+/** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
   swNetwork: 4000,     // Service Worker: so lange aufs Netz warten, dann aus dem Cache (Kopie in sw.js)
@@ -50,24 +52,34 @@ export const TIMEOUT_MS = frozen({
   ncAsk: 20000,        // Hochrechnung: einzelnes Bild
 });
 
-/** Standort: erst schnell (Netz/Cache, darf so alt sein), dann einmal mit GPS */
+/** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
+ *  mit GPS (precise) */
 export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 20000 });
 
 // ---------------- Takt ----------------
 
 /** min – Rechenschritt der Radar-Hochrechnung und von „Regen in X Minuten“ */
 export const NOWCAST_STEP_MIN = 5;
-/** RainViewer: so lange nach der Bilduhrzeit ist ein Bild meist da (s), so oft dann nachsehen (ms),
- *  fehlt es länger als late (s), nur noch alle TTL_MIN.radarList (Störung bei RainViewer) */
-export const RV_POLL = frozen({ grace: 30, retryMs: 10000, late: 10 * 60, safety: 2 }); // safety: vor dem fälligen Bild spätestens nach safety × TTL_MIN.radarList
-/** ms – Radarkarte: Prüfabstand, solange sie offen ist (lädt nur, wenn ein neues Bild fällig ist), sonst Auffrischen */
+/** RainViewer: neues Radarbild abholen */
+export const RV_POLL = frozen({
+  grace: 30,          // s – so lange nach der Bilduhrzeit ist ein Bild meist da
+  retryMs: 10000,     // ms – ist es noch nicht da, so oft nachsehen …
+  late: 10 * 60,      // s – … fehlt es länger, nur noch alle TTL_MIN.radarList (Störung bei RainViewer)
+  safety: 2,          // vor dem fälligen Bild spätestens nach safety × TTL_MIN.radarList nachsehen
+});
+/** ms – Radarkarte, solange sie offen ist: so oft prüfen, ob ein neues Bild fällig ist (check; lädt nur
+ *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Morgen“) */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });
 /** ms – Modell-Raster höchstens so oft neu abfragen */
 export const MODEL_MIN_INTERVAL_MS = 15000;
 /** ms – App offen: so oft „Heute“ neu zeichnen und prüfen, ob die Vorhersage abgelaufen ist */
 export const CLOCK_MS = 60000;
-/** Vorladen im Hintergrund (ms): Pause zwischen zwei Abrufen, höchstens so lange auf Leerlauf warten
- *  (ohne requestIdleCallback: kurze Pause), so oft nachsehen, ob die sichtbare Ansicht fertig ist */
-export const PRELOAD_MS = frozen({ gap: 250, idle: 2000, idleFallback: 50, readyPoll: 300 });
+/** ms – Vorladen der Favoriten im Hintergrund */
+export const PRELOAD_MS = frozen({
+  gap: 250,           // Pause zwischen zwei Abrufen
+  idle: 2000,         // höchstens so lange warten, bis der Browser Leerlauf meldet
+  idleFallback: 50,   // Browser ohne Leerlauf-Meldung (requestIdleCallback): kurze Pause
+  readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
+});
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

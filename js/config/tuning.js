@@ -6,8 +6,9 @@ import { frozen } from './freeze.js';
 
 // ---------------- Radar-Hochrechnung (js/nowcast.js) ----------------
 
+/** Radar-Hochrechnung: Bewegung aus älteren Bildern schätzen und das neueste Bild damit weiterschieben */
 export const NOWCAST = frozen({
-  dbzDiv: 10,              // Stärke einer Zelle = dBZ / dbzDiv (mindestens minIntensity)
+  dbzDiv: 10,           // Stärke einer Zelle = dBZ / dbzDiv (mindestens minIntensity)
   cell: 4,              // px je Rasterzelle der Bewegungsschätzung
   minIntensity: 0.3,    // Mindestgewicht eines Niederschlagspixels (Intensität ≈ dBZ / 10)
   minSamples: 8,        // so viele nasse Zellen braucht ein Vergleich, sonst zählt er nicht
@@ -43,6 +44,7 @@ export const NOISE = frozen({ octaves: [10, 5, 2.5, 1.25], decay: 0.55 });
 /** Bezugszoom des Modell-Rasters (Weltpixel) – Gitter, Rauschen und Windversatz rechnen hierin */
 export const MODEL_ZOOM = 7;
 
+/** Modellbild (Niederschlag aus Vorhersagewerten, wo es kein Radar gibt, z. B. „Morgen“) */
 export const MODEL_IMG = frozen({
   noiseSize: 512,       // Rauschfeld in Zellen (gespiegelt fortgesetzt)
   noiseCell: 4,         // Weltpixel je Rauschzelle (~4 km)
@@ -56,6 +58,7 @@ export const MODEL_IMG = frozen({
   edgeWidth: 0.3,       // … darüber weicher Rand dieser Breite
 });
 
+/** Wolkenebene der Radarkarte (Bewölkung laut Modell) */
 export const MODEL_CLOUDS = frozen({
   min: 0.08,            // Bedeckung (0…1), darunter nichts
   noiseScale: 2,        // Rauschen gröber als beim Niederschlag
@@ -66,6 +69,7 @@ export const MODEL_CLOUDS = frozen({
   minPx: 32,
 });
 
+/** Gitter der Modell-Abfrage: wie dicht die Punkte im Kartenausschnitt liegen und wie viele abgefragt werden */
 export const MODEL_GRID = frozen({
   spacing: 8,           // Weltpixel – engstes Gitter; gröber in Stufen von √2
   slack: 1.15,          // so viel mehr Punkte als verlangt sind erlaubt
@@ -90,6 +94,7 @@ export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75
 
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
 export const STORAGE_NS = 'rr:v1:';
+/** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
 export const STORE = frozen({
   tiles: 500,           // Radarkacheln (~32 MB)
   colors: 20000,        // gemerkte Farbe → dBZ

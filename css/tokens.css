@@ -1,68 +1,75 @@
 /* Rainbow Radar – Gestaltungswerte (Design-Tokens): Farben, Schriften, Radien, Abstände, Laufzeiten.
    Hell in :root, Dunkel in :root[data-theme="dark"] (gesetzt von js/theme-boot.js bzw. js/theme.js).
-   Wird vor css/app.css geladen; app.css nutzt nur diese Variablen. */
+   Wird vor css/app.css geladen; app.css nutzt nur diese Variablen.
+   Die Kommentare stehen beim hellen Erscheinungsbild; das dunkle setzt dieselben Variablen anders. */
 
 :root {
+  /* Schriften: Fließtext und große Zahlen/Überschriften (Systemschrift des Geräts) */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", Roboto, system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", Roboto, system-ui, "Segoe UI", sans-serif;
 
-  --bg: #f2f2f7;
-  --card: #ffffff;
-  --label: #000000;
-  --label2: #5d5d63;
-  --sep: rgba(60, 60, 67, 0.22);
-  --accent: #0064d2;
-  --accent-contrast: #ffffff;
-  --fill: rgba(118, 118, 128, 0.12);
-  --fill2: rgba(118, 118, 128, 0.2);
-  --tab-bg: #f9f9f9;
-  --tab-inactive: #67676c;
-  --danger: #d70015;
-  --sk: rgba(118, 118, 128, 0.16);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --toast-bg: #1c1c1e;
-  --toast-fg: #ffffff;
+  /* Grundfarben der Oberfläche */
+  --bg: #f2f2f7;            /* Seitenhintergrund (auch Statusleiste: BAR_COLOR in js/config/palette.js) */
+  --card: #ffffff;          /* Karten und Kacheln */
+  --label: #000000;         /* Haupttext */
+  --label2: #5d5d63;        /* Nebentext (Uhrzeiten, Einheiten, Erklärungen) */
+  --sep: rgba(60, 60, 67, 0.22); /* Trennlinien */
+  --accent: #0064d2;        /* Akzent: Knöpfe, Links, gewählter Tab */
+  --accent-contrast: #ffffff; /* Text auf Akzentfarbe */
+  --fill: rgba(118, 118, 128, 0.12);  /* Flächen: gedrückte Knöpfe, Detailkästen, Kompass */
+  --fill2: rgba(118, 118, 128, 0.2);  /* kräftigere Flächen: Hinweis-Abzeichen, Griff des Blattes */
+  --tab-bg: #f9f9f9;        /* Tableiste unten */
+  --tab-inactive: #67676c;  /* nicht gewählte Tabs */
+  --danger: #d70015;        /* Fehler und Löschen */
+  --sk: rgba(118, 118, 128, 0.16); /* Platzhalter beim Laden */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06); /* leichter Schatten unter Karten */
+  --toast-bg: #1c1c1e;      /* Hinweis unten (Toast): Hintergrund … */
+  --toast-fg: #ffffff;      /* … und Text */
 
-  --chart-temp: #d46b00;
-  --chart-rain: #2f7fe0;
-  --rain-text: #1a66c4;
+  /* Diagramme */
+  --chart-temp: #d46b00;    /* Temperaturkurve */
+  --chart-rain: #2f7fe0;    /* Niederschlagsbalken */
+  --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Tropfensymbol) */
 
-  --sun: #fab800;
+  /* Wettersymbole (js/icons.js) */
+  --sun: #fab800;           /* Sonne */
   --ic-sun: var(--sun); /* Sonne im sonnigen Wetterkopf und in der Sonnenkachel */
-  --ic-moon: #8793b3;
-  --ic-cloud: #c3cad5;
-  --ic-cloud-dark: #8d97a6;
-  --ic-rain: #2f7fe0;
-  --ic-snow: #6fa6df;
-  --ic-bolt: #f5b400;
-  --ic-fog: #96a0ad;
+  --ic-moon: #8793b3;       /* Mond */
+  --ic-cloud: #c3cad5;      /* Wolke vorn */
+  --ic-cloud-dark: #8d97a6; /* Wolke dahinter (bewölkt) */
+  --ic-rain: #2f7fe0;       /* Regentropfen */
+  --ic-snow: #6fa6df;       /* Schneeflocken */
+  --ic-bolt: #f5b400;       /* Blitz */
+  --ic-fog: #96a0ad;        /* Nebelstreifen */
 
-  --sky-clear: #d7ebff;
-  --sky-clear-night: #dcdff0;
-  --sky-cloud: #e4e8ee;
-  --sky-rain: #dbe5f1;
-  --sky-snow: #e8eff7;
-  --sky-storm: #dfdce9;
+  /* Himmel im Wetterkopf je Wetterlage */
+  --sky-clear: #d7ebff;       /* klar (Tag) */
+  --sky-clear-night: #dcdff0; /* klar (Nacht) */
+  --sky-cloud: #e4e8ee;       /* bewölkt, Nebel, vereinzelt Niesel/Regen */
+  --sky-rain: #dbe5f1;        /* Regen */
+  --sky-snow: #e8eff7;        /* Schnee */
+  --sky-storm: #dfdce9;       /* Gewitter */
 
   /* Niederschlag und Wasser – überall gleich (Balken, Legenden, Klima, Symbole). Regen und Schnee als
      Farbkanäle, weil sie mit verschiedener Deckkraft vorkommen: rgb(var(--snow-rgb) / .6) */
   --rain-rgb: 47 127 224;   /* wie --chart-rain (hell) */
-  --snow-rgb: 167 123 220;
+  --snow-rgb: 167 123 220;  /* Schnee (Balken, Radar-Legende, Klima) */
   --snow: rgb(var(--snow-rgb));
-  --water: #00a8b5;
-  --thermo: #e0402d;
+  --water: #00a8b5;         /* Meerestemperatur (Klima) */
+  --thermo: #e0402d;        /* Thermometer-Symbol (Klima) */
   /* Stufen niedrig … extrem (UV, Pollen) */
   --lv-low: #34c759; --lv-mod: #ffcc00; --lv-high: #ff9500; --lv-vhigh: #ff3b30; --lv-ext: #af52de;
   /* Sonniger Himmel (Wetterkopf, Sonnenkachel am Tag) */
   --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%);
 
-  --rainbow: linear-gradient(90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de);
+  --rainbow: linear-gradient(90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de); /* Regenbogen (derzeit nicht verwendet) */
 
-  --radius: 14px;
-  --radius-sm: 10px;
-  --pad: 16px;
-  --tabbar-h: 50px;
-  --maxw: 680px;
+  /* Maße */
+  --radius: 14px;           /* Ecken von Karten und Kacheln */
+  --radius-sm: 10px;        /* Ecken kleinerer Flächen (Listen) */
+  --pad: 16px;              /* Innenabstand der Karten, Seitenrand */
+  --tabbar-h: 50px;         /* Höhe der Tableiste unten */
+  --maxw: 680px;            /* größte Inhaltsbreite (Tablet, Desktop) */
   color-scheme: light;
 }
 
@@ -106,7 +113,7 @@
   --sky-storm: #231d33;
 }
 
-/* Wetter-Animationen (js/fx.js) */
+/* Wetter-Animationen (js/fx.js): Tropfen, Flocken (mit Rand), Wolken, Nebel, Sterne, Blitz, Sonnenschein */
 :root {
   --fx-drop: rgba(30, 85, 170, .38); --fx-flake: #fff; --fx-flake-edge: rgba(70, 100, 150, .55);
   --fx-cloud: rgba(255, 255, 255, .85); --fx-fog: rgba(255, 255, 255, .7); --fx-star: rgba(60, 70, 130, .6);
