@@ -67,7 +67,18 @@ check('Satz nennt die Stärke wie das Symbol (leicht / – / stark)', say([[0, 1
 // Dresden: jetzt leichter Regen, ab +55 min (unsicher) stark -> nicht „Starker Regen hält an“
 check('Hält an, später stärker: steht darunter', say([[0, 55, 1.5], [55, 121, 9]]).title === 'Leichter Regen hält an'
   && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. stärker' && say([[0, 55, 1.5], [55, 121, 9]]).code === 61
-  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 stärker' && say([[0, 30, 9], [30, 121, 1.5]]).sub === 'Mindestens bis 13:30', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
+  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 stärker' && say([[0, 121, 9]]).sub === 'Mindestens bis 13:30', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
+// Später anders: steht darunter (Stufe „stark“ wie im Symbol)
+check('Hält an, später schwächer: steht darunter', say([[0, 30, 9], [30, 121, 1.5]]).title === 'Starker Regen hält an' && say([[0, 30, 9], [30, 121, 1.5]]).sub === 'Ab ca. 12:30 schwächer',
+  JSON.stringify(say([[0, 30, 9], [30, 121, 1.5]])));
+{
+  const turn = (snowFrom, first) => rainText(timeline({ ...nc([[0, 121]]), steps: nc([[0, 121]]).steps.map((x) => ({ ...x, snow: (x.lead >= snowFrom) !== first })) }, T0 + 60), TZ);
+  check('Hält an, Wechsel Regen/Schnee: steht darunter', turn(40, false).title === 'Leichter Regen hält an' && turn(40, false).sub === 'Ab ca. 12:40 Schnee'
+    && turn(40, true).title === 'Schneefall hält an' && turn(40, true).sub === 'Ab ca. 12:40 Regen', `${JSON.stringify(turn(40, false))} ${JSON.stringify(turn(40, true))}`);
+}
+check('Pause, danach stark: „wieder starker Regen“', say([[0, 25, 1], [50, 121, 9]]).sub === 'Ab ca. 12:50 wieder starker Regen'
+  && say([[0, 25, 1], [50, 121, 1]]).sub === 'Ab ca. 12:50 wieder Regen' && say([[0, 25, 1], [50, 121, 9]], { snow: true }).sub === 'Ab ca. 12:50 wieder starker Schneefall',
+  JSON.stringify(say([[0, 25, 1], [50, 121, 9]], { snow: true })));
 check('Später: nur „möglich“', say([[70, 121]]).title === 'Leichter Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
 check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).kind === 'rain');
 check('Schnee', say([[10, 121]], { snow: true }).title === 'Schneefall ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');

@@ -8,7 +8,7 @@ import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
-import { FEW, FEW_CODES, TO_STEADY, wxText } from './weathercodes.js';
+import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
@@ -139,7 +139,8 @@ function duration(min) {
  * gefrierender Regen, „Vereinzelt …“, Regen oder Schnee); zeigt der Hero dabei keinen Niederschlag (Gewitter,
  * Nebel), die Stärke jetzt (wx.js: codeForRate). Kommt erst etwas, die stärkste der kommenden Phase. Der Satz
  * nennt es mit demselben Wort wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“).
- * Wird es erst später stark, steht das darunter.
+ * Was sich danach ändert, steht darunter: stärker, schwächer (Stufe stark, wx.js: isHeavy), Wechsel zu Schnee
+ * bzw. Regen, nach einer Pause „wieder starker Regen“.
  */
 export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
@@ -157,15 +158,27 @@ export function rainText(p, tz, now = null) {
     && (x.col !== p[k].col || p[k].t - p[k].col < RAIN_SAME_HOUR_MIN * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
+  const at = (x) => `Ab ca. ${hm(x.t)} ${x.sure ? '' : 'evtl. '}`;
   if (p[0].wet) {
-    const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : icon([p[0]]), what = wxText(code);
+    const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : codeForRate(p[0].rate, p[0].snow), what = wxText(code);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
+      // Später anders: erst Wechsel Regen/Schnee (bleibt bis zum Ende), sonst stärker bzw. schwächer (Stufe stark)
+      const turn = p.findIndex((x, k) => k > 0 && x.wet && x.snow !== p[0].snow && p.slice(k).every((y) => !y.wet || y.snow === x.snow));
       const more = strong(p[0]) ? null : p.find(strong);
-      return { kind, code, title: `${what} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}stärker` : `Mindestens bis ${hm(end)}` };
+      const less = strong(p[0]) ? p.findIndex((x, k) => k > 0 && p.slice(k).every((y) => !strong(y))) : -1;
+      const sub = turn > 0 ? `${at(p[turn])}${WORDS[p[turn].snow ? 'snow' : 'rain'].n}`
+        : more ? `${at(more)}stärker` : less > 0 ? `${at(p[less])}schwächer` : `Mindestens bis ${hm(end)}`;
+      return { kind, code, title: `${what} hält an`, sub };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
-    if (again >= 0) return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
+    if (again >= 0) {
+      // nächste Phase stark: so benennen („wieder starker Regen“)
+      const end2 = dryFrom(p, again + 1), next = p.slice(again, end2 < 0 ? undefined : end2).filter((x) => x.wet);
+      const sn = next.filter((x) => x.snow).length >= next.length * SNOW_SHARE;
+      const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : W.n;
+      return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
+    }
     if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
     return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
   }
