@@ -36,7 +36,8 @@ Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben i
 | Ordner | Inhalt |
 |---|---|
 | `js/` | App (ES-Module), Einstieg `js/app.js` |
-| `css/`, `icons/` | Gestaltung und App-Symbole |
+| `js/config/` | Alle einstellbaren Werte an einer Stelle: fachliche Schwellen (`thresholds.js`), Datenquellen (`sources.js`), Zeiten (`timing.js`), Anzeige (`display.js`), Farben (`palette.js`), Abstimmung von Hochrechnung und Modellbild (`tuning.js`), Naturkonstanten und Einheiten (`physics.js`) |
+| `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css`) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten |
 | `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links |
