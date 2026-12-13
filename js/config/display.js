@@ -5,33 +5,35 @@
 // Hängt zusammen (prüft tests/config.test.mjs):
 // - HOUR_COUNT Stunden ab jetzt liegen in den abgefragten Stunden (FORECAST_DAYS, js/config/sources.js).
 // - RADAR_TOMORROW_MAX_H ≤ MODEL_AHEAD_H (Modell-Raster) und ≤ M15_AHEAD_H (Sonne bis Ende morgen).
-// - Laufzeiten, die auch im CSS stehen (SHEET_MS), stimmen mit css/tokens.css überein.
+// - Laufzeiten und Maße, die auch im CSS stehen (SHEET, PTR, TIMELINE.nowInsetPx), stimmen mit css/tokens.css überein.
+
+import { frozen } from './freeze.js';
 
 // ---------------- Zeiträume ----------------
 
 /** Stunden ab jetzt in Stundenleiste, Diagramm und Legende von „Heute“ (jetzt + 24 Stunden) */
 export const HOUR_COUNT = 25;
 /** Tagesabschnitte (Stunden von–bis, Ortszeit) – Vorschau-Details und Tagessymbol (js/days.js) */
-export const DAY_SEGMENTS = [
+export const DAY_SEGMENTS = frozen([
   { key: 'night', label: 'Nacht', from: 0, to: 6 },
   { key: 'morning', label: 'Vormittag', from: 6, to: 12 },
   { key: 'afternoon', label: 'Nachmittag', from: 12, to: 18 },
   { key: 'evening', label: 'Abend', from: 18, to: 24 },
-];
+]);
 /** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
 export const DAY_MID_H = 3;
 /** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
 export const RADAR_TOMORROW_MAX_H = 48;
 
 /** Kacheltexte verkleinern, bis sie in eine Zeile passen: höchstens auf minScale, mit etwas Luft (margin) */
-export const FIT_TEXT = { minScale: 0.75, margin: 0.97 };
+export const FIT_TEXT = frozen({ minScale: 0.75, margin: 0.97 });
 /** Platzhalter beim ersten Laden: so viele Stunden in der Stundenleiste */
-export const SKELETON = { hours: 7 };
+export const SKELETON = frozen({ hours: 7 });
 
 // ---------------- Diagramme (js/charts.js) ----------------
 
 /** Stundendiagramm (Temperaturkurve + Niederschlagsbalken): Maße in px */
-export const HOUR_CHART = {
+export const HOUR_CHART = frozen({
   width: { min: 260, fallback: 320 }, height: 162,
   pad: { l: 30, r: 32, t: 22, b: 24 }, // links Temperatur-, rechts Niederschlagsachse
   tempStep: 5,            // ° – Abstand der Temperaturachse
@@ -49,18 +51,18 @@ export const HOUR_CHART = {
   text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, edge: 24, top: 6 },
   legendInset: 10,        // Legende beginnt so weit links vom Diagrammanfang
   hideTipMs: 1000,        // Anzeige der Stunde nach dem Loslassen so lange stehen lassen
-};
+});
 /** Tagesdiagramm der Vorschau: Maße in px */
-export const DAY_CHART = {
+export const DAY_CHART = frozen({
   widthFallback: 358, padR: 6, height: 270, top: 62, bandBottom: 76,
   minSpan: 6,             // ° – mindestens diese Spanne zwischen höchstem und tiefstem Wert
   iconPx: 22,
   dropGap: { rain: 5.5, snow: 7 },
   /** Textlage: Wochentag, Datum, Höchstwert über / Tiefstwert unter der Kurve, Symbol und Tropfen über dem Unterrand */
   text: { day: 15, date: 29, max: 7, min: 14, icon: 52, drop: 22, flake: 18 },
-};
+});
 /** Klimadiagramm (js/ui-climate.js): Maße in px */
-export const CLIMATE_CHART = {
+export const CLIMATE_CHART = frozen({
   width: { min: 260, fallback: 320 }, height: 190,
   pad: { l: 28, r: 26, t: 14, b: 22 },
   tempStep: { c: 5, f: 10 },  // ° – Abstand der Temperaturachse je Einheit
@@ -75,7 +77,7 @@ export const CLIMATE_CHART = {
   fitFont: { minPx: 11, step: 0.5 },
   /** Tabelle: Balken im Hintergrund voll bei so vielen Niederschlagstagen bzw. Sonnenstunden je Tag */
   tableFull: { days: 18, sun: 11 },
-};
+});
 /** px – Mindesthöhe eines Farbverlaufs (ein Verlauf der Höhe 0 wird nicht gezeichnet) */
 export const GRADIENT_MIN_PX = 0.01;
 
@@ -83,15 +85,15 @@ export const GRADIENT_MIN_PX = 0.01;
 
 /** Balken: Höhe nach Stärke (logarithmisch zwischen rate[0] und rate[1] mm/h) und nassem Anteil (voll ab fullCover);
  *  jeder nasse Balken mindestens min, Stärke ab base */
-export const RAIN_BARS = { rate: [0.2, 30], min: 0.15, base: 0.25, fullCover: 0.7,
+export const RAIN_BARS = frozen({ rate: [0.2, 30], min: 0.15, base: 0.25, fullCover: 0.7,
   dryPct: 6,       // % – Höhe eines trockenen Balkens
-  axisMarks: 3 };  // Zeitmarken unter den Balken nach „Jetzt“ (gleiche Abstände bis RADAR_SPAN_MIN)
+  axisMarks: 3 });  // Zeitmarken unter den Balken nach „Jetzt“ (gleiche Abstände bis RADAR_SPAN_MIN)
 /** % – Regenrisiko auf diese Schritte gerundet */
 export const POP_STEP = 5;
 
 // ---------------- Radarkarte (js/radar.js, js/radar-timeline.js) ----------------
 
-export const RADAR_MAP = {
+export const RADAR_MAP = frozen({
   opacity: 0.8,             // Deckkraft von Radar, Hochrechnung und Modellbild
   zoom: 7,                  // Zoom beim Öffnen und beim Zentrieren (mindestens)
   minZoom: 3, maxZoom: 11,
@@ -104,25 +106,25 @@ export const RADAR_MAP = {
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
   cleanupMs: 400,           // ausgeblendete Radarbilder danach entfernen
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
-};
+});
 /** Zeitleiste: ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände entsprechend schneller, höchstens
  *  doppelt so schnell), Pause am letzten Bild (Vielfaches), Abstand des Jetzt-Strichs zum Rand (px) */
-export const TIMELINE = { frameMs: 650, endPause: 3, nowInsetPx: 22 };
+export const TIMELINE = frozen({ frameMs: 650, endPause: 3, nowInsetPx: 22 });
 
 // ---------------- Voreinstellungen ----------------
 
 /** Einstellungen beim ersten Start. pollen: die häufigsten Auslöser in Deutschland (Gräser, Birke; Erle als
  *  häufigster Frühblüher, Hasel liefert das Modell nicht) */
-export const DEFAULT_SETTINGS = { temp: 'c', wind: 'kmh', pressure: 'hpa', precip: 'mm', theme: 'auto', pollen: ['grass', 'birch', 'alder'] };
+export const DEFAULT_SETTINGS = frozen({ temp: 'c', wind: 'kmh', pressure: 'hpa', precip: 'mm', theme: 'auto', pollen: ['grass', 'birch', 'alder'] });
 /** Höchstens so viele Pollenarten in der Pollen-Kachel */
 export const POLLEN_MAX = 3;
 
 // ---------------- Bedienung ----------------
 
 /** ms – Ortssuche: nach der letzten Eingabe so lange warten; Suchfeld nach dem Öffnen so spät fokussieren */
-export const SEARCH_MS = { debounce: 280, focus: 50 };
+export const SEARCH_MS = frozen({ debounce: 280, focus: 50 });
 /** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
-export const TOAST_MS = { normal: 3500, geoError: 7000, geoBlocked: 5000 };
+export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });
 /** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
 export const ANNOUNCE_MS = 30;
 
@@ -130,7 +132,7 @@ export const ANNOUNCE_MS = 30;
 // Laufzeiten, die auch im CSS stehen (SHEET.slideMs, SHEET.fadeMs, PTR.settleMs), müssen zu css/tokens.css passen.
 
 /** Wischen zwischen den Hauptansichten (js/swipe.js). Strecken in px, Anteile der Bildschirmbreite */
-export const SWIPE = {
+export const SWIPE = frozen({
   lockPx: 12,        // bis zur Richtungsentscheidung
   dirRatio: 1.3,     // waagerecht, wenn so viel mehr als senkrecht
   dist: 0.26,        // Anteil der Breite, ab dem gewechselt wird
@@ -142,26 +144,26 @@ export const SWIPE = {
   out: { share: 0.7, shift: 0.45 }, // alte Ansicht: Anteil der Dauer, Weg (Anteil der Breite)
   inShift: 0.3,      // neue Ansicht kommt von so weit her
   cleanupMs: { back: 20, in: 30 }, // nach dem Übergang aufräumen (zusätzlich zur Dauer)
-};
+});
 /** Blatt von unten (js/sheet.js) */
-export const SHEET = {
+export const SHEET = frozen({
   slideMs: 320,      // Ein-/Ausfahren (CSS --sheet-ms); danach wird der Inhalt geleert
   fadeMs: 280,       // Abdunkeln des Hintergrunds (CSS --sheet-fade-ms); danach Fokus auf „Schließen“
   lockPx: 10, dirRatio: 1.3,
   side: { follow: 0.35, fadeMax: 0.4, fadePx: 600, switchPx: 60, inShiftPx: 60, inOpacity: 0.4 }, // seitlich zum nächsten Tag
   closePx: 110,      // nach unten ziehen schließt ab dieser Strecke
-};
+});
 /** Ziehen zum Aktualisieren (js/ptr.js) */
-export const PTR = {
+export const PTR = frozen({
   thresholdPx: 72, maxPx: 110,
   resist: 0.5,       // Anzeige folgt dem Finger mit diesem Anteil
   offsetPx: 48,      // Startlage der Anzeige über dem Rand
   turnDeg: 270,      // Drehung bis zur Auslöseschwelle
   settleMs: 250,     // Zurückfedern (CSS --ptr-settle-ms)
   vibrateMs: 8,
-};
+});
 /** Schneeflocken auf der Radarkarte (js/snowfall.js) */
-export const SNOWFALL = {
+export const SNOWFALL = frozen({
   cellPx: 12,               // Raster der Schnee-Maske
   density: 1 / 1500,        // Flocken je px² (über die ganze Karte verteilt; sichtbar nur im Schnee)
   rebuildMs: 400,           // Maske höchstens so oft neu (Kacheln laden nacheinander nach)
@@ -174,13 +176,13 @@ export const SNOWFALL = {
   swayRate: 0.8, spinRate: 0.4, // je s
   alpha: 0.92, minAlpha: 0.03, fadeRate: 4, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s
   maxDtS: 0.1, minWaitMs: 16, edgePx: 4,
-};
+});
 
 // ---------------- Wetter-Effekte (js/fx.js, js/dials.js) ----------------
 // Bereiche [von, bis]; Dauer in s je Durchlauf, Größe als Faktor, Lage in % der Fläche.
 // Bei „Bewegung reduzieren“ blendet das CSS alle Effekte aus.
 
-export const FX = {
+export const FX = frozen({
   /** Fallende Teilchen: Standard-Dauer und -Größe, Streuung der Lage (Anteil des Abstands), Deckkraft */
   particle: { dur: [0.7, 1.1], size: [0.8, 1.2], jitter: 0.9, opacity: [0.45, 0.95] },
   /** Ziehende Wolken: Dauer, Höhe, Breite (px), Versatz der Startphase */
@@ -213,4 +215,4 @@ export const FX = {
   sway: { base: 1.5, perDeg: 6, maxDeg: 9, k: 30, offset: 4, dur: [1.6, 6] },
   /** s – Funkeln der Sterne im Sonnenbogen */
   starTwinkleS: 3.6,
-};
+});

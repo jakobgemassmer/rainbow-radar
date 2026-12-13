@@ -2,9 +2,11 @@
 // und wie viel die App im Speicher behält. Nur Werte, keine Logik. Die Werte sind an echten Radarbildern
 // geeicht (siehe Kommentare in den genannten Dateien); Änderungen ändern das Bild, nicht nur die Anzeige.
 
+import { frozen } from './freeze.js';
+
 // ---------------- Radar-Hochrechnung (js/nowcast.js) ----------------
 
-export const NOWCAST = {
+export const NOWCAST = frozen({
   cell: 4,              // px je Rasterzelle der Bewegungsschätzung
   minIntensity: 0.3,    // Mindestgewicht eines Niederschlagspixels (Intensität ≈ dBZ / 10)
   minSamples: 8,        // so viele nasse Zellen braucht ein Vergleich, sonst zählt er nicht
@@ -30,17 +32,17 @@ export const NOWCAST = {
   margin: { km: 150, minPx: 192, maxPx: 512 }, // Rand für hereinziehende Niederschläge
   tiles: { small: 6, large: 10, smallDevice: 4 }, // Kacheln je Richtung; small auf Geräten mit ≤ smallDevice GB/Kernen
   point: { radiusKm: 2, nearKm: 30, zoom: 7, viewDeg: 0.02, maxTiles: 3, minRadiusPx: 1.5 }, // „Regen in X Minuten“
-};
+});
 
 /** Wolkige Struktur (fraktales Rauschen): Wellenlängen der Stufen (Zellen) und Abnahme je Stufe */
-export const NOISE = { octaves: [10, 5, 2.5, 1.25], decay: 0.55 };
+export const NOISE = frozen({ octaves: [10, 5, 2.5, 1.25], decay: 0.55 });
 
 // ---------------- Modellbild der Radarkarte (js/model-render.js, js/radar-model.js) ----------------
 
 /** Bezugszoom des Modell-Rasters (Weltpixel) – Gitter, Rauschen und Windversatz rechnen hierin */
 export const MODEL_ZOOM = 7;
 
-export const MODEL_IMG = {
+export const MODEL_IMG = frozen({
   noiseSize: 512,       // Rauschfeld in Zellen (gespiegelt fortgesetzt)
   noiseCell: 4,         // Weltpixel je Rauschzelle (~4 km)
   noiseSeed: 20240607,
@@ -51,9 +53,9 @@ export const MODEL_IMG = {
   coarse: 4,            // px – Zwischenraster für die bikubische Interpolation
   edgeMin: 0.06,        // mm/h – darunter nichts; …
   edgeWidth: 0.3,       // … darüber weicher Rand dieser Breite
-};
+});
 
-export const MODEL_CLOUDS = {
+export const MODEL_CLOUDS = frozen({
   min: 0.08,            // Bedeckung (0…1), darunter nichts
   noiseScale: 2,        // Rauschen gröber als beim Niederschlag
   noiseAmp: 0.5, noiseDamp: 0.6, // Struktur: Stärke, bei dichter Bedeckung schwächer
@@ -61,9 +63,9 @@ export const MODEL_CLOUDS = {
   minAlpha: 0.01,
   scale: 3,             // Bild in 1/scale der Kartenauflösung (der Browser glättet)
   minPx: 32,
-};
+});
 
-export const MODEL_GRID = {
+export const MODEL_GRID = frozen({
   spacing: 8,           // Weltpixel – engstes Gitter; gröber in Stufen von √2
   slack: 1.15,          // so viel mehr Punkte als verlangt sind erlaubt
   maxStep: 40,          // Sicherheitsgrenze der Stufen
@@ -72,20 +74,20 @@ export const MODEL_GRID = {
   perRequest: 300,      // Punkte je Abfrage
   maxImagePx: 1400, minImagePx: 64, // Bildgröße: etwa ein Bildpixel je Kartenpixel, begrenzt
   snowMaskPx: 4,        // px je Feld der Schnee-Maske im Modellbild
-};
+});
 
 // ---------------- Radarkacheln (js/radar-tiles.js) ----------------
 
 /** Speicherformat der Radarwerte: Bit 0–6 = round(dBZ · scale), Bit 7 = Schnee (7 Bit · 1,5 → bis 84 dBZ) */
-export const DBZ_CODE = { scale: 1.5, snowBit: 128 };
+export const DBZ_CODE = frozen({ scale: 1.5, snowBit: 128 });
 
 /** Geglättete Darstellung: Radius (px) für dBZ und Schneeanteil, weicher Rand (dBZ), Farbtabelle bis maxDbz
  *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist */
-export const RADAR_PAINT = { blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 };
+export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
 
 // ---------------- Speicher ----------------
 
-export const STORE = {
+export const STORE = frozen({
   tiles: 500,           // Radarkacheln (~32 MB)
   colors: 20000,        // gemerkte Farbe → dBZ
   images: 80,           // gerechnete Modell- und Wolkenbilder
@@ -97,4 +99,4 @@ export const STORE = {
   // Vorhersage, Modellvergleich und Luft je Ort (zusammen etwa 80 KB): Platz für alle Favoriten, den gewählten
   // und einen gerade gesuchten Ort, mindestens für minPlaces Orte
   perPlace: 3, minPlaces: 3, extraPlaces: 2,
-};
+});

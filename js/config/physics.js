@@ -1,6 +1,8 @@
 // Naturkonstanten, Umrechnungen und feste Formeln – keine Stellschrauben: hier steht, was nicht von der App
 // abhängt. Gesammelt, damit jede Zahl genau einmal vorkommt (vorher teils doppelt in mehreren Dateien).
 
+import { frozen } from './freeze.js';
+
 // ---------------- Erde und Karte ----------------
 
 /** km – mittlerer Erdradius (Abstand zweier Orte) */
@@ -19,7 +21,7 @@ export const TILE_PX = 256;
 // ---------------- Radar: Reflektivität ↔ Niederschlag ----------------
 
 /** Marshall-Palmer: Z = a · R^b (Z in mm⁶/m³, R in mm/h); dBZ = 10 · log10(Z) */
-export const ZR = { a: 200, b: 1.6 };
+export const ZR = frozen({ a: 200, b: 1.6 });
 
 // ---------------- Sonne ----------------
 
@@ -32,7 +34,7 @@ export const YEAR_DAYS = 365;
 /** Grad Erddrehung je Stunde */
 export const DEG_PER_HOUR = 15;
 /** Tag im Jahr der Monatsmitte (Januar … Dezember, ohne Schalttag) */
-export const MONTH_MID_DAY = [15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5];
+export const MONTH_MID_DAY = frozen([15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5]);
 
 // ---------------- Einheiten ----------------
 
