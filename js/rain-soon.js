@@ -7,7 +7,7 @@ import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, MIN_PRECIP, SNOW_CM_PER_MM, snowT
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast, lon2px, lat2px } from './nowcast.js';
 import { fmtTime } from './time.js';
-import { FEW } from './weathercodes.js';
+import { FEW, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 
@@ -103,8 +103,8 @@ export function timeline(nc, now = Date.now() / 1000, model = null) {
 }
 
 const WORDS = {
-  rain: { n: 'Regen', long: 'Regen', heavy: 'Kräftiger Regen', more: 'kräftiger', shower: 'Kurzer Schauer' },
-  snow: { n: 'Schnee', long: 'Schneefall', heavy: 'Starker Schneefall', more: 'stärker', shower: 'Kurzer Schneeschauer' },
+  rain: { n: 'Regen', shower: 'Kurzer Schauer' },
+  snow: { n: 'Schnee', shower: 'Kurzer Schneeschauer' },
 };
 const GAP = 4; // so viele trockene Punkte (20 min) braucht ein Ende; kürzere Lücken gehören dazu
 /** Ende einer nassen Phase ab Index i: erster Punkt einer Lücke von mind. 20 min (oder bis zum Ende), sonst -1 */
@@ -127,10 +127,10 @@ function duration(min) {
  * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten 90 Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
- * „Kräftig“ ab derselben Stärke wie das Symbol „Starker Regen“ (wx.js: isHeavy); regnet es schon, nur wenn
- * es jetzt kräftig ist – wie das Symbol von „jetzt“ (nowCode). Wird es erst später kräftig, steht das darunter.
- * code: Symbol zum Satz nach derselben Stärke (leicht / mäßig / stark wie Hero und Stundenleiste): fällt schon
- * etwas, die Stärke jetzt, sonst die stärkste der kommenden Phase.
+ * code: Symbol zum Satz, Stärke wie Hero und Stundenleiste (wx.js: codeForRate) – fällt schon etwas, die
+ * Stärke jetzt (wie nowCode), sonst die stärkste der kommenden Phase. Der Satz nennt sie mit demselben Wort
+ * wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“). Wird es erst später stark,
+ * steht das darunter.
  */
 export function rainText(p, tz) {
   if (!p?.length) return null;
@@ -149,24 +149,23 @@ export function rainText(p, tz) {
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
   if (p[0].wet) {
-    const code = icon([p[0]]);
+    const code = icon([p[0]]), what = wxText(code);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
-      if (strong(p[0])) return { kind, code, title: `${W.heavy} hält an`, sub: `Mindestens bis ${hm(end)}` };
-      const more = p.find(strong);
-      return { kind, code, title: `${W.long} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}${W.more}` : `Mindestens bis ${hm(end)}` };
+      const more = strong(p[0]) ? null : p.find(strong);
+      return { kind, code, title: `${what} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}stärker` : `Mindestens bis ${hm(end)}` };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
-    if (again >= 0) return { kind, code, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
-    if (goesOn(stop)) return { kind, code, title: `${W.long} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, code, title: `${W.long} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+    if (again >= 0) return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
+    if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
+    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= 3600 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);
   const phase = p.slice(start, stop < 0 ? undefined : stop);
-  const heavy = phase.some(strong), code = icon(phase);
+  const heavy = phase.some(strong), code = icon(phase), what = wxText(code);
   if (!p[start].sure) {
-    return { kind, code, title: `${W.n} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
+    return { kind, code, title: `${what} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
   if (dur != null && dur <= 15 && heavy && !goesOn(stop)) {
@@ -174,7 +173,7 @@ export function rainText(p, tz) {
   }
   return {
     kind, code,
-    title: `${heavy ? W.heavy : W.n} ab ca. ${hm(p[start].t)}`,
+    title: `${what} ab ca. ${hm(p[start].t)}`,
     sub: dur == null ? `Hält mindestens bis ${hm(end)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
   };
 }

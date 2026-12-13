@@ -51,22 +51,23 @@ check('Zeitleiste: 19 Punkte ab dem 5-min-Raster vor jetzt', tl.length === SPAN 
 check('Zeitleiste: verlässlich bis +50 min ab Radarbild', tl.filter((x) => x.sure).length === 10);
 check('Zeitleiste: altes Radarbild -> keine Aussage', timeline(nc(), T0 + 40 * 60) === null);
 check('Trocken: keine Zeile', say([]) === null);
-check('Regen kommt', say([[20, 45]]).title === 'Regen ab ca. 12:20' && say([[20, 45]]).sub === 'Etwa 25 Min., danach trocken', JSON.stringify(say([[20, 45]])));
+check('Regen kommt', say([[20, 45]]).title === 'Leichter Regen ab ca. 12:20' && say([[20, 45]]).sub === 'Etwa 25 Min., danach trocken', JSON.stringify(say([[20, 45]])));
 check('Kräftiger Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Kräftig, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
-check('Regen hört auf', say([[0, 25]]).title === 'Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
+check('Regen hört auf', say([[0, 25]]).title === 'Leichter Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
 check('Regen hört später auf', say([[0, 35]]).sub === 'Danach trocken bis mind. 13:30', JSON.stringify(say([[0, 35]])));
 check('Regen hört auf, kommt wieder', say([[0, 20], [40, 70]]).sub === 'Ab ca. 12:40 wieder Regen' && say([[0, 20], [70, 121]]).sub === 'Ab ca. 13:10 evtl. wieder Regen', JSON.stringify(say([[0, 20], [40, 70]])));
-check('Regen hält an', say([[0, 121]], { rate: 8 }).title === 'Kräftiger Regen hält an' && say([[0, 121]], { rate: 8 }).code === 65 && say([[0, 121]]).sub === 'Mindestens bis 13:30');
-check('„Kräftig“ erst ab „Starker Regen“ (7,6 mm/h) bzw. Schnee ab 4 mm/h', say([[0, 121]], { rate: 6 }).title === 'Regen hält an'
-  && say([[0, 121]], { rate: 3, snow: true }).title === 'Schneefall hält an' && say([[0, 121]], { rate: 5, snow: true }).title === 'Starker Schneefall hält an');
-// Dresden: jetzt leichter Regen, ab +55 min (unsicher) kräftig -> nicht „Kräftiger Regen hält an“
-check('Hält an, später kräftiger: steht darunter', say([[0, 55, 1.5], [55, 121, 9]]).title === 'Regen hält an'
-  && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. kräftiger' && say([[0, 55, 1.5], [55, 121, 9]]).code === 61
-  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 kräftiger', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
-check('Später: nur „möglich“', say([[70, 121]]).title === 'Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
+check('Regen hält an', say([[0, 121]], { rate: 8 }).title === 'Starker Regen hält an' && say([[0, 121]], { rate: 8 }).code === 65 && say([[0, 121]]).sub === 'Mindestens bis 13:30');
+check('Satz nennt die Stärke wie das Symbol (leicht / – / stark)', say([[0, 121]], { rate: 1 }).title === 'Leichter Regen hält an' && say([[0, 121]], { rate: 6 }).title === 'Regen hält an'
+  && say([[0, 121]], { rate: 0.6, snow: true }).title === 'Leichter Schneefall hält an' && say([[0, 121]], { rate: 3, snow: true }).title === 'Schneefall hält an'
+  && say([[0, 121]], { rate: 5, snow: true }).title === 'Starker Schneefall hält an' && say([[20, 45, 1], [45, 60, 9]]).title === 'Starker Regen ab ca. 12:20');
+// Dresden: jetzt leichter Regen, ab +55 min (unsicher) stark -> nicht „Starker Regen hält an“
+check('Hält an, später stärker: steht darunter', say([[0, 55, 1.5], [55, 121, 9]]).title === 'Leichter Regen hält an'
+  && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. stärker' && say([[0, 55, 1.5], [55, 121, 9]]).code === 61
+  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 stärker' && say([[0, 30, 9], [30, 121, 1.5]]).sub === 'Mindestens bis 13:30', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
+check('Später: nur „möglich“', say([[70, 121]]).title === 'Leichter Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
 check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).kind === 'rain');
-check('Schnee', say([[10, 121]], { snow: true }).title === 'Schnee ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');
-check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).title === 'Regen hält an' && say([[0, 40], [55, 121]]).title === 'Regen hält an');
+check('Schnee', say([[10, 121]], { snow: true }).title === 'Schneefall ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');
+check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).title === 'Leichter Regen hält an' && say([[0, 40], [55, 121]]).title === 'Leichter Regen hält an');
 // Symbol zum Satz: Stärke wie Hero und Stundenleiste (Eisleben: leichter Schnee jetzt -> zwei Flocken, nicht drei)
 check('Symbol zum Satz: Schnee nach Stärke', say([[0, 121]], { rate: 0.6, snow: true }).code === 71 && say([[0, 121]], { rate: 2, snow: true }).code === 73
   && say([[0, 121]], { rate: 5, snow: true }).code === 75 && say([[0, 55, 0.6], [55, 121, 5]], { snow: true }).code === 71);
@@ -92,8 +93,8 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   const n = say([[0, 40], [50, 65]], { snow: true }, T0 + 60, snowy);
   check('Lücke und Modell sagt weiter Schnee: „lässt nach“, nicht „hört auf“', n.title === 'Schneefall lässt gegen 13:05 nach' && n.sub === 'Später zeitweise wieder Schnee', JSON.stringify(n));
   const dryLater = modelAt(hourly([100, 100, 100, 100, 100], [1.5, 1.5, 0, 0, 0]));
-  check('Modell danach trocken: „hört auf“', say([[0, 40]], {}, T0 + 60, dryLater).title === 'Regen hört gegen 12:40 auf');
-  check('Unsicherer Bereich nur, wenn auch das Modell Niederschlag hat', say([[70, 121]], {}, T0 + 60, dryLater) === null && say([[70, 121]], {}, T0 + 60, snowy).title === 'Regen möglich ab ca. 13:10');
+  check('Modell danach trocken: „hört auf“', say([[0, 40]], {}, T0 + 60, dryLater).title === 'Leichter Regen hört gegen 12:40 auf');
+  check('Unsicherer Bereich nur, wenn auch das Modell Niederschlag hat', say([[70, 121]], {}, T0 + 60, dryLater) === null && say([[70, 121]], {}, T0 + 60, snowy).title === 'Leichter Regen möglich ab ca. 13:10');
 }
 // „Jetzt“ passend zum Radar
 {
@@ -108,7 +109,7 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   const heavyNow = timeline(nc([[0, 121]], { rate: 9 }), T0 + 60), lightNow = timeline(nc([[0, 55, 1.5], [55, 121, 9]]), T0 + 60);
   check('Jetzt: beide Regen -> Stärke laut Radar, Art laut Modell', nowCode({ code: 61, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 65, cloud: 100 }, wet) === 63
     && nowCode({ code: 80, cloud: 100 }, heavyNow) === 82 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
-  check('Jetzt: Symbol und Satz einig (leicht jetzt, kräftig später)', nowCode({ code: 63, cloud: 100 }, lightNow) === 61 && rainText(lightNow, TZ).title === 'Regen hält an');
+  check('Jetzt: Symbol und Satz einig (leicht jetzt, stark später)', nowCode({ code: 63, cloud: 100 }, lightNow) === 61 && rainText(lightNow, TZ).title === 'Leichter Regen hält an');
 }
 // „Jetzt“ und nächste Stunde: Menge, Regenrisiko, Symbol mit dem Radar abgleichen
 {

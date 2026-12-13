@@ -41,13 +41,13 @@ export const keepCode = (code) => code == null || code >= 95 || code === 45 || c
 
 /**
  * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark – Regen bis 2,5 / 7,6, Schnee bis 1 / 4 (mm/h Wasser aus
- * dem Radar bzw. abgeglichene Stundenmenge). Dieselben Schwellen für Symbol und Satz („Kräftiger Regen“).
+ * dem Radar bzw. abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
  */
 export function rateLevel(rate, snow) {
   const [a, b] = snow ? [1, 4] : [2.5, 7.6];
   return rate < a ? 0 : rate < b ? 1 : 2;
 }
-/** Stark (Stufe 2): „Kräftiger Regen“ / „Starker Schneefall“ */
+/** Stark (Stufe 2): „Starker Regen“ / „Starker Schneefall“ */
 export const isHeavy = (rate, snow) => rateLevel(rate, snow) === 2;
 
 /** Code nach Stärke: Regen 61/63/65, Schnee 71/73/75 */
