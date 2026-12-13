@@ -8,7 +8,7 @@ import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
 import { heroFx, precipFx, swayStyle } from './fx.js';
 import { sunArc, compassRose } from './dials.js';
-import { HOUR_COUNT, SKELETON, RAIN_BARS } from './config/display.js';
+import { HOUR_COUNT, SKELETON, RAIN_BARS, PRECIP_SUM_H } from './config/display.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
@@ -103,7 +103,7 @@ export function renderToday(root, ctx) {
       </p>
     </section>
 
-    <section class="card h24-card" aria-label="Nächste 24 Stunden">
+    <section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
       ${rainBlock(rainP, tz)}
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
       <div class="hour-detail" id="hour-detail" aria-live="polite" hidden></div>
@@ -209,8 +209,8 @@ function skeleton() {
   return `
     <section class="hero" aria-busy="true" aria-label="Wetter wird geladen">
       <div class="hero-main"><span class="sk sk-circle"></span><span class="sk sk-temp"></span></div>
-      <p class="hero-cond"><span class="sk sk-text" style="width:8em"></span></p>
-      <p class="hero-sub"><span class="sk sk-text" style="width:12em"></span></p>
+      <p class="hero-cond"><span class="sk sk-text" style="width:${SKELETON.heroEm[0]}em"></span></p>
+      <p class="hero-sub"><span class="sk sk-text" style="width:${SKELETON.heroEm[1]}em"></span></p>
     </section>
     <section class="card h24-card">
       <div class="hourly sk-row">${'<span class="sk sk-hour"></span>'.repeat(SKELETON.hours)}</div></section>
@@ -277,7 +277,7 @@ function chartLabel(d) {
     if (h.temp[i] != null) { tmin = Math.min(tmin, h.temp[i]); tmax = Math.max(tmax, h.temp[i]); }
     sum += h.precip[i] || 0;
   }
-  return `Temperaturverlauf der nächsten 24 Stunden zwischen ${U.temp(tmin, true)} und ${U.temp(tmax, true)}, Niederschlag gesamt ${U.precip(sum)}.`;
+  return `Temperaturverlauf der nächsten ${HOUR_COUNT - 1} Stunden zwischen ${U.temp(tmin, true)} und ${U.temp(tmax, true)}, Niederschlag gesamt ${U.precip(sum)}.`;
 }
 
 function windTile(c) {
@@ -357,7 +357,7 @@ function tiles(d, ti, air) {
   // Niederschlag
   let sum24 = 0;
   let snow24 = 0;
-  for (let i = s; i < Math.min(h.time.length, s + 24); i++) { sum24 += h.precip[i] || 0; snow24 += h.snow?.[i] || 0; }
+  for (let i = s; i < Math.min(h.time.length, s + PRECIP_SUM_H); i++) { sum24 += h.precip[i] || 0; snow24 += h.snow?.[i] || 0; }
   // Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
   const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
@@ -380,7 +380,7 @@ function tiles(d, ti, air) {
     </section>
     ${aqiTile(air?.aqi)}
     ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Diese Stunde · 24 h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Diese Stunde · ${PRECIP_SUM_H} h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 

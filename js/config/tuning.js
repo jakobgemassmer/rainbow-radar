@@ -7,6 +7,7 @@ import { frozen } from './freeze.js';
 // ---------------- Radar-Hochrechnung (js/nowcast.js) ----------------
 
 export const NOWCAST = frozen({
+  dbzDiv: 10,              // Stärke einer Zelle = dBZ / dbzDiv (mindestens minIntensity)
   cell: 4,              // px je Rasterzelle der Bewegungsschätzung
   minIntensity: 0.3,    // Mindestgewicht eines Niederschlagspixels (Intensität ≈ dBZ / 10)
   minSamples: 8,        // so viele nasse Zellen braucht ein Vergleich, sonst zählt er nicht
@@ -87,6 +88,8 @@ export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75
 
 // ---------------- Speicher ----------------
 
+/** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
+export const STORAGE_NS = 'rr:v1:';
 export const STORE = frozen({
   tiles: 500,           // Radarkacheln (~32 MB)
   colors: 20000,        // gemerkte Farbe → dBZ

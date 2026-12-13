@@ -3,9 +3,9 @@
 // hier wird es nachgeführt, wenn sich die Einstellung oder das System ändert.
 // Das Stylesheet richtet sich nur nach [data-theme="dark"].
 import { getSettings, on } from './state.js';
+import { BAR_COLOR as BAR } from './config/palette.js';
 
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
-const BAR = { light: '#f2f2f7', dark: '#000000' }; // Farbe der Browser-/Statusleiste
 
 /** 'light' | 'dark' aus Einstellung und Systemeinstellung */
 export function resolveTheme(pref, systemDark) {

@@ -265,6 +265,8 @@ export const MIN_LEVEL = 2;
 export const WARN_GAP_H = 1;
 /** h – Starkregen: Summe über so viele Stunden (sum6 in WARN_CONFIG.rain) */
 export const WARN_RAIN_SUM_H = 6;
+/** h – Neuschnee: Summe über so viele Stunden (sum12 in WARN_CONFIG.snow) */
+export const WARN_SNOW_SUM_H = 12;
 
 export const WARN_CONFIG = frozen({
   /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */

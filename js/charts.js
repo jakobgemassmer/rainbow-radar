@@ -7,7 +7,7 @@ import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
 import { LEGEND_MM, SNOW_SHARE } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
-import { HOUR_COUNT, HOUR_CHART, DAY_CHART, GRADIENT_MIN_PX } from './config/display.js';
+import { HOUR_COUNT, HOUR_CHART, DAY_CHART, GRADIENT_MIN_PX, LOCALE } from './config/display.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { MM_PER_INCH, CM_PER_INCH } from './config/physics.js';
 import { smoothPath, rgbToLch, lchToRgb, mixLch } from './math.js';
@@ -331,7 +331,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
   }
   const gid = 'dk' + ++gradId;
   const cHi = Math.max(...tmaxs.filter((v) => v != null)), cLo = Math.min(...tmins.filter((v) => v != null));
-  const dayNum = new Intl.DateTimeFormat('de-DE', { timeZone: tz, day: 'numeric' });
+  const dayNum = new Intl.DateTimeFormat(LOCALE, { timeZone: tz, day: 'numeric' });
   const is = Math.min(C.iconPx, colW - 2);
 
   let cols = '', labels = '', icons = '', drops = '';

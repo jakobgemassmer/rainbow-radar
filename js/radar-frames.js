@@ -5,7 +5,7 @@ import { dayKey } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './config/thresholds.js';
 import { RV_STEP_S, M15_S } from './config/sources.js';
 import { NOWCAST_STEP_MIN as STEP } from './config/timing.js';
-import { RADAR_TOMORROW_MAX_H } from './config/display.js';
+import { RADAR_TOMORROW_MAX_H, TIMELINE } from './config/display.js';
 
 /** Vorlaufzeiten der Hochrechnung (Minuten nach dem neuesten Radarbild): STEP … RADAR_SPAN_MIN */
 export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / STEP }, (_, k) => STEP * (k + 1));
@@ -32,10 +32,10 @@ export function radarFrames(past, { now, ncFailed = false }) {
   if (past.length >= 2 && !ncFailed) {
     for (const lead of NC_LEADS) frames.push({ t: last + lead * 60, kind: 'nowcast', lead });
   } else {
-    // Modell-Viertelstunden ab jetzt (mindestens STEP nach dem letzten Radarbild) bis RADAR_SPAN_MIN (+1 min Spiel)
+    // Modell-Viertelstunden ab jetzt (mindestens STEP nach dem letzten Radarbild) bis RADAR_SPAN_MIN (+ TIMELINE.modelSlackS Spiel)
     let t = Math.ceil(Math.max(last, now) / M15_S) * M15_S;
     if (t - last < STEP * 60) t += M15_S;
-    for (; t <= now + RADAR_SPAN_MIN * 60 + 60; t += M15_S) frames.push({ t, kind: 'model', series: 'minutely' });
+    for (; t <= now + RADAR_SPAN_MIN * 60 + TIMELINE.modelSlackS; t += M15_S) frames.push({ t, kind: 'model', series: 'minutely' });
   }
   return { frames, nowIdx };
 }

@@ -31,7 +31,7 @@ import { isDark, onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S } from './config/sources.js';
 import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
-import { RADAR_MAP as RM } from './config/display.js';
+import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
 const LEAFLET = 'vendor/leaflet-1.9.4/';
 const RADAR_OPACITY = RM.opacity;
@@ -381,10 +381,10 @@ function radarLayer(path) {
   return l;
 }
 
-/** Nächstes gemessenes Bild nach Index i (höchstens zwei Schritte weiter) */
+/** Nächstes gemessenes Bild nach Index i (höchstens TIMELINE.radarLookahead Schritte weiter) */
 function nextRadar(i) {
   const frames = tl.frames;
-  for (let k = i + 1; k <= i + 2 && k < frames.length; k++) if (frames[k].kind === 'radar') return frames[k];
+  for (let k = i + 1; k <= i + TIMELINE.radarLookahead && k < frames.length; k++) if (frames[k].kind === 'radar') return frames[k];
   return null;
 }
 

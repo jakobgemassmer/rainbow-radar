@@ -12,6 +12,7 @@ import { errorText, precipKind } from './api.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
+import { SKELETON } from './config/display.js';
 
 let stopResize = null;
 let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
@@ -32,7 +33,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, t
   if (!fc) {
     root.innerHTML = head + (error
       ? `<section class="card error-card" role="alert"><p>${esc(errorText(error))}</p><button type="button" class="btn btn-primary" data-action="refresh">Erneut versuchen</button></section>`
-      : `<section class="card"><div class="sk sk-chart" style="height:270px"></div></section><section class="card">${'<div class="sk sk-text" style="display:block;height:84px;margin:8px 0"></div>'.repeat(4)}</section>`);
+      : `<section class="card"><div class="sk sk-chart sk-day-chart"></div></section><section class="card">${`<div class="sk sk-text" style="display:block;height:${SKELETON.dayRowPx}px;margin:${SKELETON.dayRowGapPx}px 0"></div>`.repeat(SKELETON.dayRows)}</section>`);
     return;
   }
   // „Heute“ mit Radarabgleich wie in der Heute-Ansicht (nur die nächsten 90 Minuten, js/rain-soon.js: withRadar),

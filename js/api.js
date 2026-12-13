@@ -11,6 +11,7 @@ import {
 import { MAX_LAT } from './config/physics.js';
 import { TO_SNOW, TO_RAIN } from './weathercodes.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
+import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
 const MIN_MS = 60 * 1000;
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
@@ -33,7 +34,7 @@ export function errorText(err) {
       const base = 'Zu viele Anfragen an den Wetterdienst';
       const at = retryAt(err);
       if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
-      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
+      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
       if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
       if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
       return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
@@ -418,7 +419,7 @@ export function geoUrl(q) {
 
 export async function searchPlaces(query, { signal } = {}) {
   const q = query.trim();
-  if (q.length < 2) return [];
+  if (q.length < SEARCH_MIN_CHARS) return [];
   const res = await fetchJSON(geoUrl(q), { signal, timeout: TIMEOUT_MS.search });
   const s = (v, max = LIMITS.name) => (typeof v === 'string' ? v.slice(0, max) : '');
   const results = Array.isArray(res.results) ? res.results : [];

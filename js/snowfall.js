@@ -37,7 +37,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
   function reset() {
     const size = map.getSize(), px = Math.round(size.x * PAD), py = Math.round(size.y * PAD);
     const o = map.containerPointToLayerPoint([-px, -py]).round();
-    const w = size.x + 2 * px, h = size.y + 2 * py, d = Math.min(2, window.devicePixelRatio || 1);
+    const w = size.x + 2 * px, h = size.y + 2 * py, d = Math.min(SF.maxDpr, window.devicePixelRatio || 1);
     if (w !== W || h !== H || d !== dpr) {
       W = w; H = h; dpr = d;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -140,7 +140,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
     if (hidden) { /* Zoom läuft: nichts zeichnen */ } else if (anySnow || fading) { draw(dt); drawn = true; } else if (drawn) { g.clearRect(0, 0, cv.width, cv.height); drawn = false; }
     if ((anySnow || fading) && !hidden && !reduced()) {
       const wait = 1000 / FPS - (performance.now() - now);
-      if (wait > 4) timer = setTimeout(() => { raf = requestAnimationFrame(tick); }, wait);
+      if (wait > SF.timerMinMs) timer = setTimeout(() => { raf = requestAnimationFrame(tick); }, wait);
       else raf = requestAnimationFrame(tick);
     } else if (dirty && !hidden) {
       // Maske noch neu zu bestimmen (zu kurz nach der letzten): gleich noch einmal

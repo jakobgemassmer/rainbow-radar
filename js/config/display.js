@@ -27,8 +27,9 @@ export const RADAR_TOMORROW_MAX_H = 48;
 
 /** Kacheltexte verkleinern, bis sie in eine Zeile passen: höchstens auf minScale, mit etwas Luft (margin) */
 export const FIT_TEXT = frozen({ minScale: 0.75, margin: 0.97 });
-/** Platzhalter beim ersten Laden: so viele Stunden in der Stundenleiste */
-export const SKELETON = frozen({ hours: 7 });
+/** Platzhalter beim ersten Laden: Stunden in der Stundenleiste, Textbreiten im Wetterkopf, Zeilen der Vorschau,
+ *  Höhen der Klima-Platzhalter (px). Die Diagramm-Platzhalter haben die Höhe der Diagramme (css/tokens.css) */
+export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 84, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
 
 // ---------------- Diagramme (js/charts.js) ----------------
 
@@ -109,7 +110,9 @@ export const RADAR_MAP = frozen({
 });
 /** Zeitleiste: ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände entsprechend schneller, höchstens
  *  doppelt so schnell), Pause am letzten Bild (Vielfaches), Abstand des Jetzt-Strichs zum Rand (px) */
-export const TIMELINE = frozen({ frameMs: 650, endPause: 3, nowInsetPx: 22 });
+export const TIMELINE = frozen({ frameMs: 650, endPause: 3, nowInsetPx: 22,
+  radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
+  modelSlackS: 60 });  // Modell-Viertelstunden ohne Hochrechnung: so viel über RADAR_SPAN_MIN hinaus
 
 // ---------------- Voreinstellungen ----------------
 
@@ -123,6 +126,12 @@ export const POLLEN_MAX = 3;
 
 /** ms – Ortssuche: nach der letzten Eingabe so lange warten; Suchfeld nach dem Öffnen so spät fokussieren */
 export const SEARCH_MS = frozen({ debounce: 280, focus: 50 });
+/** Ortssuche erst ab so vielen Zeichen */
+export const SEARCH_MIN_CHARS = 2;
+/** Sprache und Region für Datum, Uhrzeit und Zahlen */
+export const LOCALE = 'de-DE';
+/** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */
+export const PRECIP_SUM_H = 24;
 /** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
 export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });
 /** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
@@ -176,6 +185,8 @@ export const SNOWFALL = frozen({
   swayRate: 0.8, spinRate: 0.4, // je s
   alpha: 0.92, minAlpha: 0.03, fadeRate: 4, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s
   maxDtS: 0.1, minWaitMs: 16, edgePx: 4,
+  maxDpr: 2,                // Auflösung höchstens doppelt (spart Akku auf hochauflösenden Displays)
+  timerMinMs: 4,            // kürzere Wartezeiten gleich mit dem nächsten Bild statt per Zeitgeber
 });
 
 // ---------------- Wetter-Effekte (js/fx.js, js/dials.js) ----------------

@@ -68,7 +68,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('CSP img-src erlaubt die Grundkarte', dir('img-src').includes(origin(SRC.OSM_URL)));
 }
 
-// ---------- Laufzeiten im CSS (css/tokens.css) ----------
+// ---------- Werte, die auch in CSS, HTML und Manifest stehen ----------
 {
   const css = read('css/tokens.css');
   const ms = (name) => { const m = new RegExp(`--${name}:\\s*([\\d.]+)(ms|s)`).exec(css); return m ? +m[1] * (m[2] === 's' ? 1000 : 1) : NaN; };
@@ -78,6 +78,29 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('CSS --ptr-settle-ms = PTR.settleMs', ms('ptr-settle-ms') === DSP.PTR.settleMs, `${ms('ptr-settle-ms')}`);
   check('CSS --ptr-offset = PTR.offsetPx', px('ptr-offset') === DSP.PTR.offsetPx, `${px('ptr-offset')}`);
   check('CSS --range-thumb = Abstand des Jetzt-Strichs in der Zeitleiste', px('range-thumb') === DSP.TIMELINE.nowInsetPx, `${px('range-thumb')}`);
+  check('CSS Diagrammhöhen = HOUR_CHART / DAY_CHART / CLIMATE_CHART', px('hour-chart-h') === DSP.HOUR_CHART.height
+    && px('day-chart-h') === DSP.DAY_CHART.height && px('climate-chart-h') === DSP.CLIMATE_CHART.height,
+    `${px('hour-chart-h')} / ${px('day-chart-h')} / ${px('climate-chart-h')}`);
+  // Farbe der Browserleiste = Hintergrund, auch in index.html und im Manifest
+  const block = (sel) => css.slice(css.indexOf(sel + ' {'), css.indexOf('}', css.indexOf(sel + ' {')));
+  const bg = (sel) => /--bg:\s*(#[0-9a-fA-F]+)/.exec(block(sel))?.[1];
+  check('BAR_COLOR = --bg (hell, dunkel)', bg(':root') === PAL.BAR_COLOR.light && bg(':root[data-theme="dark"]') === PAL.BAR_COLOR.dark,
+    `${bg(':root')} / ${bg(':root[data-theme="dark"]')}`);
+  const hex = /--chart-rain:\s*#([0-9a-fA-F]{6})/.exec(block(':root'))?.[1];
+  const rgb = /--rain-rgb:\s*([\d ]+);/.exec(css)?.[1].trim().split(/\s+/).map(Number);
+  check('CSS --rain-rgb = --chart-rain (hell)', !!hex && rgb?.join() === [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join());
+  const html = read('index.html');
+  const meta = (scheme) => new RegExp(`theme-color" media="\\(prefers-color-scheme: ${scheme}\\)" content="([^"]+)"`).exec(html)?.[1];
+  check('index.html theme-color = BAR_COLOR', meta('light') === PAL.BAR_COLOR.light && meta('dark') === PAL.BAR_COLOR.dark);
+  const man = JSON.parse(read('manifest.webmanifest'));
+  check('Manifest: Farben aus BAR_COLOR', Object.values(PAL.BAR_COLOR).includes(man.theme_color) && Object.values(PAL.BAR_COLOR).includes(man.background_color));
+}
+
+// ---------- Kopien in klassischen Skripten (können nicht importieren) ----------
+{
+  const sw = read('sw.js'), boot = read('js/theme-boot.js');
+  check('sw.js NET_TIMEOUT = TIMEOUT_MS.swNetwork', +/const NET_TIMEOUT = (\d+)/.exec(sw)?.[1] === TM.TIMEOUT_MS.swNetwork);
+  check('theme-boot.js liest STORAGE_NS + settings', boot.includes(`'${TUN.STORAGE_NS}settings'`));
 }
 
 // ---------- Keine losen Zahlen im Code ----------
@@ -102,7 +125,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 
 // ---------- Jeder Konfigurationswert wird benutzt ----------
 {
-  const code = readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js')).map((n) => read(`js/${n}`)).join('\n');
+  const code = [...readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js')).map((n) => `js/${n}`), 'sw.js'].map(read).join('\n');
   const configs = readdirSync(join(ROOT, 'js/config')).filter((n) => n.endsWith('.js'));
   const configSrc = configs.map((n) => read(`js/config/${n}`)).join('\n');
   const mods = { thresholds: TH, sources: SRC, timing: TM, display: DSP, palette: PAL, tuning: TUN, physics: PHY };

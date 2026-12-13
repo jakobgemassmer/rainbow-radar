@@ -4,6 +4,10 @@
 
 import { frozen } from './freeze.js';
 
+/** Farbe der Browser-/Statusleiste je Erscheinungsbild – gleich dem Hintergrund (--bg in css/tokens.css),
+ *  auch in index.html (meta theme-color) und manifest.webmanifest (prüft tests/config.test.mjs) */
+export const BAR_COLOR = frozen({ light: '#f2f2f7', dark: '#000000' });
+
 // ---------------- Temperatur ----------------
 
 /** °C → Farbe: dunkelblau (Frost) – blau – Flieder – Rosa – Orange – Rot – Dunkelrot. Dazwischen wird in OKLCH

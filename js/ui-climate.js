@@ -7,17 +7,19 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
-import { CLIMATE_CHART as CC } from './config/display.js';
+import { CLIMATE_CHART as CC, SKELETON } from './config/display.js';
 import { CLIMATE_TEMP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import {
   getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
 } from './climate.js';
 import { NORMAL_FROM, NORMAL_TO } from './config/sources.js';
+import { CLIMATE_ANOMALY } from './config/thresholds.js';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
-const SNOW = '#a77bdc'; // wie Schnee in den Niederschlagsbalken der App
-const WATER = '#00a8b5';
+// Farben aus css/tokens.css (wie Schnee in den Niederschlagsbalken der App, Wasser, Thermometer)
+const SNOW = 'var(--snow)';
+const WATER = 'var(--water)';
 
 const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null };
 let refresh = () => {};
@@ -67,7 +69,7 @@ const IC = {
   moon: (s) => ico(P_MOON, 'var(--ic-moon)', s),
   wave: (s) => ico(P_WAVE, WATER, s),
   flake: (s) => ico(P_FLAKE, SNOW, s),
-  thermo: (s) => ico(P_THERMO, '#e0402d', s),
+  thermo: (s) => ico(P_THERMO, 'var(--thermo)', s),
   precip: () => ico(`<path d="M22 6S4 28 4 40a18 18 0 0 0 36 0C40 28 22 6 22 6Z" fill="var(--chart-rain)"/><g transform="translate(46 12) scale(.68)">${P_FLAKE}</g>`, SNOW, CC.icon.precip.h, '0 0 92 64', CC.icon.precip.w),
 };
 
@@ -93,8 +95,8 @@ export function renderClimate(root, { place, fc, isGps }) {
     root.innerHTML = head + (st.error && !st.busy
       ? `<section class="card error-card" role="alert"><p>${esc(errorText(st.error))}</p>
           <button type="button" class="btn btn-primary" data-climate="retry">Erneut versuchen</button></section>`
-      : `<section class="card"><div class="sk sk-text" style="display:block;height:150px"></div></section>
-         <section class="card"><div class="sk sk-chart" style="height:230px"></div></section>`);
+      : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
+         <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;
   }
 
@@ -190,7 +192,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, tz }) {
     const v = diffValue(anomaly), r = is25 ? Math.round(Math.abs(v) * 10) / 10 : Math.round(Math.abs(v));
     const amount = is25 ? f1(r) : String(r);
     const what = r === 0 ? 'so warm wie' : `Ø <b>${amount}° ${v > 0 ? 'wärmer' : 'kälter'}</b> als`;
-    const txt = is25 ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste 7 Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
+    const txt = is25 ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste ${CLIMATE_ANOMALY.days} Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
     line = `<p class="clim-line"><i style="background:${tempColor(anomaly > 0 ? CLIMATE_TEMP.warm : anomaly < 0 ? CLIMATE_TEMP.cold : CLIMATE_TEMP.normal)}"></i><span>${txt}</span></p>`;
   }
 
@@ -264,7 +266,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   s += `<path d="${hi}${loBack}Z" fill="url(#clim-g)" opacity=".18"/>`;
   s += `<path d="${hi}" fill="none" stroke="url(#clim-g)" stroke-width="3" stroke-linecap="round"/>`;
   s += `<path d="${smoothPath(lo)}" fill="none" stroke="url(#clim-g)" stroke-width="2.25" stroke-linecap="round"/>`;
-  if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" stroke="${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
+  if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" style="stroke:${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
   ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - CC.text.month}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
   if (sel != null) {
     const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" fill="${tempColor(m[k])}" class="clim-dot ${c}"/>`;

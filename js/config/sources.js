@@ -11,10 +11,12 @@ import { frozen } from './freeze.js';
 
 /** App-Version (Anzeige „Über“). sw.js führt sie als eigene Kopie (klassisches Skript, kann nicht importieren);
  *  tests/app.test.mjs prüft, dass beide gleich sind. */
-export const APP_VERSION = '1.3.3';
+export const APP_VERSION = '1.4.0';
 
 /** HTTP-Status „zu viele Anfragen“ (Abruflimit) */
 export const HTTP_TOO_MANY = 429;
+/** Fehlercodes der Standortabfrage (W3C Geolocation: GeolocationPositionError.code) */
+export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 
 // ---------------- Open-Meteo ----------------
 

@@ -37,6 +37,7 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
+  swNetwork: 4000,     // Service Worker: so lange aufs Netz warten, dann aus dem Cache (Kopie in sw.js)
   search: 8000,        // Ortssuche
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
@@ -58,7 +59,7 @@ export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 2000
 export const NOWCAST_STEP_MIN = 5;
 /** RainViewer: so lange nach der Bilduhrzeit ist ein Bild meist da (s), so oft dann nachsehen (ms),
  *  fehlt es länger als late (s), nur noch alle TTL_MIN.radarList (Störung bei RainViewer) */
-export const RV_POLL = frozen({ grace: 30, retryMs: 10000, late: 10 * 60 });
+export const RV_POLL = frozen({ grace: 30, retryMs: 10000, late: 10 * 60, safety: 2 }); // safety: vor dem fälligen Bild spätestens nach safety × TTL_MIN.radarList
 /** ms – Radarkarte: Prüfabstand, solange sie offen ist (lädt nur, wenn ein neues Bild fällig ist), sonst Auffrischen */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });
 /** ms – Modell-Raster höchstens so oft neu abfragen */

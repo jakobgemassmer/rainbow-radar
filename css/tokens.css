@@ -44,6 +44,18 @@
   --sky-snow: #e8eff7;
   --sky-storm: #dfdce9;
 
+  /* Niederschlag und Wasser – überall gleich (Balken, Legenden, Klima, Symbole). Regen und Schnee als
+     Farbkanäle, weil sie mit verschiedener Deckkraft vorkommen: rgb(var(--snow-rgb) / .6) */
+  --rain-rgb: 47 127 224;   /* wie --chart-rain (hell) */
+  --snow-rgb: 167 123 220;
+  --snow: rgb(var(--snow-rgb));
+  --water: #00a8b5;
+  --thermo: #e0402d;
+  /* Stufen niedrig … extrem (UV, Pollen) */
+  --lv-low: #34c759; --lv-mod: #ffcc00; --lv-high: #ff9500; --lv-vhigh: #ff3b30; --lv-ext: #af52de;
+  /* Sonniger Himmel (Wetterkopf, Sonnenkachel am Tag) */
+  --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%);
+
   --rainbow: linear-gradient(90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de);
 
   --radius: 14px;
@@ -114,4 +126,7 @@
   --ptr-settle-ms: 250ms;  /* PTR.settleMs: Ziehen-zum-Aktualisieren federt zurück */
   --ptr-offset: 48px;      /* PTR.offsetPx: Startlage der Anzeige über dem Rand */
   --range-thumb: 22px;     /* TIMELINE.nowInsetPx: Griff der Zeitleiste, der Jetzt-Strich rückt um ihn ein */
+  --hour-chart-h: 162px;   /* HOUR_CHART.height: Stundendiagramm (und sein Platzhalter) */
+  --day-chart-h: 270px;    /* DAY_CHART.height: Tagesdiagramm der Vorschau (und sein Platzhalter) */
+  --climate-chart-h: 190px; /* CLIMATE_CHART.height: Klimadiagramm */
 }

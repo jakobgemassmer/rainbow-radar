@@ -1,6 +1,6 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA, WARN_RAIN_SUM_H } from './config/thresholds.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -71,7 +71,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     },
     snow(i) {
       let sum12 = 0;
-      for (let k = i; k < Math.min(e, i + 12); k++) sum12 += h.snow[k] || 0;
+      for (let k = i; k < Math.min(e, i + WARN_SNOW_SUM_H); k++) sum12 += h.snow[k] || 0;
       if ((h.snow[i] || 0) <= 0) return null;
       let hit = null;
       for (const c of cfg.snow) if (sum12 >= c.sum12) hit = { level: c.level, title: c.title, peak: { type: 'snow', value: sum12 } };

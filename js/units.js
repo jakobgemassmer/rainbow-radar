@@ -3,6 +3,7 @@
 import { getSettings } from './state.js';
 import { UV_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
 import { F_PER_C, F_OFFSET, KMH_PER_MPH, KMH_PER_MS, INHG_PER_HPA, MM_PER_INCH, CM_PER_INCH, M_PER_MILE, COMPASS_POINTS } from './config/physics.js';
+import { LOCALE } from './config/display.js';
 
 /** °C → °F; °F → °C; Temperaturdifferenz °C → °F */
 export const cToF = (c) => c * F_PER_C + F_OFFSET;
@@ -15,7 +16,7 @@ export const cmToIn = (cm) => cm / CM_PER_INCH;
 const nf = new Map();
 const num = (v, d = 0) => {
   let f = nf.get(d);
-  if (!f) nf.set(d, (f = new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d })));
+  if (!f) nf.set(d, (f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d })));
   // typografisches Minus (U+2212) statt Bindestrich – überall gleich, auch neben „−3 °C“ aus tempRange
   return f.format(Object.is(Math.round(v * 10 ** d), -0) ? 0 : v).replace('-', '−');
 };

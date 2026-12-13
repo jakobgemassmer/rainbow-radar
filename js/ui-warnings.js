@@ -4,10 +4,12 @@ import * as U from './units.js';
 import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
 import { openSheet } from './sheet.js';
 import { LEVEL_NAMES } from './warnings.js';
+import { WARN_SNOW_SUM_H, WARN_RAIN_SUM_H } from './config/thresholds.js';
 import { esc } from './util.js';
 
 /** Warnstufe nur als Zahl 1–4 in Klassennamen/Texte übernehmen */
-const lvl = (l) => Math.min(4, Math.max(1, Math.round(+l) || 1));
+const MAX_LEVEL = Math.max(...Object.keys(LEVEL_NAMES).map(Number));
+const lvl = (l) => Math.min(MAX_LEVEL, Math.max(1, Math.round(+l) || 1));
 
 function when(ts, tz) {
   if (!ts) return '';
@@ -33,8 +35,8 @@ function peakText(p) {
     case 'tempMin': return `Tiefstwert ${U.temp(p.value)}`;
     case 'tempMax': return `Gefühlt bis ${U.temp(p.value)}`;
     case 'temp': return `${p.cause ? p.cause + ', t' : 'T'}emperatur um ${U.temp(p.value)}`;
-    case 'rate': return `Bis ${U.precip(p.value)} pro Stunde${p.sum6 ? `, ${U.precip(p.sum6)} in 6 Std.` : ''}`;
-    case 'snow': return `Ca. ${U.fmtNum(p.value, p.value < 10 ? 1 : 0)} cm Neuschnee in 12 Std.`;
+    case 'rate': return `Bis ${U.precip(p.value)} pro Stunde${p.sum6 ? `, ${U.precip(p.sum6)} in ${WARN_RAIN_SUM_H} Std.` : ''}`;
+    case 'snow': return `Ca. ${U.fmtNum(p.value, p.value < 10 ? 1 : 0)} cm Neuschnee in ${WARN_SNOW_SUM_H} Std.`;
     default: return '';
   }
 }

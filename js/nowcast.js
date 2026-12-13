@@ -40,7 +40,7 @@ export function intensityGrid(vals, W, H, C = CELL) {
     const row = ((y / C) | 0) * gw;
     for (let x = 0; x < gw * C; x++) {
       const v = vals[y * W + x];
-      if (v) g[row + ((x / C) | 0)] += Math.max(NOWCAST.minIntensity, dec(v) / 10);
+      if (v) g[row + ((x / C) | 0)] += Math.max(NOWCAST.minIntensity, dec(v) / NOWCAST.dbzDiv);
     }
   }
   const n = C * C;
@@ -212,7 +212,7 @@ export const shortWeight = (lead) => Math.max(0, Math.min(1, (LONG_FROM - lead) 
  * ein Sprung zurück beginnt von vorn. Bei Vielfachen von maxSub ist das Ergebnis unabhängig davon,
  * in welcher Reihenfolge die Vorlaufzeiten abgefragt werden.
  */
-export function trajectory(field, gw, gh, maxSub = 1 / 3) {
+export function trajectory(field, gw, gh, maxSub) {
   const n = gw * gh;
   let px, py, t;
   const reset = () => {

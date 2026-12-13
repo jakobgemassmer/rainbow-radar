@@ -1,7 +1,7 @@
 // Service Worker: Netz zuerst – beim Start wird immer die neueste Version geladen.
 // Der Cache dient nur als Rückfall (offline oder Netz langsamer als NET_TIMEOUT).
 // Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
-const VERSION = 'rr-shell-v1.3.3'; // gleich APP_VERSION in js/config/sources.js (prüft tests/app.test.mjs)
+const VERSION = 'rr-shell-v1.4.0'; // gleich APP_VERSION in js/config/sources.js (prüft tests/app.test.mjs)
 const SHELL = [
   './',
   './index.html',
@@ -55,7 +55,7 @@ const SHELL = [
   './icons/og-image.jpg',
 ];
 
-const NET_TIMEOUT = 4000;
+const NET_TIMEOUT = 4000; // gleich TIMEOUT_MS.swNetwork in js/config/timing.js (prüft tests/config.test.mjs)
 
 self.addEventListener('install', (e) => {
   self.skipWaiting(); // neue Version sofort aktivieren, nicht fragen

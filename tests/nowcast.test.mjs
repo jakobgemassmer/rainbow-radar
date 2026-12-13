@@ -45,7 +45,7 @@ const meanU = f.u.reduce((a, b) => a + b, 0) / f.u.length, meanV = f.v.reduce((a
 check('Bewegungsfeld stimmt im Mittel', Math.abs(meanU - ex) < 0.8 && Math.abs(meanV - ey) < 0.8, `${meanU.toFixed(2)}, ${meanV.toFixed(2)}; Mitte ${f.u[mid].toFixed(2)}, ${f.v[mid].toFixed(2)}`);
 
 // Hochrechnung: ein Bildabstand weiter => weitere (+24, −12) Pixel
-const tr12 = trajectory(f, B.gw, B.gh), disp1 = tr12.to(1), disp2 = tr12.to(2);
+const tr12 = trajectory(f, B.gw, B.gh, 1 / 3), disp1 = tr12.to(1), disp2 = tr12.to(2);
 const P1 = forecastFrame({ vals: B0, W, H, gw: B.gw, gh: B.gh, disp: disp1 }), P2 = forecastFrame({ vals: B0, W, H, gw: B.gw, gh: B.gh, disp: disp2 });
 const [bx, by, bn] = centroid(B0), [x1, y1, n1] = centroid(P1), [x2, y2] = centroid(P2);
 check('Hochrechnung +1 verschiebt korrekt', Math.abs(x1 - bx - 24) < 4 && Math.abs(y1 - by + 12) < 4, `Δ ${(x1 - bx).toFixed(1)}, ${(y1 - by).toFixed(1)}`);
@@ -90,7 +90,7 @@ check('Form bleibt erhalten (Fläche)', Math.abs(n1 - bn) / bn < 0.08, `${bn} �
   check('Punktverlauf: weit weg trocken', pointSeries(p, 2, 2, [0, 60], 3).every((x) => x.cover === 0 && !x.snow));
   const still = prepareNowcast({ cur, olds: [], W, H, kmPx });
   check('Ohne Vergleichsbild: keine Bewegung', nowcastFrame(still, 60).every((v, i) => v === cur[i]));
-  const tr = trajectory(f, B.gw, B.gh), a1 = tr.to(2).dx[mid], t2 = trajectory(f, B.gw, B.gh); t2.to(1); const b1 = t2.to(2).dx[mid];
+  const tr = trajectory(f, B.gw, B.gh, 1 / 3), a1 = tr.to(2).dx[mid], t2 = trajectory(f, B.gw, B.gh, 1 / 3); t2.to(1); const b1 = t2.to(2).dx[mid];
   check('Trajektorie schrittweise = auf einmal', Math.abs(a1 - b1) < 1e-5);
 }
 
@@ -206,7 +206,7 @@ check('Keine Bewegung bei gleichen Bildern', Math.abs(S.global.dx) < 0.3 && Math
 // Trocken => keine Ausnahme, kein Regen
 const E = new Uint8Array(W * H), Eg = intensityGrid(E, W, H);
 const Ef = estimateMotion(Eg.g, Eg.g, Eg.gw, Eg.gh);
-const Ed = [trajectory(Ef, Eg.gw, Eg.gh).to(1)];
+const Ed = [trajectory(Ef, Eg.gw, Eg.gh, 1 / 3).to(1)];
 check('Trockenes Bild: leer, ohne Fehler', !forecastFrame({ vals: E, W, H, gw: Eg.gw, gh: Eg.gh, disp: Ed[0] }).some((v) => v));
 
 // Mercator hin und zurück

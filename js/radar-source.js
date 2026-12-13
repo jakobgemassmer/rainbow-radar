@@ -18,7 +18,7 @@ const { grace: RV_GRACE, retryMs: RV_RETRY, late: RV_LATE } = RV_POLL;
 
 /**
  * Radarliste neu laden? Richtet sich nach dem 10-min-Takt statt nach dem Alter der Liste:
- * vor dem nächsten fälligen Bild nicht (spätestens nach 2 × RV_TTL zur Sicherheit doch),
+ * vor dem nächsten fälligen Bild nicht (spätestens nach RV_POLL.safety × RV_TTL zur Sicherheit doch),
  * ab RV_GRACE nach der Bilduhrzeit alle RV_RETRY, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
  * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
  */
@@ -26,7 +26,7 @@ export function radarDue(newest, fetchedAt, now = Date.now()) {
   const age = now - fetchedAt;
   if (!newest) return age > RV_TTL;
   const late = now / 1000 - (newest + RV_STEP + RV_GRACE);
-  if (late < 0) return age > 2 * RV_TTL;
+  if (late < 0) return age > RV_POLL.safety * RV_TTL;
   return age > (late > RV_LATE ? RV_TTL : RV_RETRY);
 }
 

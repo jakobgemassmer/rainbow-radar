@@ -13,7 +13,7 @@ import { fmtTime } from './time.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { APP_VERSION } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
-import { POLLEN_MAX, SEARCH_MS } from './config/display.js';
+import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
 
 
 let root;
@@ -59,7 +59,7 @@ export function initPlaces(el, h) {
   const runSearch = debounce(() => doSearch(q.value), SEARCH_MS.debounce);
   q.addEventListener('input', () => {
     $('.search-clear', root).hidden = !q.value;
-    if (q.value.trim().length < 2) {
+    if (q.value.trim().length < SEARCH_MIN_CHARS) {
       searchCtrl?.abort();
       showResults(null);
     } else runSearch();

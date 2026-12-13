@@ -26,6 +26,7 @@ import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
 import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS, ANNOUNCE_MS } from './config/display.js';
+import { GEO_ERROR } from './config/sources.js';
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -310,12 +311,12 @@ function locate({ userInitiated = true } = {}) {
       renderGps();
       render();
       let msg;
-      if (err.code === 1) {
+      if (err.code === GEO_ERROR.denied) {
         // "verweigert" trotz erteilter Berechtigung => Ortungsdienst des Geräts ist aus
         const perm = await geoPermission();
         msg = perm === 'granted' ? GEO_MSG.deviceOff : GEO_MSG.blocked;
       } else {
-        msg = err.code === 3 ? GEO_MSG.timeout : GEO_MSG.unavailable;
+        msg = err.code === GEO_ERROR.timeout ? GEO_MSG.timeout : GEO_MSG.unavailable;
       }
       setGpsMessage(msg);
       if (!userInitiated || view.current !== 'orte') toast(msg, { duration: TOAST_MS.geoError });
