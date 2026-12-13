@@ -127,8 +127,16 @@ function dryFrom(p, i) {
   return -1;
 }
 const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
+/** Zeitspanne in Worten: „45 Minuten“, „1 Stunde“, „2 Stunden“, „1,5 Stunden“ */
+export function spanWords(min) {
+  if (min < 60) return `${min} Minuten`;
+  const h = Math.round((min / 60) * 100) / 100;
+  return `${String(h).replace('.', ',')} ${h === 1 ? 'Stunde' : 'Stunden'}`;
+}
+const LONG = spanWords(RAIN_LONG_MIN); // „Über 1 Stunde“, „Danach über 1 Stunde trocken“ – folgt RAIN_LONG_MIN
+
 function duration(min) {
-  return min >= RAIN_LONG_MIN ? 'Über 1 Stunde' : `Etwa ${min} Min.`;
+  return min >= RAIN_LONG_MIN ? `Über ${LONG}` : `Etwa ${min} Min.`;
 }
 
 /**
@@ -180,7 +188,7 @@ export function rainText(p, tz, now = null) {
       return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
     }
     if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? `Danach über ${LONG} trocken` : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);

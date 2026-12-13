@@ -1,5 +1,5 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
-import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP } from '../js/rain-soon.js';
+import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { wxText } from '../js/weathercodes.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
@@ -57,6 +57,8 @@ check('Zeitleiste: altes Radarbild -> keine Aussage', timeline(nc(), T0 + 40 * 6
 check('Trocken: keine Zeile', say([]) === null);
 check('Regen kommt', say([[20, 45]]).title === 'Leichter Regen ab ca. 12:20' && say([[20, 45]]).sub === 'Etwa 25 Min., danach trocken', JSON.stringify(say([[20, 45]])));
 check('Kräftiger Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Kräftig, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
+check('Zeitspanne in Worten (RAIN_LONG_MIN)', spanWords(60) === '1 Stunde' && spanWords(90) === '1,5 Stunden' && spanWords(120) === '2 Stunden' && spanWords(45) === '45 Minuten',
+  [60, 90, 120, 45].map(spanWords).join(' / '));
 check('Regen hört auf', say([[0, 25]]).title === 'Leichter Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
 check('Regen hört später auf', say([[0, 35]]).sub === 'Danach trocken bis mind. 13:30', JSON.stringify(say([[0, 35]])));
 check('Regen hört auf, kommt wieder', say([[0, 20], [40, 70]]).sub === 'Ab ca. 12:40 wieder Regen' && say([[0, 20], [70, 121]]).sub === 'Ab ca. 13:10 evtl. wieder Regen', JSON.stringify(say([[0, 20], [40, 70]])));

@@ -67,9 +67,10 @@ export const SNOW_CM_PER_MM = 0.7;
 /** Anteil Schnee an der Menge, ab dem Symbol, Radar, Modellkarte, Kachel und Klima Schnee zeigen. DWD: –. */
 export const SNOW_SHARE = 0.5;
 
-/** Art für die Risiko-Angabe (Tropfen, Flocke oder beides): Schnee ab snow, Regen bis rain, dazwischen
- *  gemischt (Schneeregen). Ohne Menge: Schnee bis SNOW_TEMP °C. DWD: –. */
+/** Art für die Risiko-Angabe (Tropfen, Flocke oder beides) nach Schneeanteil der Menge: Schnee ab snow, Regen
+ *  bis rain, dazwischen gemischt (Schneeregen). DWD: –. */
 export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
+/** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
 export const SNOW_TEMP = 0;
 
 // =====================================================================================================
@@ -115,8 +116,10 @@ export const SHOWER_MAX_MIN = 15;
 /** min nach dem Ende, ab denen weiterer Niederschlag laut Modell „lässt nach“ statt „hört auf“ ergibt –
  *  in einer späteren Stunde, oder in derselben, wenn das Ende in deren ersten RAIN_SAME_HOUR_MIN liegt. */
 export const RAIN_GOES_ON_MIN = 15;
+/** min – endet der Niederschlag so früh in einer Stunde, zählt Modell-Niederschlag derselben Stunde als „weiter“. */
 export const RAIN_SAME_HOUR_MIN = 30;
-/** min, ab denen der Satz „Über 1 Stunde“ bzw. „Danach über 1 Stunde trocken“ sagt. */
+/** min, ab denen der Satz „Über 1 Stunde“ bzw. „Danach über 1 Stunde trocken“ sagt; der Text folgt dem Wert
+ *  (90 -> „Über 1,5 Stunden“, 120 -> „Über 2 Stunden“, 45 -> „Über 45 Minuten“). Wirkt nur bis RADAR_SPAN_MIN. */
 export const RAIN_LONG_MIN = 60;
 
 /** Gewicht des Radars beim Abgleich der Stunden „Jetzt“ und der nächsten (Rest: Modell), wenn es die
@@ -268,6 +271,8 @@ export const WARN_RAIN_SUM_H = 6;
 /** h – Neuschnee: Summe über so viele Stunden (sum12 in WARN_CONFIG.snow) */
 export const WARN_SNOW_SUM_H = 12;
 
+/** Berechnete Warnungen je Art: ab welchem Wert (min/max/hour/sum6/sum12) welche Stufe (level) mit welchem
+ *  Titel (title, so in der App angezeigt). Die Einheiten stehen bei jeder Art. */
 export const WARN_CONFIG = frozen({
   /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */
   gust: [
