@@ -1,8 +1,10 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, lon2px, lat2px, px2lon, px2lat } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL } from '../js/nowcast.js';
+import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, ubToDbz, paintSmooth, dbzColor, knownColor, paletteCheck } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor } from '../js/radar-tiles.js';
+import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };

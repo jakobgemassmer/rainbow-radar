@@ -7,8 +7,9 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { smoothPath, tempColor, autoResize } from './charts.js';
 import {
-  getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon, NORMAL_FROM, NORMAL_TO,
+  getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
 } from './climate.js';
+import { NORMAL_FROM, NORMAL_TO } from './config/sources.js';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];

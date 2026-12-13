@@ -2,6 +2,9 @@
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
 import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
+import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
+import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
+import { coord } from './util.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
 
@@ -120,14 +123,13 @@ function mergePeak(a, b) {
 
 // ---------------- Amtliche Warnungen: DWD ----------------
 
-export const DWD_URL = 'https://maps.dwd.de/geoserver/dwd/ows';
-export const DWD_LAYER = 'dwd:Warnungen_Gemeinden';
 export const DWD_FIELDS = ['IDENTIFIER', 'EVENT', 'SEVERITY', 'ONSET', 'EXPIRES', 'HEADLINE', 'DESCRIPTION', 'INSTRUCTION',
   'SENDERNAME', 'EC_GROUP', 'STATUS', 'MSGTYPE'];
 export const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? SEVERITY[s] : 1);
 /** Text aus der DWD-Antwort: nur Strings, Länge begrenzt */
-const txt = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
+const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
+const short = (v) => txt(v, LIMITS.warnShort);
 
 /** Grober Rahmen um Deutschland – außerhalb wird der DWD nicht abgefragt */
 export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.lat[1] && lon > DWD_AREA.lon[0] && lon < DWD_AREA.lon[1];
@@ -140,17 +142,17 @@ export function dwdUrl(lat, lon) {
     service: 'WFS', version: '2.0.0', request: 'GetFeature', typeName: DWD_LAYER,
     outputFormat: 'application/json',
     propertyName: DWD_FIELDS.join(','),
-    CQL_FILTER: `INTERSECTS(THE_GEOM,POINT(${(+lat).toFixed(4)} ${(+lon).toFixed(4)}))`,
+    CQL_FILTER: `INTERSECTS(THE_GEOM,POINT(${coord(lat)} ${coord(lon)}))`,
   });
   return `${DWD_URL}?${p}`;
 }
 
 export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {}) {
   if (!inGermany(lat, lon)) return [];
-  const key = `${(+lat).toFixed(2)},${(+lon).toFixed(2)}`;
+  const key = `${(+lat).toFixed(KEY_DECIMALS.warnings)},${(+lon).toFixed(KEY_DECIMALS.warnings)}`;
   const c = dwdCache.get(key);
-  if (c && !force && Date.now() - c.at < 10 * 60 * 1000) return c.list;
-  const res = await fetchJSON(dwdUrl(lat, lon), { signal, timeout: 10000 });
+  if (c && !force && Date.now() - c.at < TTL_MIN.warnings * 60 * 1000) return c.list;
+  const res = await fetchJSON(dwdUrl(lat, lon), { signal, timeout: TIMEOUT_MS.warnings });
   const now = Date.now() / 1000;
   const seen = new Set();
   const list = [];
@@ -166,10 +168,10 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
     if (seen.has(k)) continue;
     seen.add(k);
     list.push({
-      id: 'dwd-' + (txt(q.IDENTIFIER, 200) || k), source: 'dwd', kind: txt(q.EC_GROUP, 200).toLowerCase(),
-      title: eventTitle(txt(q.EVENT, 200)) || txt(q.HEADLINE, 200) || 'Amtliche Warnung', headline: txt(q.HEADLINE, 200), event: txt(q.EVENT, 200),
+      id: 'dwd-' + (short(q.IDENTIFIER) || k), source: 'dwd', kind: short(q.EC_GROUP).toLowerCase(),
+      title: eventTitle(short(q.EVENT)) || short(q.HEADLINE) || 'Amtliche Warnung', headline: short(q.HEADLINE), event: short(q.EVENT),
       level: severity(q.SEVERITY), start, end,
-      description: txt(q.DESCRIPTION), instruction: txt(q.INSTRUCTION), sender: txt(q.SENDERNAME, 200) || 'Deutscher Wetterdienst',
+      description: txt(q.DESCRIPTION), instruction: txt(q.INSTRUCTION), sender: short(q.SENDERNAME) || 'Deutscher Wetterdienst',
     });
   }
   list.sort((a, b) => b.level - a.level || a.start - b.start);

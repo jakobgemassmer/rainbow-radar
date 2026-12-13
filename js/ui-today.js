@@ -6,7 +6,9 @@ import * as U from './units.js';
 import { canInstall, standalone } from './install.js';
 import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
-import { heroFx, precipFx, windStreaks, swayStyle, fxPhase } from './fx.js';
+import { heroFx, precipFx, swayStyle } from './fx.js';
+import { sunArc, compassRose } from './dials.js';
+import { HOUR_COUNT, SKELETON, RAIN_BARS } from './config/display.js';
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
@@ -112,7 +114,7 @@ export function renderToday(root, ctx) {
       <div class="chart" id="chart24" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
-        ${precipLegend(d.hourly, d.hourIndex, 25)}
+        ${precipLegend(d.hourly, d.hourIndex, HOUR_COUNT)}
       </div>
     </section>
 
@@ -125,7 +127,7 @@ export function renderToday(root, ctx) {
   else if (stripPos.left) root.querySelector('.hourly').scrollLeft = stripPos.left;
 
   const chartEl = root.querySelector('#chart24');
-  const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: 25 });
+  const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });
   draw();
   const stopChart = autoResize(chartEl, draw);
   const fit = () => fitTiles(root);
@@ -211,7 +213,7 @@ function skeleton() {
       <p class="hero-sub"><span class="sk sk-text" style="width:12em"></span></p>
     </section>
     <section class="card h24-card">
-      <div class="hourly sk-row">${'<span class="sk sk-hour"></span>'.repeat(7)}</div></section>
+      <div class="hourly sk-row">${'<span class="sk sk-hour"></span>'.repeat(SKELETON.hours)}</div></section>
     <section class="card"><div class="sk sk-chart"></div></section>`;
 }
 
@@ -225,8 +227,9 @@ function errorCard(err) {
 }
 
 /** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
-// Achse: Jetzt und drei gleiche Abstände bis zum Ende der Hochrechnung (bei 90 min: +30 / +60 / +90 min)
-const NC_AXIS = ['Jetzt', ...[1, 2, 3].map((k) => `+${Math.round((RADAR_SPAN_MIN * k) / 3)} min`)];
+// Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (bei 90 min und 3 Marken: +30 / +60 / +90 min)
+const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
+  `+${Math.round((RADAR_SPAN_MIN * (i + 1)) / RAIN_BARS.axisMarks)} min`)];
 function rainBlock(p, tz) {
   const txt = rainText(p, tz);
   if (!txt) return '';
@@ -236,7 +239,8 @@ function rainBlock(p, tz) {
       <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}
         <p class="nc-txt"><strong>${esc(txt.title)}</strong><span>${esc(txt.sub)}</span></p>
       </div>
-      <div class="nc-bars" aria-hidden="true">${p.map((x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : 6}%"></i>`).join('')}</div>
+      <div class="nc-bars" aria-hidden="true">${p.map((x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) 
+        : RAIN_BARS.dryPct}%"></i>`).join('')}</div>
       <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>
     </div>`;
 }
@@ -245,7 +249,7 @@ function hourlyItems(d) {
   const h = d.hourly;
   const tz = d.tz;
   const start = d.hourIndex;
-  const end = Math.min(h.time.length, start + 25);
+  const end = Math.min(h.time.length, start + HOUR_COUNT);
   const out = [];
   for (let i = start; i < end; i++) {
     const isNow = i === start;
@@ -267,7 +271,7 @@ function hourlyItems(d) {
 
 function chartLabel(d) {
   const h = d.hourly;
-  const s = d.hourIndex, e = Math.min(h.time.length, s + 25);
+  const s = d.hourIndex, e = Math.min(h.time.length, s + HOUR_COUNT);
   let tmin = Infinity, tmax = -Infinity, sum = 0;
   for (let i = s; i < e; i++) {
     if (h.temp[i] != null) { tmin = Math.min(tmin, h.temp[i]); tmax = Math.max(tmax, h.temp[i]); }
@@ -288,7 +292,7 @@ function windTile(c) {
           <div class="wind-row"><span class="tile-big">${U.wind(c.gust, false)}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Böen</span></span></div>
           <p class="tile-foot">${esc(U.beaufortText(c.wind))}</p>
         </div>
-        ${compassRose(dir, c.wind, c.gust)}
+        ${compassRose(dir, c.wind, swayStyle(c.wind, c.gust))}
       </div>
     </section>`;
 }
@@ -302,19 +306,6 @@ function skyPhase(now, rise, set, isDay) {
   if (now > set - GLOW) return 'dusk';
   return 'day';
 }
-
-// Sonne mit Strahlen (SVG, um cx/cy)
-function sunGlyph(cx, cy) {
-  let rays = '';
-  for (let k = 0; k < 8; k++) {
-    const a = (k * Math.PI) / 4;
-    const x1 = cx + Math.cos(a) * 10.5, y1 = cy + Math.sin(a) * 10.5, x2 = cx + Math.cos(a) * 14, y2 = cy + Math.sin(a) * 14;
-    rays += `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  }
-  return `<g class="sa-sun"><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" class="sa-glow"/><path d="${rays}" class="sa-rays"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.5" class="sa-core"/></g>`;
-}
-
-const STARS = [[18, 12, 1.1], [44, 26, 0.8], [70, 8, 1.2], [96, 20, 0.7], [128, 10, 0.9], [150, 30, 0.7], [186, 14, 1], [112, 36, 0.6], [30, 44, 0.6], [176, 46, 0.7]];
 
 /** Messwerte, die die Sonnenkachel gerade verwendet (nur für „Heute“) */
 function sunObsUsed(d, ti, now, obs) {
@@ -331,32 +322,10 @@ function sunTile(d, ti, now, obs) {
   const meas = sunObsUsed(d, ti, now, obs);
   const sh = sunTotal(d, day.i, meas);
   const sunTxt = sh != null ? `${fmtHM(sh)} Sonnenstunden` : '';
-  let arc = '';
-  if (rise && set && set > rise) {
-    const frac = (t) => Math.max(0, Math.min(1, (t - rise) / (set - rise)));
-    const pt = (t) => { const a = Math.PI * (1 - frac(t)); return `${(100 + Math.cos(a) * 80).toFixed(1)} ${(70 - Math.sin(a) * 56).toFixed(1)}`; };
-    const up = now >= rise && now <= set;
-    const a = Math.PI * (1 - frac(now));
-    const cx = 100 + Math.cos(a) * 80, cy = 70 - Math.sin(a) * 56;
-    const night = phase === 'night';
-    // Bogen stückweise (Viertelstunden): gelb = sonnig, hellgelb = teils sonnig, grau = bewölkt
-    // durchgehender Bogen: Abschnitte stoßen aneinander (minimal überlappend, keine Haarlinien);
-    // nur die Enden am Horizont sind rund – deshalb diese zuerst, die übrigen darüber
-    const runs = sunRuns(d, rise, set, meas.length ? obs : null);
-    const ov = 0.002 * (set - rise);
-    const seg = (r, cls) => `<path d="M${pt(r.a > rise ? r.a - ov : r.a)}A80 56 0 0 1 ${pt(r.b)}" class="sa-seg ${cls} lv-${r.lv}"/>`;
-    const segs = runs.length ? seg(runs[0], 'sa-end') + (runs.length > 1 ? seg(runs.at(-1), 'sa-end') : '')
-      + runs.slice(1, -1).map((r) => seg(r, '')).join('') : '';
-    arc = `<svg class="sun-arc" viewBox="0 0 200 84" aria-hidden="true">
-      ${night ? `<g class="sa-stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" style="--d:${fxPhase(3.6, (x * 7 + y) % 10 / 10)}"/>`).join('')}</g>
-        <path class="sa-moon" d="M170 8a11 11 0 1 0 9 17a9 9 0 1 1-9-17z"/>` : ''}
-      ${segs || `<path d="M20 70A80 56 0 0 1 180 70" class="sa-path"/>
-      ${up ? `<path d="M20 70A80 56 0 0 1 ${cx.toFixed(1)} ${cy.toFixed(1)}" class="sa-done"/>` : ''}`}
-      <path d="M6 70H194" class="sa-horizon"/>
-      ${sunTxt ? `<text x="100" y="62" class="sa-txt">${sunTxt}</text>` : ''}
-      ${up ? sunGlyph(cx, cy) : ''}
-    </svg>`;
-  }
+  // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
+  const arc = rise && set && set > rise
+    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set, meas.length ? obs : null), night: phase === 'night', text: sunTxt })
+    : '';
   return `
     <section class="card sun-card sky-${phase}" aria-labelledby="t-sun">
       <h2 class="card-title" id="t-sun">Sonne · ${day.label}</h2>
@@ -457,35 +426,3 @@ function tile(title, value, foot, fx = '') {
   </section>`;
 }
 
-/** Kompass: Zifferblatt mit Teilstrichen und Himmelsrichtungen, Navigationspfeil in Windrichtung */
-function compassRose(dir, wind, gust) {
-  let minor = '', major = '';
-  for (let i = 0; i < 72; i++) {
-    if (i % 18 === 0) continue; // Platz für N/O/S/W
-    const a = (i * 5 * Math.PI) / 180;
-    const mid = i % 6 === 0;
-    const r1 = mid ? 46 : 49;
-    const seg = `M${(60 + Math.sin(a) * r1).toFixed(1)} ${(60 - Math.cos(a) * r1).toFixed(1)}L${(60 + Math.sin(a) * 54).toFixed(1)} ${(60 - Math.cos(a) * 54).toFixed(1)}`;
-    if (mid) major += seg; else minor += seg;
-  }
-  // Pfeil zeigt, wohin der Wind weht; Punkt am Rand markiert, woher er kommt
-  const rot = dir == null ? 0 : (dir + 180) % 360;
-  const fromA = dir == null ? 0 : (dir * Math.PI) / 180;
-  return `<svg class="compass" viewBox="0 0 120 120" aria-hidden="true">
-    <circle cx="60" cy="60" r="58" class="c-face"/>
-    <path d="${minor}" class="c-minor"/><path d="${major}" class="c-major"/>
-    <text x="60" y="11" class="c-lbl c-n">N</text><text x="109" y="60" class="c-lbl">O</text>
-    <text x="60" y="109" class="c-lbl">S</text><text x="11" y="60" class="c-lbl">W</text>
-    <defs><clipPath id="c-clip"><circle cx="60" cy="60" r="33"/></clipPath></defs>
-    <circle cx="60" cy="60" r="34" class="c-inner"/>
-    ${dir == null ? '' : `
-    <circle cx="${(60 + Math.sin(fromA) * 40).toFixed(1)}" cy="${(60 - Math.cos(fromA) * 40).toFixed(1)}" r="3.2" class="c-from"/>
-    <g transform="rotate(${rot.toFixed(0)} 60 60)">
-      ${windStreaks(wind)}
-      <g class="c-sway" style="${swayStyle(wind, gust)}">
-        <path d="M60 33 78 84 60 74 42 84Z" class="c-arrow"/>
-        <path d="M60 33 60 74 42 84Z" class="c-arrow-shade"/>
-      </g>
-    </g>`}
-  </svg>`;
-}

@@ -3,6 +3,24 @@
 /** Eigene Codes „Vereinzelt …“ (nicht WMO) */
 export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
+/** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
+export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, thunder: 95 };
+/** Codes nur nach Bewölkung: klar, leicht, wolkig, bedeckt (Index = Stufe) */
+export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, WMO.overcast];
+/** Codes mit Niederschlag (ohne Gewitter 95–99 und ohne „Vereinzelt …“ 151/161/171) */
+export const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
+/** Schnee-Codes (einschließlich „Vereinzelt Schnee“) */
+export const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86, FEW.snow]);
+/** Niesel (vom Radar schlecht erfasst); ohne gefrierenden Niesel: PLAIN_DRIZZLE_CODES */
+export const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
+export const PLAIN_DRIZZLE_CODES = new Set([51, 53, 55]);
+/** Gleiche Art in den Stärken leicht / mäßig / stark (Schneeschauer kennt nur 85 leicht und 86 stark) */
+export const RATE_ROWS = { rain: [61, 63, 65], snow: [71, 73, 75], showers: [80, 81, 82], snowShowers: [85, 85, 86] };
+/** Gewitter (95, 96, 99) */
+export const isThunder = (code) => code >= WMO.thunder;
+/** Nebel (45, 48) */
+export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
+
 const T = {
   0: ['Sonnig', 'Klar'],
   1: ['Überwiegend sonnig', 'Überwiegend klar'],
@@ -80,11 +98,11 @@ export function wxIconKey(code, isDay = true) {
 export function skyClass(code, isDay) {
   if (code == null) return 'sky-none';
   const n = isDay ? '' : '-night';
-  if (code === 151 || code === 161) return 'sky-cloud' + n;
-  if (code === 171) return 'sky-snow' + n;
-  if (code <= 1) return 'sky-clear' + n;
-  if (code <= 3 || code === 45 || code === 48) return 'sky-cloud' + n;
-  if (code >= 95) return 'sky-storm' + n;
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'sky-snow' + n;
+  if (code === FEW.drizzle || code === FEW.rain) return 'sky-cloud' + n;
+  if (code === FEW.snow) return 'sky-snow' + n;
+  if (code <= WMO.mostlyClear) return 'sky-clear' + n;
+  if (code <= WMO.overcast || isFog(code)) return 'sky-cloud' + n;
+  if (isThunder(code)) return 'sky-storm' + n;
+  if (SNOW_CODES.has(code)) return 'sky-snow' + n;
   return 'sky-rain' + n;
 }

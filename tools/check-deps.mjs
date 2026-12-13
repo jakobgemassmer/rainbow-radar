@@ -10,16 +10,17 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { forecastUrl, normalizeForecast, geoUrl, reverseUrl, FORECAST_URL, FORECAST_DAYS, CURRENT, HOURLY, DAILY, MINUTELY_15 } from '../js/api.js';
-import { spreadUrl, SPREAD_MODELS } from '../js/spread.js';
-import { dwdUrl, DWD_URL, DWD_LAYER, DWD_FIELDS, SEVERITY } from '../js/warnings.js';
+import { forecastUrl, normalizeForecast, geoUrl, reverseUrl, CURRENT, HOURLY, DAILY, MINUTELY_15 } from '../js/api.js';
+import { FORECAST_URL, FORECAST_DAYS, SPREAD_MODELS, DWD_URL, DWD_LAYER, OSM_URL, RV_URL } from '../js/config/sources.js';
+import { spreadUrl } from '../js/spread.js';
+import { dwdUrl, DWD_FIELDS, SEVERITY } from '../js/warnings.js';
 import { sunObsUrl, parseSunObs } from '../js/sunobs.js';
-import { OSM_URL } from '../js/radar.js';
 import { modelPointsUrl } from '../js/radar-model.js';
-import { RV_URL, RV_HOST, RV_PATH, rvTileUrl } from '../js/radar-source.js';
-import { paletteCheck, TILE } from '../js/radar-tiles.js';
+import { RV_HOST, RV_PATH, rvTileUrl } from '../js/radar-source.js';
+import { TILE } from '../js/radar-tiles.js';
+import { paletteCheck } from '../js/rv-palette.js';
 import { coverageUrl } from '../js/rain-soon.js';
-import { lon2px, lat2px } from '../js/nowcast.js';
+import { lon2px, lat2px } from '../js/math.js';
 import { airUrl, computeAir, POLLEN, AQI_FIELDS } from '../js/air.js';
 import { decodePng } from './png.mjs';
 

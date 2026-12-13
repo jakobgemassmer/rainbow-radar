@@ -15,23 +15,20 @@
 //
 // Der Rechenkern arbeitet auf reinen Arrays und ist ohne Browser testbar (tests/nowcast.test.mjs);
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
-import { TILE, dec, SNOW, paintSmooth } from './radar-tiles.js';
+import { TILE, dec, SNOW, DBZ_BITS, dbzToRate, paintSmooth } from './radar-tiles.js';
 import { rgbaToBlobUrl, revokeLater } from './util.js';
+import { lon2px, lat2px, px2lon, px2lat, kmPerPx, lcg, smoothstep, parabolaMin, substeps, lastCell } from './math.js';
 import { WET_DBZ, SNOW_SHARE } from './config/thresholds.js';
+import { NOWCAST, NOISE } from './config/tuning.js';
+import { RV_STEP_S, RV_TILE } from './config/sources.js';
+import { NOWCAST_STEP_MIN, TIMEOUT_MS } from './config/timing.js';
 
-export const CELL = 4; // Pixel je Rasterzelle für die Bewegungsschätzung
-
-// ---------------- Web-Mercator ----------------
-const world = (z) => TILE * 2 ** z;
-export const lon2px = (lon, z) => ((lon + 180) / 360) * world(z);
-export const lat2px = (lat, z) => {
-  const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
-  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world(z);
-};
-export const px2lon = (x, z) => (x / world(z)) * 360 - 180;
-export const px2lat = (y, z) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI - (2 * Math.PI * y) / world(z)));
-/** Kilometer je Pixel bei Zoom z und Breite lat */
-const kmPerPx = (lat, z) => (40075 * Math.cos((lat * Math.PI) / 180)) / world(z);
+export const CELL = NOWCAST.cell; // Pixel je Rasterzelle für die Bewegungsschätzung
+/** Minuten je Einheit des Bewegungsfelds: der Abstand zweier Radarbilder */
+const FIELD_MIN = RV_STEP_S / 60;
+/** Teilschritt der Zugbahn (Einheit des Bewegungsfelds): der Rechenschritt der Hochrechnung */
+const SUB = NOWCAST_STEP_MIN / FIELD_MIN;
+const SNOW_CELL = NOWCAST.snowCell;
 
 // ---------------- Rechenkern ----------------
 
@@ -43,7 +40,7 @@ export function intensityGrid(vals, W, H, C = CELL) {
     const row = ((y / C) | 0) * gw;
     for (let x = 0; x < gw * C; x++) {
       const v = vals[y * W + x];
-      if (v) g[row + ((x / C) | 0)] += Math.max(0.3, dec(v) / 10);
+      if (v) g[row + ((x / C) | 0)] += Math.max(NOWCAST.minIntensity, dec(v) / 10);
     }
   }
   const n = C * C;
@@ -74,7 +71,7 @@ function cost(A, B, gw, gh, x0, y0, x1, y1, dx, dy) {
       s += Math.abs(b - a); n++;
     }
   }
-  return n < 8 ? Infinity : s / n + 0.002 * (dx * dx + dy * dy) ** 0.5; // leichte Bevorzugung kleiner Wege
+  return n < NOWCAST.minSamples ? Infinity : s / n + NOWCAST.pathPenalty * (dx * dx + dy * dy) ** 0.5; // leichte Bevorzugung kleiner Wege
 }
 
 function bestShift(A, B, gw, gh, box, cx, cy, R) {
@@ -89,8 +86,7 @@ function bestShift(A, B, gw, gh, box, cx, cy, R) {
 /** Sub-Zellen-Genauigkeit per Parabel durch die Nachbarkosten */
 function refine(A, B, gw, gh, box, s) {
   const c = (dx, dy) => cost(A, B, gw, gh, box[0], box[1], box[2], box[3], dx, dy);
-  const par = (m, z, p) => { const d = m - 2 * z + p; return Number.isFinite(d) && d > 1e-9 ? Math.max(-0.5, Math.min(0.5, (m - p) / (2 * d))) : 0; };
-  return { dx: s.dx + par(c(s.dx - 1, s.dy), s.c, c(s.dx + 1, s.dy)), dy: s.dy + par(c(s.dx, s.dy - 1), s.c, c(s.dx, s.dy + 1)) };
+  return { dx: s.dx + parabolaMin(c(s.dx - 1, s.dy), s.c, c(s.dx + 1, s.dy)), dy: s.dy + parabolaMin(c(s.dx, s.dy - 1), s.c, c(s.dx, s.dy + 1)) };
 }
 
 /**
@@ -98,7 +94,7 @@ function refine(A, B, gw, gh, box, s) {
  * Erst eine globale Verschiebung (grob, halbe Auflösung), dann lokale Fenster um diese herum.
  * @returns {{ ax0, ay0, step, nax, nay, u:Float32Array, v:Float32Array, global:{dx,dy}, valid:number }}
  */
-export function estimateMotion(A, B, gw, gh, { maxShift = 20, win = 24, step = 12 } = {}) {
+export function estimateMotion(A, B, gw, gh, { maxShift = NOWCAST.maxShift, win = NOWCAST.window, step = NOWCAST.step } = {}) {
   // global (halbe Auflösung)
   const a2 = downsample2(A, gw, gh), b2 = downsample2(B, gw, gh);
   const R2 = Math.max(2, Math.ceil(maxShift / 2));
@@ -113,7 +109,7 @@ export function estimateMotion(A, B, gw, gh, { maxShift = 20, win = 24, step = 1
   const s2 = Math.max(2, step >> 1), w2 = Math.max(4, win >> 1);
   const nax = Math.max(1, Math.ceil(a2.gw / s2)), nay = Math.max(1, Math.ceil(a2.gh / s2));
   const u = new Float32Array(nax * nay), v = new Float32Array(nax * nay), ok = new Uint8Array(nax * nay);
-  const Rl = Math.max(2, Math.ceil(maxShift / 6));
+  const Rl = Math.max(2, Math.ceil(maxShift / NOWCAST.localDiv));
   const gx = Math.round(global.dx / 2), gy = Math.round(global.dy / 2);
   let valid = 0;
   for (let j = 0; j < nay; j++) for (let i = 0; i < nax; i++) {
@@ -121,8 +117,8 @@ export function estimateMotion(A, B, gw, gh, { maxShift = 20, win = 24, step = 1
     const box = [Math.max(0, Math.round(cx - w2 / 2)), Math.max(0, Math.round(cy - w2 / 2)),
       Math.min(a2.gw, Math.round(cx + w2 / 2)), Math.min(a2.gh, Math.round(cy + w2 / 2))];
     let wet = 0;
-    for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) if (b2.g[y * a2.gw + x] > 0.05) wet++;
-    if (wet < (box[2] - box[0]) * (box[3] - box[1]) * 0.04) continue;
+    for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) if (b2.g[y * a2.gw + x] > NOWCAST.wetCell) wet++;
+    if (wet < (box[2] - box[0]) * (box[3] - box[1]) * NOWCAST.wetShare) continue;
     const sh = bestShift(a2.g, b2.g, a2.gw, a2.gh, box, gx, gy, Rl);
     if (!Number.isFinite(sh.c)) continue;
     const r = refine(a2.g, b2.g, a2.gw, a2.gh, box, sh);
@@ -131,7 +127,7 @@ export function estimateMotion(A, B, gw, gh, { maxShift = 20, win = 24, step = 1
   }
   // Lücken füllen: gewichtetes Mittel gültiger Nachbarn, sonst global
   const fu = new Float32Array(u), fv = new Float32Array(v);
-  const sig2 = 2 * 1.6 * 1.6;
+  const sig2 = 2 * NOWCAST.fillSigma * NOWCAST.fillSigma;
   for (let j = 0; j < nay; j++) for (let i = 0; i < nax; i++) {
     const k = j * nax + i;
     if (ok[k]) continue;
@@ -142,7 +138,7 @@ export function estimateMotion(A, B, gw, gh, { maxShift = 20, win = 24, step = 1
       const w = Math.exp(-((ii - i) ** 2 + (jj - j) ** 2) / sig2);
       su += w * u[kk]; sv += w * v[kk]; sw += w;
     }
-    const wg = 0.05; // schwacher Zug zur globalen Bewegung
+    const wg = NOWCAST.globalPull; // schwacher Zug zur globalen Bewegung
     fu[k] = (su + wg * global.dx) / (sw + wg);
     fv[k] = (sv + wg * global.dy) / (sw + wg);
   }
@@ -190,24 +186,25 @@ function sumFields(fs) {
 }
 
 /**
- * Bewegungsfelder aus mehreren Bildpaaren (jeweils älteres Bild -> neuestes). Einheit: Zellen je 10 min.
- * Gesucht wird je Paar bis ~150 km/h.
+ * Bewegungsfelder aus mehreren Bildpaaren (jeweils älteres Bild -> neuestes). Einheit: Zellen je FIELD_MIN.
+ * Gesucht wird je Paar bis NOWCAST.maxSpeedKmh.
  * @param B     Intensitätsraster des neuesten Bildes
  * @param olds  [{ g, ago }] ältere Intensitätsraster, ago = Abstand zum neuesten in Minuten
  * @param kmPx  Kilometer je Pixel
  * @returns {{ short, long }} short: Mittel aller Paare (für die ersten Minuten),
- *          long: Paar mit dem größten Abstand, sofern ≥ 20 min (sonst wie short)
+ *          long: Paar mit dem größten Abstand, sofern ≥ NOWCAST.longFromMin (sonst wie short)
  */
 function motionFromPairs(B, olds, gw, gh, kmPx) {
   if (!olds.length) { const f = stillField(); return { short: f, long: f }; }
-  const fs = olds.map(({ g, ago }) => ({ ago, f: estimateMotion(g, B, gw, gh, { maxShift: Math.ceil((150 * (ago / 60)) / kmPx / CELL) }) }));
-  const short = sumFields(fs.map(({ f, ago }) => ({ f, s: 10 / ago / fs.length })));
+  const fs = olds.map(({ g, ago }) => ({ ago, f: estimateMotion(g, B, gw, gh, { maxShift: Math.ceil((NOWCAST.maxSpeedKmh * (ago / 60)) / kmPx / CELL) }) }));
+  const short = sumFields(fs.map(({ f, ago }) => ({ f, s: FIELD_MIN / ago / fs.length })));
   const far = fs.reduce((a, b) => (b.ago > a.ago ? b : a));
-  return { short, long: far.ago >= 20 ? sumFields([{ f: far.f, s: 10 / far.ago }]) : short };
+  return { short, long: far.ago >= NOWCAST.longFromMin ? sumFields([{ f: far.f, s: FIELD_MIN / far.ago }]) : short };
 }
 
-/** Anteil der kurzfristigen Bewegungsschätzung: bis +10 min ganz, ab +30 min nicht mehr, dazwischen fließend */
-export const shortWeight = (lead) => Math.max(0, Math.min(1, (30 - lead) / 20));
+/** Anteil der kurzfristigen Bewegungsschätzung: bis shortUntilMin ganz, ab longFromLeadMin nicht mehr, dazwischen fließend */
+const { shortUntilMin: SHORT_UNTIL, longFromLeadMin: LONG_FROM } = NOWCAST;
+export const shortWeight = (lead) => Math.max(0, Math.min(1, (LONG_FROM - lead) / (LONG_FROM - SHORT_UNTIL)));
 
 /**
  * Rückwärts-Trajektorien (semi-Lagrange), schrittweise: Für jede Zelle, von wo das Regenelement kam.
@@ -227,7 +224,7 @@ export function trajectory(field, gw, gh, maxSub = 1 / 3) {
     /** Verschiebung (Zellen) bis Vorlaufzeit L: { dx, dy } */
     to(L) {
       if (L < t) reset();
-      const steps = Math.ceil((L - t) / maxSub - 1e-9);
+      const steps = substeps(L - t, maxSub);
       const h = steps > 0 ? (L - t) / steps : 0;
       for (let s = 0; s < steps; s++) {
         for (let k = 0; k < n; k++) {
@@ -249,7 +246,7 @@ export function trajectory(field, gw, gh, maxSub = 1 / 3) {
 /** Verschiebung (Zellen) an Pixelposition, bilinear zwischen den Zellmitten -> DX, DY */
 let DX = 0, DY = 0;
 function dispAt(disp, gw, gh, C, x, y) {
-  const fy = Math.max(0, Math.min(gh - 1.001, (y + 0.5) / C - 0.5)), fx = Math.max(0, Math.min(gw - 1.001, (x + 0.5) / C - 0.5));
+  const fy = Math.max(0, Math.min(lastCell(gh), (y + 0.5) / C - 0.5)), fx = Math.max(0, Math.min(lastCell(gw), (x + 0.5) / C - 0.5));
   const j0 = Math.floor(fy), ty = fy - j0, j1 = Math.min(gh - 1, j0 + 1);
   const i0 = Math.floor(fx), tx = fx - i0, i1 = Math.min(gw - 1, i0 + 1);
   const k00 = j0 * gw + i0, k01 = j0 * gw + i1, k10 = j1 * gw + i0, k11 = j1 * gw + i1;
@@ -259,22 +256,21 @@ function dispAt(disp, gw, gh, C, x, y) {
 }
 /** Wolkige Struktur (fraktales Rauschen 0…1), damit Modellregen wie Radarzellen aussieht */
 export function cellNoise(gw, gh, seed = 1) {
-  let s = seed >>> 0 || 1;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const rnd = lcg(seed);
   const out = new Float32Array(gw * gh);
   let amp = 1, total = 0;
-  for (const wl of [10, 5, 2.5, 1.25]) {
+  for (const wl of NOISE.octaves) {
     const nx = Math.ceil(gw / wl) + 2, ny = Math.ceil(gh / wl) + 2;
     const lat = new Float32Array(nx * ny).map(rnd);
     for (let y = 0; y < gh; y++) {
-      const fy = y / wl, j = Math.floor(fy), ty = fy - j, sy = ty * ty * (3 - 2 * ty);
+      const fy = y / wl, j = Math.floor(fy), ty = fy - j, sy = smoothstep(ty);
       for (let x = 0; x < gw; x++) {
-        const fx = x / wl, i = Math.floor(fx), tx = fx - i, sx = tx * tx * (3 - 2 * tx);
+        const fx = x / wl, i = Math.floor(fx), tx = fx - i, sx = smoothstep(tx);
         const k = j * nx + i;
         out[y * gw + x] += amp * ((lat[k] * (1 - sx) + lat[k + 1] * sx) * (1 - sy) + (lat[k + nx] * (1 - sx) + lat[k + nx + 1] * sx) * sy);
       }
     }
-    total += amp; amp *= 0.55;
+    total += amp; amp *= NOISE.decay;
   }
   for (let i = 0; i < out.length; i++) out[i] /= total;
   return out;
@@ -283,7 +279,6 @@ export function cellNoise(gw, gh, seed = 1) {
 // Schnee oder Regen hängt an der Temperatur, also am Ort, nicht am wandernden Niederschlagsgebiet
 // (RainViewer ordnet ortsfest zu; ein Abgleich 15:50 -> 16:50 ergab mit mitwanderndem Merkmal nur
 // 85 %, ortsfest 100 % Übereinstimmung). Deshalb ein ortsfestes Schnee-Raster aus dem neuesten Bild.
-const SNOW_CELL = 16;
 /**
  * Schneeanteil je Zelle (SNOW_CELL Pixel) unter den Niederschlagspixeln des neuesten Bildes;
  * Zellen ohne Niederschlag übernehmen den Anteil ihrer Nachbarn, sonst −1 (unbekannt).
@@ -297,12 +292,12 @@ export function snowGrid(vals, W, H) {
       const v = vals[y * W + x];
       if (!v) continue;
       const k = r + ((x / SNOW_CELL) | 0);
-      c[k]++; if (v >= 128) s[k]++;
+      c[k]++; if (v >= SNOW) s[k]++;
     }
   }
   const f = new Float32Array(n).fill(-1);
-  for (let k = 0; k < n; k++) if (c[k] >= 4) f[k] = s[k] / c[k];
-  for (let pass = 0; pass < 8; pass++) { // Lücken von den Nachbarn füllen (~16 Zellen weit)
+  for (let k = 0; k < n; k++) if (c[k] >= NOWCAST.snowMinPx) f[k] = s[k] / c[k];
+  for (let pass = 0; pass < NOWCAST.snowFillPasses; pass++) { // Lücken von den Nachbarn füllen
     const add = [];
     for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) {
       const k = j * sw + i;
@@ -337,14 +332,14 @@ export function forecastFrame({ vals, W, H, gw, gh, C = CELL, disp, snow = null 
       if (!v) continue;
       let sn = v >= SNOW;
       if (snow) { const q = snow.f[srow + ((x / SNOW_CELL) | 0)]; if (q >= 0) sn = q >= SNOW_SHARE; }
-      out[y * W + x] = (v & 127) | (sn ? SNOW : 0);
+      out[y * W + x] = (v & DBZ_BITS) | (sn ? SNOW : 0);
     }
   }
   return out;
 }
 
 /** Pixel je Feld der groben Schnee-Maske (für die Schneeflocken auf der Karte) */
-export const SNOW_MASK = 8;
+export const SNOW_MASK = NOWCAST.snowMask;
 /** Grobe Schnee-Maske: 1, wo die Mitte eines SNOW_MASK×SNOW_MASK-Feldes Schnee zeigt */
 export function snowMask(vals, W, H, S = SNOW_MASK) {
   const w = Math.ceil(W / S), h = Math.ceil(H / S), data = new Uint8Array(w * h);
@@ -365,16 +360,16 @@ export function prepareNowcast({ cur, olds, W, H, kmPx }) {
   const B = intensityGrid(cur, W, H);
   const { gw, gh } = B;
   const { short, long } = motionFromPairs(B.g, olds.map((o) => ({ g: intensityGrid(o.vals, W, H).g, ago: o.ago })), gw, gh, kmPx);
-  // Teilschritte von 5 min (Bewegungsfelder je 10 min)
+  // Teilschritte von NOWCAST_STEP_MIN (Bewegungsfelder je FIELD_MIN)
   return {
     cur, W, H, gw, gh, field: short, fieldLong: long, snow: snowGrid(cur, W, H),
-    traj: trajectory(short, gw, gh, 0.5), trajLong: long === short ? null : trajectory(long, gw, gh, 0.5),
+    traj: trajectory(short, gw, gh, SUB), trajLong: long === short ? null : trajectory(long, gw, gh, SUB),
   };
 }
 
 /** Verschiebung für eine Vorlaufzeit (Minuten): Übergang von der kurz- zur langfristigen Bewegungsschätzung */
 function displacementAt(p, lead) {
-  const w = p.trajLong ? shortWeight(lead) : 1, L = lead / 10;
+  const w = p.trajLong ? shortWeight(lead) : 1, L = lead / FIELD_MIN;
   if (w === 1) return p.traj.to(L);
   if (w === 0) return p.trajLong.to(L);
   const a = p.traj.to(L), b = p.trajLong.to(L);
@@ -400,9 +395,10 @@ const reverseField = (f) => ({ ...f, u: f.u.map((x) => -x), v: f.v.map((x) => -x
  */
 export function interpolateFrame(p, a, b) {
   const { W, H, gw, gh } = p;
+  const half = 0.5; // Mitte zwischen den beiden Bildern (Einheit des Bewegungsfelds = ihr Abstand)
   p.half ??= {
-    fwd: trajectory(p.field, gw, gh, 0.5).to(0.5),
-    back: trajectory(reverseField(p.field), gw, gh, 0.5).to(0.5),
+    fwd: trajectory(p.field, gw, gh, half).to(half),
+    back: trajectory(reverseField(p.field), gw, gh, half).to(half),
   };
   const snow = snowGrid(b, W, H);
   const fa = forecastFrame({ vals: a, W, H, gw, gh, disp: p.half.fwd, snow });
@@ -410,7 +406,7 @@ export function interpolateFrame(p, a, b) {
   const out = new Uint8Array(W * H);
   for (let i = 0; i < out.length; i++) {
     const va = fa[i], vb = fb[i];
-    if (va && vb) out[i] = Math.round(((va & 127) + (vb & 127)) / 2) | (vb & SNOW);
+    if (va && vb) out[i] = Math.round(((va & DBZ_BITS) + (vb & DBZ_BITS)) / 2) | (vb & SNOW);
     else out[i] = va || vb;
   }
   return out;
@@ -422,8 +418,6 @@ export function renderInterFrame(p, a, b) {
   return { rgba: paintSmooth(vals, p.W, p.H), mask: snowMask(vals, p.W, p.H) };
 }
 
-/** Regenrate (mm/h) aus der Reflektivität (Marshall-Palmer, Z = 200·R^1,6) */
-const dbzToRate = (dbz) => (10 ** (dbz / 10) / 200) ** (1 / 1.6);
 // Ab WET_DBZ (js/config/thresholds.js) zählt ein Pixel als Niederschlag am Boden (schwächere Echos verdunsten oft vorher)
 
 /**
@@ -467,7 +461,7 @@ export function renderNowcastFrame(p, lead) {
 let worker = null, workerBroken = false, seq = 0;
 const pending = new Map();
 // Zeitlimit je Anfrage: hängt der Worker (z. B. vom Browser gedrosselt), rechnet danach der Hauptthread
-const PREPARE_TIMEOUT = 30000, ASK_TIMEOUT = 20000;
+const PREPARE_TIMEOUT = TIMEOUT_MS.ncPrepare, ASK_TIMEOUT = TIMEOUT_MS.ncAsk;
 const workerFailure = () => Object.assign(new Error('Hintergrundberechnung ausgefallen'), { worker: true });
 
 function breakWorker() {
@@ -571,8 +565,12 @@ async function createEngine(job, signal) {
 /** Weniger Kacheln auf schwächeren Geräten (Speicher, Rechenzeit) */
 const maxNowcastTiles = () => {
   const n = globalThis.navigator;
-  return (n?.deviceMemory && n.deviceMemory <= 4) || (n?.hardwareConcurrency && n.hardwareConcurrency <= 4) ? 6 : 10;
+  const { small, large, smallDevice } = NOWCAST.tiles;
+  return (n?.deviceMemory && n.deviceMemory <= smallDevice) || (n?.hardwareConcurrency && n.hardwareConcurrency <= smallDevice) ? small : large;
 };
+
+/** Zoom, in dem die Hochrechnung rechnet: Kartenzoom, begrenzt auf die Radarkacheln */
+export const nowcastZoom = (zoom) => Math.max(NOWCAST.minZoom, Math.min(RV_TILE.maxZoom, Math.round(zoom)));
 
 /** Kachelbereich [t0, t1) für den Pixelbereich [p0, p1], höchstens max Kacheln, mittig gekürzt */
 export function tileSpan(p0, p1, max, limit = Infinity) {
@@ -586,10 +584,10 @@ export function tileSpan(p0, p1, max, limit = Infinity) {
   return [t0, t1];
 }
 
-/** Ältere Bilder für die Bewegungsschätzung: die (bis zu) drei vorigen im Abstand von 5–40 min */
+/** Ältere Bilder für die Bewegungsschätzung: die (bis zu) NOWCAST.pairs.count vorigen im Abstand von minMin–maxMin */
 export function pickPairs(past) {
-  const last = past.at(-1);
-  return past.slice(0, -1).filter((p) => last.time - p.time >= 300 && last.time - p.time <= 2400).slice(-3)
+  const last = past.at(-1), { minMin, maxMin, count } = NOWCAST.pairs;
+  return past.slice(0, -1).filter((p) => last.time - p.time >= minMin * 60 && last.time - p.time <= maxMin * 60).slice(-count)
     .map((p) => ({ ...p, ago: (last.time - p.time) / 60 }));
 }
 
@@ -614,14 +612,15 @@ async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal) {
   return { vals, W, H, loaded, total: jobs.length };
 }
 
-/** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, ~150 km) laden und das Rechenwerk vorbereiten */
+/** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, NOWCAST.margin) laden und das Rechenwerk vorbereiten */
 async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
   const last = past.at(-1);
   if (!last) throw new Error('keine Radarbilder');
   const pairs = pickPairs(past);
-  const z = Math.max(3, Math.min(7, Math.round(zoom)));
+  const z = nowcastZoom(zoom);
   const latC = (view.s + view.n) / 2, kmPx = kmPerPx(latC, z);
-  const margin = Math.min(512, Math.max(192, Math.round(150 / kmPx)));
+  const { km, minPx, maxPx } = NOWCAST.margin;
+  const margin = Math.min(maxPx, Math.max(minPx, Math.round(km / kmPx)));
   const [tx0, tx1] = tileSpan(lon2px(view.w, z) - margin, lon2px(view.e, z) + margin, maxTiles);
   const [ty0, ty1] = tileSpan(lat2px(view.n, z) - margin, lat2px(view.s, z) + margin, maxTiles, 2 ** z);
   const nx = tx1 - tx0, ny = ty1 - ty0;
@@ -649,12 +648,13 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
  * @returns { t0, steps: pointSeries(…), near: 0…1 nasser Anteil im Umkreis }
  */
 export async function pointNowcast(o, retry = true) {
-  const { loadTile, past, lat, lon, leads, signal, radiusKm = 2, nearKm = 30, zoom = 7 } = o;
-  const d = 0.02;
-  const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: 3 });
+  const P = NOWCAST.point;
+  const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom } = o;
+  const d = P.viewDeg;
+  const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles });
   try {
     const x = lon2px(lon, r.z) - r.px0, y = lat2px(lat, r.z) - r.py0;
-    const steps = await r.engine.series(x, y, leads, Math.max(1.5, radiusKm / r.kmPx));
+    const steps = await r.engine.series(x, y, leads, Math.max(P.minRadiusPx, radiusKm / r.kmPx));
     const [near] = await r.engine.series(x, y, [0], nearKm / r.kmPx);
     return { t0: r.last.time, steps, near: near.cover };
   } catch (e) {

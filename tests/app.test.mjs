@@ -172,7 +172,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const missing = need.filter((f) => !shell.has(f));
   check('Offline: jede Datei aus js/ und css/ steht in der Liste des Service Workers', !missing.length, missing.join(', '));
   const swVersion = sw.match(/VERSION = 'rr-shell-v([\d.]+)'/)?.[1];
-  const appVersion = readFileSync(join(ROOT, 'js/ui-places.js'), 'utf8').match(/APP_VERSION = '([\d.]+)'/)?.[1];
+  const appVersion = readFileSync(join(ROOT, 'js/config/sources.js'), 'utf8').match(/APP_VERSION = '([\d.]+)'/)?.[1];
   // Startpfad: jedes Modul, das app.js (auch über Umwege) statisch importiert, wird vorgeladen – und nur diese
   const seen = new Set();
   (function walk(f) {

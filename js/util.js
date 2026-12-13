@@ -1,3 +1,10 @@
+import { COORD_DECIMALS } from './config/sources.js';
+import { BLOB_KEEP_MS } from './config/timing.js';
+import { TOAST_MS } from './config/display.js';
+
+/** Koordinate für Abfragen (COORD_DECIMALS Nachkommastellen) */
+export const coord = (v) => (+v).toFixed(COORD_DECIMALS);
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -15,7 +22,7 @@ export function debounce(fn, ms) {
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let toastTimer;
-export function toast(msg, { action, onAction, duration = 3500 } = {}) {
+export function toast(msg, { action, onAction, duration = TOAST_MS.normal } = {}) {
   const el = document.getElementById('toast');
   if (!el) return;
   el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-btn">${esc(action)}</button>` : ''}`;
@@ -43,7 +50,7 @@ export function rgbaToBlobUrl(rgba, W, H) {
 }
 
 /** Blob-URL verzögert freigeben: ein gerade angezeigtes Bild kann noch daran hängen */
-export const revokeLater = (url, ms = 15000) => { if (url) setTimeout(() => URL.revokeObjectURL(url), ms); };
+export const revokeLater = (url, ms = BLOB_KEEP_MS) => { if (url) setTimeout(() => URL.revokeObjectURL(url), ms); };
 
 /**
  * Ein asynchron nachgeladener Wert je Ort (Warnungen, Messwerte, Luft, Modellvergleich, Regen-Hochrechnung).

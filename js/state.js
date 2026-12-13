@@ -1,8 +1,11 @@
 // Persistenter App-Zustand in localStorage + einfacher Pub/Sub.
 import { GPS_SAME_M } from './config/thresholds.js';
+import { KEY_DECIMALS } from './config/sources.js';
+import { EARTH_RADIUS_KM } from './config/physics.js';
+import { DEFAULT_SETTINGS } from './config/display.js';
+import { STORE } from './config/tuning.js';
 
 const NS = 'rr:v1:';
-const DEFAULT_SETTINGS = { temp: 'c', wind: 'kmh', pressure: 'hpa', precip: 'mm', theme: 'auto', pollen: ['grass', 'birch', 'alder'] };
 
 function read(key, def) {
   try {
@@ -45,14 +48,14 @@ export function setSetting(key, value) {
 // Ort: { id, name, admin, country, cc, lat, lon, tz }
 // Auswahl: { type: 'place', place } | { type: 'gps', place|null }
 
-export const placeKey = (p) => `${(+p.lat).toFixed(3)},${(+p.lon).toFixed(3)}`;
+export const placeKey = (p) => `${(+p.lat).toFixed(KEY_DECIMALS.place)},${(+p.lon).toFixed(KEY_DECIMALS.place)}`;
 
 /** Abstand zweier Orte ({ lat, lon }) in km (Großkreis) */
 export function distKm(a, b) {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 let favorites = read('favorites', []);
@@ -124,9 +127,9 @@ export const lastGpsPlace = () => (selection?.type === 'gps' && selection.place)
 export const currentPlace = () => selection?.place || null;
 
 // ---------- Daten-Cache (Vorhersagen) ----------
-// je Ort Vorhersage, Modellvergleich und Luftdaten (zusammen etwa 80 KB): Platz für alle Favoriten
-// (sie werden im Hintergrund vorgeladen), den gewählten Ort und einen gerade gesuchten
-const cacheMax = () => 3 * Math.max(3, favorites.length + 2);
+// je Ort Vorhersage, Modellvergleich und Luftdaten: Platz für alle Favoriten (sie werden im Hintergrund
+// vorgeladen), den gewählten Ort und einen gerade gesuchten (js/config/tuning.js: STORE)
+const cacheMax = () => STORE.perPlace * Math.max(STORE.minPlaces, favorites.length + STORE.extraPlaces);
 export function cacheGet(key) {
   return read('c:' + key, null);
 }

@@ -1,10 +1,14 @@
 // Bilderfolge der Radarkarte (ohne DOM, testbar): welche Bilder die Zeitleiste zeigt und wie der Regler
-// auf der Zeitachse liegt. Modus „Radar“: Messungen der letzten 90 min, dazwischen je ein Zwischenbild, danach
-// die Hochrechnung bis +90 min (ohne Hochrechnung: Modell). Modus „Morgen“: stündlich bis Ende des nächsten Tages.
+// auf der Zeitachse liegt. Modus „Radar“: Messungen der letzten RADAR_PAST_MIN, dazwischen je ein Zwischenbild, danach
+// die Hochrechnung bis +RADAR_SPAN_MIN (ohne Hochrechnung: Modell). Modus „Morgen“: stündlich bis Ende des nächsten Tages.
 import { dayKey } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './config/thresholds.js';
+import { RV_STEP_S, M15_S } from './config/sources.js';
+import { NOWCAST_STEP_MIN as STEP } from './config/timing.js';
+import { RADAR_TOMORROW_MAX_H } from './config/display.js';
 
-export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / 5 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
+/** Vorlaufzeiten der Hochrechnung (Minuten nach dem neuesten Radarbild): STEP … RADAR_SPAN_MIN */
+export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / STEP }, (_, k) => STEP * (k + 1));
 const PAST_SPAN = RADAR_PAST_MIN * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
 
 /**
@@ -18,8 +22,8 @@ export function radarFrames(past, { now, ncFailed = false }) {
   let prevP = null;
   for (const p of past) {
     if (newest - p.time > PAST_SPAN) continue;
-    // Zwischenbild in der Mitte zweier Messungen im 10-min-Abstand (braucht das Rechenwerk der Hochrechnung)
-    if (prevP && p.time - prevP.time === 600 && !ncFailed) frames.push({ t: prevP.time + 300, kind: 'inter', a: prevP, b: p });
+    // Zwischenbild in der Mitte zweier Messungen im regulären Abstand (braucht das Rechenwerk der Hochrechnung)
+    if (prevP && p.time - prevP.time === RV_STEP_S && !ncFailed) frames.push({ t: prevP.time + RV_STEP_S / 2, kind: 'inter', a: prevP, b: p });
     frames.push({ t: p.time, kind: 'radar', path: p.path });
     prevP = p;
   }
@@ -28,18 +32,19 @@ export function radarFrames(past, { now, ncFailed = false }) {
   if (past.length >= 2 && !ncFailed) {
     for (const lead of NC_LEADS) frames.push({ t: last + lead * 60, kind: 'nowcast', lead });
   } else {
-    let t = Math.ceil(Math.max(last, now) / 900) * 900;
-    if (t - last < 300) t += 900;
-    for (; t <= now + RADAR_SPAN_MIN * 60 + 60; t += 900) frames.push({ t, kind: 'model', series: 'minutely' });
+    // Modell-Viertelstunden ab jetzt (mindestens STEP nach dem letzten Radarbild) bis RADAR_SPAN_MIN (+1 min Spiel)
+    let t = Math.ceil(Math.max(last, now) / M15_S) * M15_S;
+    if (t - last < STEP * 60) t += M15_S;
+    for (; t <= now + RADAR_SPAN_MIN * 60 + 60; t += M15_S) frames.push({ t, kind: 'model', series: 'minutely' });
   }
   return { frames, nowIdx };
 }
 
-/** Modus „Morgen“: stündlich bis zum Ende des nächsten Tages (Ortszeit tz), höchstens 48 Bilder */
+/** Modus „Morgen“: stündlich bis zum Ende des nächsten Tages (Ortszeit tz), höchstens RADAR_TOMORROW_MAX_H Bilder */
 export function tomorrowFrames(now, tz) {
   const frames = [];
   const today = dayKey(now, tz), tomorrow = dayKey(now + 86400, tz);
-  for (let t = Math.ceil(now / 3600) * 3600; frames.length < 48; t += 3600) {
+  for (let t = Math.ceil(now / 3600) * 3600; frames.length < RADAR_TOMORROW_MAX_H; t += 3600) {
     const k = dayKey(t, tz);
     if (k !== today && k !== tomorrow) break;
     frames.push({ t, kind: 'model', series: 'hourly' });

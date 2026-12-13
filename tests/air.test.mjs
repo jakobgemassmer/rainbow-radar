@@ -3,7 +3,9 @@ import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP } fro
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
 import { radarDue } from '../js/radar-source.js';
-import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
+import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN } from '../js/air.js';
+import { DEFAULT_SETTINGS } from '../js/config/display.js';
+const POLLEN_DEFAULT = DEFAULT_SETTINGS.pollen;
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };

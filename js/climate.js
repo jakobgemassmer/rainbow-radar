@@ -7,13 +7,11 @@ import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
 import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
-
-const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
-const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
-
-export const NORMAL_FROM = 1991, NORMAL_TO = 2020;
-/** Erstes Jahr mit Meerestemperatur bei Open-Meteo Marine */
-const SEA_FROM = 2023;
+import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
+import { TIMEOUT_MS } from './config/timing.js';
+import { STORE as KEEP_N } from './config/tuning.js';
+import { MONTH_MID_DAY, YEAR_DAYS, AXIAL_TILT, SPRING_DAY, DEG_PER_HOUR } from './config/physics.js';
+import { coord } from './util.js';
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
@@ -21,7 +19,7 @@ const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 
 
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
-    latitude: (+lat).toFixed(4), longitude: (+lon).toFixed(4),
+    latitude: coord(lat), longitude: coord(lon),
     start_date: from, end_date: to, daily: DAILY.join(','), timezone: 'auto',
   });
   return `${ARCHIVE_URL}?${q}`;
@@ -29,7 +27,7 @@ export function archiveUrl(lat, lon, from, to) {
 
 export function marineUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
-    latitude: (+lat).toFixed(4), longitude: (+lon).toFixed(4),
+    latitude: coord(lat), longitude: coord(lon),
     start_date: from, end_date: to, daily: 'sea_surface_temperature_mean', timezone: 'auto', cell_selection: 'sea',
   });
   return `${MARINE_URL}?${q}`;
@@ -49,7 +47,7 @@ export function monthlyFromDaily(daily) {
   const t = daily?.time || [];
   const acc = Array.from({ length: 12 }, () => ({ tmax: [], tmin: [], sun: [], years: new Map() }));
   for (let i = 0; i < t.length; i++) {
-    const y = +t[i].slice(0, 4), m = +t[i].slice(5, 7) - 1;
+    const [y, mo] = t[i].split('-').map(Number), m = mo - 1; // „JJJJ-MM-TT“
     const a = acc[m];
     if (!a) continue;
     const hi = num(daily.temperature_2m_max?.[i]), lo = num(daily.temperature_2m_min?.[i]);
@@ -93,7 +91,7 @@ export function seaFromDaily(daily) {
   for (let i = 0; i < t.length; i++) {
     const x = num(v[i]);
     if (x == null) continue;
-    acc[+t[i].slice(5, 7) - 1].push(x);
+    acc[+t[i].split('-')[1] - 1].push(x);
     any = true;
   }
   return any ? acc.map(mean) : null;
@@ -105,7 +103,7 @@ export const lastYear = (now = new Date()) => now.getFullYear() - 1;
 // ---------- Laden und Speichern ----------
 
 const STORE = 'climate';
-const KEEP = 40; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
+const KEEP = KEEP_N.climate; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
 // Klimadaten eines anderen gespeicherten Ortes werden bis CLIMATE_SAME_KM (js/config/thresholds.js) mitbenutzt: Die
@@ -176,15 +174,15 @@ async function fetchClimate(place, { signal, now }) {
   const out = { normal: have.normal || null, year: have.yearNo === yr ? have.year : null, yearNo: yr, sea: have.sea ?? undefined };
   const jobs = [];
   if (!out.normal) {
-    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(NORMAL_FROM, 1, 1), iso(NORMAL_TO, 12, 31)), { signal, timeout: 40000 })
+    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(NORMAL_FROM, 1, 1), iso(NORMAL_TO, 12, 31)), { signal, timeout: TIMEOUT_MS.climateNormal })
       .then((raw) => { out.normal = monthlyFromDaily(raw.daily); }));
   }
   if (!out.year) {
-    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(yr, 1, 1), iso(yr, 12, 31)), { signal, timeout: 20000 })
+    jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(yr, 1, 1), iso(yr, 12, 31)), { signal, timeout: TIMEOUT_MS.climateYear })
       .then((raw) => { out.year = monthlyFromDaily(raw.daily); }));
   }
   if (out.sea === undefined || (out.sea && out.sea.yearNo !== yr)) {
-    jobs.push(fetchJSON(marineUrl(place.lat, place.lon, iso(SEA_FROM, 1, 1), iso(yr, 12, 31)), { signal, timeout: 20000 })
+    jobs.push(fetchJSON(marineUrl(place.lat, place.lon, iso(SEA_FROM, 1, 1), iso(yr, 12, 31)), { signal, timeout: TIMEOUT_MS.climateYear })
       .then((raw) => {
         const t = raw.daily?.time || [];
         const cut = String(yr);
@@ -219,11 +217,11 @@ export function yearAnomaly(year, normal) {
  * @param doy Tag im Jahr (0 = 1. Januar)
  */
 export function normalOnDay(normal, doy) {
-  const mid = (m) => [15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5][m];
+  const mid = (m) => MONTH_MID_DAY[m];
   let m1 = normal.findIndex((_, m) => mid(m) > doy);
   if (m1 < 0) m1 = 12;
   const m0 = m1 - 1;
-  const x0 = m0 < 0 ? mid(11) - 365 : mid(m0), x1 = m1 > 11 ? mid(0) + 365 : mid(m1);
+  const x0 = m0 < 0 ? mid(11) - YEAR_DAYS : mid(m0), x1 = m1 > 11 ? mid(0) + YEAR_DAYS : mid(m1);
   const a = normal[(m0 + 12) % 12], b = normal[m1 % 12];
   const f = (doy - x0) / (x1 - x0);
   return { tmax: a.tmax + (b.tmax - a.tmax) * f, tmin: a.tmin + (b.tmin - a.tmin) * f };
@@ -231,7 +229,7 @@ export function normalOnDay(normal, doy) {
 
 /**
  * Wie viel wärmer als üblich werden die nächsten Tage? Mittel aus Höchst- und Tiefstwerten der Vorhersage
- * gegenüber dem Mittel 1991–2020 an denselben Kalendertagen. daily: { time (Unix-s), tmax, tmin }.
+ * gegenüber dem Mittel NORMAL_FROM–NORMAL_TO an denselben Kalendertagen. daily: { time (Unix-s), tmax, tmin }.
  */
 export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) {
   if (!daily?.time?.length) return null;
@@ -241,8 +239,8 @@ export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) 
     if (hi == null || lo == null) continue;
     const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC' }).format((daily.time[i] + 12 * 3600) * 1000);
     const d = new Date(ymd + 'T00:00:00Z');
-    const doy = Math.round((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5);
-    const n = normalOnDay(normal, Math.min(364, doy));
+    const doy = Math.round((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / (86400 * 1000));
+    const n = normalOnDay(normal, Math.min(YEAR_DAYS - 1, doy));
     diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
   }
   return diffs.length >= CLIMATE_ANOMALY.minDays ? mean(diffs) : null;
@@ -250,10 +248,10 @@ export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) 
 
 /** Tageslänge in Stunden (Sonnenstand, ohne Refraktion) – für das Wettersymbol eines Monats */
 function dayLength(lat, m) {
-  const doy = [15, 45, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349][m];
-  const decl = 23.44 * Math.sin(((2 * Math.PI) / 365) * (doy - 81));
+  const doy = Math.floor(MONTH_MID_DAY[m]);
+  const decl = AXIAL_TILT * Math.sin(((2 * Math.PI) / YEAR_DAYS) * (doy - SPRING_DAY));
   const x = -Math.tan((lat * Math.PI) / 180) * Math.tan((decl * Math.PI) / 180);
-  return x <= -1 ? 24 : x >= 1 ? 0 : (2 * Math.acos(x) * 180) / Math.PI / 15;
+  return x <= -1 ? 24 : x >= 1 ? 0 : (2 * Math.acos(x) * 180) / Math.PI / DEG_PER_HOUR;
 }
 
 /** Wettersymbol, das einen Monat typisch beschreibt (Sonnenanteil, Regen- und Schneetage) */

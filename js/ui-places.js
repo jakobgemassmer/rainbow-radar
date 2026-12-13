@@ -5,14 +5,16 @@ import { wxIconKey, wxText } from './weathercodes.js';
 import * as S from './state.js';
 import * as U from './units.js';
 import { THEME_OPTIONS } from './theme.js';
-import { POLLEN, POLLEN_MAX, pollenSelection } from './air.js';
+import { POLLEN, pollenSelection } from './air.js';
 import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
 import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
+import { APP_VERSION } from './config/sources.js';
+import { TTL_MIN } from './config/timing.js';
+import { POLLEN_MAX, SEARCH_MS } from './config/display.js';
 
-export const APP_VERSION = '1.3.2'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
 
 let root;
 let handlers;
@@ -54,7 +56,7 @@ export function initPlaces(el, h) {
     </div>`;
 
   const q = $('#q', root);
-  const runSearch = debounce(() => doSearch(q.value), 280);
+  const runSearch = debounce(() => doSearch(q.value), SEARCH_MS.debounce);
   q.addEventListener('input', () => {
     $('.search-clear', root).hidden = !q.value;
     if (q.value.trim().length < 2) {
@@ -89,7 +91,7 @@ export function initPlaces(el, h) {
 export function onShowPlaces({ focusSearch = false } = {}) {
   renderGps();
   loadFavCurrent();
-  if (focusSearch) setTimeout(() => $('#q', root)?.focus(), 50);
+  if (focusSearch) setTimeout(() => $('#q', root)?.focus(), SEARCH_MS.focus);
 }
 
 export function setGpsMessage(msg) {
@@ -230,9 +232,9 @@ function renderFavs() {
 
 /**
  * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
- * 1 h alt) samt gespeicherter Radar-Hochrechnung, sonst aus der Sammelabfrage für die Liste.
+ * TTL_MIN.favForecast alt) samt gespeicherter Radar-Hochrechnung, sonst aus der Sammelabfrage für die Liste.
  */
-const FAV_FC_MAX_AGE = 60 * 60 * 1000;
+const FAV_FC_MAX_AGE = TTL_MIN.favForecast * 60 * 1000;
 function favNow(p, cur) {
   const fc = peekForecast(p);
   if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur;
