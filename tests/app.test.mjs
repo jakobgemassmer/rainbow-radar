@@ -82,6 +82,13 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const rain = { t0, near: 0.5, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 4, peak: 4, snow: false })) };
   const dry = withRadar(d, null, nowTs);
   check('Ohne Radar: Daten unverändert (dasselbe Objekt)', dry.data === d && dry.p === null);
+  // Modell: Stunde „Jetzt“ anders als „jetzt“ (Viertelstunde) -> die Stunde trägt das Symbol von jetzt
+  const mixed = { ...d, hourly: { ...d.hourly, code: d.hourly.code.map((c, k) => (k === d.hourIndex ? 3 : c)) } };
+  const m = withRadar(mixed, null, nowTs).data;
+  check('Ohne Radar: Stunde „Jetzt“ trägt das Symbol von jetzt (Hero, Leiste, Vorschau)', m.hourly.code[d.hourIndex] === d.current.code && m.current.code === d.current.code);
+  const shower = { ...d, current: { ...d.current, code: 80 } };
+  const sh = withRadar(shower, null, nowTs).data;
+  check('Ohne Radar: Schauer heißen „jetzt“ wie Regen, auch in der Stunde „Jetzt“', sh.current.code === 61 && sh.hourly.code[d.hourIndex] === 61);
   const { data: r, p } = withRadar(d, rain, nowTs);
   const s = d.hourIndex;
   check('Zeitleiste deckt 90 Minuten ab', p && (p.at(-1).t - p[0].t) / 60 === 90, p && String((p.at(-1).t - p[0].t) / 60));

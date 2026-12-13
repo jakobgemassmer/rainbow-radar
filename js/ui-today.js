@@ -104,7 +104,7 @@ export function renderToday(root, ctx) {
     </section>
 
     <section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
-      ${rainBlock(rainP, tz)}
+      ${rainBlock(rainP, tz, c.code)}
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
       <div class="hour-detail" id="hour-detail" aria-live="polite" hidden></div>
     </section>
@@ -230,10 +230,10 @@ function errorCard(err) {
 // Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (bei 90 min und 3 Marken: +30 / +60 / +90 min)
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
   `+${Math.round((RADAR_SPAN_MIN * (i + 1)) / RAIN_BARS.axisMarks)} min`)];
-function rainBlock(p, tz) {
-  const txt = rainText(p, tz);
+function rainBlock(p, tz, now) {
+  const txt = rainText(p, tz, now); // fällt schon etwas: Wort und Symbol wie im Hero
   if (!txt) return '';
-  const icon = wxIconKey(txt.code); // Stärke wie Hero und Stundenleiste
+  const icon = wxIconKey(txt.code);
   return `
     <div class="nc" id="rain-soon">
       <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}

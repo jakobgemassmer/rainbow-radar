@@ -8,7 +8,7 @@ import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
-import { FEW, TO_STEADY, wxText } from './weathercodes.js';
+import { FEW, FEW_CODES, TO_STEADY, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
@@ -135,12 +135,13 @@ function duration(min) {
  * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
- * code: Symbol zum Satz, Stärke wie Hero und Stundenleiste (wx.js: codeForRate) – fällt schon etwas, die
- * Stärke jetzt (wie nowCode), sonst die stärkste der kommenden Phase. Der Satz nennt sie mit demselben Wort
- * wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“). Wird es erst später stark,
- * steht das darunter.
+ * code: Symbol zum Satz. Fällt schon etwas, dasselbe wie im Hero (nowCode, als now übergeben: auch Niesel,
+ * gefrierender Regen, „Vereinzelt …“, Regen oder Schnee); zeigt der Hero dabei keinen Niederschlag (Gewitter,
+ * Nebel), die Stärke jetzt (wx.js: codeForRate). Kommt erst etwas, die stärkste der kommenden Phase. Der Satz
+ * nennt es mit demselben Wort wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“).
+ * Wird es erst später stark, steht das darunter.
  */
-export function rainText(p, tz) {
+export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
   // Unsicherer Bereich: einzelne nasse 5-min-Punkte sind Rauschen der Hochrechnung
   p = p.map((x, k) => (x.wet && !x.sure && !p[k - 1]?.wet && !p[k + 1]?.wet ? { ...x, wet: false } : x));
@@ -157,7 +158,7 @@ export function rainText(p, tz) {
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
   if (p[0].wet) {
-    const code = icon([p[0]]), what = wxText(code);
+    const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : icon([p[0]]), what = wxText(code);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
       const more = strong(p[0]) ? null : p.find(strong);
@@ -234,8 +235,10 @@ export function withRadar(data, rain, now = Date.now() / 1000) {
   const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
   const code = nowCode(data.current, p, rain?.near);
   let hourly = radarHours(data.hourly, data.hourIndex, p, now);
-  if (code === data.current.code && hourly === data.hourly) return { data, p };
-  if (code !== data.current.code) {
+  // Die Stunde „Jetzt“ trägt immer das Symbol von jetzt – so zeigen Hero, Stundenleiste und Vorschau dasselbe
+  const same = code === data.current.code && code === data.hourly.code[data.hourIndex];
+  if (same && hourly === data.hourly) return { data, p };
+  if (!same) {
     if (hourly === data.hourly) hourly = { ...hourly, code: hourly.code.slice() };
     hourly.code[data.hourIndex] = code;
   }

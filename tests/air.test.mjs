@@ -1,6 +1,7 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP } from '../js/rain-soon.js';
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
+import { wxText } from '../js/weathercodes.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
 import { radarDue } from '../js/radar-source.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN } from '../js/air.js';
@@ -118,6 +119,15 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
     nowCode({ code: 80, cloud: 100 }, light) === 61 && nowCode({ code: 80, cloud: 100 }, light) === rainText(light, TZ).code
     && nowCode({ code: 81, cloud: 100 }, wet) === 63 && nowCode({ code: 81, cloud: 90 }, null) === 63 && nowCode({ code: 82, cloud: 90 }, null) === 65
     && nowCode({ code: 85, cloud: 90 }, null) === 71 && nowCode({ code: 86, cloud: 90 }, null) === 75 && nowCode({ code: 85, cloud: 100 }, snow) === 71);
+  // Fällt schon etwas: Satz mit Wort und Symbol des Heros (nowCode) – auch Niesel, gefrierend, vereinzelt, Regen/Schnee
+  const agree = (cur, tl, near) => { const c = nowCode(cur, tl, near), t = rainText(tl, TZ, c); return t.code === c && t.title.startsWith(wxText(c)); };
+  const half = timeline({ ...nc([[0, 121]], { rate: 0.3 }), steps: nc([[0, 121]], { rate: 0.3 }).steps.map((x) => ({ ...x, cover: x.cover && 0.45 })) }, T0 + 60);
+  const turns = timeline({ ...nc([[0, 121]]), steps: nc([[0, 121]]).steps.map((x) => ({ ...x, snow: x.lead >= 10 })) }, T0 + 60);
+  check('Jetzt: Satz und Hero einig, wenn es schon fällt',
+    agree({ code: 51, cloud: 100 }, timeline(nc([[0, 121]], { rate: 0.3 }), T0 + 60)) && agree({ code: 66, cloud: 100 }, light)
+    && agree({ code: 3, cloud: 100 }, half) && agree({ code: 61, cloud: 100 }, turns) && agree({ code: 80, cloud: 100 }, light)
+    && rainText(turns, TZ, nowCode({ code: 61, cloud: 100 }, turns)).title.startsWith('Leichter Regen'));
+  check('Jetzt: Gewitter im Hero -> Satz nennt den Regen', rainText(light, TZ, 95).title === 'Leichter Regen hält an' && rainText(light, TZ, 95).code === 61);
   check('Jetzt: Symbol und Satz einig (leicht jetzt, stark später)', nowCode({ code: 63, cloud: 100 }, lightNow) === 61 && rainText(lightNow, TZ).title === 'Leichter Regen hält an');
 }
 // „Jetzt“ und nächste Stunde: Menge, Regenrisiko, Symbol mit dem Radar abgleichen
