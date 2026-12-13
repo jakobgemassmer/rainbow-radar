@@ -10,9 +10,9 @@
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Bei 5 oder mehr Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen).
+import { SPREAD_RAIN_MM as RAIN_MM } from './thresholds.js';
 
 export const SPREAD_MODELS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
-const RAIN_MM = 1;
 
 export function spreadUrl(base, lat, lon, days) {
   const p = new URLSearchParams({

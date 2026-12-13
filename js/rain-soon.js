@@ -10,6 +10,7 @@ import { fmtTime } from './time.js';
 import { FEW, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
+import { RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY } from './thresholds.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
 export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
@@ -19,7 +20,6 @@ export const SPAN = 90;          // angezeigter Zeitraum (Minuten)
 const SURE = 50;          // bis hierher (ab dem neuesten Radarbild) verlässlich, wie im Radar
 const MAX_AGE = 30 * 60;         // ältere Radarbilder: keine Aussage
 const LEADS = Array.from({ length: (SPAN + 30) / STEP + 1 }, (_, k) => k * STEP); // 0…120 min ab Radarbild
-const WET = 0.35;         // nasser Anteil des Kreises um den Ort, ab dem es dort regnet
 export const TTL = 5 * 60 * 1000; // so oft neu (RainViewer liefert alle 10 min ein Bild)
 
 // ---------------- Daten (Browser) ----------------
@@ -59,7 +59,6 @@ export async function rainSoon(place, { signal } = {}) {
 
 // ---------------- Auswertung (rein, ohne Browser testbar) ----------------
 
-const CLEAR_SKY = 15; // % Bewölkung laut Modell, darunter gelten Radarechos als Störung
 const MODEL_WET = MIN_PRECIP; // mm/h laut Modell: Stunde mit Niederschlag (wie in der Stundenleiste)
 
 /**
@@ -178,8 +177,6 @@ export function rainText(p, tz) {
   };
 }
 
-const NEAR = 0.05;   // nasser Anteil im Umkreis (~30 km), ab dem „in der Nähe“ Niederschlag fällt
-const PATCHY = 0.6;  // nasser Anteil am Ort darunter: lückenhaft
 
 /**
  * Wetter-Code für „jetzt“, abgestimmt auf das Radar (es misst, das Modell rechnet). Wo beide nicht

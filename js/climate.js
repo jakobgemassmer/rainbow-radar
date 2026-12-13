@@ -6,6 +6,7 @@
 import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
+import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_SNOW_DAYS } from './thresholds.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
@@ -16,10 +17,8 @@ const SEA_FROM = 2023;
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
-/** Tage mit Niederschlag: ab 1 mm (wie beim Deutschen Wetterdienst) */
-export const WET_DAY_MM = 1;
-/** Schnee wird als eigene Spalte und Kachel gezeigt, wenn es im Mittel so viele Schneetage im Jahr gibt */
-const SNOW_DAYS_MIN = 5;
+// Tage mit Niederschlag ab WET_DAY_MM, Schnee als eigene Spalte ab SNOW_DAYS_MIN Schneetagen (js/thresholds.js)
+export { WET_DAY_MM };
 
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
@@ -65,7 +64,7 @@ export function monthlyFromDaily(daily) {
     ym.days++;
     ym.precip += p;
     if (p >= WET_DAY_MM) {
-      if (snowToMm(s) >= p / 2) { ym.snowDays++; ym.snowCm += s; }
+      if (snowToMm(s) >= p * SNOW_SHARE) { ym.snowDays++; ym.snowCm += s; }
       else { ym.rainDays++; ym.rainMm += p; }
     }
   }
@@ -264,7 +263,7 @@ function dayLength(lat, m) {
 /** Wettersymbol, das einen Monat typisch beschreibt (Sonnenanteil, Regen- und Schneetage) */
 export function monthIcon(mo, lat, m) {
   const wet = (mo.rainDays || 0) + (mo.snowDays || 0);
-  if ((mo.snowDays || 0) >= 3 && mo.snowDays >= wet / 2) return mo.snowDays >= 8 ? 'snow' : 'snow-light';
+  if ((mo.snowDays || 0) >= MONTH_SNOW_DAYS.few && mo.snowDays >= wet / 2) return mo.snowDays >= MONTH_SNOW_DAYS.many ? 'snow' : 'snow-light';
   const len = dayLength(lat, m);
   const frac = len > 0 && mo.sun != null ? mo.sun / len : 0;
   if (wet >= 14 && frac < 0.45) return 'showers-day';

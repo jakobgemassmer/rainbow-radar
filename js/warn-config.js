@@ -3,6 +3,8 @@
 // Stufen: 2 = markant (orange), 3 = schwer (rot). Stufe 1 (gering) gibt es bei
 // berechneten Hinweisen bewusst nicht – zu häufig, zu wenig aussagekräftig.
 // Orientierung an den Warnkriterien des Deutschen Wetterdienstes (DWD), vereinfacht.
+// Die Schwellen für Niederschlag (Starkregen, Schnee, Gewitterregen, Glätte) stehen in js/thresholds.js.
+import { WARN_RAIN, WARN_SNOW, WARN_THUNDER_RAIN, WARN_ICE } from './thresholds.js';
 
 export const WARN_HOURS = 48;
 
@@ -22,23 +24,11 @@ export const WARN_CONFIG = {
     { max: -20, level: 3, title: 'Extremer Frost' },
   ],
 
-  // Glätte
-  ice: {
-    // Glätte durch Schnee: Schneefall bei höchstens snowTempMax °C
-    // Glätte durch überfrierende Nässe: Regen bei rainTempMin … rainTempMax °C (Boden friert)
-    snowTempMax: 1,
-    rainTempMin: -6,
-    rainTempMax: 0,
-    precipMin: 0.2,            // mm/h – einzelne Zehntel zählen nicht
-    // Wettercodes für gefrierenden Regen/Niesel (56, 57, 66, 67) => immer Glatteis
-    freezingCodes: [56, 57, 66, 67],
-  },
+  // Glätte (Schwellen in js/thresholds.js); Wettercodes für gefrierenden Regen/Niesel (56, 57, 66, 67) => immer Glatteis
+  ice: { ...WARN_ICE, freezingCodes: [56, 57, 66, 67] },
 
   // Starkregen: Stundensumme (mm/h) bzw. 6-Stunden-Summe (mm)
-  rain: [
-    { hour: 15, sum6: 20, level: 2, title: 'Starkregen' },          // DWD: 15–25 l/m² in 1 h bzw. 20–35 in 6 h
-    { hour: 25, sum6: 35, level: 3, title: 'Heftiger Starkregen' },  // DWD: > 25 in 1 h bzw. > 35 in 6 h
-  ],
+  rain: WARN_RAIN,
 
   // Hitze: gefühlte Temperatur in °C (apparent_temperature), angelehnt an die DWD-Hitzewarnung
   heat: [
@@ -52,15 +42,12 @@ export const WARN_CONFIG = {
   thunder: {
     codes: [95, 96, 99],
     levels: [
-      { gust: 65, rain: 10, level: 2, title: 'Starkes Gewitter' },
-      { gust: 100, rain: 25, level: 3, title: 'Schweres Gewitter' },
+      { gust: 65, rain: WARN_THUNDER_RAIN.strong, level: 2, title: 'Starkes Gewitter' },
+      { gust: 100, rain: WARN_THUNDER_RAIN.severe, level: 3, title: 'Schweres Gewitter' },
     ],
     hail: { 96: { level: 2, title: 'Gewitter mit Hagel' }, 99: { level: 3, title: 'Schweres Gewitter mit Hagel' } },
   },
 
   // Schnee: Neuschnee in cm (snowfall) über 12 Stunden
-  snow: [
-    { sum12: 10, level: 2, title: 'Schneefall' },
-    { sum12: 25, level: 3, title: 'Starker Schneefall' },
-  ],
+  snow: WARN_SNOW,
 };

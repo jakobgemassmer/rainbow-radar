@@ -1,18 +1,13 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-/** 1 mm Wasser ≈ 0,7 cm Neuschnee */
-export const SNOW_CM_PER_MM = 0.7;
+import { SNOW_CM_PER_MM, MIN_PRECIP, SHOW_PRECIP, SHOW_POP, RAIN_RATE, SNOW_RATE } from './thresholds.js';
+// Die Zahlen stehen alle in js/thresholds.js; hier nur die Regeln.
+export { SNOW_CM_PER_MM, MIN_PRECIP, SHOW_PRECIP, SHOW_POP };
+
 /** Schneehöhe (cm) -> Wassermenge (mm) */
 export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 
-// Schwellen für „nass“ – je nach Zweck verschieden, aber jede nur hier:
-/** mm – kleinste Menge, die Open-Meteo ausweist: darunter passt kein Regen-/Schnee-Code (Stunde) */
-export const MIN_PRECIP = 0.1;
-/** mm – ab hier wird Niederschlag angezeigt: Tropfen, Regenangabe in Vorschau und Tagessymbol */
-export const SHOW_PRECIP = 0.2;
-/** % – Regenrisiko, ab dem es in den Tagesabschnitten angezeigt wird */
-export const SHOW_POP = 20;
 // Tagesabschnitt mit Niederschlags-Symbol: ab SHOW_PRECIP in Summe. Tagessymbol und Tropfen folgen den
 // Abschnitten (js/days.js: dayCode), so passen Tageszeile, Diagramm und Abschnitte immer zusammen.
 
@@ -40,12 +35,12 @@ export function dryCode(code, precip, cloud) {
 export const keepCode = (code) => code == null || code >= 95 || code === 45 || code === 48;
 
 /**
- * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark – Regen bis 2,5 / 7,6, Schnee bis 1 / 4 (mm/h Wasser aus
- * dem Radar bzw. abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
+ * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.
+ * abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
  */
 export function rateLevel(rate, snow) {
-  const [a, b] = snow ? [1, 4] : [2.5, 7.6];
-  return rate < a ? 0 : rate < b ? 1 : 2;
+  const { moderate, heavy } = snow ? SNOW_RATE : RAIN_RATE;
+  return rate < moderate ? 0 : rate < heavy ? 1 : 2;
 }
 /** Stark (Stufe 2): „Starker Regen“ / „Starker Schneefall“ */
 export const isHeavy = (rate, snow) => rateLevel(rate, snow) === 2;

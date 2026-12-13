@@ -2,6 +2,7 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
 import { MIN_PRECIP, SHOW_PRECIP, isPrecipCode, dryCode } from './wx.js';
+import { DROPS_MM } from './thresholds.js';
 
 export const SEGMENTS = [
   { key: 'night', label: 'Nacht', from: 0, to: 6 },
@@ -152,7 +153,7 @@ export const dayDrops = (daily, i) => (isPrecipCode(daily.code[i]) ? dropCount(d
 /** Regen-Kategorie für 1–3 Tropfen */
 export function dropCount(mm) {
   if (mm == null || mm < SHOW_PRECIP) return 0;
-  if (mm < 2) return 1;
-  if (mm < 10) return 2;
+  if (mm < DROPS_MM.two) return 1;
+  if (mm < DROPS_MM.three) return 2;
   return 3;
 }
