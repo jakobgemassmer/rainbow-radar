@@ -2,9 +2,10 @@
 // Ersetzt in der Sonnenkachel die bereits vergangenen Stunden von heute (Modell → Messung).
 import { fetchJSON } from './api.js';
 import { inGermany } from './warnings.js';
+import { SUN_STATION_KM } from './thresholds.js';
 
 const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
-const MAX_DIST = 25000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
+const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
 const TTL = 10 * 60 * 1000;
 const cache = new Map();
 

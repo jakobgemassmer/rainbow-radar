@@ -2,6 +2,7 @@
 // Positionen sind fest (Pseudo-Zufall mit Startwert), die Animationsphase hängt an der Uhrzeit:
 // Wird die Ansicht neu gezeichnet (z. B. jede Minute), läuft die Bewegung nahtlos weiter.
 // Bei "Bewegung reduzieren" blendet das CSS alle Effekte aus.
+import { WIND_FX_KMH } from './thresholds.js';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -87,7 +88,7 @@ export function precipFx(now, snow) {
 
 /** Windlinien im Kompass (laufen in Windrichtung); Tempo hängt an der Windstärke */
 export function windStreaks(kmh) {
-  if (!(kmh >= 3)) return '';
+  if (!(kmh >= WIND_FX_KMH.streaks)) return '';
   const t = Math.max(0.7, Math.min(3, 9 / Math.sqrt(kmh)));
   const lines = [[-27, 0], [-21, 0.5], [21, 0.25], [27, 0.75]];
   return `<g class="c-streaks" clip-path="url(#c-clip)" style="--t:${t.toFixed(2)}s">${lines.map(([dx, o]) =>
@@ -96,7 +97,7 @@ export function windStreaks(kmh) {
 
 /** Pendeln des Windpfeils: Ausschlag nach Böigkeit, Tempo nach Windstärke */
 export function swayStyle(wind, gust) {
-  if (!(wind >= 1)) return '';
+  if (!(wind >= WIND_FX_KMH.sway)) return '';
   const gusty = Math.max(0, (gust ?? wind) - wind);
   const amp = Math.min(9, 1.5 + gusty / 6);
   const t = Math.max(1.6, Math.min(6, 30 / Math.sqrt(wind + 4)));

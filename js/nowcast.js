@@ -17,6 +17,7 @@
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
 import { TILE, dec, SNOW, paintSmooth } from './radar-tiles.js';
 import { rgbaToBlobUrl, revokeLater } from './util.js';
+import { WET_DBZ, SNOW_SHARE } from './thresholds.js';
 
 export const CELL = 4; // Pixel je Rasterzelle für die Bewegungsschätzung
 
@@ -335,7 +336,7 @@ export function forecastFrame({ vals, W, H, gw, gh, C = CELL, disp, snow = null 
       const v = sx >= 0 && sy >= 0 && sx < W && sy < H ? vals[sy * W + sx] : 0;
       if (!v) continue;
       let sn = v >= SNOW;
-      if (snow) { const q = snow.f[srow + ((x / SNOW_CELL) | 0)]; if (q >= 0) sn = q >= 0.5; }
+      if (snow) { const q = snow.f[srow + ((x / SNOW_CELL) | 0)]; if (q >= 0) sn = q >= SNOW_SHARE; }
       out[y * W + x] = (v & 127) | (sn ? SNOW : 0);
     }
   }
@@ -423,8 +424,7 @@ export function renderInterFrame(p, a, b) {
 
 /** Regenrate (mm/h) aus der Reflektivität (Marshall-Palmer, Z = 200·R^1,6) */
 const dbzToRate = (dbz) => (10 ** (dbz / 10) / 200) ** (1 / 1.6);
-/** Ab hier zählt ein Pixel als Niederschlag am Boden (≈ 0,2 mm/h; schwächere Echos verdunsten oft vorher) */
-const WET_DBZ = 12;
+// Ab WET_DBZ (js/thresholds.js) zählt ein Pixel als Niederschlag am Boden (schwächere Echos verdunsten oft vorher)
 
 /**
  * Hochrechnung an einem Ort (für „Regen in X Minuten“): je Vorlaufzeit, wie viel des Kreises um
@@ -450,9 +450,9 @@ export function pointSeries(p, x, y, leads, r) {
       const rate = dbzToRate(dbz);
       wet++; sum += rate; if (rate > peak) peak = rate;
       const q = snow ? snow.f[((yy / SNOW_CELL) | 0) * snow.sw + ((xx / SNOW_CELL) | 0)] : -1;
-      if (q >= 0 ? q >= 0.5 : v >= SNOW) sn++;
+      if (q >= 0 ? q >= SNOW_SHARE : v >= SNOW) sn++;
     }
-    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && sn / wet >= 0.5 };
+    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && sn / wet >= SNOW_SHARE };
   });
 }
 

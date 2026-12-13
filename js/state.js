@@ -1,4 +1,5 @@
 // Persistenter App-Zustand in localStorage + einfacher Pub/Sub.
+import { GPS_SAME_M } from './thresholds.js';
 
 const NS = 'rr:v1:';
 const DEFAULT_SETTINGS = { temp: 'c', wind: 'kmh', pressure: 'hpa', precip: 'mm', theme: 'auto', pollen: ['grass', 'birch', 'alder'] };
@@ -104,11 +105,9 @@ export function updateGpsPlace(place) {
   write('gpsLast', selection.place);
   emit('selection', selection);
 }
-/** Bis zu diesem Abstand (m) zum letzten GPS-Ort gilt eine neue Position als derselbe Ort */
-export const GPS_SAME_M = 500;
 
 /**
- * GPS-Ort zu einer neuen Position. Innerhalb von GPS_SAME_M bleibt der bisherige Ort mit seinen Koordinaten
+ * GPS-Ort zu einer neuen Position. Innerhalb von GPS_SAME_M (js/thresholds.js) bleibt der bisherige Ort mit seinen Koordinaten
  * der Bezugspunkt: placeKey ändert sich nicht, also wird nichts neu geladen (GPS-/WLAN-Ortung zittert um
  * 10–100 m, und schon das Umspringen der 3. Nachkommastelle hieße sonst: Vorhersage, Luft, Radar und Klima
  * neu). Der Bezugspunkt wandert nicht mit, kleine Abweichungen summieren sich also nicht auf.

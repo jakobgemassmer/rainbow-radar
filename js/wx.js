@@ -1,18 +1,12 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-/** 1 mm Wasser ≈ 0,7 cm Neuschnee */
-export const SNOW_CM_PER_MM = 0.7;
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './thresholds.js';
+// Die Zahlen stehen alle in js/thresholds.js; hier nur die Regeln.
+
 /** Schneehöhe (cm) -> Wassermenge (mm) */
 export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 
-// Schwellen für „nass“ – je nach Zweck verschieden, aber jede nur hier:
-/** mm – kleinste Menge, die Open-Meteo ausweist: darunter passt kein Regen-/Schnee-Code (Stunde) */
-export const MIN_PRECIP = 0.1;
-/** mm – ab hier wird Niederschlag angezeigt: Tropfen, Regenangabe in Vorschau und Tagessymbol */
-export const SHOW_PRECIP = 0.2;
-/** % – Regenrisiko, ab dem es in den Tagesabschnitten angezeigt wird */
-export const SHOW_POP = 20;
 // Tagesabschnitt mit Niederschlags-Symbol: ab SHOW_PRECIP in Summe. Tagessymbol und Tropfen folgen den
 // Abschnitten (js/days.js: dayCode), so passen Tageszeile, Diagramm und Abschnitte immer zusammen.
 
@@ -25,8 +19,9 @@ export const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
 export const isPrecipCode = (c) => WET_CODES.has(c) || c >= 95;
 
-/** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt */
-export const cloudCode = (cloud) => (cloud == null || cloud >= 85 ? 3 : cloud >= 45 ? 2 : cloud >= 15 ? 1 : 0);
+/** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt (CLOUD_CODE) */
+export const cloudCode = (cloud) => (cloud == null || cloud >= CLOUD_CODE.overcast ? 3
+  : cloud >= CLOUD_CODE.partly ? 2 : cloud >= CLOUD_CODE.mostlyClear ? 1 : 0);
 
 // Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
 // („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
@@ -40,10 +35,31 @@ export function dryCode(code, precip, cloud) {
 export const keepCode = (code) => code == null || code >= 95 || code === 45 || code === 48;
 
 /**
- * Code nach Stärke: Regen bis 2,5 / 7,6 mm/h leicht / mäßig / stark, Schnee bis 1 / 4 (mm/h Wasser
- * aus dem Radar bzw. abgeglichene Stundenmenge).
+ * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.
+ * abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
  */
+export function rateLevel(rate, snow) {
+  const { moderate, heavy } = snow ? SNOW_RATE : RAIN_RATE;
+  return rate < moderate ? 0 : rate < heavy ? 1 : 2;
+}
+/** Stark (Stufe 2): „Starker Regen“ / „Starker Schneefall“ */
+export const isHeavy = (rate, snow) => rateLevel(rate, snow) === 2;
+
+/** Code nach Stärke: Regen 61/63/65, Schnee 71/73/75 */
 export function codeForRate(rate, snow) {
-  if (snow) return rate < 1 ? 71 : rate < 4 ? 73 : 75;
-  return rate < 2.5 ? 61 : rate < 7.6 ? 63 : 65;
+  return (snow ? [71, 73, 75] : [61, 63, 65])[rateLevel(rate, snow)];
+}
+
+// Gleiche Art, Stärke nach Stufe: Regen, Schnee, Schauer, Schneeschauer (85 leicht, 86 stark)
+const LEVELS = [[61, 63, 65], [71, 73, 75], [80, 81, 82], [85, 85, 86]];
+/**
+ * Code gleicher Art mit der Stärke nach mm/h (Radar misst, Modell rechnet). Niesel wird ab mäßiger Stärke
+ * zu Regen (so viel ist kein Niesel); gefrierender Niederschlag und Schneegriesel bleiben.
+ */
+export function withRate(code, rate, snow) {
+  const lv = rateLevel(rate, snow);
+  const row = LEVELS.find((r) => r.includes(code));
+  if (row) return row[lv];
+  if (code === 51 || code === 53 || code === 55) return lv ? codeForRate(rate, false) : code;
+  return code;
 }

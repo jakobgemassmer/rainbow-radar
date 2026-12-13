@@ -12,10 +12,11 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, precipKind } from './api.js';
 import { SNOW_CODES, snowToMm } from './wx.js';
+import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { TWILIGHT, sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
+import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
 import { getSettings } from './state.js';
 
 // Aktualisieren-Knopf nur ohne Touch: auf Handy/Tablet geht das per Nach-unten-Ziehen (js/ptr.js)
@@ -223,18 +224,20 @@ function errorCard(err) {
     </section>`;
 }
 
-/** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten 90 Minuten Regen oder Schnee fällt oder aufhört */
+/** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
+// Achse: Jetzt und drei gleiche Abstände bis zum Ende der Hochrechnung (bei 90 min: +30 / +60 / +90 min)
+const NC_AXIS = ['Jetzt', ...[1, 2, 3].map((k) => `+${Math.round((RADAR_SPAN_MIN * k) / 3)} min`)];
 function rainBlock(p, tz) {
   const txt = rainText(p, tz);
   if (!txt) return '';
-  const icon = txt.kind === 'snow' ? 'snow' : p.some((x) => x.wet && x.rate >= 5) ? 'heavy-rain' : 'rain';
+  const icon = wxIconKey(txt.code); // Stärke wie Hero und Stundenleiste
   return `
     <div class="nc" id="rain-soon">
       <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}
         <p class="nc-txt"><strong>${esc(txt.title)}</strong><span>${esc(txt.sub)}</span></p>
       </div>
       <div class="nc-bars" aria-hidden="true">${p.map((x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : 6}%"></i>`).join('')}</div>
-      <div class="nc-axis" aria-hidden="true"><span>Jetzt</span><span>+30 min</span><span>+60 min</span><span>+90 min</span></div>
+      <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>
     </div>`;
 }
 
@@ -291,7 +294,7 @@ function windTile(c) {
 }
 
 // Tageszeit für die Himmelsfarbe der Sonnenkachel
-const GLOW = 90 * 60;
+const GLOW = SKY_GLOW_MIN * 60, TWILIGHT = TWILIGHT_MIN * 60;
 function skyPhase(now, rise, set, isDay) {
   if (!rise || !set || set <= rise) return isDay ? 'day' : 'night'; // Polartag/-nacht
   if (now < rise - TWILIGHT || now > set + TWILIGHT) return 'night';
@@ -377,7 +380,7 @@ function tiles(d, ti, air) {
   // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
   const uvMax = d.daily.uvMax[day.i];
   const uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
-  const uvPos = Math.min(100, ((uvShown || 0) / 11) * 100);
+  const uvPos = Math.min(100, ((uvShown || 0) / UV_LEVEL.extreme) * 100);
   const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
   const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
   const uvFoot = uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`;
@@ -390,12 +393,13 @@ function tiles(d, ti, air) {
   const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
   const shownPrecip = parseFloat(U.precip(hourPrecip, false).replace(',', '.')) || 0;
-  const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * 0.5);
+  const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * SNOW_SHARE);
 
-  // Druck-Tendenz (3 h)
-  const p0 = h.pressure[s], pPrev = h.pressure[s - 3] ?? null, pNext = h.pressure[s + 3] ?? null;
+  // Druck-Tendenz (PRESSURE_TREND.hours)
+  const dh = PRESSURE_TREND.hours;
+  const p0 = h.pressure[s], pPrev = h.pressure[s - dh] ?? null, pNext = h.pressure[s + dh] ?? null;
   const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
-  const trend = ref > 1 ? 'steigend' : ref < -1 ? 'fallend' : 'konstant';
+  const trend = ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant';
 
   return `
     ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}

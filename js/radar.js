@@ -21,8 +21,9 @@ import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
 import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
-import { NC_LEADS, NC_SURE, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
+import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
+import { RADAR_SURE_MIN } from './thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
@@ -354,7 +355,7 @@ function frameLabel(f, newest) {
   // Wolken sind immer Modell (Hinweis neben den Ebenen-Schaltern)
   if (!layers.rain) return { time, kind: layers.cloud ? 'Wolken · Modell' : '', model: true };
   if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
-  if (f.kind === 'nowcast') return { time, kind: f.lead > NC_SURE ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
+  if (f.kind === 'nowcast') return { time, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
   return { time, kind: 'Prognose · Modell', model: true };
 }
 

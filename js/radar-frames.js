@@ -2,11 +2,10 @@
 // auf der Zeitachse liegt. Modus „Radar“: Messungen der letzten 90 min, dazwischen je ein Zwischenbild, danach
 // die Hochrechnung bis +90 min (ohne Hochrechnung: Modell). Modus „Morgen“: stündlich bis Ende des nächsten Tages.
 import { dayKey } from './time.js';
+import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './thresholds.js';
 
-export const NC_LEADS = Array.from({ length: 18 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
-// Bis hierher (Minuten) trifft die Hochrechnung laut Nachprüfung noch gut; danach Hinweis „unsicher“
-export const NC_SURE = 50;
-const PAST_SPAN = 90 * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
+export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / 5 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
+const PAST_SPAN = RADAR_PAST_MIN * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
 
 /**
  * Modus „Radar“. past: Radarbilder [{ time, path }] aufsteigend; ncFailed: Hochrechnung nicht möglich
@@ -31,7 +30,7 @@ export function radarFrames(past, { now, ncFailed = false }) {
   } else {
     let t = Math.ceil(Math.max(last, now) / 900) * 900;
     if (t - last < 300) t += 900;
-    for (; t <= now + 1.5 * 3600 + 60; t += 900) frames.push({ t, kind: 'model', series: 'minutely' });
+    for (; t <= now + RADAR_SPAN_MIN * 60 + 60; t += 900) frames.push({ t, kind: 'model', series: 'minutely' });
   }
   return { frames, nowIdx };
 }

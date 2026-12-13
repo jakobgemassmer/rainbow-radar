@@ -8,17 +8,18 @@
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
 import { dayKey } from './time.js';
+import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './thresholds.js';
 
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
-/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark */
+/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/thresholds.js) */
 export const POLLEN = [
-  { id: 'grass', name: 'Gräser', v: 'grass_pollen', lv: [1, 20, 50] },
-  { id: 'birch', name: 'Birke', v: 'birch_pollen', lv: [1, 11, 70] },
-  { id: 'alder', name: 'Erle', v: 'alder_pollen', lv: [1, 11, 70] },
-  { id: 'mugwort', name: 'Beifuß', v: 'mugwort_pollen', lv: [1, 6, 15] },
-  { id: 'ragweed', name: 'Ambrosia', v: 'ragweed_pollen', lv: [1, 6, 11] },
-  { id: 'olive', name: 'Olive', v: 'olive_pollen', lv: [1, 11, 70] },
+  { id: 'grass', name: 'Gräser', v: 'grass_pollen', lv: LV.grass },
+  { id: 'birch', name: 'Birke', v: 'birch_pollen', lv: LV.birch },
+  { id: 'alder', name: 'Erle', v: 'alder_pollen', lv: LV.alder },
+  { id: 'mugwort', name: 'Beifuß', v: 'mugwort_pollen', lv: LV.mugwort },
+  { id: 'ragweed', name: 'Ambrosia', v: 'ragweed_pollen', lv: LV.ragweed },
+  { id: 'olive', name: 'Olive', v: 'olive_pollen', lv: LV.olive },
 ];
 /** Voreinstellung: die häufigsten Auslöser in Deutschland (Gräser, Birke; Erle als häufigster Frühblüher, Hasel liefert das Modell nicht) */
 export const POLLEN_DEFAULT = ['grass', 'birch', 'alder'];
@@ -29,8 +30,6 @@ const AQI_PARTS = [
   ['european_aqi_pm2_5', 'Feinstaub'], ['european_aqi_pm10', 'Feinstaub'],
   ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'Stickstoffdioxid'],
 ];
-// EAQI-Stufen der Europäischen Umweltagentur (Untergrenzen)
-const AQI_LEVELS = [[0, 'Gut'], [20, 'Ordentlich'], [40, 'Mäßig'], [60, 'Schlecht'], [80, 'Sehr schlecht'], [100, 'Extrem schlecht']];
 
 export const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];
 
@@ -69,7 +68,8 @@ export function peekAir(place) {
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Gebiet des europäischen Pollenmodells (CAMS Europa, etwa 30–72° N, 25° W–45° O) */
-const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null && lat >= 30 && lat <= 72 && lon >= -25 && lon <= 45;
+const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null
+  && lat >= POLLEN_AREA.lat[0] && lat <= POLLEN_AREA.lat[1] && lon >= POLLEN_AREA.lon[0] && lon <= POLLEN_AREA.lon[1];
 
 /** Stufe 0…3 für einen Tagesmittelwert */
 export const pollenLevel = (p, v) => (v == null ? null : p.lv.filter((x) => v >= x).length);
@@ -88,7 +88,7 @@ export function computeAir(raw, now = Date.now() / 1000) {
     const label = AQI_LEVELS.filter(([x]) => v >= x).at(-1)[1];
     let main = null, best = -1;
     for (const [k, name] of AQI_PARTS) { const x = num(c[k]); if (x != null && x > best) { best = x; main = name; } }
-    aqi = { value: Math.round(v), label, main: v >= 20 ? main : null };
+    aqi = { value: Math.round(v), label, main: v >= AQI_MAIN ? main : null };
   }
   // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um). Tage nach der
   // Zeitzone, nicht nach dem festen Versatz des Abrufs: der stimmt am Tag der Zeitumstellung nur bis 2/3 Uhr

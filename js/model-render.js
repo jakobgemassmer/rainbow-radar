@@ -11,6 +11,7 @@
 // Reine Array-Funktionen, ohne Browser testbar (tests/nowcast.test.mjs).
 import { enc, rateToDbz } from './radar-tiles.js';
 import { snowToMm } from './wx.js';
+import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './thresholds.js';
 import { cellNoise, lon2px, lat2px, px2lon, px2lat } from './nowcast.js';
 
 const NOISE = 512;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)
@@ -62,7 +63,7 @@ export function gridSnowShare(precip, snowfall, nx, ny) {
   const n = nx * ny, f = new Float32Array(n), known = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const p = precip[i] || 0;
-    if (p > 0.05) { f[i] = Math.min(1, snowToMm(snowfall[i] || 0) / p); known[i] = 1; }
+    if (p > MODEL_MAP_MIN_MM) { f[i] = Math.min(1, snowToMm(snowfall[i] || 0) / p); known[i] = 1; }
   }
   for (let pass = 0; pass < 6; pass++) {
     let changed = false;
@@ -120,9 +121,9 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
       // Ränder straffen: sehr schwache, weich auslaufende Werte (Interpolation) zurücknehmen
       const edge = Math.min(1, Math.max(0, (r - 0.06) / 0.3));
       const rr = r * textureFactor(n, c) * edge * edge * (3 - 2 * edge);
-      if (rr <= 0.12) continue;
+      if (rr <= MODEL_MAP_RATE) continue;
       const sn = Sn ? (Sn[k] * (1 - tx) + Sn[k + 1] * tx) * (1 - ty) + (Sn[k + cw] * (1 - tx) + Sn[k + cw + 1] * tx) * ty : 0;
-      out[y * W + x] = enc(rateToDbz(rr), sn >= 0.5);
+      out[y * W + x] = enc(rateToDbz(rr), sn >= SNOW_SHARE);
     }
   }
   return out;
@@ -261,7 +262,7 @@ export function assembleModel(lattice, entries) {
   const val = (arr, t0, step, t) => { const i = Math.round((t - t0) / step); return i >= 0 && i < arr.length ? (arr[i] ?? 0) : 0; };
   const hv = ht.map((t) => entries.map((e) => val(e.hv, e.ht0, 3600, t)));
   const hs = ht.map((t) => entries.map((e) => val(e.hs, e.ht0, 3600, t)));
-  const conv = hv.map((row, k) => row.map((p, i) => (p > 0.05 ? Math.min(1, (hs[k][i] || 0) / p) : 0.5)));
+  const conv = hv.map((row, k) => row.map((p, i) => (p > MODEL_MAP_MIN_MM ? Math.min(1, (hs[k][i] || 0) / p) : 0.5)));
   const snow = ht.map((t, k) => gridSnowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, 3600, t)), nx, ny));
   const wind = ht.map((t) => meanWind(entries.map((e) => val(e.ws, e.ht0, 3600, t)), entries.map((e) => val(e.wd, e.ht0, 3600, t))));
   return {

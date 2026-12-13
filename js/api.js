@@ -2,8 +2,9 @@
 // Antworten werden in localStorage zwischengespeichert (Standard 15 Min.).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
-import { WET_CODES, SNOW_CODES, MIN_PRECIP, SNOW_CM_PER_MM, isPrecipCode, cloudCode, dryCode } from './wx.js';
+import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
 import { dayCode } from './days.js';
+import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './thresholds.js';
 
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
 export const FORECAST_TTL = 15 * 60 * 1000;
@@ -247,15 +248,15 @@ export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_C
 /** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
 export function typeCode(code, mm, cm) {
   if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
-  return precipType(code, snowShare(mm, cm) >= 0.5);
+  return precipType(code, snowShare(mm, cm) >= SNOW_SHARE);
 }
 /**
  * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
  * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
  */
 export function precipKind(mm, cm, code, temp) {
-  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= 0.8 ? 'snow' : s <= 0.2 ? 'rain' : 'mix'; }
-  return SNOW_CODES.has(code) || (temp != null && temp <= 0) ? 'snow' : 'rain';
+  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= KIND_SHARE.snow ? 'snow' : s <= KIND_SHARE.rain ? 'rain' : 'mix'; }
+  return SNOW_CODES.has(code) || (temp != null && temp <= SNOW_TEMP) ? 'snow' : 'rain';
 }
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly) {

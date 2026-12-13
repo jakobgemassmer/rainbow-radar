@@ -1,6 +1,7 @@
 // Einheiten-Umrechnung und Formatierung. Die API liefert immer metrisch
 // (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
 import { getSettings } from './state.js';
+import { UV_LEVEL, BEAUFORT_KMH } from './thresholds.js';
 
 const nf = new Map();
 const num = (v, d = 0) => {
@@ -83,17 +84,17 @@ export const compassLong = (deg) =>
 
 export function uvLevel(uv) {
   if (!valid(uv)) return { label: '–', cls: '' };
-  if (uv < 3) return { label: 'Niedrig', cls: 'uv-low' };
-  if (uv < 6) return { label: 'Mäßig', cls: 'uv-mod' };
-  if (uv < 8) return { label: 'Hoch', cls: 'uv-high' };
-  if (uv < 11) return { label: 'Sehr hoch', cls: 'uv-vhigh' };
+  if (uv < UV_LEVEL.moderate) return { label: 'Niedrig', cls: 'uv-low' };
+  if (uv < UV_LEVEL.high) return { label: 'Mäßig', cls: 'uv-mod' };
+  if (uv < UV_LEVEL.veryHigh) return { label: 'Hoch', cls: 'uv-high' };
+  if (uv < UV_LEVEL.extreme) return { label: 'Sehr hoch', cls: 'uv-vhigh' };
   return { label: 'Extrem', cls: 'uv-ext' };
 }
 
 /** Beaufort-Beschreibung (deutsch) für Windgeschwindigkeit in km/h */
 export function beaufortText(kmh) {
   if (!valid(kmh)) return '';
-  const limits = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+  const limits = BEAUFORT_KMH;
   const names = ['Windstill', 'Leiser Zug', 'Leichte Brise', 'Schwache Brise', 'Mäßige Brise', 'Frische Brise',
     'Starker Wind', 'Steifer Wind', 'Stürmischer Wind', 'Sturm', 'Schwerer Sturm', 'Orkanartiger Sturm', 'Orkan'];
   let i = 0;

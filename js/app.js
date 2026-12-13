@@ -22,6 +22,7 @@ import { rainSoon, withRadar, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
+import { RADAR_MAX_AGE_MIN } from './thresholds.js';
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -139,8 +140,8 @@ const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
   load: (slot, place) => (offline() ? null : rainSoon(place).then((data) => { saveRain(slot.key, data); return data; })),
   onUpdate: () => render(),
-  // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als 30 min ist, nicht mehr zeigen
-  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > 30 * 60) { slot.value = null; render(); } },
+  // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
+  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * 60) { slot.value = null; render(); } },
 });
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
@@ -285,7 +286,7 @@ function locate({ userInitiated = true } = {}) {
     async (pos) => {
       st.gpsBusy = false;
       const { latitude: lat, longitude: lon } = pos.coords;
-      // innerhalb von S.GPS_SAME_M bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
+      // innerhalb von GPS_SAME_M (js/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
       const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
       if (S.getSelection()?.type !== 'gps') S.selectGps(place);
       else if (moved) S.updateGpsPlace(place);

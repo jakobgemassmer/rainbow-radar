@@ -8,10 +8,11 @@ import { join, dirname } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart } from '../js/api.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
 import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
-import { WET_CODES, SNOW_CODES, codeForRate, SHOW_PRECIP, isPrecipCode } from '../js/wx.js';
+import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
+import { SHOW_PRECIP, GPS_SAME_M } from '../js/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { gpsPlace, placeKey, distKm, GPS_SAME_M } from '../js/state.js';
+import { gpsPlace, placeKey, distKm } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');

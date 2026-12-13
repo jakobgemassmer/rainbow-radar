@@ -5,6 +5,7 @@ import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
+import { LEGEND_MM, SNOW_SHARE } from './thresholds.js';
 
 /** Regen- und Schneeanteil (mm) einer Stunde (Schneehöhe in Schmelzwasser umgerechnet) */
 function splitPrecip(mm, snowCm) {
@@ -17,7 +18,7 @@ export function precipLegend(hourly, start, count) {
   let rain = false, snow = false;
   for (let i = start; i < start + count && i < (hourly.precip?.length || 0); i++) {
     const [r, s] = splitPrecip(hourly.precip[i] || 0, hourly.snow?.[i] || 0);
-    rain ||= r >= 0.05; snow ||= s >= 0.05;
+    rain ||= r >= LEGEND_MM; snow ||= s >= LEGEND_MM;
   }
   const R = '<span class="clim-c-rain">Regen</span>', S = '<span class="clim-c-snow">Schnee</span>';
   if (rain && snow) return `<span><i class="lg-bar lg-split"></i><span>${R} / ${S}</span></span>`;
@@ -395,7 +396,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = 14 }) {
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - 52}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dayDrops(daily, i);
     // überwiegend Schnee: Flocken statt Tropfen (wie die lila Balken)
-    const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] * 2 > (daily.precip[i] || 0);
+    const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] > (daily.precip[i] || 0) * SNOW_SHARE;
     const gap = snowy ? 7 : 5.5;
     for (let k = 0; k < dc; k++) {
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;

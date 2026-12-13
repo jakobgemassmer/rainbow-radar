@@ -9,7 +9,7 @@ import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, FORECAST_DAYS, precipKind } from './api.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP } from './wx.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
 
 let stopResize = null;
@@ -102,7 +102,7 @@ function segCell(s, full = false, range = null) {
   const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= SHOW_PRECIP;
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
-  const uv = dayTime && a.uv != null && a.uv >= 3 ? Math.round(a.uv) : null;
+  const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
   return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
     ${full ? `<span class="sc-label">${s.label}</span>` : ''}
     ${wxIcon(wxIconKey(a.code, s.key === 'night' || s.key === 'evening' ? false : a.isDay), 'wx sc-icon')}
@@ -220,7 +220,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${U.wind(dl.gustMax[i] ?? agg.gust)}${dl.windDir[i] != null ? ` · ${windArrow(dl.windDir[i])} ${U.compass(dl.windDir[i])}` : ''}`)}
       <section class="tile"><h3 class="tile-title">UV-Index</h3>
         <p class="tile-big">${dl.uvMax[i] != null ? U.fmtNum(Math.round(dl.uvMax[i])) : '–'}</p>
-        ${dl.uvMax[i] != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (dl.uvMax[i] / 11) * 100).toFixed(0)}%"></i></div>` : ''}
+        ${dl.uvMax[i] != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (dl.uvMax[i] / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : ''}
         <p class="tile-foot">${dl.uvMax[i] != null ? U.uvLevel(dl.uvMax[i]).label : ''}</p></section>
       ${tile('Luftdruck', U.pressure(agg.pressure), 'Tagesmittel')}
       ${tile('Luftfeuchtigkeit', U.percent(agg.rh), 'Tagesmittel')}

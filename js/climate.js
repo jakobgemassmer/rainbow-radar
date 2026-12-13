@@ -6,6 +6,7 @@
 import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
+import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './thresholds.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
@@ -16,10 +17,7 @@ const SEA_FROM = 2023;
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
-/** Tage mit Niederschlag: ab 1 mm (wie beim Deutschen Wetterdienst) */
-export const WET_DAY_MM = 1;
-/** Schnee wird als eigene Spalte und Kachel gezeigt, wenn es im Mittel so viele Schneetage im Jahr gibt */
-const SNOW_DAYS_MIN = 5;
+// Tage mit Niederschlag ab WET_DAY_MM, Schnee als eigene Spalte ab SNOW_DAYS_MIN Schneetagen (js/thresholds.js)
 
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
@@ -65,13 +63,13 @@ export function monthlyFromDaily(daily) {
     ym.days++;
     ym.precip += p;
     if (p >= WET_DAY_MM) {
-      if (snowToMm(s) >= p / 2) { ym.snowDays++; ym.snowCm += s; }
+      if (snowToMm(s) >= p * SNOW_SHARE) { ym.snowDays++; ym.snowCm += s; }
       else { ym.rainDays++; ym.rainMm += p; }
     }
   }
   return acc.map((a, m) => {
     // nur (fast) vollständige Monate zählen, damit fehlende Tage am Ende keine Summen verfälschen
-    const full = [...a.years.values()].filter((v) => v.days >= 25);
+    const full = [...a.years.values()].filter((v) => v.days >= CLIMATE_FULL_MONTH_DAYS);
     // auf die volle Monatslänge hochrechnen, falls einzelne Tage fehlen
     const per = (k) => mean(full.map((v) => (v[k] * v.len) / v.days));
     const sum = (k) => full.reduce((x, v) => x + v[k], 0);
@@ -110,12 +108,9 @@ const STORE = 'climate';
 const KEEP = 40; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
-/**
- * Klimadaten eines anderen gespeicherten Ortes werden bis zu diesem Abstand (km) mitbenutzt: Die Reanalyse
- * hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
- * kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
- */
-export const CLIMATE_SAME_KM = 10;
+// Klimadaten eines anderen gespeicherten Ortes werden bis CLIMATE_SAME_KM (js/thresholds.js) mitbenutzt: Die
+// Reanalyse hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
+// kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
 
 const keyPos = (k) => { const [lat, lon] = k.split(',').map(Number); return { lat, lon }; };
 
@@ -238,7 +233,7 @@ export function normalOnDay(normal, doy) {
  * Wie viel wärmer als üblich werden die nächsten Tage? Mittel aus Höchst- und Tiefstwerten der Vorhersage
  * gegenüber dem Mittel 1991–2020 an denselben Kalendertagen. daily: { time (Unix-s), tmax, tmin }.
  */
-export function forecastAnomaly(daily, normal, tz, days = 7) {
+export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) {
   if (!daily?.time?.length) return null;
   const diffs = [];
   for (let i = 0; i < Math.min(days, daily.time.length); i++) {
@@ -250,7 +245,7 @@ export function forecastAnomaly(daily, normal, tz, days = 7) {
     const n = normalOnDay(normal, Math.min(364, doy));
     diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
   }
-  return diffs.length >= 3 ? mean(diffs) : null;
+  return diffs.length >= CLIMATE_ANOMALY.minDays ? mean(diffs) : null;
 }
 
 /** Tageslänge in Stunden (Sonnenstand, ohne Refraktion) – für das Wettersymbol eines Monats */
@@ -264,13 +259,14 @@ function dayLength(lat, m) {
 /** Wettersymbol, das einen Monat typisch beschreibt (Sonnenanteil, Regen- und Schneetage) */
 export function monthIcon(mo, lat, m) {
   const wet = (mo.rainDays || 0) + (mo.snowDays || 0);
-  if ((mo.snowDays || 0) >= 3 && mo.snowDays >= wet / 2) return mo.snowDays >= 8 ? 'snow' : 'snow-light';
+  const { snowDays, showers, sun } = MONTH_ICON;
+  if ((mo.snowDays || 0) >= snowDays.few && mo.snowDays >= wet / 2) return mo.snowDays >= snowDays.many ? 'snow' : 'snow-light';
   const len = dayLength(lat, m);
   const frac = len > 0 && mo.sun != null ? mo.sun / len : 0;
-  if (wet >= 14 && frac < 0.45) return 'showers-day';
+  if (wet >= showers.wetDays && frac < showers.sunBelow) return 'showers-day';
   // ERA5 schätzt die Sonnenstunden eher hoch – die Grenzen liegen deshalb höher als bei Messwerten
-  if (frac >= 0.8) return 'clear-day';
-  if (frac >= 0.62) return 'mostly-clear-day';
-  if (frac >= 0.4) return 'partly-day';
+  if (frac >= sun.clear) return 'clear-day';
+  if (frac >= sun.mostlyClear) return 'mostly-clear-day';
+  if (frac >= sun.partly) return 'partly-day';
   return 'cloudy';
 }
