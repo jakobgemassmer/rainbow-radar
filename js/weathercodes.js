@@ -23,6 +23,12 @@ export const isThunder = (code) => code >= WMO.thunder && code <= WMO.thunderMax
 /** Gleiche Stärke, anderer Typ: Regen/Niesel/Schauer → Schnee bzw. Schnee → Regen */
 export const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, [FEW.drizzle]: FEW.snow, [FEW.rain]: FEW.snow };
 export const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, [FEW.snow]: FEW.rain };
+/**
+ * Schauer -> Dauerniederschlag gleicher Stärke: für „jetzt“ (Hero, Spalte „Jetzt“, Orte). Ein Augenblick kennt
+ * kein „kurz“ – dort heißt es wie im Satz zum Radar „Leichter Regen“, nicht „Leichte Regenschauer“. Die
+ * Vorhersage (Stunden, Tage) behält die Schauer: dort sagen sie „zwischendurch trocken, mit Sonne“.
+ */
+export const TO_STEADY = { 80: 61, 81: 63, 82: 65, 85: 71, 86: 75 };
 /** Nebel (45, 48) */
 export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
 

@@ -8,7 +8,7 @@ import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
-import { FEW, wxText } from './weathercodes.js';
+import { FEW, TO_STEADY, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
@@ -193,12 +193,13 @@ export function rainText(p, tz) {
  * - Modell Niederschlag, Radar am Ort nicht: Echos am Ort oder in der Nähe -> vereinzelt Regen/Schnee;
  *   Modell Niesel (vom Radar schlecht erfasst) -> vereinzelt Niesel; sonst Bewölkung
  * - Radar Niederschlag, Modell nicht: lückenhaft -> vereinzelt, sonst Regen/Schnee nach Stärke
- * - beide Niederschlag: Art laut Modell (Schauer, Niesel …), Regen/Schnee und Stärke laut Radar
- * Ohne Radar bleibt der Modell-Code.
+ * - beide Niederschlag: Art laut Modell (Niesel, gefrierend …), Regen/Schnee und Stärke laut Radar
+ * Ohne Radar bleibt der Modell-Code. Schauer heißen „jetzt“ immer wie Dauerregen bzw. -schnee gleicher
+ * Stärke (TO_STEADY) – passend zum Satz und Symbol der Hochrechnung (rainText).
  * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
  */
 export function nowCode(cur, p, near = 0) {
-  const code = cur.code;
+  const code = TO_STEADY[cur.code] ?? cur.code;
   if (!p?.length || keepCode(code)) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {

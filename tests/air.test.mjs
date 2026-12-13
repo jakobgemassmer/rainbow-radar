@@ -108,10 +108,16 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   const patchy = timeline({ ...nc([[0, 121]], { rate: 1 }), steps: nc([[0, 121]], { rate: 1 }).steps.map((x) => ({ ...x, cover: x.cover && 0.45 })) }, T0 + 60);
   check('Jetzt: Modell trocken, Radar lückenhaft -> vereinzelt Regen', nowCode({ code: 3, cloud: 90 }, patchy) === 161);
   check('Jetzt: Modell klar, Radar Regen/Schnee -> nach Stärke', nowCode({ code: 0, cloud: 0 }, wet) === 63 && nowCode({ code: 3, cloud: 90 }, snow) === 71);
-  check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 81, cloud: 90 }, wet) === 81 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
+  check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 63, cloud: 90 }, wet) === 63 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
   const heavyNow = timeline(nc([[0, 121]], { rate: 9 }), T0 + 60), lightNow = timeline(nc([[0, 55, 1.5], [55, 121, 9]]), T0 + 60);
   check('Jetzt: beide Regen -> Stärke laut Radar, Art laut Modell', nowCode({ code: 61, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 65, cloud: 100 }, wet) === 63
-    && nowCode({ code: 80, cloud: 100 }, heavyNow) === 82 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
+    && nowCode({ code: 82, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
+  // Fall Kreuzberg: Modell „Leichte Regenschauer“, Radar leichter Regen -> Hero, „Jetzt“ und Satz sagen „Leichter Regen“
+  const light = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
+  check('Jetzt: Schauer heißen „jetzt“ wie Dauerregen/-schnee gleicher Stärke, auch ohne Radar',
+    nowCode({ code: 80, cloud: 100 }, light) === 61 && nowCode({ code: 80, cloud: 100 }, light) === rainText(light, TZ).code
+    && nowCode({ code: 81, cloud: 100 }, wet) === 63 && nowCode({ code: 81, cloud: 90 }, null) === 63 && nowCode({ code: 82, cloud: 90 }, null) === 65
+    && nowCode({ code: 85, cloud: 90 }, null) === 71 && nowCode({ code: 86, cloud: 90 }, null) === 75 && nowCode({ code: 85, cloud: 100 }, snow) === 71);
   check('Jetzt: Symbol und Satz einig (leicht jetzt, stark später)', nowCode({ code: 63, cloud: 100 }, lightNow) === 61 && rainText(lightNow, TZ).title === 'Leichter Regen hält an');
 }
 // „Jetzt“ und nächste Stunde: Menge, Regenrisiko, Symbol mit dem Radar abgleichen
@@ -138,8 +144,8 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   // Gewitter und Nebel bleiben; zu wenig verlässliche Punkte -> Symbol nur nach Menge
   // Regen/Schnee laut Radar (Fall Kreuzberg: Modell „Leichter Regen“, Radar Schnee)
   const sn = timeline(nc([[0, 121]], { rate: 1, snow: true }), T0 + 60), rn = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
-  check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Radarstärke', nowCode({ code: 61, cloud: 100 }, sn) === 73 && nowCode({ code: 65, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 85);
-  check('Jetzt: Modell Schnee, Radar Regen -> Regen', nowCode({ code: 73, cloud: 100 }, rn) === 61 && nowCode({ code: 85, cloud: 100 }, rn) === 80);
+  check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Radarstärke', nowCode({ code: 61, cloud: 100 }, sn) === 73 && nowCode({ code: 65, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 73);
+  check('Jetzt: Modell Schnee, Radar Regen -> Regen', nowCode({ code: 73, cloud: 100 }, rn) === 61 && nowCode({ code: 85, cloud: 100 }, rn) === 61);
   check('Jetzt: gefrierender Regen bleibt', nowCode({ code: 66, cloud: 100 }, sn) === 66);
   const k = run([[0, 121]], { ...H([0.8, 0.6, 0.4], [61, 61, 61], [60, 60, 60]), snow: [0.4, 0.3, 0.1] }, { rate: 1, snow: true });
   check('Stunden: Modell Regen, Radar Schnee -> nächste Stunde Schnee, Balken überwiegend Schnee', k.code[1] === 71 && k.snow[0] / 0.7 >= k.precip[0] * 0.5 && k.snow[1] / 0.7 >= k.precip[1] * 0.5, `Code ${k.code[1]}, ${k.precip[0]} mm/${k.snow[0]} cm, ${k.precip[1]} mm/${k.snow[1]} cm`);
