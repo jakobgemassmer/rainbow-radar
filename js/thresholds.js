@@ -1,13 +1,25 @@
-// Alle Schwellen rund um Niederschlag (Regen, Schnee, Niesel) an einer Stelle – zum Prüfen und Anpassen.
-// Nur Zahlen, keine Logik: die Regeln dazu stehen in js/wx.js (Stärke, Symbol) und an den genannten Stellen.
-// Hinter jedem Wert steht zum Vergleich, was der Deutsche Wetterdienst (DWD) bzw. Open-Meteo nimmt.
-// Quellen: DWD-Wetterlexikon „Niederschlagsintensität“, „Niederschlagstag“, „Schneedichte“, „Schneetag“;
-// DWD-Warnkriterien (dwd.de/warnkriterien); Open-Meteo WeatherCode.swift (Symbole der Vorhersage-Stunden).
+// Alle fachlichen Schwellen der App an einer Stelle – zum Prüfen und Anpassen. Jedes Modul nimmt seine Werte
+// nur von hier. Nur Zahlen (und die Stufen-Namen, die zu ihnen gehören), keine Logik; die Regeln dazu stehen
+// an den jeweils genannten Stellen. Nicht hier: Technik (Cache-Zeiten, Timeouts, Pixel, Animationstempo) und
+// die Rechen-Interna der Radar-Hochrechnung (js/nowcast.js) und der Kartenfarben (js/radar-tiles.js).
 //
-// Einheiten: mm = Liter je m² (Wasser, bei Schnee geschmolzen), mm/h = Stärke, cm = Neuschnee-Höhe.
+// Wo es passt, steht zum Vergleich dabei, was der Deutsche Wetterdienst (DWD) bzw. Open-Meteo nimmt.
+// Quellen: DWD-Wetterlexikon („Niederschlagsintensität“, „Niederschlagstag“, „Schneedichte“, „Schneetag“),
+// DWD-Warnkriterien (dwd.de/warnkriterien), Open-Meteo WeatherCode.swift (Symbole der Vorhersage-Stunden).
+//
+// Einheiten: mm = Liter je m² (Wasser, bei Schnee geschmolzen), mm/h = Stärke, cm = Neuschnee-Höhe,
+// km/h = Wind, % = Anteil, min = Minuten.
+//
+//  1. Niederschlag: Menge          7. UV
+//  2. Niederschlag: Stärke         8. Luftdruck
+//  3. Regen oder Schnee            9. Luftqualität und Pollen
+//  4. Tropfen und Legende         10. Klima
+//  5. Radar und Hochrechnung      11. Modellvergleich (Spannbreite)
+//  6. Wolken, Sonne, Wind         12. Orte und Gebiete
+//                                 13. Warnungen (berechnet)
 
 // =====================================================================================================
-// 1. Menge: ab wann es „nass“ ist
+// 1. Niederschlag: Menge – ab wann es „nass“ ist
 // =====================================================================================================
 
 /** mm – kleinste Menge, die Open-Meteo ausweist: darunter passt kein Regen-/Schnee-Symbol (Stunde, „jetzt“).
@@ -22,9 +34,9 @@ export const SHOW_PRECIP = 0.2;
 export const SHOW_POP = 20;
 
 // =====================================================================================================
-// 2. Stärke: leicht / mäßig / stark (Symbol und Satz „Leichter Regen“, „Schneefall“, „Starker Regen“)
+// 2. Niederschlag: Stärke – leicht / mäßig / stark („Leichter Regen“, „Schneefall“, „Starker Regen“)
 //    Gilt für das Radar („jetzt“, nächste Stunde, Satz über den Balken). Die übrigen Vorhersage-Stunden
-//    zeigen das Symbol von Open-Meteo mit dessen eigenen Schwellen (rechte Spalte).
+//    zeigen das Symbol von Open-Meteo mit dessen eigenen Schwellen (rechts genannt).
 // =====================================================================================================
 
 /** Regen (auch Schauer), mm/h: ab moderate „Regen“, ab heavy „Starker Regen“.
@@ -37,10 +49,10 @@ export const RAIN_RATE = { moderate: 2.5, heavy: 7.6 };
  *  Open-Meteo: 0,2 / 0,8 cm/h ≈ 0,3 / 1,1 mm/h (Schneeschauer nur leicht / stark ab 0,8 cm/h). */
 export const SNOW_RATE = { moderate: 1, heavy: 4 };
 
-/** Niesel: keine eigenen Stufen (immer „Nieselregen“). Meldet das Modell Niesel, das Radar aber mindestens
- *  RAIN_RATE.moderate, wird daraus Regen (js/wx.js: withRate).
- *  DWD (Sprühregen): leicht < 0,1, mäßig 0,1–0,5, stark ≥ 0,5 mm/h – unterschieden nach Tropfengröße.
- *  Open-Meteo: alles unter 1,3 mm/h ohne Schauer ist Niesel (51/53/55 bis 0,5 / 1,0 / 1,3). */
+// Niesel: keine eigenen Stufen (immer „Nieselregen“). Meldet das Modell Niesel, das Radar aber mindestens
+// RAIN_RATE.moderate, wird daraus Regen (js/wx.js: withRate).
+// DWD (Sprühregen): leicht < 0,1, mäßig 0,1–0,5, stark ≥ 0,5 mm/h – unterschieden nach Tropfengröße.
+// Open-Meteo: alles unter 1,3 mm/h ohne Schauer ist Niesel (51/53/55 bis 0,5 / 1,0 / 1,3).
 
 // =====================================================================================================
 // 3. Regen oder Schnee
@@ -50,7 +62,7 @@ export const SNOW_RATE = { moderate: 1, heavy: 4 };
  *  DWD: Neuschnee 50–150 kg/m³, also 1 mm ≈ 0,7–2 cm (Faustregel 1 cm). */
 export const SNOW_CM_PER_MM = 0.7;
 
-/** Anteil Schnee an der Menge, ab dem Symbol, Radar und Modellkarte Schnee zeigen (überwiegt). DWD: –. */
+/** Anteil Schnee an der Menge, ab dem Symbol, Radar, Modellkarte, Kachel und Klima Schnee zeigen. DWD: –. */
 export const SNOW_SHARE = 0.5;
 
 /** Art für die Risiko-Angabe (Tropfen, Flocke oder beides): Schnee ab snow, Regen bis rain, dazwischen
@@ -59,20 +71,24 @@ export const KIND_SHARE = { snow: 0.8, rain: 0.2 };
 export const SNOW_TEMP = 0;
 
 // =====================================================================================================
-// 4. Tropfen in der Vorschau (Tagesmenge, mm)
+// 4. Tropfen und Legende
 // =====================================================================================================
 
-/** 1 Tropfen ab SHOW_PRECIP, 2 ab two, 3 ab three. DWD: – (Dauerregen-Warnung ab 30 mm in 24 h). */
+/** Tropfen in der Vorschau nach Tagesmenge (mm): 1 ab SHOW_PRECIP, 2 ab two, 3 ab three.
+ *  DWD: – (Dauerregen-Warnung ab 30 mm in 24 h). */
 export const DROPS_MM = { two: 2, three: 10 };
 
+/** mm Regen bzw. Schnee in einer Stunde, ab denen die Legende des Diagramms „Regen“ / „Schnee“ nennt. */
+export const LEGEND_MM = 0.05;
+
 // =====================================================================================================
-// 5. Radar
+// 5. Radar und Hochrechnung („Regen in X Minuten“, Radar-Ansicht)
 // =====================================================================================================
 
 /** dBZ, ab der ein Radarpixel als Niederschlag am Boden zählt (≈ 0,2 mm/h). DWD: –. */
 export const WET_DBZ = 12;
 
-/** Anteil nasser Pixel im Kreis um den Ort, ab dem es dort regnet / schneit (Hochrechnung). */
+/** Anteil nasser Pixel im Kreis um den Ort, ab dem es dort regnet / schneit. */
 export const RADAR_WET = 0.35;
 /** Nasser Anteil am Ort darunter: lückenhaft -> „Vereinzelt Regen/Schnee“. */
 export const RADAR_PATCHY = 0.6;
@@ -81,6 +97,28 @@ export const RADAR_NEAR = 0.05;
 /** % Bewölkung laut Modell, darunter gelten Radarechos am Ort als Störung (kein Niederschlag). */
 export const RADAR_CLEAR_SKY = 15;
 
+/** min – so weit reicht die Hochrechnung (Balken auf „Heute“, Radar-Ansicht). */
+export const RADAR_SPAN_MIN = 90;
+/** min ab dem neuesten Radarbild, bis zu denen die Hochrechnung als verlässlich gilt; danach „möglich“ / „unsicher“. */
+export const RADAR_SURE_MIN = 50;
+/** min – älter darf das neueste Radarbild nicht sein, sonst keine Aussage. */
+export const RADAR_MAX_AGE_MIN = 30;
+/** min Vergangenheit, die die Radar-Ansicht zeigt. */
+export const RADAR_PAST_MIN = 90;
+
+/** min ohne Niederschlag, ab denen er „aufhört“ (kürzere Lücken gehören dazu). */
+export const RAIN_GAP_MIN = 20;
+/** min – höchstens so lang ist ein „Kurzer Schauer“ (nur wenn stark). */
+export const SHOWER_MAX_MIN = 15;
+/** min nach dem Ende, ab denen weiterer Niederschlag laut Modell „lässt nach“ statt „hört auf“ ergibt. */
+export const RAIN_GOES_ON_MIN = 15;
+
+/** Gewicht des Radars beim Abgleich der Stunden „Jetzt“ und der nächsten (Rest: Modell), wenn es die
+ *  Stunde verlässlich abdeckt; Punkte nach RADAR_SURE_MIN zählen nur mit unsure. */
+export const RADAR_WEIGHT = { sure: 0.8, unsure: 0.5 };
+/** min verlässliche Radardaten, die das Symbol der nächsten Stunde braucht. */
+export const RADAR_HOUR_SURE_MIN = 15;
+
 /** mm/h, ab der die Modellkarte (Radar ohne Messung, z. B. morgens) Niederschlag zeichnet. */
 export const MODEL_MAP_RATE = 0.12;
 
@@ -88,51 +126,179 @@ export const MODEL_MAP_RATE = 0.12;
 // DWD zum Vergleich: stark ab 10 mm/h ≈ 39 dBZ, sehr stark ab 50 mm/h ≈ 50 dBZ (Marshall-Palmer).
 
 // =====================================================================================================
-// 6. Klima (Monatswerte 1991–2020)
+// 6. Wolken, Sonne, Wind
+// =====================================================================================================
+
+/** % Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Teilweise
+ *  bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
+export const CLOUD_CODE = { mostlyClear: 15, partly: 45, overcast: 85 };
+
+/** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
+export const DRY_DAY_FROM = 6;
+
+/** Sonnenkachel: Anteil Sonne je Zeitschritt, ab dem er „sonnig“ bzw. „teils sonnig“ gezeichnet wird. */
+export const SUN_LEVEL = { sun: 0.6, part: 0.25 };
+/** min nach Sonnenuntergang, ab denen Sonne, UV und Pollen „Morgen“ zeigen; so lange (auch vor Sonnenaufgang)
+ *  zeigt der Himmel der Sonnenkachel Dämmerung statt Nacht. */
+export const TWILIGHT_MIN = 30;
+/** min nach Sonnenaufgang bzw. vor Sonnenuntergang, in denen der Himmel der Sonnenkachel Morgen- bzw.
+ *  Abendfarben zeigt. */
+export const SKY_GLOW_MIN = 90;
+
+/** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
+export const BEAUFORT_KMH = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+/** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
+export const WIND_FX_KMH = { streaks: 3, sway: 1 };
+
+// =====================================================================================================
+// 7. UV
+// =====================================================================================================
+
+/** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. */
+export const UV_LEVEL = { moderate: 3, high: 6, veryHigh: 8, extreme: 11 };
+/** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */
+export const UV_SHOW = 3;
+
+// =====================================================================================================
+// 8. Luftdruck
+// =====================================================================================================
+
+/** hPa Änderung in 3 Stunden, ab der die Tendenz „steigend“ bzw. „fallend“ heißt (sonst „konstant“). */
+export const PRESSURE_TREND_HPA = 1;
+
+// =====================================================================================================
+// 9. Luftqualität und Pollen
+// =====================================================================================================
+
+/** Europäischer Luftqualitätsindex (EAQI, Europäische Umweltagentur): Untergrenzen der Stufen. */
+export const AQI_LEVELS = [[0, 'Gut'], [20, 'Ordentlich'], [40, 'Mäßig'], [60, 'Schlecht'], [80, 'Sehr schlecht'], [100, 'Extrem schlecht']];
+/** EAQI, ab dem die Kachel den Hauptschadstoff nennt. */
+export const AQI_MAIN = 20;
+
+/** Pollen je m³ (Tagesmittel): Untergrenzen für gering, mittel, stark – Belastungsklassen von MeteoSchweiz
+ *  („stark“ und „sehr stark“ zusammengefasst); Olive wie Birke und Erle. */
+export const POLLEN_LEVELS_AT = {
+  grass: [1, 20, 50],
+  birch: [1, 11, 70],
+  alder: [1, 11, 70],
+  mugwort: [1, 6, 15],
+  ragweed: [1, 6, 11],
+  olive: [1, 11, 70],
+};
+
+// =====================================================================================================
+// 10. Klima (Monatswerte 1991–2020)
 // =====================================================================================================
 
 /** mm – Tag mit Niederschlag (Regen- oder Schneetag). DWD: Niederschlagstag ab 0,1 mm;
- *  1 mm ist der internationale Standard für „nasse Tage“ (WMO). */
+ *  1 mm ist der internationale Standard für „nasse Tage“ (WMO). Schneetag: mindestens SNOW_SHARE der Menge
+ *  Schnee (DWD: 24 h ausschließlich Schnee, 06–06 UTC). */
 export const WET_DAY_MM = 1;
-/** Schneetag: Tag ab WET_DAY_MM, an dem mindestens SNOW_SHARE der Menge Schnee war.
- *  DWD: Schneetag = 24 h ausschließlich Schnee (06–06 UTC). */
 
 /** Schnee als eigene Spalte und Kachel, wenn es im Mittel so viele Schneetage im Jahr gibt. */
 export const SNOW_DAYS_MIN = 5;
-/** Monatssymbol Schnee: ab few Schneetagen (und mindestens die Hälfte der nassen Tage), „Schneefall“ ab many. */
-export const MONTH_SNOW_DAYS = { few: 3, many: 8 };
+
+/** Monatssymbol: Schnee ab few Schneetagen (und mindestens die Hälfte der nassen Tage), „Schneefall“ ab many;
+ *  Schauer ab wetDays nassen Tagen bei weniger als sunBelow Sonnenanteil; sonst nach Sonnenanteil der
+ *  Tageslänge (ERA5 schätzt Sonne eher hoch, daher höher als bei Messwerten). */
+export const MONTH_ICON = {
+  snowDays: { few: 3, many: 8 },
+  showers: { wetDays: 14, sunBelow: 0.45 },
+  sun: { clear: 0.8, mostlyClear: 0.62, partly: 0.4 },
+};
 
 // =====================================================================================================
-// 7. Modellvergleich (Spannbreite in der Vorschau)
+// 11. Modellvergleich (Spannbreite in der Vorschau)
 // =====================================================================================================
 
-/** mm am Tag, ab dem ein Modell „Regen“ meldet (uneinig, wenn 25–75 % der Modelle Regen melden). */
+/** mm am Tag, ab dem ein Modell „Regen“ meldet. */
 export const SPREAD_RAIN_MM = 1;
+/** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle statt der automatischen Modellwahl. */
+export const MEDIAN_FROM_DAY = 2;
+/** Ab so vielen Modellen bleiben der höchste und der tiefste Wert unberücksichtigt (Ausreißer). */
+export const SPREAD_TRIM_FROM = 5;
+/** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins
+ *  sind), sicher bis sure °C ohne Regen-Uneinigkeit. Uneins beim Regen: zwischen rainSplit[0] und
+ *  rainSplit[1] der Modelle melden Regen (ab rainModels Modellen). */
+export const SPREAD_LEVEL = { unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 };
 
 // =====================================================================================================
-// 8. Berechnete Warnungen (nicht amtlich; nächste 48 Stunden, Stundenwerte von Open-Meteo)
-//    Wind, Frost und Hitze stehen in js/warn-config.js.
+// 12. Orte und Gebiete
 // =====================================================================================================
 
-/** Starkregen: Stundenmenge (mm) oder 6-Stunden-Summe (mm).
- *  DWD: Starkregen 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4). */
-export const WARN_RAIN = [
-  { hour: 15, sum6: 20, level: 2, title: 'Starkregen' },
-  { hour: 25, sum6: 35, level: 3, title: 'Heftiger Starkregen' },
-];
+/** m – so weit darf sich die GPS-Position ändern, ohne dass ein neuer Ort (und neue Daten) geladen wird. */
+export const GPS_SAME_M = 500;
+/** km – bis hierher werden gespeicherte Klimadaten eines nahen Ortes mitbenutzt (spart Abrufe). */
+export const CLIMATE_SAME_KM = 10;
+/** km – weiter entfernte DWD-Stationen zählen nicht für die gemessene Sonnenscheindauer. */
+export const SUN_STATION_KM = 25;
+/** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
+export const DWD_AREA = { lat: [47.2, 55.1], lon: [5.8, 15.1] };
+/** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */
+export const POLLEN_AREA = { lat: [30, 72], lon: [-25, 45] };
 
-/** Schneefall: Neuschnee (cm) in 12 Stunden.
- *  DWD (bis 800 m): 12 h: 10–15 (Stufe 2), 15–25 (3), > 25 (4); 6 h: 5–10 / 10–20 / > 20;
- *  24 h: 15–30 / 30–40 / > 40. Darüber höhere Werte. Dauerregen (DWD ab 25 mm in 12 h) gibt es hier nicht. */
-export const WARN_SNOW = [
-  { sum12: 10, level: 2, title: 'Schneefall' },
-  { sum12: 25, level: 3, title: 'Starker Schneefall' },
-];
+// =====================================================================================================
+// 13. Warnungen (berechnet, nicht amtlich; Stundenwerte von Open-Meteo)
+//     Stufen: 2 = markant (orange), 3 = schwer (rot). Stufe 1 (gering) gibt es bei berechneten Hinweisen
+//     bewusst nicht – zu häufig, zu wenig aussagekräftig. Orientierung an den DWD-Warnkriterien, vereinfacht.
+// =====================================================================================================
 
-/** Gewitter: Stundenmenge (mm), die zusammen mit Wettercode 95–99 „Starkes“ bzw. „Schweres Gewitter“ ergibt.
- *  Bewusst unter dem DWD-Starkregen (15 / 25), weil Stundenwerte Gewitterschauer glätten. */
-export const WARN_THUNDER_RAIN = { strong: 10, severe: 25 };
+/** Stunden, die berechnete Warnungen vorausschauen. */
+export const WARN_HOURS = 48;
+/** Kleinste angezeigte Stufe – gilt für berechnete UND amtliche (DWD „Minor“ = Stufe 1 entfällt). */
+export const MIN_LEVEL = 2;
+/** Stunden Pause, ab denen eine Warnung als neuer Zeitraum zählt (mehr als 1 Stunde). */
+export const WARN_GAP_H = 1;
 
-/** Glätte: Schneefall bei höchstens snowTempMax °C, oder Regen bei rainTempMin … rainTempMax °C (Boden
- *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht). Gefrierender Regen/Niesel immer. */
-export const WARN_ICE = { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0 };
+export const WARN_CONFIG = {
+  /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */
+  gust: [
+    { min: 75, level: 2, title: 'Sturmböen' },
+    { min: 100, level: 3, title: 'Orkanartige Böen' },
+  ],
+
+  /** Frost: Lufttemperatur in °C. */
+  frost: [
+    { max: -10, level: 2, title: 'Strenger Frost' },
+    { max: -20, level: 3, title: 'Extremer Frost' },
+  ],
+
+  /** Glätte: Schneefall bei höchstens snowTempMax °C, oder Regen bei rainTempMin … rainTempMax °C (Boden
+   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht). Gefrierender Regen/Niesel
+   *  (freezingCodes) immer Glatteis. */
+  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, freezingCodes: [56, 57, 66, 67] },
+
+  /** Starkregen: Stundenmenge (mm) oder 6-Stunden-Summe (mm).
+   *  DWD: 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4).
+   *  Dauerregen (DWD ab 25 mm in 12 h) gibt es hier nicht. */
+  rain: [
+    { hour: 15, sum6: 20, level: 2, title: 'Starkregen' },
+    { hour: 25, sum6: 35, level: 3, title: 'Heftiger Starkregen' },
+  ],
+
+  /** Hitze: gefühlte Temperatur in °C, angelehnt an die DWD-Hitzewarnung. */
+  heat: [
+    { min: 35, level: 2, title: 'Starke Hitze' },
+    { min: 38, level: 3, title: 'Extreme Hitze' },
+  ],
+
+  /** Gewitter: nur mit Begleiterscheinung, wie beim DWD (ein einfaches Gewitter ist dort nur Stufe 1).
+   *  Wettercode 95 = Gewitter, 96/99 = mit Hagel. Böen in km/h, Regen in mm/h – bewusst unter dem
+   *  DWD-Starkregen (15 / 25), weil Stundenwerte Gewitterschauer glätten. */
+  thunder: {
+    codes: [95, 96, 99],
+    levels: [
+      { gust: 65, rain: 10, level: 2, title: 'Starkes Gewitter' },
+      { gust: 100, rain: 25, level: 3, title: 'Schweres Gewitter' },
+    ],
+    hail: { 96: { level: 2, title: 'Gewitter mit Hagel' }, 99: { level: 3, title: 'Schweres Gewitter mit Hagel' } },
+  },
+
+  /** Schneefall: Neuschnee (cm) in 12 Stunden.
+   *  DWD (bis 800 m): 12 h: 10–15 (Stufe 2), 15–25 (3), > 25 (4); 6 h: 5–10 / 10–20 / > 20;
+   *  24 h: 15–30 / 30–40 / > 40. Darüber höhere Werte. */
+  snow: [
+    { sum12: 10, level: 2, title: 'Schneefall' },
+    { sum12: 25, level: 3, title: 'Starker Schneefall' },
+  ],
+};

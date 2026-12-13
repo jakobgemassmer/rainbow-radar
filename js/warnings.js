@@ -1,6 +1,6 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL } from './warn-config.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA } from './thresholds.js';
 import { fetchJSON } from './api.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
@@ -95,7 +95,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
           if (r.level > cur.level) { cur.level = r.level; cur.title = r.title; }
           cur.peak = mergePeak(cur.peak, r.peak);
         }
-      } else if (cur && ++gap > 1) {
+      } else if (cur && ++gap > WARN_GAP_H) {
         flush(); // mehr als eine Stunde Pause => neuer Zeitraum
       }
     }
@@ -130,7 +130,7 @@ const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? S
 const txt = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** Grober Rahmen um Deutschland – außerhalb wird der DWD nicht abgefragt */
-export const inGermany = (lat, lon) => lat > 47.2 && lat < 55.1 && lon > 5.8 && lon < 15.1;
+export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.lat[1] && lon > DWD_AREA.lon[0] && lon < DWD_AREA.lon[1];
 
 const dwdCache = new Map();
 

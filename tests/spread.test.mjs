@@ -1,5 +1,6 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { computeSpread, range, level, median, blendForecast, MEDIAN_FROM_DAY, SPREAD_MODELS, daySpreads, hourBand } from '../js/spread.js';
+import { MEDIAN_FROM_DAY } from '../js/thresholds.js';
+import { computeSpread, range, level, median, blendForecast, SPREAD_MODELS, daySpreads, hourBand } from '../js/spread.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };

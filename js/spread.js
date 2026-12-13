@@ -6,11 +6,11 @@
 // nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Beispiel: ICON 13°, die übrigen
 // Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:
 //  - Spannbreite von Höchst-/Tiefstwert je Tag und Temperatur je Stunde,
-//  - wie viele Modelle an einem Tag Regen (≥ 1 mm) erwarten,
+//  - wie viele Modelle an einem Tag Regen (ab SPREAD_RAIN_MM) erwarten,
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
-// Bei 5 oder mehr Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
-// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen).
-import { SPREAD_RAIN_MM as RAIN_MM } from './thresholds.js';
+// Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
+// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/thresholds.js.
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './thresholds.js';
 
 export const SPREAD_MODELS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
 
@@ -42,11 +42,11 @@ export function median(vals) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-/** [unten, oben] der Werte; ab 5 Werten ohne den äußersten auf jeder Seite */
+/** [unten, oben] der Werte; ab SPREAD_TRIM_FROM Werten ohne den äußersten auf jeder Seite */
 export function range(vals) {
   if (vals.length < 2) return null;
   const s = [...vals].sort((a, b) => a - b);
-  const k = s.length >= 5 ? 1 : 0;
+  const k = s.length >= SPREAD_TRIM_FROM ? 1 : 0;
   return [s[k], s[s.length - 1 - k]];
 }
 
@@ -54,9 +54,10 @@ export function range(vals) {
 export function level(tmaxR, tminR, rainN, n) {
   const spreadT = Math.max(tmaxR ? tmaxR[1] - tmaxR[0] : 0, tminR ? tminR[1] - tminR[0] : 0);
   const share = n ? rainN / n : 0;
-  const rainSplit = n >= 3 && share > 0.25 && share < 0.75;
-  if (spreadT >= 6 || (spreadT >= 4 && rainSplit)) return 'lo';
-  if (spreadT <= 3 && !rainSplit) return 'hi';
+  const { unsure, unsureRain, sure, rainSplit: [lo, hi], rainModels } = SPREAD_LEVEL;
+  const rainSplit = n >= rainModels && share > lo && share < hi;
+  if (spreadT >= unsure || (spreadT >= unsureRain && rainSplit)) return 'lo';
+  if (spreadT <= sure && !rainSplit) return 'hi';
   return 'mid';
 }
 
@@ -81,9 +82,6 @@ export function computeSpread(raw) {
   });
   return { daily, hourly, hourlyMid };
 }
-
-/** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle */
-export const MEDIAN_FROM_DAY = 2;
 
 /**
  * Vorschau-Daten mit dem Median der Modelle ab Tag MEDIAN_FROM_DAY (Höchst-/Tiefstwert je Tag,

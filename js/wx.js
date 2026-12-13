@@ -1,9 +1,8 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, SHOW_PRECIP, SHOW_POP, RAIN_RATE, SNOW_RATE } from './thresholds.js';
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './thresholds.js';
 // Die Zahlen stehen alle in js/thresholds.js; hier nur die Regeln.
-export { SNOW_CM_PER_MM, MIN_PRECIP, SHOW_PRECIP, SHOW_POP };
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
 export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
@@ -20,8 +19,9 @@ export const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
 export const isPrecipCode = (c) => WET_CODES.has(c) || c >= 95;
 
-/** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt */
-export const cloudCode = (cloud) => (cloud == null || cloud >= 85 ? 3 : cloud >= 45 ? 2 : cloud >= 15 ? 1 : 0);
+/** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt (CLOUD_CODE) */
+export const cloudCode = (cloud) => (cloud == null || cloud >= CLOUD_CODE.overcast ? 3
+  : cloud >= CLOUD_CODE.partly ? 2 : cloud >= CLOUD_CODE.mostlyClear ? 1 : 0);
 
 // Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
 // („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).

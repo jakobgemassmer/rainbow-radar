@@ -12,10 +12,11 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, precipKind } from './api.js';
 import { SNOW_CODES, snowToMm } from './wx.js';
+import { SNOW_SHARE, PRESSURE_TREND_HPA, SKY_GLOW_MIN, TWILIGHT_MIN } from './thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { TWILIGHT, sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
+import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
 import { getSettings } from './state.js';
 
 // Aktualisieren-Knopf nur ohne Touch: auf Handy/Tablet geht das per Nach-unten-Ziehen (js/ptr.js)
@@ -291,7 +292,7 @@ function windTile(c) {
 }
 
 // Tageszeit für die Himmelsfarbe der Sonnenkachel
-const GLOW = 90 * 60;
+const GLOW = SKY_GLOW_MIN * 60, TWILIGHT = TWILIGHT_MIN * 60;
 function skyPhase(now, rise, set, isDay) {
   if (!rise || !set || set <= rise) return isDay ? 'day' : 'night'; // Polartag/-nacht
   if (now < rise - TWILIGHT || now > set + TWILIGHT) return 'night';
@@ -390,12 +391,12 @@ function tiles(d, ti, air) {
   const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
   const shownPrecip = parseFloat(U.precip(hourPrecip, false).replace(',', '.')) || 0;
-  const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * 0.5);
+  const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * SNOW_SHARE);
 
   // Druck-Tendenz (3 h)
   const p0 = h.pressure[s], pPrev = h.pressure[s - 3] ?? null, pNext = h.pressure[s + 3] ?? null;
   const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
-  const trend = ref > 1 ? 'steigend' : ref < -1 ? 'fallend' : 'konstant';
+  const trend = ref > PRESSURE_TREND_HPA ? 'steigend' : ref < -PRESSURE_TREND_HPA ? 'fallend' : 'konstant';
 
   return `
     ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}

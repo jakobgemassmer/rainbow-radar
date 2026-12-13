@@ -1,8 +1,10 @@
 // Sonnenkachel von „Heute“: welcher Tag gezeigt wird, Sonnenanteil je Viertelstunde bzw. Stunde, gemessene
 // Stunden (DWD-Station) und Sonnenstunden des Tages. Rein, ohne Browser (tests/sun.test.mjs).
 
+import { TWILIGHT_MIN, SUN_LEVEL } from './thresholds.js';
+
 /** Dämmerung: so lange nach Sonnenuntergang gilt noch „Heute“ (s) */
-export const TWILIGHT = 30 * 60;
+const TWILIGHT = TWILIGHT_MIN * 60;
 
 /** Welcher Sonnentag gezeigt wird: heute, ab 30 Min. nach Sonnenuntergang der nächste */
 export function sunDay(d, ti, now) {
@@ -29,7 +31,7 @@ export function sunSteps(series, step, rise, set) {
   // nur verwenden, wenn der ganze helle Tag abgedeckt ist
   return out.length && out[0].a === rise && out.at(-1).b === set ? out : [];
 }
-const sunLevel = (s) => (s >= 0.6 ? 'sun' : s >= 0.25 ? 'part' : 'cloud');
+const sunLevel = (s) => (s >= SUN_LEVEL.sun ? 'sun' : s >= SUN_LEVEL.part ? 'part' : 'cloud');
 
 /**
  * Gemessene Sekunden Sonne auf Zeitschritte verteilen: im Verhältnis des Modells

@@ -9,7 +9,7 @@ import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, FORECAST_DAYS, precipKind } from './api.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP } from './wx.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW } from './thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
 
 let stopResize = null;
@@ -102,7 +102,7 @@ function segCell(s, full = false, range = null) {
   const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= SHOW_PRECIP;
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
-  const uv = dayTime && a.uv != null && a.uv >= 3 ? Math.round(a.uv) : null;
+  const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
   return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
     ${full ? `<span class="sc-label">${s.label}</span>` : ''}
     ${wxIcon(wxIconKey(a.code, s.key === 'night' || s.key === 'evening' ? false : a.isDay), 'wx sc-icon')}

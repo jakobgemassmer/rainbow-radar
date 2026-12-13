@@ -2,8 +2,9 @@
 // Aufruf: node tests/climate.test.mjs
 import {
   monthlyFromDaily, seaFromDaily, hasSnow, yearAnomaly, normalOnDay, forecastAnomaly, monthIcon,
-  archiveUrl, marineUrl, lastYear, WET_DAY_MM, storedFor, CLIMATE_SAME_KM,
+  archiveUrl, marineUrl, lastYear, storedFor,
 } from '../js/climate.js';
+import { WET_DAY_MM, CLIMATE_SAME_KM } from '../js/thresholds.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };

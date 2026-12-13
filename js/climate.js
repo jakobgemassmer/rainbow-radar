@@ -6,7 +6,7 @@
 import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
-import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_SNOW_DAYS } from './thresholds.js';
+import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM } from './thresholds.js';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
@@ -18,7 +18,6 @@ const SEA_FROM = 2023;
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
 // Tage mit Niederschlag ab WET_DAY_MM, Schnee als eigene Spalte ab SNOW_DAYS_MIN Schneetagen (js/thresholds.js)
-export { WET_DAY_MM };
 
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
@@ -109,12 +108,9 @@ const STORE = 'climate';
 const KEEP = 40; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
-/**
- * Klimadaten eines anderen gespeicherten Ortes werden bis zu diesem Abstand (km) mitbenutzt: Die Reanalyse
- * hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
- * kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
- */
-export const CLIMATE_SAME_KM = 10;
+// Klimadaten eines anderen gespeicherten Ortes werden bis CLIMATE_SAME_KM (js/thresholds.js) mitbenutzt: Die
+// Reanalyse hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
+// kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
 
 const keyPos = (k) => { const [lat, lon] = k.split(',').map(Number); return { lat, lon }; };
 
@@ -263,13 +259,14 @@ function dayLength(lat, m) {
 /** Wettersymbol, das einen Monat typisch beschreibt (Sonnenanteil, Regen- und Schneetage) */
 export function monthIcon(mo, lat, m) {
   const wet = (mo.rainDays || 0) + (mo.snowDays || 0);
-  if ((mo.snowDays || 0) >= MONTH_SNOW_DAYS.few && mo.snowDays >= wet / 2) return mo.snowDays >= MONTH_SNOW_DAYS.many ? 'snow' : 'snow-light';
+  const { snowDays, showers, sun } = MONTH_ICON;
+  if ((mo.snowDays || 0) >= snowDays.few && mo.snowDays >= wet / 2) return mo.snowDays >= snowDays.many ? 'snow' : 'snow-light';
   const len = dayLength(lat, m);
   const frac = len > 0 && mo.sun != null ? mo.sun / len : 0;
-  if (wet >= 14 && frac < 0.45) return 'showers-day';
+  if (wet >= showers.wetDays && frac < showers.sunBelow) return 'showers-day';
   // ERA5 schätzt die Sonnenstunden eher hoch – die Grenzen liegen deshalb höher als bei Messwerten
-  if (frac >= 0.8) return 'clear-day';
-  if (frac >= 0.62) return 'mostly-clear-day';
-  if (frac >= 0.4) return 'partly-day';
+  if (frac >= sun.clear) return 'clear-day';
+  if (frac >= sun.mostlyClear) return 'mostly-clear-day';
+  if (frac >= sun.partly) return 'partly-day';
   return 'cloudy';
 }

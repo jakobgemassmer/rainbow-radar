@@ -2,9 +2,9 @@
 // Antworten werden in localStorage zwischengespeichert (Standard 15 Min.).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
-import { WET_CODES, SNOW_CODES, MIN_PRECIP, SNOW_CM_PER_MM, isPrecipCode, cloudCode, dryCode } from './wx.js';
+import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
 import { dayCode } from './days.js';
-import { SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './thresholds.js';
+import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './thresholds.js';
 
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
 export const FORECAST_TTL = 15 * 60 * 1000;

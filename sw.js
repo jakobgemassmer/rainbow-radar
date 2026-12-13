@@ -40,7 +40,6 @@ const SHELL = [
   './js/radar.js',
   './js/warnings.js',
   './js/sunobs.js',
-  './js/warn-config.js',
   './js/thresholds.js',
   './vendor/leaflet-1.9.4/leaflet.js',
   './vendor/leaflet-1.9.4/leaflet.css',

@@ -3,22 +3,25 @@
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
 import { dryCode, typeCode, precipType } from './api.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, MIN_PRECIP, SNOW_CM_PER_MM, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast, lon2px, lat2px } from './nowcast.js';
 import { fmtTime } from './time.js';
 import { FEW, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
-import { RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY } from './thresholds.js';
+import {
+  MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
+  RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
+  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN,
+} from './thresholds.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
 export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = 5;           // Minuten zwischen zwei Punkten
-export const SPAN = 90;          // angezeigter Zeitraum (Minuten)
-const SURE = 50;          // bis hierher (ab dem neuesten Radarbild) verlässlich, wie im Radar
-const MAX_AGE = 30 * 60;         // ältere Radarbilder: keine Aussage
+// angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/thresholds.js)
+const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
 const LEADS = Array.from({ length: (SPAN + 30) / STEP + 1 }, (_, k) => k * STEP); // 0…120 min ab Radarbild
 export const TTL = 5 * 60 * 1000; // so oft neu (RainViewer liefert alle 10 min ein Bild)
 
@@ -105,7 +108,7 @@ const WORDS = {
   rain: { n: 'Regen', shower: 'Kurzer Schauer' },
   snow: { n: 'Schnee', shower: 'Kurzer Schneeschauer' },
 };
-const GAP = 4; // so viele trockene Punkte (20 min) braucht ein Ende; kürzere Lücken gehören dazu
+const GAP = RAIN_GAP_MIN / STEP; // so viele trockene Punkte braucht ein Ende; kürzere Lücken gehören dazu
 /** Ende einer nassen Phase ab Index i: erster Punkt einer Lücke von mind. 20 min (oder bis zum Ende), sonst -1 */
 function dryFrom(p, i) {
   for (let k = i; k < p.length; k++) {
@@ -143,7 +146,7 @@ export function rainText(p, tz) {
   const kind = W === WORDS.snow ? 'snow' : 'rain';
   // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
   // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
-  const goesOn = (k) => p.some((x) => x.t >= p[k].t + 15 * 60 && x.model === true
+  const goesOn = (k) => p.some((x) => x.t >= p[k].t + RAIN_GOES_ON_MIN * 60 && x.model === true
     && (x.col !== p[k].col || p[k].t - p[k].col < 30 * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
@@ -167,7 +170,7 @@ export function rainText(p, tz) {
     return { kind, code, title: `${what} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
-  if (dur != null && dur <= 15 && heavy && !goesOn(stop)) {
+  if (dur != null && dur <= SHOWER_MAX_MIN && heavy && !goesOn(stop)) {
     return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
   }
   return {
@@ -266,9 +269,9 @@ export function barHeight(x) {
 
 // ---------------- Stundenleiste: „Jetzt“ und nächste Stunde ans Radar angleichen ----------------
 
-const RADAR_W = 0.8;  // Gewicht des Radars, wenn es die (restliche) Stunde verlässlich abdeckt
-const UNSURE_W = 0.5; // Punkte ab +50 min zählen nur halb
-const SURE_MIN = 3;   // so viele verlässliche Punkte (15 min) braucht das Symbol der nächsten Stunde
+const RADAR_W = RADAR_WEIGHT.sure;   // Gewicht des Radars, wenn es die (restliche) Stunde verlässlich abdeckt
+const UNSURE_W = RADAR_WEIGHT.unsure; // Punkte nach SURE zählen weniger
+const SURE_MIN = RADAR_HOUR_SURE_MIN / STEP; // so viele verlässliche Punkte braucht das Symbol der nächsten Stunde
 
 /**
  * Menge, Regenrisiko und Symbol der Stunden „Jetzt“ und der folgenden Stunde mit der Hochrechnung
