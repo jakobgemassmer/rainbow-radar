@@ -1,5 +1,5 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { MEDIAN_FROM_DAY } from '../js/thresholds.js';
+import { MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import { computeSpread, range, level, median, blendForecast, SPREAD_MODELS, daySpreads, hourBand } from '../js/spread.js';
 
 let fail = 0;

@@ -23,7 +23,7 @@ import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
-import { RADAR_SURE_MIN } from './thresholds.js';
+import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';

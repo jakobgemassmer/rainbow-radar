@@ -5,7 +5,7 @@ import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
-import { LEGEND_MM, SNOW_SHARE } from './thresholds.js';
+import { LEGEND_MM, SNOW_SHARE } from './config/thresholds.js';
 
 /** Regen- und Schneeanteil (mm) einer Stunde (Schneehöhe in Schmelzwasser umgerechnet) */
 function splitPrecip(mm, snowCm) {

@@ -1,8 +1,8 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './thresholds.js';
-// Die Zahlen stehen alle in js/thresholds.js; hier nur die Regeln.
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './config/thresholds.js';
+// Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
 export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;

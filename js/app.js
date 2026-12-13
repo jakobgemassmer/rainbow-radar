@@ -22,7 +22,7 @@ import { rainSoon, withRadar, TTL as RAIN_TTL } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
-import { RADAR_MAX_AGE_MIN } from './thresholds.js';
+import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -286,7 +286,7 @@ function locate({ userInitiated = true } = {}) {
     async (pos) => {
       st.gpsBusy = false;
       const { latitude: lat, longitude: lon } = pos.coords;
-      // innerhalb von GPS_SAME_M (js/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
+      // innerhalb von GPS_SAME_M (js/config/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
       const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
       if (S.getSelection()?.type !== 'gps') S.selectGps(place);
       else if (moved) S.updateGpsPlace(place);

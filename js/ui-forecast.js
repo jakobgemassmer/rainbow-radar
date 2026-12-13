@@ -9,7 +9,7 @@ import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText, FORECAST_DAYS, precipKind } from './api.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './thresholds.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
 
 let stopResize = null;

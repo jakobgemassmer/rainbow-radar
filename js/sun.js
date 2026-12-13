@@ -1,7 +1,7 @@
 // Sonnenkachel von „Heute“: welcher Tag gezeigt wird, Sonnenanteil je Viertelstunde bzw. Stunde, gemessene
 // Stunden (DWD-Station) und Sonnenstunden des Tages. Rein, ohne Browser (tests/sun.test.mjs).
 
-import { TWILIGHT_MIN, SUN_LEVEL } from './thresholds.js';
+import { TWILIGHT_MIN, SUN_LEVEL } from './config/thresholds.js';
 
 /** Dämmerung: so lange nach Sonnenuntergang gilt noch „Heute“ (s) */
 const TWILIGHT = TWILIGHT_MIN * 60;

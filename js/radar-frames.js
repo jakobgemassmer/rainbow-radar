@@ -2,7 +2,7 @@
 // auf der Zeitachse liegt. Modus „Radar“: Messungen der letzten 90 min, dazwischen je ein Zwischenbild, danach
 // die Hochrechnung bis +90 min (ohne Hochrechnung: Modell). Modus „Morgen“: stündlich bis Ende des nächsten Tages.
 import { dayKey } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './config/thresholds.js';
 
 export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / 5 }, (_, k) => 5 * (k + 1)); // 5…90 Minuten nach dem neuesten Radarbild
 const PAST_SPAN = RADAR_PAST_MIN * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt

@@ -17,7 +17,7 @@
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
 import { TILE, dec, SNOW, paintSmooth } from './radar-tiles.js';
 import { rgbaToBlobUrl, revokeLater } from './util.js';
-import { WET_DBZ, SNOW_SHARE } from './thresholds.js';
+import { WET_DBZ, SNOW_SHARE } from './config/thresholds.js';
 
 export const CELL = 4; // Pixel je Rasterzelle für die Bewegungsschätzung
 
@@ -424,7 +424,7 @@ export function renderInterFrame(p, a, b) {
 
 /** Regenrate (mm/h) aus der Reflektivität (Marshall-Palmer, Z = 200·R^1,6) */
 const dbzToRate = (dbz) => (10 ** (dbz / 10) / 200) ** (1 / 1.6);
-// Ab WET_DBZ (js/thresholds.js) zählt ein Pixel als Niederschlag am Boden (schwächere Echos verdunsten oft vorher)
+// Ab WET_DBZ (js/config/thresholds.js) zählt ein Pixel als Niederschlag am Boden (schwächere Echos verdunsten oft vorher)
 
 /**
  * Hochrechnung an einem Ort (für „Regen in X Minuten“): je Vorlaufzeit, wie viel des Kreises um

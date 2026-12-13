@@ -9,8 +9,8 @@
 //  - wie viele Modelle an einem Tag Regen (ab SPREAD_RAIN_MM) erwarten,
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
-// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/thresholds.js.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './thresholds.js';
+// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './config/thresholds.js';
 
 export const SPREAD_MODELS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
 

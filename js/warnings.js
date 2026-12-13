@@ -1,6 +1,6 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA } from './thresholds.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };

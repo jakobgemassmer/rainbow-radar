@@ -11,7 +11,7 @@
 // Reine Array-Funktionen, ohne Browser testbar (tests/nowcast.test.mjs).
 import { enc, rateToDbz } from './radar-tiles.js';
 import { snowToMm } from './wx.js';
-import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './thresholds.js';
+import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './config/thresholds.js';
 import { cellNoise, lon2px, lat2px, px2lon, px2lat } from './nowcast.js';
 
 const NOISE = 512;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)

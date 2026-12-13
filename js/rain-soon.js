@@ -14,13 +14,13 @@ import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
   RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
-} from './thresholds.js';
+} from './config/thresholds.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
 export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = 5;           // Minuten zwischen zwei Punkten
-// angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/thresholds.js)
+// angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
 // 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
 const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);

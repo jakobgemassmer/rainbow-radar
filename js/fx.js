@@ -2,7 +2,7 @@
 // Positionen sind fest (Pseudo-Zufall mit Startwert), die Animationsphase hängt an der Uhrzeit:
 // Wird die Ansicht neu gezeichnet (z. B. jede Minute), läuft die Bewegung nahtlos weiter.
 // Bei "Bewegung reduzieren" blendet das CSS alle Effekte aus.
-import { WIND_FX_KMH } from './thresholds.js';
+import { WIND_FX_KMH } from './config/thresholds.js';
 
 function rng(seed) {
   let s = seed >>> 0;

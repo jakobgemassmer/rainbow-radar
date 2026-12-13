@@ -2,7 +2,7 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
 import { isPrecipCode, dryCode } from './wx.js';
-import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './thresholds.js';
+import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
 
 export const SEGMENTS = [
   { key: 'night', label: 'Nacht', from: 0, to: 6 },

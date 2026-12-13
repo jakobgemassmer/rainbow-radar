@@ -8,11 +8,11 @@
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
 import { dayKey } from './time.js';
-import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './thresholds.js';
+import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
 
 const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
-/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/thresholds.js) */
+/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/config/thresholds.js) */
 export const POLLEN = [
   { id: 'grass', name: 'Gräser', v: 'grass_pollen', lv: LV.grass },
   { id: 'birch', name: 'Birke', v: 'birch_pollen', lv: LV.birch },

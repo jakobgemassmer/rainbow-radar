@@ -4,12 +4,12 @@
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, posix } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart } from '../js/api.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
 import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
-import { SHOW_PRECIP, GPS_SAME_M } from '../js/thresholds.js';
+import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { gpsPlace, placeKey, distKm } from '../js/state.js';
@@ -167,7 +167,8 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
   const shell = new Set([...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]));
-  const need = [...readdirSync(join(ROOT, 'js')).map((f) => 'js/' + f), ...readdirSync(join(ROOT, 'css')).map((f) => 'css/' + f)];
+  const files = (d) => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : [`${d}/${e.name}`]));
+  const need = [...files('js'), ...files('css')];
   const missing = need.filter((f) => !shell.has(f));
   check('Offline: jede Datei aus js/ und css/ steht in der Liste des Service Workers', !missing.length, missing.join(', '));
   const swVersion = sw.match(/VERSION = 'rr-shell-v([\d.]+)'/)?.[1];
@@ -177,7 +178,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   (function walk(f) {
     if (seen.has(f)) return;
     seen.add(f);
-    for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'\.\/([^']+)'/gm)) walk('js/' + m[1]);
+    for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'(\.\.?\/[^']+)'/gm)) walk(posix.join(posix.dirname(f), m[1]));
   })('js/app.js');
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
   const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));

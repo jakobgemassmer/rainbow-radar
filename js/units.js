@@ -1,7 +1,7 @@
 // Einheiten-Umrechnung und Formatierung. Die API liefert immer metrisch
 // (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
 import { getSettings } from './state.js';
-import { UV_LEVEL, BEAUFORT_KMH } from './thresholds.js';
+import { UV_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
 
 const nf = new Map();
 const num = (v, d = 0) => {

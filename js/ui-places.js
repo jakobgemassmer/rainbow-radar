@@ -10,7 +10,7 @@ import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js'
 import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
-import { RADAR_SPAN_MIN } from './thresholds.js';
+import { RADAR_SPAN_MIN } from './config/thresholds.js';
 
 export const APP_VERSION = '1.3.2'; // gleich VERSION in sw.js (prüft tests/app.test.mjs)
 
