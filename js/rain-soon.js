@@ -199,7 +199,7 @@ export function rainText(p, tz, now = null) {
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
   if (dur != null && dur <= SHOWER_MAX_MIN && heavy && !goesOn(stop)) {
-    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
+    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Stark, nach ca. ${dur} Min. vorbei` };
   }
   return {
     kind, code,

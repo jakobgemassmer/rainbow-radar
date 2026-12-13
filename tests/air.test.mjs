@@ -56,7 +56,7 @@ check('Zeitleiste: verlässlich bis +50 min ab Radarbild', tl.filter((x) => x.su
 check('Zeitleiste: altes Radarbild -> keine Aussage', timeline(nc(), T0 + 40 * 60) === null);
 check('Trocken: keine Zeile', say([]) === null);
 check('Regen kommt', say([[20, 45]]).title === 'Leichter Regen ab ca. 12:20' && say([[20, 45]]).sub === 'Etwa 25 Min., danach trocken', JSON.stringify(say([[20, 45]])));
-check('Kräftiger Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Kräftig, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
+check('Starker kurzer Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Stark, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
 check('Zeitspanne in Worten (RAIN_LONG_MIN)', spanWords(60) === '1 Stunde' && spanWords(90) === '1,5 Stunden' && spanWords(120) === '2 Stunden' && spanWords(45) === '45 Minuten',
   [60, 90, 120, 45].map(spanWords).join(' / '));
 check('Regen hört auf', say([[0, 25]]).title === 'Leichter Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
