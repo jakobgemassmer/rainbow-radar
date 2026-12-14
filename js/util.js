@@ -13,10 +13,13 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function debounce(fn, ms) {
   let t;
-  return (...a) => {
+  const d = (...a) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...a), ms);
   };
+  /** ausstehenden Aufruf verwerfen */
+  d.cancel = () => clearTimeout(t);
+  return d;
 }
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
