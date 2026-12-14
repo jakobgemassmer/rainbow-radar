@@ -1,5 +1,6 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
+import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
+import { daySegments } from '../js/days.js';
 import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand } from '../js/spread.js';
 import { SPREAD_MODELS } from '../js/config/sources.js';
 
@@ -49,6 +50,47 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   check('Ohne Modellvergleich: unverändert', b.daily.tmax[3] === 2 && b.hourly.temp[2] === -1 && blendForecast(d, null) === d);
   check('Original bleibt unverändert', d.daily.tmax[2] === 13 && d.hourly.temp[1] === 12.9);
   check('Band enthält den Median', JSON.stringify(daySpreads(b.daily, { daily: new Map([[T[2], { tmax: [2.9, 8.7], tmin: [0, 1], level: 'lo', rainN: 0, n: 5 }]]) })[2].tmax) === '[2.9,8.7]');
+}
+
+// Ab Tag 3: Stundenkurve in die Tagesspanne eingepasst, Regen/Schnee passend zur Median-Temperatur
+{
+  const day = 86400, days = 4, T = Array.from({ length: days }, (_, k) => k * day);
+  const time = Array.from({ length: days * 24 }, (_, k) => k * 3600);
+  const curve = (k) => 4 - 3 * Math.cos(((k % 24) - 3) / 24 * 2 * Math.PI); // Median je Stunde: 1 … 7 °C, Spitze 15 Uhr
+  const model = time.map((_, k) => curve(k) - 4); // Einzelmodell 4 °C kälter: −3 … 3 °C
+  const W = 2 * 24 + 8, R = 2 * 24 + 16; // Stunden mit 2 mm: Tag 3 um 8 und um 16 Uhr
+  const d = {
+    tz: 'UTC',
+    daily: { time: T, tmax: T.map(() => 3), tmin: T.map(() => -3), feelsMax: T.map(() => 1), feelsMin: T.map(() => -5), code: T.map(() => 3), precip: T.map(() => 0), snow: T.map(() => 0) },
+    hourly: { time, temp: model, feels: model.map((v) => v - 2), code: time.map(() => 3), precip: time.map((_, k) => (k === W || k === R ? 2 : 0)),
+      snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 0), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), vis: time.map(() => 20000), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
+  };
+  d.hourly.code[W] = 73; d.hourly.code[R] = 73; // Einzelmodell: mäßiger Schneefall
+  const sp = {
+    daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 8, tmin: 0 } }])),
+    hourly: new Map(), hourlyMid: new Map(time.filter((t) => t >= T[MEDIAN_FROM_DAY]).map((t, k) => [t, curve(k)])),
+  };
+  const b = blendForecast(d, sp);
+  const hrs = (i) => b.hourly.temp.slice(i * 24, i * 24 + 24);
+  const hi = Math.max(...hrs(2)), lo = Math.min(...hrs(2));
+  check('Ab Tag 3: Stundenkurve erreicht genau Höchst- und Tiefstwert des Tages', Math.abs(hi - b.daily.tmax[2]) < 1e-9 && Math.abs(lo - b.daily.tmin[2]) < 1e-9, `${lo.toFixed(2)} … ${hi.toFixed(2)}`);
+  check('Ab Tag 3: Form der Kurve bleibt (Spitze 15 Uhr)', hrs(2).indexOf(hi) === 15);
+  const aft = daySegments(b, 2).find((x) => x.key === 'afternoon')?.agg;
+  check('Ab Tag 3: Tageszeile (Nachmittag) zeigt das Tageshoch', aft && Math.abs(aft.tmax - b.daily.tmax[2]) < 1e-9, String(aft?.tmax));
+  check('Ab Tag 3: gefühlt mitverschoben', Math.abs(b.hourly.feels[2 * 24 + 15] - (b.hourly.temp[2 * 24 + 15] - 2)) < 1e-9);
+  check('Tag 1–2: Stunden unverändert', b.hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
+  // 16 Uhr: Modell +2,9 °C, Median +7,9 °C – beide über der Regengrenze: bleibt, wie das Modell es sagt
+  check('Regen/Schnee: beide Temperaturen über der Regengrenze, Modell entscheidet', b.hourly.snow[R] === d.hourly.snow[R] && b.hourly.code[R] === 73);
+  // 8 Uhr: Modell −0,8 °C (ganz Schnee), Median +3,0 °C (ganz Regen): Regen
+  check('Regen/Schnee: Median über +2 °C macht aus Schnee Regen', b.hourly.snow[W] === 0 && b.hourly.code[W] === 63, `${b.hourly.temp[W].toFixed(1)} °C, ${b.hourly.snow[W]} cm, Code ${b.hourly.code[W]}`);
+  check('Regen/Schnee: Tagessumme Schnee aus den Stunden', Math.abs(b.daily.snow[2] - d.hourly.snow[R]) < 1e-9, String(b.daily.snow[2]));
+  check('Regen/Schnee: Original bleibt unverändert', d.hourly.code[W] === 73 && d.hourly.snow[W] > 0);
+  // umgekehrt: 8 Uhr Modell +5,2 °C Regen, Median −3,8 °C: Schnee
+  const d2 = { ...d, hourly: { ...d.hourly, temp: d.hourly.temp.map((v) => v + 6), code: d.hourly.code.map((c) => (c === 73 ? 63 : c)), snow: d.hourly.snow.map(() => 0) } };
+  const sp2 = { ...sp, daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 0, tmin: -6 } }])) };
+  const b2 = blendForecast(d2, sp2);
+  check('Regen/Schnee: Median unter 0 °C macht aus Regen Schnee', b2.hourly.code[W] === 73 && Math.abs(b2.hourly.snow[W] - 2 * SNOW_CM_PER_MM) < 1e-9, `${b2.hourly.temp[W].toFixed(1)} °C, Code ${b2.hourly.code[W]}`);
+  check('Regen/Schnee: Tagessymbol folgt (Schnee)', [71, 73, 75, 85, 86].includes(b2.daily.code[2]), String(b2.daily.code[2]));
 }
 
 // Fortführung: Tage ohne Modellwerte übernehmen die letzte Unsicherheit

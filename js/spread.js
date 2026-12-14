@@ -10,7 +10,9 @@
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './config/thresholds.js';
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+import { typeCode, snowShare } from './api.js';
+import { dayHours, dayCode, dailyFromHours } from './days.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord } from './util.js';
 
@@ -83,15 +85,24 @@ export function computeSpread(raw) {
   return { daily, hourly, hourlyMid };
 }
 
+/** Schneeanteil nach der Temperatur: 1 bis SNOW_TEMP, 0 ab RAIN_TEMP, dazwischen linear */
+const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_TEMP - SNOW_TEMP)));
+
 /**
- * Vorschau-Daten mit dem Median der Modelle ab Tag MEDIAN_FROM_DAY (Höchst-/Tiefstwert je Tag,
- * Temperatur je Stunde). Die gefühlte Temperatur wird um dieselbe Differenz verschoben. Tage und
- * Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl. Gibt eine Kopie zurück.
+ * Vorschau-Daten mit dem Median der Modelle ab Tag MEDIAN_FROM_DAY. Gibt eine Kopie zurück.
+ *  - Höchst-/Tiefstwert je Tag: Median der Tageswerte.
+ *  - Temperatur je Stunde: Median je Stunde, je Tag so gestreckt, dass die Kurve genau Höchst- und Tiefstwert
+ *    erreicht (der Median je Stunde glättet die Spitzen, wenn die Modelle beim Zeitpunkt uneins sind).
+ *  - Gefühlte Temperatur: um dieselbe Differenz verschoben.
+ *  - Regen oder Schnee: Schneeanteil der Stunde um so viel verschoben, wie die neue Temperatur den Anteil nach
+ *    Temperatur (tempSnow) ändert; Schneemenge, Symbol und Tagessymbol folgen.
+ * Tage und Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl.
  */
 export function blendForecast(d, sp) {
   if (!sp || d.daily.time.length <= MEDIAN_FROM_DAY) return d;
   const dl = d.daily, hl = d.hourly;
   const daily = { ...dl, tmax: [...dl.tmax], tmin: [...dl.tmin], feelsMax: [...(dl.feelsMax || [])], feelsMin: [...(dl.feelsMin || [])] };
+  const fit = new Set(); // Tage mit Median-Höchst- und -Tiefstwert
   for (let i = MEDIAN_FROM_DAY; i < dl.time.length; i++) {
     const m = sp.daily.get(dl.time[i])?.mid;
     if (!m) continue;
@@ -100,16 +111,45 @@ export function blendForecast(d, sp) {
       if (daily[f][i] != null) daily[f][i] += m[k] - daily[k][i];
       daily[k][i] = m[k];
     }
+    if (m.tmax != null && m.tmin != null) fit.add(i);
   }
   const t0 = dl.time[MEDIAN_FROM_DAY];
-  const hourly = { ...hl, temp: [...hl.temp], feels: hl.feels ? [...hl.feels] : hl.feels };
+  const temp = [...hl.temp];
   hl.time.forEach((t, k) => {
     const m = t >= t0 ? sp.hourlyMid?.get(t) : null;
-    if (m == null || hourly.temp[k] == null) return;
-    if (hourly.feels?.[k] != null) hourly.feels[k] += m - hourly.temp[k];
-    hourly.temp[k] = m;
+    if (m != null && temp[k] != null) temp[k] = m;
   });
-  return { ...d, daily, hourly };
+  // Kurve in die Tagesspanne einpassen
+  const days = dayHours(d);
+  for (const i of fit) {
+    const idx = days[i].hours.map((x) => x.i).filter((k) => temp[k] != null);
+    const lo = Math.min(...idx.map((k) => temp[k])), hi = Math.max(...idx.map((k) => temp[k]));
+    if (!(hi > lo)) continue;
+    const f = (daily.tmax[i] - daily.tmin[i]) / (hi - lo);
+    for (const k of idx) temp[k] = daily.tmin[i] + (temp[k] - lo) * f;
+  }
+  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && hl.temp[k] != null ? v + temp[k] - hl.temp[k] : v)) : hl.feels };
+  // Regen oder Schnee passend zur neuen Temperatur
+  const wetDays = new Set();
+  days.forEach((day, i) => {
+    if (i < MEDIAN_FROM_DAY) return;
+    for (const { i: k } of day.hours) {
+      const mm = hl.precip?.[k], cm = hl.snow?.[k];
+      if (!(mm >= MIN_PRECIP) || cm == null || hl.temp[k] == null) continue;
+      const shift = tempSnow(temp[k]) - tempSnow(hl.temp[k]);
+      if (!shift) continue;
+      if (!wetDays.size) { hourly.snow = [...hl.snow]; hourly.code = [...hl.code]; }
+      wetDays.add(i);
+      hourly.snow[k] = Math.min(1, Math.max(0, snowShare(mm, cm) + shift)) * mm * SNOW_CM_PER_MM;
+      hourly.code[k] = typeCode(hl.code[k], mm, hourly.snow[k]);
+    }
+  });
+  const out = { ...d, daily, hourly };
+  if (wetDays.size) {
+    out.daily = { ...daily, snow: dailyFromHours(out, wetDays, ['snow']).snow, code: [...daily.code] };
+    for (const i of wetDays) out.daily.code[i] = dayCode(out, i) ?? out.daily.code[i];
+  }
+  return out;
 }
 
 export const LEVEL_TEXT = { hi: 'sicher', mid: 'recht sicher', lo: 'unsicher' };
