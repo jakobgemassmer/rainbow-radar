@@ -12,8 +12,9 @@ import { HOUR_COUNT, SKELETON, RAIN_BARS, PRECIP_SUM_H } from './config/display.
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText, precipKind } from './api.js';
-import { SNOW_CODES, snowToMm } from './wx.js';
+import { errorText } from './api.js';
+import { snowToMm, precipKind } from './wx.js';
+import { SNOW_CODES } from './weathercodes.js';
 import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';

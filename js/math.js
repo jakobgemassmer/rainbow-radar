@@ -1,7 +1,8 @@
-// Formeln ohne Einstellungen: Kartenprojektion, Farbräume, Interpolation, Zufallszahlen.
+// Formeln ohne Einstellungen: Kartenprojektion, Gebiet der DWD-Dienste, Farbräume, Interpolation, Zufallszahlen.
 // Die Zahlen hier sind Teil der jeweiligen Formel (Koeffizienten, Normierungen) und keine Stellschrauben –
 // darum gehören sie nicht nach js/config/. tests/config.test.mjs nimmt diese Datei von der Zahlenprüfung aus.
 import { TILE_PX } from './config/sources.js';
+import { DWD_AREA } from './config/thresholds.js';
 
 /** km – Erdumfang am Äquator (Kilometer je Kartenpixel) */
 const EARTH_CIRCUMFERENCE_KM = 40075;
@@ -112,3 +113,6 @@ export function lcg(seed) {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
+
+/** Grober Rahmen um Deutschland – außerhalb wird der DWD nicht abgefragt */
+export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.lat[1] && lon > DWD_AREA.lon[0] && lon < DWD_AREA.lon[1];

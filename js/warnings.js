@@ -1,7 +1,8 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, DWD_AREA, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H } from './config/thresholds.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
+import { inGermany } from './math.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { coord } from './util.js';
@@ -131,8 +132,6 @@ const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? S
 const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
 const short = (v) => txt(v, LIMITS.warnShort);
 
-/** Grober Rahmen um Deutschland – außerhalb wird der DWD nicht abgefragt */
-export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.lat[1] && lon > DWD_AREA.lon[0] && lon < DWD_AREA.lon[1];
 
 const dwdCache = new Map();
 

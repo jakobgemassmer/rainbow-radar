@@ -2,14 +2,14 @@
 // als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { dryCode, typeCode, precipType, nowColumn } from './api.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
-import { dayHours, dayCode, dailyFromHours } from './days.js';
+import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,

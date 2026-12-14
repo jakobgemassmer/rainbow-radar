@@ -2,7 +2,8 @@
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { wxText } from '../js/weathercodes.js';
-import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
+import { limitScope, retryAt, errorText } from '../js/api.js';
+import { dryCode, typeCode, precipType, precipKind } from '../js/wx.js';
 import { radarDue } from '../js/radar-source.js';
 import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN } from '../js/air.js';
 import { DEFAULT_SETTINGS } from '../js/config/display.js';

@@ -1,7 +1,7 @@
 // Gemessener Sonnenschein der nächsten DWD-Station (nur Deutschland), über Bright Sky.
 // Ersetzt in der Sonnenkachel die bereits vergangenen Stunden von heute (Modell → Messung).
 import { fetchJSON } from './api.js';
-import { inGermany } from './warnings.js';
+import { inGermany } from './math.js';
 import { SUN_STATION_KM } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';

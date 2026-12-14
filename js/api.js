@@ -2,13 +2,11 @@
 // Antworten werden in localStorage zwischengespeichert (Dauer: js/config/timing.js).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
-import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
-import { dayCode, dailyFromHours, dayHours } from './days.js';
+import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
+import { dayCode, dailyFromHours } from './days.js';
 import { coord } from './util.js';
-import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { TO_SNOW, TO_RAIN } from './weathercodes.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
@@ -219,8 +217,6 @@ function validTz(tz) {
   try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
 }
 
-export { dryCode } from './wx.js';
-
 // Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
 // Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
 // liest eine Stunde überall als die Stunde AB dem Zeitpunkt (Stundenleiste „10“ = 10–11 Uhr, Abschnitte,
@@ -242,26 +238,6 @@ export function toHourStart(hourly) {
   return out;
 }
 
-// Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
-// Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
-// dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
-/** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
-export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
-/** Anteil Schnee an der Menge (0…1) */
-export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_CM_PER_MM / mm) : 0);
-/** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
-export function typeCode(code, mm, cm) {
-  if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
-  return precipType(code, snowShare(mm, cm) >= SNOW_SHARE);
-}
-/**
- * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
- * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
- */
-export function precipKind(mm, cm, code, temp) {
-  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= KIND_SHARE.snow ? 'snow' : s <= KIND_SHARE.rain ? 'rain' : 'mix'; }
-  return SNOW_CODES.has(code) || (temp != null && temp <= SNOW_TEMP) ? 'snow' : 'rain';
-}
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
@@ -330,35 +306,6 @@ function nowParts(d, nowMs) {
     },
     hourIndex: idx,
   };
-}
-
-// Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
-// Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
-const NOW_FIELDS = ['temp', 'feels', 'rh', 'dew', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
-// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert (Wind und Böen nur Höchstwert)
-const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin'], ['wind', 'windMax'], ['gust', 'gustMax']];
-/**
- * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
- * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) sowie stärkster Wind
- * und stärkste Böe des Tages schließen „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte
- * rechnen mit den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
- */
-export function nowColumn(d) {
-  const i = d.hourIndex, c = d.current;
-  const keys = NOW_FIELDS.filter((k) => c[k] != null && Array.isArray(d.hourly[k]) && d.hourly[k][i] !== c[k]);
-  const di = dayHours(d).findIndex((day) => day.hours.some((x) => x.i === i));
-  const day = (k) => d.daily[k]?.[di];
-  const above = (k, v) => day(k) != null && v > day(k), below = (k, v) => day(k) != null && v < day(k);
-  const wide = di < 0 ? [] : NOW_DAY.filter(([k, hi, lo]) => c[k] != null && (above(hi, c[k]) || below(lo, c[k])));
-  if (!keys.length && !wide.length) return d;
-  const hourly = { ...d.hourly };
-  for (const k of keys) { hourly[k] = hourly[k].slice(); hourly[k][i] = c[k]; }
-  const daily = wide.length ? { ...d.daily } : d.daily;
-  for (const [k, hi, lo] of wide) {
-    if (above(hi, c[k])) { daily[hi] = daily[hi].slice(); daily[hi][di] = c[k]; }
-    if (below(lo, c[k])) { daily[lo] = daily[lo].slice(); daily[lo][di] = c[k]; }
-  }
-  return { ...d, hourly, daily };
 }
 
 /**
