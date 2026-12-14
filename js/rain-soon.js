@@ -236,14 +236,6 @@ export function nowCode(cur, p, near = 0) {
   return codeForRate(x.rate, x.snow);
 }
 
-/**
- * Wetter-Code für „jetzt“ genau wie im Hero von „Heute“: aktuelles Wetter des Modells (data.current),
- * abgeglichen mit der (gespeicherten) Radar-Hochrechnung am Ort. Auch für die Favoritenliste in „Orte“.
- */
-export function heroCode(data, rain, now = Date.now() / 1000) {
-  const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
-  return nowCode(data.current, p, rain?.near);
-}
 
 /**
  * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
@@ -268,6 +260,9 @@ export function withRadar(model, rain, now = Date.now() / 1000) {
   out.daily = radarDays(out, data.hourIndex);
   return { data: out, p };
 }
+
+/** Wetter-Code für „jetzt“ wie im Hero von „Heute“ (derselbe Rechenweg) – für die Favoritenliste in „Orte“ */
+export const heroCode = (data, rain, now = Date.now() / 1000) => withRadar(data, rain, now).data.current.code;
 
 /**
  * Tageswerte der Tage mit abgeglichenen Stunden („Jetzt“ und die nächste) neu aus den Stunden bilden: Menge,

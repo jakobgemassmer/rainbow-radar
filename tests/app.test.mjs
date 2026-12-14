@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart, nowColumn } from '../js/api.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
-import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
+import { withRadar, heroCode, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
 import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
@@ -140,6 +140,23 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Vorschau-Abschnitt von jetzt: Regen wie in der Heute-Ansicht (vorher trocken)',
     !WET_CODES.has(segModel.agg.code) && mm >= SHOW_PRECIP && isPrecipCode(seg.agg.code) && seg.agg.code === r.daily.code[today], `${segModel.agg.code} -> ${seg.agg.code}, ${mm.toFixed(1)} mm`);
   check('Vorschau-Abschnitt von jetzt: Regenmenge aus dem Radarabgleich', seg.agg.precip > 0 && segModel.agg.precip === 0, String(seg.agg.precip));
+}
+
+// ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
+{
+  const nowTs = Math.floor(Date.now() / 1000);
+  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+  // Stunden fast klar (unter RADAR_CLEAR_SKY: Echo wäre Störecho), jetzt teils bewölkt
+  raw.hourly.precipitation = raw.hourly.precipitation.map(() => 0);
+  raw.hourly.weather_code = raw.hourly.weather_code.map(() => 0);
+  raw.hourly.cloud_cover = raw.hourly.cloud_cover.map(() => 5);
+  raw.current = { ...raw.current, weather_code: 2, precipitation: 0, cloud_cover: 40, time: nowTs - (nowTs % 900) };
+  const d = normalizeForecast(raw);
+  const t0 = nowTs - (nowTs % 300);
+  const rain = { t0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 1, peak: 1, snow: false })) };
+  const hero = withRadar(d, rain, nowTs).data.current.code, fav = heroCode(d, rain, nowTs);
+  check('Favorit zeigt dasselbe Symbol wie der Hero (Bewölkung jetzt 40 %, Stunden 5 %, Radar nass)',
+    fav === hero && WET_CODES.has(hero), `${fav} / ${hero}`);
 }
 
 // ---------- Einheitliche Fachregeln ----------
