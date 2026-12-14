@@ -11,7 +11,7 @@
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
 import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
-import { typeCode, snowShare } from './api.js';
+import { typeCode, snowShare } from './wx.js';
 import { dayHours, dayCode, dailyFromHours } from './days.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord } from './util.js';

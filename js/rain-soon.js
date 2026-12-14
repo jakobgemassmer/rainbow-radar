@@ -2,14 +2,15 @@
 // als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { dryCode, typeCode, precipType, nowColumn } from './api.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
+import { fmtNumShort } from './units.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
-import { dayHours, dayCode, dailyFromHours } from './days.js';
+import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
@@ -17,19 +18,18 @@ import {
   RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
 } from './config/thresholds.js';
 import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
-import { NOWCAST_STEP_MIN, TTL_MIN, CLOCK_SKEW_S } from './config/timing.js';
+import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
+const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
 // 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
 const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);
-export const TTL = TTL_MIN.rain * 60 * 1000; // so oft neu
 
 // ---------------- Daten (Browser) ----------------
 
@@ -131,7 +131,7 @@ const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
 export function spanWords(min) {
   if (min < 60) return `${min} Minuten`;
   const h = Math.round((min / 60) * 100) / 100;
-  return `${String(h).replace('.', ',')} ${h === 1 ? 'Stunde' : 'Stunden'}`;
+  return `${fmtNumShort(h)} ${h === 1 ? 'Stunde' : 'Stunden'}`;
 }
 const LONG = spanWords(RAIN_LONG_MIN); // „Über 1 Stunde“, „Danach über 1 Stunde trocken“ – folgt RAIN_LONG_MIN
 
@@ -211,7 +211,6 @@ export function rainText(p, tz, now = null) {
   };
 }
 
-
 /**
  * Wetter-Code für „jetzt“, abgestimmt auf das Radar (es misst, das Modell rechnet). Wo beide nicht
  * recht zusammenpassen, heißt es „Vereinzelt …“ (ein paar Tropfen möglich):
@@ -238,7 +237,6 @@ export function nowCode(cur, p, near = 0) {
   if (x.cover < PATCHY) return x.snow ? FEW.snow : FEW.rain;
   return codeForRate(x.rate, x.snow);
 }
-
 
 /**
  * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die

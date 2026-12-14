@@ -1,7 +1,7 @@
 // Gemessener Sonnenschein der nächsten DWD-Station (nur Deutschland), über Bright Sky.
 // Ersetzt in der Sonnenkachel die bereits vergangenen Stunden von heute (Modell → Messung).
 import { fetchJSON } from './api.js';
-import { inGermany } from './warnings.js';
+import { inGermany } from './math.js';
 import { SUN_STATION_KM } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -11,7 +11,7 @@ const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen �
 const TTL = TTL_MIN.sunObs * 60 * 1000;
 const cache = new Map();
 
-export function sunObsUrl(lat, lon, from, to) {
+function sunObsUrl(lat, lon, from, to) {
   const p = new URLSearchParams({
     lat: coord(lat), lon: coord(lon),
     date: new Date(from * 1000).toISOString(), last_date: new Date(to * 1000).toISOString(),

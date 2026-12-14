@@ -2,13 +2,11 @@
 // Antworten werden in localStorage zwischengespeichert (Dauer: js/config/timing.js).
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
-import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
-import { dayCode, dailyFromHours, dayHours } from './days.js';
+import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
+import { dayCode, dailyFromHours } from './days.js';
 import { coord } from './util.js';
-import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { TO_SNOW, TO_RAIN } from './weathercodes.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
@@ -114,21 +112,21 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 
 // ---------- Vorhersage ----------
 
-export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
+const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
   'weather_code', 'cloud_cover', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
-export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
+const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
   'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover',
-  'visibility', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'cape', 'sunshine_duration'];
+  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration'];
 /** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
-export const MINUTELY_15 = ['sunshine_duration'];
-export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
-  'apparent_temperature_min', 'sunrise', 'sunset', 'daylight_duration', 'sunshine_duration', 'uv_index_max',
+const MINUTELY_15 = ['sunshine_duration'];
+const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
+  'apparent_temperature_min', 'sunrise', 'sunset', 'sunshine_duration', 'uv_index_max',
   'precipitation_sum', 'precipitation_hours', 'precipitation_probability_max', 'snowfall_sum',
   'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant'];
 
 const QUARTERS_PER_H = 4;
 
-export function forecastUrl(lat, lon) {
+function forecastUrl(lat, lon) {
   const p = new URLSearchParams({
     latitude: coord(lat),
     longitude: coord(lon),
@@ -149,13 +147,13 @@ export function forecastUrl(lat, lon) {
 const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
   precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
-  pressure_msl: 'pressure', cloud_cover: 'cloud', visibility: 'vis', wind_speed_10m: 'wind',
-  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', cape: 'cape',
+  pressure_msl: 'pressure', cloud_cover: 'cloud', wind_speed_10m: 'wind',
+  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
 };
 const D_MAP = {
   weather_code: 'code', temperature_2m_max: 'tmax', temperature_2m_min: 'tmin', apparent_temperature_max: 'feelsMax',
-  apparent_temperature_min: 'feelsMin', sunrise: 'sunrise', sunset: 'sunset', daylight_duration: 'daylight',
+  apparent_temperature_min: 'feelsMin', sunrise: 'sunrise', sunset: 'sunset',
   sunshine_duration: 'sunshine', uv_index_max: 'uvMax', precipitation_sum: 'precip', precipitation_hours: 'precipHours',
   precipitation_probability_max: 'popMax', snowfall_sum: 'snow', wind_speed_10m_max: 'windMax',
   wind_gusts_10m_max: 'gustMax', wind_direction_10m_dominant: 'windDir',
@@ -219,8 +217,6 @@ function validTz(tz) {
   try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
 }
 
-export { dryCode } from './wx.js';
-
 // Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
 // Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
 // liest eine Stunde überall als die Stunde AB dem Zeitpunkt (Stundenleiste „10“ = 10–11 Uhr, Abschnitte,
@@ -242,26 +238,6 @@ export function toHourStart(hourly) {
   return out;
 }
 
-// Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
-// Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
-// dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
-/** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
-export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
-/** Anteil Schnee an der Menge (0…1) */
-export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_CM_PER_MM / mm) : 0);
-/** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
-export function typeCode(code, mm, cm) {
-  if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
-  return precipType(code, snowShare(mm, cm) >= SNOW_SHARE);
-}
-/**
- * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
- * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
- */
-export function precipKind(mm, cm, code, temp) {
-  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= KIND_SHARE.snow ? 'snow' : s <= KIND_SHARE.rain ? 'rain' : 'mix'; }
-  return SNOW_CODES.has(code) || (temp != null && temp <= SNOW_TEMP) ? 'snow' : 'rain';
-}
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
@@ -324,41 +300,11 @@ function nowParts(d, nowMs) {
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
       dew: pick(c.dew_point_2m, 'dew'),
-      vis: h('vis'),
       uv: h('uv'),
       pop: h('pop'),
     },
     hourIndex: idx,
   };
-}
-
-// Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
-// Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
-const NOW_FIELDS = ['temp', 'feels', 'rh', 'dew', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
-// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert (Wind und Böen nur Höchstwert)
-const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin'], ['wind', 'windMax'], ['gust', 'gustMax']];
-/**
- * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
- * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) sowie stärkster Wind
- * und stärkste Böe des Tages schließen „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte
- * rechnen mit den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
- */
-export function nowColumn(d) {
-  const i = d.hourIndex, c = d.current;
-  const keys = NOW_FIELDS.filter((k) => c[k] != null && Array.isArray(d.hourly[k]) && d.hourly[k][i] !== c[k]);
-  const di = dayHours(d).findIndex((day) => day.hours.some((x) => x.i === i));
-  const day = (k) => d.daily[k]?.[di];
-  const above = (k, v) => day(k) != null && v > day(k), below = (k, v) => day(k) != null && v < day(k);
-  const wide = di < 0 ? [] : NOW_DAY.filter(([k, hi, lo]) => c[k] != null && (above(hi, c[k]) || below(lo, c[k])));
-  if (!keys.length && !wide.length) return d;
-  const hourly = { ...d.hourly };
-  for (const k of keys) { hourly[k] = hourly[k].slice(); hourly[k][i] = c[k]; }
-  const daily = wide.length ? { ...d.daily } : d.daily;
-  for (const [k, hi, lo] of wide) {
-    if (above(hi, c[k])) { daily[hi] = daily[hi].slice(); daily[hi][di] = c[k]; }
-    if (below(lo, c[k])) { daily[lo] = daily[lo].slice(); daily[lo][di] = c[k]; }
-  }
-  return { ...d, hourly, daily };
 }
 
 /**
@@ -459,7 +405,7 @@ export async function getCurrentMany(places, { signal } = {}) {
 
 // ---------- Ortssuche ----------
 
-export function geoUrl(q) {
+function geoUrl(q) {
   const p = new URLSearchParams({ name: q, count: String(GEO_RESULTS), language: LANG, format: 'json' });
   return `${GEO_URL}?${p}`;
 }
@@ -485,7 +431,7 @@ export async function searchPlaces(query, { signal } = {}) {
     }));
 }
 
-export function reverseUrl(lat, lon) {
+function reverseUrl(lat, lon) {
   const p = new URLSearchParams({
     format: 'jsonv2', lat: coord(lat), lon: coord(lon), zoom: String(REVERSE_ZOOM), 'accept-language': LANG,
   });

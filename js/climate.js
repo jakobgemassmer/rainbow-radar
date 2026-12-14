@@ -9,8 +9,9 @@ import { snowToMm } from './wx.js';
 import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { TIMEOUT_MS } from './config/timing.js';
-import { STORE as KEEP_N } from './config/tuning.js';
+import { STORE } from './config/tuning.js';
 import { coord } from './util.js';
+import { localParts } from './time.js';
 import { frozen } from './config/freeze.js';
 
 /** Grad – Neigung der Erdachse; Sonnendeklination = TILT · sin(2π/365 · (Tag − SPRING_DAY)) */
@@ -113,8 +114,8 @@ export const lastYear = (now = new Date()) => now.getFullYear() - 1;
 
 // ---------- Laden und Speichern ----------
 
-const STORE = 'climate';
-const KEEP = KEEP_N.climate; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
+const KEY = 'climate';
+const KEEP = STORE.climate; // so viele Orte bleiben gespeichert (alle Favoriten werden vorgeladen)
 const VERSION = 1;
 
 // Klimadaten eines anderen gespeicherten Ortes werden bis CLIMATE_SAME_KM (js/config/thresholds.js) mitbenutzt: Die
@@ -124,7 +125,7 @@ const VERSION = 1;
 const keyPos = (k) => { const [lat, lon] = k.split(',').map(Number); return { lat, lon }; };
 
 /** Gespeicherter Eintrag für den Ort: { key, entry } – eigener Schlüssel, sonst der nächste Ort bis CLIMATE_SAME_KM */
-export function storedFor(place, all = storage.read(STORE, {})) {
+export function storedFor(place, all = storage.read(KEY, {})) {
   const own = placeKey(place);
   if (all[own]?.v === VERSION) return { key: own, entry: all[own] };
   let best = null, bestKm = CLIMATE_SAME_KM;
@@ -137,12 +138,12 @@ export function storedFor(place, all = storage.read(STORE, {})) {
 }
 const saved = (place) => storedFor(place).entry;
 function save(key, entry) {
-  const all = storage.read(STORE, {});
+  const all = storage.read(KEY, {});
   delete all[key];
   all[key] = { ...entry, v: VERSION };
   const keys = Object.keys(all);
   for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) delete all[k];
-  storage.write(STORE, all);
+  storage.write(KEY, all);
 }
 
 /** Gespeicherte Klimadaten sofort (ohne Netz), oder null */
@@ -248,9 +249,8 @@ export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) 
   for (let i = 0; i < Math.min(days, daily.time.length); i++) {
     const hi = num(daily.tmax[i]), lo = num(daily.tmin[i]);
     if (hi == null || lo == null) continue;
-    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC' }).format((daily.time[i] + 12 * 3600) * 1000);
-    const d = new Date(ymd + 'T00:00:00Z');
-    const doy = Math.round((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / (86400 * 1000));
+    const { y, m, d } = localParts(daily.time[i] + 12 * 3600, tz || 'UTC');
+    const doy = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / (86400 * 1000));
     const n = normalOnDay(normal, Math.min(YEAR_DAYS - 1, doy));
     diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
   }

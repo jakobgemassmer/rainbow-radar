@@ -121,22 +121,16 @@ export function aggregate(d, idx) {
     tmax: max(vals(h.temp, idx)),
     tmin: min(vals(h.temp, idx)),
     tmean: mean(vals(h.temp, idx)),
-    feelsMax: max(vals(h.feels, idx)),
-    feelsMin: min(vals(h.feels, idx)),
     pop: max(vals(h.pop, idx)),
     precip: idx.reduce((s, i) => s + (h.precip[i] || 0), 0),
-    precipHours: idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP).length,
     snow: idx.reduce((s, i) => s + (h.snow[i] || 0), 0),
     wind: max(vals(h.wind, idx)),
-    windMean: mean(vals(h.wind, idx)),
     gust: max(vals(h.gust, idx)),
     windDir: meanDir(idx.map((i) => h.windDir[i]), winds),
     uv: max(vals(h.uv, idx)),
     rh: mean(vals(h.rh, idx)),
     pressure: mean(vals(h.pressure, idx)),
     cloud: mean(vals(h.cloud, idx)),
-    dew: mean(vals(h.dew, idx)),
-    vis: min(vals(h.vis, idx)),
   };
 }
 
@@ -147,7 +141,7 @@ export function aggregate(d, idx) {
 const round = (x, f) => Math.round(x * f) / f;
 const PRECIP_DIGITS = 10, SNOW_DIGITS = 100;
 /** Tageswert aus den Stunden: [Tageswert, Stundenwert, Zusammenfassung] */
-export const DAY_FROM_HOURS = [
+const DAY_FROM_HOURS = [
   ['precip', 'precip', (v) => round(v.reduce((s, x) => s + x, 0), PRECIP_DIGITS)],
   ['snow', 'snow', (v) => round(v.reduce((s, x) => s + x, 0), SNOW_DIGITS)],
   ['precipHours', 'precip', (v) => v.filter((x) => x >= MIN_PRECIP).length],
@@ -191,9 +185,38 @@ export function daySegments(d, di) {
 export const dayDrops = (daily, i) => (isPrecipCode(daily.code[i]) ? dropCount(daily.precip[i]) : 0);
 
 /** Regen-Kategorie für 1–3 Tropfen */
-export function dropCount(mm) {
+function dropCount(mm) {
   if (mm == null || mm < SHOW_PRECIP) return 0;
   if (mm < DROPS_MM.two) return 1;
   if (mm < DROPS_MM.three) return 2;
   return 3;
+}
+
+// Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
+// Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
+const NOW_FIELDS = ['temp', 'feels', 'rh', 'dew', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert (Wind und Böen nur Höchstwert)
+const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin'], ['wind', 'windMax'], ['gust', 'gustMax']];
+/**
+ * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
+ * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) sowie stärkster Wind
+ * und stärkste Böe des Tages schließen „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte
+ * rechnen mit den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
+ */
+export function nowColumn(d) {
+  const i = d.hourIndex, c = d.current;
+  const keys = NOW_FIELDS.filter((k) => c[k] != null && Array.isArray(d.hourly[k]) && d.hourly[k][i] !== c[k]);
+  const di = dayHours(d).findIndex((day) => day.hours.some((x) => x.i === i));
+  const day = (k) => d.daily[k]?.[di];
+  const above = (k, v) => day(k) != null && v > day(k), below = (k, v) => day(k) != null && v < day(k);
+  const wide = di < 0 ? [] : NOW_DAY.filter(([k, hi, lo]) => c[k] != null && (above(hi, c[k]) || below(lo, c[k])));
+  if (!keys.length && !wide.length) return d;
+  const hourly = { ...d.hourly };
+  for (const k of keys) { hourly[k] = hourly[k].slice(); hourly[k][i] = c[k]; }
+  const daily = wide.length ? { ...d.daily } : d.daily;
+  for (const [k, hi, lo] of wide) {
+    if (above(hi, c[k])) { daily[hi] = daily[hi].slice(); daily[hi][di] = c[k]; }
+    if (below(lo, c[k])) { daily[lo] = daily[lo].slice(); daily[lo][di] = c[k]; }
+  }
+  return { ...d, hourly, daily };
 }

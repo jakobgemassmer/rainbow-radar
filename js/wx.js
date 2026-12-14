@@ -1,18 +1,13 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE } from './config/thresholds.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog } from './weathercodes.js';
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
+import { WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
 export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 
-// Tagesabschnitt mit Niederschlags-Symbol: ab SHOW_PRECIP in Summe. Tagessymbol und Tropfen folgen den
-// Abschnitten (js/days.js: dayCode), so passen Tageszeile, Diagramm und Abschnitte immer zusammen.
-
-// Code-Gruppen stehen bei der WMO-Tabelle (js/weathercodes.js); hier weitergereicht für die bisherigen Nutzer
-export { WET_CODES, SNOW_CODES, DRIZZLE_CODES };
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
 export const isPrecipCode = (c) => WET_CODES.has(c) || isThunder(c) || FEW_CODES.has(c);
 
@@ -35,7 +30,7 @@ export const keepCode = (code) => code == null || isThunder(code) || isFog(code)
  * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.
  * abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
  */
-export function rateLevel(rate, snow) {
+function rateLevel(rate, snow) {
   const { moderate, heavy } = snow ? SNOW_RATE : RAIN_RATE;
   return rate < moderate ? 0 : rate < heavy ? 1 : 2;
 }
@@ -59,4 +54,25 @@ export function withRate(code, rate, snow) {
   if (row) return row[lv];
   if (PLAIN_DRIZZLE_CODES.has(code)) return lv ? codeForRate(rate, false) : code;
   return code;
+}
+
+// Regen oder Schnee: Die Modelle melden bei Mischniederschlag um 0–3 °C oft einen Regen-Code, obwohl der
+// Großteil der Menge als Schnee fällt (Schneeanteil = Schneehöhe ÷ 0,7 cm je mm). Das Symbol folgt dann
+// dem überwiegenden Anteil – passend zu den Balken (blau/lila). Gefrierender Regen und Gewitter bleiben.
+/** Gleiche Stärke, anderer Typ: snow true -> Schnee-Code, false -> Regen-Code */
+export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
+/** Anteil Schnee an der Menge (0…1) */
+export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_CM_PER_MM / mm) : 0);
+/** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
+export function typeCode(code, mm, cm) {
+  if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
+  return precipType(code, snowShare(mm, cm) >= SNOW_SHARE);
+}
+/**
+ * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil
+ * (≥ 80 % Schnee, ≤ 20 % Regen, dazwischen gemischt), ohne Menge nach Symbol bzw. Temperatur (≤ 0 °C: Schnee).
+ */
+export function precipKind(mm, cm, code, temp) {
+  if (mm >= MIN_PRECIP) { const s = snowShare(mm, cm); return s >= KIND_SHARE.snow ? 'snow' : s <= KIND_SHARE.rain ? 'rain' : 'mix'; }
+  return SNOW_CODES.has(code) || (temp != null && temp <= SNOW_TEMP) ? 'snow' : 'rain';
 }

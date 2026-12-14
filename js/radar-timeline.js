@@ -6,8 +6,6 @@ import { RV_STEP_S } from './config/sources.js';
 import { TIMELINE } from './config/display.js';
 import { cssPx } from './css-vars.js';
 
-
-
 const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STEP_S)
 
 /**

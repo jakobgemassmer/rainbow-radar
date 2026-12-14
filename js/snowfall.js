@@ -186,7 +186,5 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
       g.clearRect(0, 0, cv.width, cv.height); drawn = false;
       for (const f of flakes) f.a = 0;
     },
-    /** Für Tests: Anzahl gerade sichtbarer Flocken */
-    visibleCount: () => flakes.filter((f) => f.a >= SF.minAlpha).length,
   };
 }

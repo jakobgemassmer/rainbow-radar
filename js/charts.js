@@ -1,6 +1,6 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
-import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
+import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
 import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
@@ -162,7 +162,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const [top, tickVals] = SCALES.find(([t]) => toMm(t) >= maxMm) || SCALES[SCALES.length - 1];
   const pTop = toMm(top);
   const yP = (mm) => baseY - Math.sqrt(Math.min(1, mm / pTop)) * plotH;
-  const pTicks = tickVals.map((v) => [v, String(v).replace('.', ',')]);
+  const pTicks = tickVals.map((v) => [v, fmtNumShort(v)]);
   let pAxis = `<text x="${W - pad.r + TX.pAxis}" y="${(pad.t + TX.baseline).toFixed(1)}" class="pt-ax pt-unit">${inch ? 'in' : 'mm'}</text>`;
   for (const [v, lbl] of pTicks) pAxis += `<text x="${W - pad.r + TX.pAxis}" y="${(yP(toMm(v)) + TX.baseline).toFixed(1)}" class="pt-ax">${lbl}</text>`;
   const bw = Math.max(C.bar.minPx, (plotW / idx.length) * C.bar.share);
@@ -286,7 +286,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     const sn = snowCm[k];
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
     const sv = Math.round((inch ? cmToIn(sn) : sn) * 10) / 10; // eine Nachkommastelle
-    const cm = `${sv < 1 / 10 ? '< 0,1' : '≈ ' + String(sv).replace('.', ',')} ${inch ? 'in' : 'cm'}`;
+    const cm = `${sv < 1 / 10 ? '< 0,1' : '≈ ' + fmtNumShort(sv)} ${inch ? 'in' : 'cm'}`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
       (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');

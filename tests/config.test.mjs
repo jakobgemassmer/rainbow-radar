@@ -1,8 +1,8 @@
 // Konfiguration (js/config/): Werte, die zusammenhängen, passen zueinander; im übrigen Code stehen keine
-// losen Zahlen; jeder Konfigurationswert wird benutzt. Aufruf: node tests/config.test.mjs
+// losen Zahlen; jeder Konfigurationswert wird benutzt, jeder Export importiert. Aufruf: node tests/config.test.mjs
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, posix } from 'node:path';
 import { numbers } from './number-lexer.mjs';
 import * as TH from '../js/config/thresholds.js';
 import * as SRC from '../js/config/sources.js';
@@ -25,8 +25,6 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Hochrechnung: Radarabstand ist ein Vielfaches des Schritts', (SRC.RV_STEP_S / 60) % TM.NOWCAST_STEP_MIN === 0);
   check('Radar-Vergangenheit in ganzen Radarabständen', (TH.RADAR_PAST_MIN * 60) % SRC.RV_STEP_S === 0);
   check('Viertelstunden: Schrittweite 15 min', SRC.M15_S === 15 * 60);
-  check('Radar gilt mindestens so lange, wie sein Abruf gültig ist', TH.RADAR_MAX_AGE_MIN >= TM.TTL_MIN.rain);
-  check('Vorladen hält mindestens so lange wie der normale Abruf', TM.TTL_MIN.rainPreload >= TM.TTL_MIN.rain);
   check('Sichere Radarzeit liegt in der Reichweite', TH.RADAR_SURE_MIN <= TH.RADAR_SPAN_MIN);
   check('Modell-Viertelstunden reichen über die Hochrechnung', SRC.MODEL_M15_AHEAD * 15 >= TH.RADAR_SPAN_MIN + 15);
   check('Modus „Morgen“: Modellraster reicht bis Ende morgen', DSP.RADAR_TOMORROW_MAX_H <= SRC.MODEL_AHEAD_H);
@@ -164,6 +162,28 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Jeder Konfigurationswert wird benutzt', !unused.length, unused.join(', '));
   check('Konfiguration ist reine Daten (keine Funktionen)', Object.values(mods).every((m) => Object.values(m).every((v) => typeof v !== 'function')));
   check('Konfigurationswerte sind eingefroren', Object.values(mods).every((m) => Object.values(m).every((v) => v === null || typeof v !== 'object' || Object.isFrozen(v))));
+}
+
+// ---------- Jeder Export wird irgendwo importiert (App, Tests oder Werkzeuge) ----------
+{
+  const files = (dir, ext) => readdirSync(join(ROOT, dir)).filter((n) => n.endsWith(ext)).map((n) => `${dir}/${n}`);
+  const mods = files('js', '.js');
+  const users = [...mods, ...files('js/config', '.js'), ...files('tests', '.mjs'), ...files('tests', '.cjs'), ...files('tools', '.mjs'), ...files('tools', '.cjs')];
+  const imported = new Map(); // Modul -> Namen ('*': alles)
+  const add = (from, file, names) => {
+    const mod = posix.normalize(posix.join(posix.dirname(file), from));
+    if (!imported.has(mod)) imported.set(mod, new Set());
+    for (const n of names) imported.get(mod).add(n);
+  };
+  for (const f of users) {
+    const src = read(f);
+    for (const [, list, from] of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g)) add(from, f, list.split(',').map((x) => x.trim().split(/\s+as\s+/)[0]).filter(Boolean));
+    for (const [, list, from] of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*await import\('([^']+)'\)/g)) add(from.replace(/^\.\/js\//, '../js/'), f, list.split(',').map((x) => x.trim().split(/\s*:\s*/)[0]).filter(Boolean));
+    for (const [, alias, from] of src.matchAll(/import\s*\*\s*as\s*(\w+)\s*from\s*'([^']+)'/g)) add(from, f, [...src.matchAll(new RegExp(`\\b${alias}\\.(\\w+)`, 'g'))].map((m) => m[1]));
+  }
+  const unused = mods.flatMap((m) => [...read(m).matchAll(/^export\s+(?:async\s+)?(?:const|let|function\*?|class)\s+(\w+)/gm)]
+    .map(([, n]) => n).filter((n) => !imported.get(m)?.has(n)).map((n) => `${m}: ${n}`));
+  check('Jeder Export wird irgendwo importiert (sonst „export“ weglassen oder löschen)', !unused.length, unused.join(', '));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zur Konfiguration bestanden');

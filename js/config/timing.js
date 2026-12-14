@@ -6,7 +6,6 @@
 // Hängt zusammen (prüft tests/config.test.mjs):
 // - NOWCAST_STEP_MIN teilt den RainViewer-Takt (RV_STEP_S, js/config/sources.js) und die Radar-Reichweite
 //   (RADAR_SPAN_MIN, js/config/thresholds.js) ohne Rest.
-// - Radarbilder dürfen nicht länger gültig sein, als ihr Zwischenspeicher hält (RADAR_MAX_AGE_MIN ≥ TTL_MIN.rain).
 
 import { frozen } from './freeze.js';
 
@@ -21,7 +20,6 @@ export const TTL_MIN = frozen({
   sunObs: 10,         // gemessener Sonnenschein
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
-  rain: 5,            // „Regen in X Minuten“
   rainPreload: 15,    // Vorladen: eine gespeicherte Hochrechnung so lange nicht neu rechnen
   model: 30,          // Modell-Raster der Radarkarte
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage

@@ -17,6 +17,7 @@ let el = null, backdrop = null, body = null, titleEl = null, extraEl = null;
 let lastFocus = null;
 let openState = false;
 let onCloseCb = null;
+let onSwipeCb = null;
 let ownBacks = 0; // eigene history.back(), deren popstate noch aussteht
 const pushEntry = () => history.pushState({ sheet: true }, '', location.hash || '#');
 
@@ -125,8 +126,6 @@ function close(viaHistory) {
   setTimeout(() => { if (!openState) body.innerHTML = ''; }, cssMs('--sheet-ms'));
   lastFocus?.focus?.({ preventScroll: true });
 }
-
-let onSwipeCb = null;
 
 // Nach unten ziehen zum Schließen (nur am Griff/Kopf oder wenn der Inhalt oben ist);
 // seitlich wischen blättert (falls onSwipe gesetzt), z. B. zwischen den Tagen.
