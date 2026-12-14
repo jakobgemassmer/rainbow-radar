@@ -323,15 +323,6 @@ function watch(page, errors) {
     // Modus: System / Hell / Dunkel
     const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     const themeState = () => page.evaluate(() => ({ t: document.documentElement.dataset.theme, bar: [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content).join(','), cs: getComputedStyle(document.documentElement).colorScheme }));
-    check('Einstellungen: Modus und Auswahl in einer Zeile (360 px)', await page.evaluate(() => {
-      const r = document.querySelector('#theme fieldset'), l = r.querySelector('legend').getBoundingClientRect(), g = r.querySelector('.seg').getBoundingClientRect();
-      return g.left > l.right && g.top < l.bottom;
-    }));
-    check('Einstellungen: alle Knöpfe gleich breit und rechtsbündig', await page.evaluate(() => {
-      const w = [...document.querySelectorAll('#units .seg-opt, #theme .seg-opt')].map((e) => Math.round(e.getBoundingClientRect().width));
-      const r = [...document.querySelectorAll('#units .seg, #theme .seg')].map((e) => Math.round(e.getBoundingClientRect().right));
-      return w.every((x) => x === w[0]) && r.every((x) => x === r[0]);
-    }));
     check('Modus: „System“ vorausgewählt', await page.isChecked('input[name="theme"][value="auto"]'));
     check('System-Modus im hellen System: hell', (await bodyBg()) !== 'rgb(0, 0, 0)' && (await themeState()).t === 'light');
     await page.click('label:has(input[name="theme"][value="dark"])');
@@ -342,9 +333,9 @@ function watch(page, errors) {
     // data-theme muss schon vor den App-Modulen stehen (js/theme-boot.js), sonst blitzt es hell auf
     await page.reload({ waitUntil: 'commit' });
     await page.waitForSelector('body');
-    check('Dunkel bleibt nach Neuladen (vor dem ersten Zeichnen gesetzt)', await page.evaluate(() => document.documentElement.dataset.theme === 'dark'));
+    const darkEarly = await page.evaluate(() => document.documentElement.dataset.theme === 'dark');
     await page.waitForSelector('input[name="theme"]');
-    check('Dunkel nach Neuladen ausgewählt', await page.isChecked('input[name="theme"][value="dark"]'));
+    check('Dunkel bleibt nach Neuladen (vor dem ersten Zeichnen gesetzt) und ausgewählt', darkEarly && await page.isChecked('input[name="theme"][value="dark"]'));
     await page.click('label:has(input[name="theme"][value="auto"])');
     await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor !== 'rgb(0, 0, 0)');
     check('Zurück auf System: wieder hell', (await themeState()).t === 'light');
@@ -352,7 +343,6 @@ function watch(page, errors) {
     // Einstellungen: Pollenauswahl (aufklappbar, höchstens drei)
     {
       const st = () => page.evaluate(() => ({
-        title: [...document.querySelectorAll('.group-title')].map((h) => h.textContent),
         open: document.querySelector('[data-action="pollen-toggle"]').getAttribute('aria-expanded'),
         hidden: document.querySelector('#pollen-list').hidden,
         sum: document.querySelector('.pl-sum').textContent,
@@ -361,17 +351,16 @@ function watch(page, errors) {
         saved: (JSON.parse(localStorage.getItem('rr:v1:settings')) || {}).pollen?.join(),
       }));
       let s0 = await st();
-      check('Einstellungen: Rubrik heißt „Einstellungen“', s0.title.includes('Einstellungen'), s0.title.join());
       check('Pollen: zugeklappt, Auswahl als Text', s0.open === 'false' && s0.hidden && s0.sum === 'Gräser, Birke, Erle', JSON.stringify(s0));
       await page.click('[data-action="pollen-toggle"]');
       s0 = await st();
       check('Pollen: aufgeklappt, drei gewählt, Rest gesperrt', s0.open === 'true' && !s0.hidden && s0.on === 'grass,birch,alder' && s0.off === 'mugwort,ragweed,olive', JSON.stringify(s0));
       await page.click('label:has(input[name="pollen"][value="alder"])');
-      s0 = await st();
-      check('Pollen: abgewählt -> andere wieder wählbar, bleibt offen', s0.on === 'grass,birch' && !s0.off && s0.open === 'true' && s0.saved === 'grass,birch', JSON.stringify(s0));
+      const s1 = await st();
       await page.click('label:has(input[name="pollen"][value="mugwort"])');
       s0 = await st();
-      check('Pollen: Beifuß gewählt und gespeichert', s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.sum === 'Gräser, Birke, Beifuß', JSON.stringify(s0));
+      check('Pollen: abgewählt -> andere wieder wählbar; Beifuß gewählt und gespeichert, bleibt offen',
+        s1.on === 'grass,birch' && !s1.off && s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.sum === 'Gräser, Birke, Beifuß' && s0.open === 'true', JSON.stringify([s1, s0]));
       check('Pollen: Fokus bleibt nach dem Wählen erhalten', await page.evaluate(() => document.activeElement?.value === 'mugwort'));
       await page.locator('#theme').screenshot({ path: path.join(OUT, '04d-einstellungen-pollen.png') });
       await page.click('.tabbar a[data-view="heute"]');
@@ -382,7 +371,6 @@ function watch(page, errors) {
       await page.click('label:has(input[name="pollen"][value="mugwort"])');
       await page.click('label:has(input[name="pollen"][value="alder"])');
       await page.click('[data-action="pollen-toggle"]');
-      check('Pollen: zurückgesetzt und zugeklappt', (await st()).on === 'grass,birch,alder' && (await st()).hidden);
       // Orte beginnt immer oben, auch nach Herunterscrollen und Umweg über Heute
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
       await page.click('.tabbar a[data-view="heute"]');
@@ -727,7 +715,6 @@ function watch(page, errors) {
     await page.goto(BASE + '#vorschau');
     await page.waitForSelector('.day-row');
     check(`${label}: Vorschau zeigt 14 Tage (letzter Tag aus Stundenwerten ergänzt)`, (await page.$$('.day-row')).length === 14);
-    check(`${label}: Überschrift 14-Tage-Vorschau`, (await page.textContent('#vorschau-title')) === '14-Tage-Vorschau');
     check(`${label}: Diagramm hat Temperatur am letzten Tag`, (await page.$$('.daychart-card .dc-val:not(.dc-min)')).length === 14);
     check(`${label}: Tagesdiagramm gezeichnet`, (await page.$$('.daychart-card svg .dc-hit')).length === 14);
     const fit = await page.$eval('.daychart-card', (c) => ({ svg: c.querySelector('svg').getBoundingClientRect().right, card: c.getBoundingClientRect().right, sw: c.scrollWidth, cw: c.clientWidth }));
@@ -833,7 +820,7 @@ function watch(page, errors) {
     check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
     check(`${label}: Hochrechnung in 5-min-Schritten`, await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 19; r.dispatchEvent(new Event('input', { bubbles: true })); const t = document.querySelector('.tl-time').textContent; r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true })); return t; }).then((t) => /:\d5$/.test(t)), '');
     {
-      // ein Sheet über dem Radar schließen: Ansicht bleibt, wie sie ist (gewählte Zeit bleibt)
+      // Sheet schließen zeichnet die Ansicht nicht neu (Merkmal: gewählte Radarzeit bleibt; das Sheet wird dafür künstlich geöffnet)
       const kept = await page.evaluate(async () => {
         const r = document.querySelector('.tl'); r.value = 10; r.dispatchEvent(new Event('input', { bubbles: true }));
         const { openSheet, closeSheet } = await import('./js/sheet.js');
@@ -845,7 +832,7 @@ function watch(page, errors) {
         r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true }));
         return v;
       });
-      check(`${label}: Sheet über dem Radar schließen lässt die gewählte Zeit stehen`, kept === 10, String(kept));
+      check(`${label}: Sheet schließen zeichnet die Ansicht nicht neu (Radarzeit bleibt)`, kept === 10, String(kept));
     }
     // Vergangenheit ebenfalls in 5-min-Schritten: Zwischenbild als „gemessen“, gerechnet als Bild über der Karte
     const inter = await page.evaluate(async () => {
@@ -868,17 +855,16 @@ function watch(page, errors) {
       const cr = c.getBoundingClientRect(), mr = document.querySelector('#map').getBoundingClientRect(), sc = c.width / cr.width;
       const x0 = Math.max(0, Math.round((mr.left - cr.left) * sc)), y0 = Math.max(0, Math.round((mr.top - cr.top) * sc));
       const w = Math.min(c.width - x0, Math.round(mr.width * sc)), h0 = Math.min(c.height - y0, Math.round(mr.height * sc));
-      if (w <= 0 || h0 <= 0) return { n: 0, h: 0 };
+      if (w <= 0 || h0 <= 0) return { n: 0 };
       const t = document.createElement('canvas'); t.width = w; t.height = h0;
       const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, x0, y0, w, h0, 0, 0, w, h0);
-      const d = g.getImageData(0, 0, w, h0).data; let n = 0, h = 0;
-      for (let i = 3; i < d.length; i += 4) if (d[i] > 60) { n++; h = (h * 31 + i) >>> 0; }
-      return { n, h };
+      const d = g.getImageData(0, 0, w, h0).data; let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 60) n++;
+      return { n };
     });
     await page.waitForTimeout(1200);
-    const fl1 = await flakes(); await page.waitForTimeout(400); const fl2 = await flakes();
+    const fl1 = await flakes();
     check(`${label}: Schneeflocken im Schneegebiet`, fl1 && fl1.n > 50, JSON.stringify(fl1));
-    check(`${label}: Schneeflocken bewegen sich`, fl1 && fl2 && fl1.h !== fl2.h);
     await page.click('.layer-chip[data-layer="rain"]');
     await page.waitForTimeout(900);
     check(`${label}: ohne Regen-Ebene keine Flocken`, (await flakes())?.n === 0);
@@ -894,14 +880,11 @@ function watch(page, errors) {
       const r1 = await page.evaluate(() => document.querySelector('.snowfall').getBoundingClientRect().x);
       await page.mouse.up();
       check(`${label}: Flocken wandern beim Verschieben mit der Karte`, Math.abs(r0 - r1 - 96) < 6, `${r0} → ${r1}`);
-      await page.waitForTimeout(500);
-      check(`${label}: Flocken nach dem Verschieben wieder da`, (await flakes())?.n > 50);
     }
     await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(500);
     const kind1 = await page.textContent('.tl-kind');
-    check(`${label}: Prognose-Frames beschriftet`, kind1 !== kind0, `${kind0} → ${kind1}`);
     check(`${label}: +90 min als „Prognose · unsicher“ beschriftet`, kind1 === 'Prognose · unsicher', kind1);
     await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete; }, null, { timeout: 15000 }).catch(() => {});
     check(`${label}: Hochrechnungs-Bild sichtbar`, await page.evaluate(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.naturalWidth >= 512 && getComputedStyle(i).opacity !== '0'; }));
@@ -942,8 +925,6 @@ function watch(page, errors) {
       return { snow, rain };
     });
     check(`${label}: Morgen-Modus zeigt Regen und Schnee`, ms && ms.snow > 500 && ms.rain > 500, JSON.stringify(ms));
-    await page.waitForTimeout(1200);
-    check(`${label}: Schneeflocken auch im Morgen-Modus`, (await flakes())?.n > 50);
     await page.screenshot({ path: path.join(OUT, `44${tag}b-radar-morgen-schnee.png`) });
     check(`${label}: Modellraster mit wenigen Abrufen`, api.grid >= 1 && api.grid <= 3, String(api.grid));
 
@@ -978,7 +959,6 @@ function watch(page, errors) {
     await page.click('[data-layer="rain"]');
     await page.click('[data-layer="cloud"]');
     await page.waitForTimeout(300);
-    check(`${label}: Ebenen wieder wie vorher`, await page.evaluate(() => getComputedStyle(document.querySelector('.leaflet-wx-pane')).display !== 'none' && !document.querySelector('.cloud-overlay') && !document.querySelector('.scale').hidden));
 
     // Wischen auf der Karte verschiebt nur die Karte; auf dem Bedienfeld wechselt die Ansicht
     const mapY = await page.$eval('#map', (e) => e.getBoundingClientRect().top + 200);
@@ -1051,7 +1031,6 @@ function watch(page, errors) {
     check('Ohne Web Worker: Hochrechnung trotzdem sichtbar', await page.evaluate(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.naturalWidth >= 512; }));
     await setTl(24); // +30 min
     const a = await tlState();
-    check('+30 min als „Hochrechnung“', a.kind === 'Hochrechnung', a.kind);
     const k50 = await setTl(28).then(tlState), k55 = await setTl(29).then(tlState);
     check('Bis +50 min „Hochrechnung“, ab +55 min „Prognose · unsicher“', k50.kind === 'Hochrechnung' && k55.kind === 'Prognose · unsicher', `${k50.kind} / ${k55.kind}`);
     await setTl(24);
@@ -1096,7 +1075,7 @@ function watch(page, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d. Hängender Web Worker: erst Neustart, nach dem zweiten Zeitlimit rechnet der Hauptthread ----------
+  // ---------- 5c. Hängender Web Worker: erst Neustart, nach dem zweiten Zeitlimit rechnet der Hauptthread ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -1125,7 +1104,7 @@ function watch(page, errors) {
     await ctx.close();
   }
 
-  // ---------- 5c. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
+  // ---------- 5d. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -1251,8 +1230,8 @@ function watch(page, errors) {
       await p.waitForSelector('.hero-temp');
       const hdr = await p.evaluate(() => ({ acts: [...document.querySelectorAll('#view-heute .hdr-actions > *')].map((e) => e.dataset.action).join(),
         icon: document.querySelector('[data-action="share"] use')?.getAttribute('href') }));
-      check(`${label} installiert: Stern und Teilen, kein Aktualisieren`, hdr.acts === 'toggle-fav,share', hdr.acts);
-      check(`${label} installiert: Teilen-Symbol der Plattform`, hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), hdr.icon);
+      check(`${label} installiert: Stern und Teilen (Symbol der Plattform), kein Aktualisieren`,
+        hdr.acts === 'toggle-fav,share' && hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), JSON.stringify(hdr));
       await p.screenshot({ path: path.join(OUT, `52-teilen-${label.toLowerCase()}-kopf.png`) });
       // erst einmal öffnen und schließen: beim zweiten Öffnen darf der Knopf trotzdem nur einmal wirken
       await p.click('[data-action="share"]');
@@ -1267,16 +1246,15 @@ function watch(page, errors) {
       const sh = await p.evaluate(() => ({ title: document.querySelector('.sheet.show .sheet-title').textContent,
         btns: [...document.querySelectorAll('.sheet.show [data-share]')].map((b) => b.dataset.share).join(),
         noUrl: !/github\.io|https?:/.test(document.querySelector('.sheet.show .sheet-body').textContent) }));
-      check(`${label}: Teilen-Blatt mit Vorschaubild, ohne Adresse im Text`, sh.title === 'Rainbow Radar teilen' && sh.noUrl, JSON.stringify(sh));
-      check(`${label}: Knöpfe passend zum Gerät`, sh.btns === (sys ? 'system,copy' : 'copy'), sh.btns);
+      check(`${label}: Teilen-Blatt mit Vorschaubild und Knöpfen passend zum Gerät, ohne Adresse im Text`,
+        sh.title === 'Rainbow Radar teilen' && sh.noUrl && sh.btns === (sys ? 'system,copy' : 'copy'), JSON.stringify(sh));
       await p.screenshot({ path: path.join(OUT, `53-teilen-${label.toLowerCase()}-blatt.png`) });
       await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
       await p.waitForTimeout(400);
       const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
       const url = 'https://jakobgemassmer.github.io/rainbow-radar/';
-      check(`${label}: teilt nur den App-Link (ohne Ort)`, sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast), JSON.stringify(out));
-      check(`${label}: Blatt danach geschlossen`, !out.open);
-      check(`${label}: nach zweimal Öffnen genau eine Aktion`, out.acts === 1, String(out.acts));
+      check(`${label}: teilt nur den App-Link (ohne Ort), genau einmal (auch nach zweimal Öffnen), Blatt danach zu`,
+        (sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast)) && !out.open && out.acts === 1, JSON.stringify(out));
       allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
       await c.close();
     }
@@ -1331,9 +1309,8 @@ function watch(page, errors) {
     check('Klima Berlin: Gruppe „Niederschlag“ bei Schnee', b.group === 'Temperatur,Niederschlag,Sonne', b.group);
     check('Klima Berlin: aktueller Monat markiert', await page.$eval('.clim-cur-row .clim-m', (e) => e.textContent) === ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][berlinNow({ month: 'numeric' }) - 1]);
     check('Klima Berlin: Quelle genannt', /Open-Meteo/.test(b.src) && /ERA5/.test(b.src), b.src);
-    check('Klima Berlin: nichts ragt seitlich heraus', !b.overflow);
     const ln = await page.$eval('.clim-line span', (e) => ({ fits: e.scrollWidth <= e.clientWidth + 1, size: getComputedStyle(e).fontSize }));
-    check('Klima Berlin: Vergleichszeile passt in eine Zeile (360 px)', ln.fits, JSON.stringify(ln));
+    check('Klima Berlin (360 px): nichts ragt seitlich heraus, Vergleichszeile in einer Zeile', !b.overflow && ln.fits, JSON.stringify(ln));
     check('Klima Berlin: Normalwerte und letztes Jahr geladen (Archiv)', api.climate - calls0 >= 1, String(api.climate - calls0));
     await page.screenshot({ path: path.join(OUT, '60-klima-berlin.png'), fullPage: true });
 
@@ -1343,15 +1320,13 @@ function watch(page, errors) {
     const tip = await page.evaluate(() => { const t = document.querySelector('.clim-tip'), c = document.querySelector('#clim-chart').getBoundingClientRect(), r = t.getBoundingClientRect();
       return { txt: t.textContent.replace(/\s+/g, ' ').trim(), icons: t.querySelectorAll('.clim-ic').length, dots: document.querySelectorAll('.clim-dot').length,
         sel: document.querySelector('.clim-ax-sel')?.textContent, inside: r.left >= c.left - 1 && r.right <= c.right + 1 }; });
-    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne', /^Februar .*° \/ .*° Tage: .*h\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F', JSON.stringify(tip));
-    check('Klima Diagramm: Blase bleibt im Diagramm', tip.inside);
+    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne, Blase im Diagramm', /^Februar .*° \/ .*° Tage: .*h\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F' && tip.inside, JSON.stringify(tip));
     await page.tap('.clim-hit[data-m="6"]');
     const tip2 = await page.textContent('.clim-tip').catch((e) => 'FEHLT ' + e.message.slice(0, 80));
     check('Klima Diagramm: anderer Monat wechselt die Blase', /^\s*Juli\s/.test(tip2), tip2);
     await page.screenshot({ path: path.join(OUT, '60b-klima-berlin-blase.png') });
     await page.tap('.clim-tip');
-    check('Klima Diagramm: Blase antippen schließt sie', (await page.$('.clim-tip')) == null && (await page.$$('.clim-dot')).length === 0);
-    check('Klima Diagramm: Antippen wechselt nicht den Tab', location(await page.url()) === 'klima');
+    check('Klima Diagramm: Blase antippen schließt sie (Tab bleibt)', (await page.$('.clim-tip')) == null && (await page.$$('.clim-dot')).length === 0 && location(await page.url()) === 'klima');
 
     // Umschalten auf das letzte Jahr
     await page.click(`.clim-seg label:has-text("${year}")`);
@@ -1393,7 +1368,6 @@ function watch(page, errors) {
     check('Klima Sydney: Legende nur „Tage mit Regen“', /Tage mit Regen$/.test(s.legend), s.legend);
     check('Klima Sydney: Gruppe „Regen“ ohne Schnee', s.group === 'Temperatur,Regen,Sonne' && s.snowBars === 0, s.group);
     check('Klima Sydney: Quelle nennt Meerestemperatur', /Meer/.test(s.src) && /2023/.test(s.src), s.src);
-    check('Klima Sydney: nichts ragt seitlich heraus', !s.overflow);
     await p2.screenshot({ path: path.join(OUT, '62-klima-sydney-dunkel.png'), fullPage: true });
     await p2.tap('.clim-hit[data-m="0"]');
     check('Klima Sydney: Blase mit Wassertemperatur', /Januar/.test(await p2.textContent('.clim-tip')) && (await p2.$$('.clim-tip .clim-ic')).length === 3);

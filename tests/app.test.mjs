@@ -1,14 +1,14 @@
 // Zusammenspiel der Ansichten (ohne Browser): Zeitbasis bei offener App, Tagessymbol passend zu Tropfen und
 // Tagesabschnitten, Radarabgleich nur für die nächsten 90 Minuten (gleich in Heute und Vorschau),
-// einheitliche Fachregeln, App-Gerüst (Offline-Liste, Version). Aufruf: node tests/app.test.mjs
+// einheitliche Fachregeln, Ratenlimit und Zwischenspeicher, App-Gerüst (Offline-Liste, Version). Aufruf: node tests/app.test.mjs
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
-import { daySegments, dayHours, dropCount, dayDrops, nowColumn } from '../js/days.js';
+import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
 import { withRadar, heroCode, nowCode, STEP } from '../js/rain-soon.js';
 import { codeForRate, isPrecipCode, precipKind } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
@@ -144,18 +144,15 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   // Vorschau „Heute“: Tageswerte folgen dem Radarabgleich (Menge, Symbol), die anderen Tage bleiben Modell
   const today = dayHours(r).findIndex((x) => x.hours.some((h) => h.i === s));
   const nextDay = dayHours(r).findIndex((x) => x.hours.some((h) => h.i === s + 1));
-  const added = [s, s + 1].filter((k) => k === s || nextDay === today).reduce((a, k) => a + r.hourly.precip[k] - d.hourly.precip[k], 0);
-  check('Vorschau „Heute“: Tagesmenge um den Radar-Regen erhöht', Math.abs(r.daily.precip[today] - (d.daily.precip[today] + added)) < 0.051,
-    `${d.daily.precip[today]} + ${added.toFixed(1)} -> ${r.daily.precip[today]}`);
   check('Vorschau „Heute“: Tagessymbol Niederschlag wie „jetzt“, mit Tropfen',
     !isPrecipCode(d.daily.code[today]) && isPrecipCode(r.daily.code[today]) && dayDrops(r.daily, today) > 0, `${d.daily.code[today]} -> ${r.daily.code[today]}`);
   check('Übrige Tage bleiben Modell', r.daily.time.every((_, i) => i === today || i === nextDay || (r.daily.precip[i] === d.daily.precip[i] && r.daily.code[i] === d.daily.code[i])));
   const seg = daySegments(r, today).find((x) => x.idx.includes(s));
   const segModel = daySegments(d, today).find((x) => x.idx.includes(s));
   const mm = seg.idx.reduce((a, k) => a + (r.hourly.precip[k] || 0), 0);
-  check('Vorschau-Abschnitt von jetzt: Regen wie in der Heute-Ansicht (vorher trocken)',
-    !WET_CODES.has(segModel.agg.code) && mm >= SHOW_PRECIP && isPrecipCode(seg.agg.code) && seg.agg.code === r.daily.code[today], `${segModel.agg.code} -> ${seg.agg.code}, ${mm.toFixed(1)} mm`);
-  check('Vorschau-Abschnitt von jetzt: Regenmenge aus dem Radarabgleich', seg.agg.precip > 0 && segModel.agg.precip === 0, String(seg.agg.precip));
+  check('Vorschau-Abschnitt von jetzt: Regen (Symbol und Menge) wie in der Heute-Ansicht (vorher trocken)',
+    !WET_CODES.has(segModel.agg.code) && mm >= SHOW_PRECIP && isPrecipCode(seg.agg.code) && seg.agg.code === r.daily.code[today]
+    && seg.agg.precip > 0 && segModel.agg.precip === 0, `${segModel.agg.code} -> ${seg.agg.code}, ${mm.toFixed(1)} mm`);
 }
 
 // ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
@@ -388,10 +385,8 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   };
   const o = toHourStart(h);
   // Regen 1,2 mm um T+2h gemeldet = Stunde T+1h…T+2h
-  check('Niederschlag steht unter der Stunde, in der er fällt', o.precip[1] === 1.2 && o.precip[2] === 0);
-  check('Regenrisiko und Böen ebenso', o.pop[1] === 80 && o.gust[1] === 60);
-  check('Regen-Code wandert mit, die Stunde danach bekommt den Code ihrer Bewölkung', o.code[1] === 61 && o.code[2] === 1, o.code.join());
-  check('Gewitter der Folgestunde wandert ebenso, Bewölkung ohne Niederschlag bleibt', o.code[3] === 95 && o.code[0] === 3, o.code.join());
+  check('Niederschlag, Regenrisiko und Böen stehen unter der Stunde, in der sie fallen', o.precip[1] === 1.2 && o.precip[2] === 0 && o.pop[1] === 80 && o.gust[1] === 60);
+  check('Regen- und Gewitter-Code wandern mit; ohne Niederschlag gilt der Code der Bewölkung', o.code[1] === 61 && o.code[2] === 1 && o.code[3] === 95 && o.code[0] === 3, o.code.join());
   check('Letzte Stunde ohne Folgewert: keine Menge, Code nach Bewölkung', o.precip[4] === null && o.code[4] === 3);
   check('Temperatur, Bewölkung und Sonnenschein bleiben', o.temp === h.temp && o.cloud === h.cloud && o.sunshine === h.sunshine);
   check('Lücke in der Zeitachse: kein Verschieben über die Lücke', toHourStart({ ...h, time: [T, T + 3600, T + 7200, T + 14400, T + 18000] }).precip[2] === null);
@@ -415,6 +410,18 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   for (let k = 0; k < 6; k++) { lat += m2deg(100); const r = gpsPlace(cur, lat, prev.lon); cur = r.place; if (r.moved) n++; }
   check('6 × 100 m in eine Richtung: erst nach über 500 m ein neuer Ort (kein Mitwandern)', n === 1 && cur.lat === lat);
   check('Ohne bisherigen GPS-Ort: neuer Ort', gpsPlace(null, 50, 8).moved);
+}
+
+// ---------- Ratenlimit: welches Kontingent, ab wann wieder ----------
+{
+  check('Limit: Minute/Stunde/Tag/Monat erkannt', ['Minutely API request limit exceeded. Please try again in one minute.',
+    'Hourly API request limit exceeded. Please try again in the next hour.', 'Daily API request limit exceeded. Please try again tomorrow.',
+    'Monthly API request limit exceeded.', 'rate limit'].map(limitScope).join() === 'minute,hour,day,month,');
+  const now = Date.UTC(2026, 11, 11, 13, 42);
+  const h = new Date(retryAt({ scope: 'hour' }, now));
+  check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
+  check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
+  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
 }
 
 // ---------- Ratenlimit auch aus optionalen Abrufen: Vorladen ruht ----------

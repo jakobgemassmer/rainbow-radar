@@ -185,7 +185,7 @@ export function daySegments(d, di) {
 export const dayDrops = (daily, i) => (isPrecipCode(daily.code[i]) ? dropCount(daily.precip[i]) : 0);
 
 /** Regen-Kategorie für 1–3 Tropfen */
-export function dropCount(mm) {
+function dropCount(mm) {
   if (mm == null || mm < SHOW_PRECIP) return 0;
   if (mm < DROPS_MM.two) return 1;
   if (mm < DROPS_MM.three) return 2;

@@ -46,9 +46,8 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   const b = blendForecast(d, sp);
   check('Tag 1–2: automatische Modellwahl bleibt', MEDIAN_FROM_DAY === 2 && b.daily.tmax[1] === 7 && b.hourly.temp[0] === 6);
   check('Ab Tag 3: Median, gefühlt mitverschoben', b.daily.tmax[2] === 4.9 && b.daily.tmin[2] === 0.5 && Math.abs(b.daily.feelsMax[2] - 2.9) < 1e-9 && b.daily.feelsMin[2] === -1.5, JSON.stringify(b.daily));
-  check('Stunden ab Tag 3: Median', b.hourly.temp[1] === 3.3 && Math.abs(b.hourly.feels[1] - 1.4) < 1e-9);
+  check('Stunden ab Tag 3: Median (Tag mit einer Stunde: ohne Einpassen)', b.hourly.temp[1] === 3.3 && Math.abs(b.hourly.feels[1] - 1.4) < 1e-9);
   check('Ohne Modellvergleich: unverändert', b.daily.tmax[3] === 2 && b.hourly.temp[2] === -1 && blendForecast(d, null) === d);
-  check('Original bleibt unverändert', d.daily.tmax[2] === 13 && d.hourly.temp[1] === 12.9);
   check('Band enthält den Median', JSON.stringify(daySpreads(b.daily, { daily: new Map([[T[2], { tmax: [2.9, 8.7], tmin: [0, 1], level: 'lo', rainN: 0, n: 5 }]]) })[2].tmax) === '[2.9,8.7]');
 }
 
@@ -66,6 +65,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
       snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 0), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
   };
   d.hourly.code[W] = 73; d.hourly.code[R] = 73; // Einzelmodell: mäßiger Schneefall
+  const orig = JSON.stringify(d);
   const sp = {
     daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 8, tmin: 0 } }])),
     hourly: new Map(), hourlyMid: new Map(time.filter((t) => t >= T[MEDIAN_FROM_DAY]).map((t, k) => [t, curve(k)])),
@@ -84,7 +84,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   // 8 Uhr: Modell −0,8 °C (ganz Schnee), Median +3,0 °C (ganz Regen): Regen
   check('Regen/Schnee: Median über +2 °C macht aus Schnee Regen', b.hourly.snow[W] === 0 && b.hourly.code[W] === 63, `${b.hourly.temp[W].toFixed(1)} °C, ${b.hourly.snow[W]} cm, Code ${b.hourly.code[W]}`);
   check('Regen/Schnee: Tagessumme Schnee aus den Stunden', Math.abs(b.daily.snow[2] - d.hourly.snow[R]) < 1e-9, String(b.daily.snow[2]));
-  check('Regen/Schnee: Original bleibt unverändert', d.hourly.code[W] === 73 && d.hourly.snow[W] > 0);
+  check('blendForecast ändert das Original nicht (Temperaturen, Codes, Schnee)', JSON.stringify(d) === orig);
   // umgekehrt: 8 Uhr Modell +5,2 °C Regen, Median −3,8 °C: Schnee
   const d2 = { ...d, hourly: { ...d.hourly, temp: d.hourly.temp.map((v) => v + 6), code: d.hourly.code.map((c) => (c === 73 ? 63 : c)), snow: d.hourly.snow.map(() => 0) } };
   const sp2 = { ...sp, daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 0, tmin: -6 } }])) };
