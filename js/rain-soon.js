@@ -140,7 +140,7 @@ function duration(min) {
 }
 
 /**
- * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder
+ * Satz für „Heute“: { title, sub, code } – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
  * code: Symbol zum Satz. Fällt schon etwas, dasselbe wie im Hero (nowCode, als now übergeben: auch Niesel,
@@ -149,6 +149,8 @@ function duration(min) {
  * nennt es mit demselben Wort wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“).
  * Was sich danach ändert, steht darunter: stärker, schwächer (Stufe stark, wx.js: isHeavy), Wechsel zu Schnee
  * bzw. Regen, nach einer Pause „wieder starker Regen“.
+ * Regel: Titel = jetzt (oder die kommende Phase), Untertitel = was folgt. Jede Zeile nennt Regen oder Schnee nach
+ * ihrem eigenen Abschnitt, nicht nach den ganzen zwei Stunden.
  */
 export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
@@ -158,14 +160,15 @@ export function rainText(p, tz, now = null) {
   const end = p.at(-1).t;
   const wets = p.filter((x) => x.wet);
   if (!wets.length) return null;
-  const W = WORDS[wets.filter((x) => x.snow).length >= wets.length * SNOW_SHARE ? 'snow' : 'rain'];
-  const kind = W === WORDS.snow ? 'snow' : 'rain';
+  // Regen oder Schnee nach der Mehrheit der nassen Punkte eines Abschnitts
+  const snowy = (pts) => { const w = pts.filter((x) => x.wet); return w.filter((x) => x.snow).length >= w.length * SNOW_SHARE; };
+  const phaseOf = (a) => { const b = dryFrom(p, a + 1); return p.slice(a, b < 0 ? undefined : b); };
   // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
   // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
   const goesOn = (k) => p.some((x) => x.t >= p[k].t + RAIN_GOES_ON_MIN * 60 && x.model === true
     && (x.col !== p[k].col || p[k].t - p[k].col < RAIN_SAME_HOUR_MIN * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
-  const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
+  const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), snowy(pts));
   const at = (x) => `Ab ca. ${hm(x.t)} ${x.sure ? '' : 'evtl. '}`;
   if (p[0].wet) {
     const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : codeForRate(p[0].rate, p[0].snow), what = wxText(code);
@@ -177,32 +180,32 @@ export function rainText(p, tz, now = null) {
       const less = strong(p[0]) ? p.findIndex((x, k) => k > 0 && p.slice(k).every((y) => !strong(y))) : -1;
       const sub = turn > 0 ? `${at(p[turn])}${WORDS[p[turn].snow ? 'snow' : 'rain'].n}`
         : more ? `${at(more)}stärker` : less > 0 ? `${at(p[less])}schwächer` : `Mindestens bis ${hm(end)}`;
-      return { kind, code, title: `${what} hält an`, sub };
+      return { code, title: `${what} hält an`, sub };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
     if (again >= 0) {
       // nächste Phase stark: so benennen („wieder starker Regen“)
-      const end2 = dryFrom(p, again + 1), next = p.slice(again, end2 < 0 ? undefined : end2).filter((x) => x.wet);
-      const sn = next.filter((x) => x.snow).length >= next.length * SNOW_SHARE;
-      const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : W.n;
-      return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
+      const next = phaseOf(again), sn = snowy(next);
+      const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : WORDS[sn ? 'snow' : 'rain'].n;
+      return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
     }
-    if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? `Danach über ${LONG} trocken` : `Danach trocken bis mind. ${hm(end)}` };
+    // danach nur das Modell (ohne Regen/Schnee): weiter wie zuletzt
+    if (goesOn(stop)) return { code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${WORDS[p[stop - 1].snow ? 'snow' : 'rain'].n}` };
+    return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? `Danach über ${LONG} trocken` : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);
-  const phase = p.slice(start, stop < 0 ? undefined : stop);
+  const phase = phaseOf(start);
   const heavy = phase.some(strong), code = icon(phase), what = wxText(code);
   if (!p[start].sure) {
-    return { kind, code, title: `${what} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
+    return { code, title: `${what} möglich ab ca. ${hm(p[start].t)}`, sub: 'Zeitpunkt noch unsicher' };
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
   if (dur != null && dur <= SHOWER_MAX_MIN && heavy && !goesOn(stop)) {
-    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Stark, nach ca. ${dur} Min. vorbei` };
+    return { code, title: `${WORDS[snowy(phase) ? 'snow' : 'rain'].shower} gegen ${hm(p[start].t)}`, sub: `Stark, nach ca. ${dur} Min. vorbei` };
   }
   return {
-    kind, code,
+    code,
     title: `${what} ab ca. ${hm(p[start].t)}`,
     sub: dur == null ? `Hält mindestens bis ${hm(end)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
   };
