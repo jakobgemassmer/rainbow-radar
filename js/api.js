@@ -108,7 +108,7 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 
 // ---------- Vorhersage ----------
 
-export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'apparent_temperature', 'is_day', 'precipitation',
+export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
   'weather_code', 'cloud_cover', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
 export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
   'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover',
@@ -317,7 +317,7 @@ function nowParts(d, nowMs) {
       wind: pick(c.wind_speed_10m, 'wind'),
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
-      dew: h('dew'),
+      dew: pick(c.dew_point_2m, 'dew'),
       vis: h('vis'),
       uv: h('uv'),
       pop: h('pop'),
@@ -328,14 +328,14 @@ function nowParts(d, nowMs) {
 
 // Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
 // Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
-const NOW_FIELDS = ['temp', 'feels', 'rh', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
-// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert
-const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin']];
+const NOW_FIELDS = ['temp', 'feels', 'rh', 'dew', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert (Wind und Böen nur Höchstwert)
+const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin'], ['wind', 'windMax'], ['gust', 'gustMax']];
 /**
  * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
- * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) des Tages schließen
- * „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte rechnen mit den Stundenwerten des
- * Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
+ * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) sowie stärkster Wind
+ * und stärkste Böe des Tages schließen „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte
+ * rechnen mit den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
  */
 export function nowColumn(d) {
   const i = d.hourIndex, c = d.current;
