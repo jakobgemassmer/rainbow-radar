@@ -21,6 +21,10 @@ let handlers;
 let editMode = false;
 let searchCtrl = null;
 let lastResults = [];
+/** Eingabe (getrimmt), zu der lastResults gehört; laufende Suche: { text, done } */
+let lastQuery = '';
+let pending = null;
+let runSearch = null; // entprellte Suche beim Tippen
 let favCurrent = {};
 let favLoadPending = false;
 
@@ -56,18 +60,25 @@ export function initPlaces(el, h) {
     </div>`;
 
   const q = $('#q', root);
-  const runSearch = debounce(() => doSearch(q.value), SEARCH_MS.debounce);
+  runSearch = debounce(() => doSearch(q.value), SEARCH_MS.debounce);
   q.addEventListener('input', () => {
     $('.search-clear', root).hidden = !q.value;
     if (q.value.trim().length < SEARCH_MIN_CHARS) {
+      runSearch.cancel();
       searchCtrl?.abort();
       showResults(null);
     } else runSearch();
   });
-  $('#search-form', root).addEventListener('submit', (e) => {
+  // Enter wählt den ersten Treffer – aber nur, wenn die Treffer zur aktuellen Eingabe gehören. Sonst erst
+  // suchen (bzw. die laufende Suche für genau diese Eingabe abwarten), dann wählen; wer inzwischen weitertippt,
+  // bekommt nur die Liste.
+  $('#search-form', root).addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (lastResults[0]) choose(lastResults[0]);
-    else doSearch(q.value);
+    const text = q.value.trim();
+    if (!text) return;
+    runSearch.cancel();
+    if (lastQuery !== text) await (pending?.text === text ? pending.done : doSearch(text));
+    if (q.value.trim() === text && lastQuery === text && lastResults[0]) choose(lastResults[0]);
   });
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') clearSearch();
@@ -131,7 +142,15 @@ export function renderInstall() {
     </div>` : '';
 }
 
-async function doSearch(text) {
+function doSearch(raw) {
+  const text = raw.trim();
+  const done = searchNow(text);
+  pending = { text, done };
+  done.finally(() => { if (pending?.done === done) pending = null; });
+  return done;
+}
+
+async function searchNow(text) {
   searchCtrl?.abort();
   searchCtrl = new AbortController();
   const status = $('#search-status', root);
@@ -142,11 +161,13 @@ async function doSearch(text) {
   try {
     const res = await searchPlaces(text, { signal: searchCtrl.signal });
     lastResults = res;
+    lastQuery = text;
     showResults(res);
     status.textContent = res.length ? `${res.length} Orte gefunden` : 'Keine Orte gefunden';
   } catch (e) {
     if (e.kind === 'aborted') return;
     lastResults = [];
+    lastQuery = '';
     box.innerHTML = `<p class="search-empty">${esc(errorText(e))}</p>`;
     status.textContent = errorText(e);
   } finally {
@@ -159,6 +180,7 @@ function showResults(res) {
   const main = $('#places-main', root);
   if (res == null) {
     lastResults = [];
+    lastQuery = '';
     box.hidden = true;
     box.innerHTML = '';
     main.hidden = false;
@@ -186,6 +208,7 @@ function clearSearch() {
   const q = $('#q', root);
   q.value = '';
   $('.search-clear', root).hidden = true;
+  runSearch?.cancel();
   searchCtrl?.abort();
   showResults(null);
 }

@@ -475,6 +475,38 @@ function watch(page, errors) {
     await ctx.close();
   }
 
+  // ---------- 1b. Suche: Enter direkt nach dem Tippen wählt einen Treffer zur aktuellen Eingabe ----------
+  // „Ber“ → Treffer Berlin, dann „n“ + Enter: gewählt wird Bern – sofort (Entprellung läuft noch) und wenn die
+  // Anfrage für „Bern“ schon unterwegs ist (dann ohne zweite Anfrage)
+  for (const [label, waitMs] of [['sofort', 0], ['Anfrage unterwegs', 350]]) {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    const BERN = { id: 2661552, name: 'Bern', latitude: 46.94809, longitude: 7.44744, country: 'Schweiz', country_code: 'CH', admin1: 'Bern', timezone: 'Europe/Zurich' };
+    const asked = [];
+    await ctx.route('https://geocoding-api.open-meteo.com/**', async (route) => {
+      const name = new URL(route.request().url()).searchParams.get('name');
+      asked.push(name);
+      await new Promise((r) => setTimeout(r, name === 'Bern' ? 400 : 50)); // langsame Antwort für „Bern“
+      const body = name === 'Bern' ? { results: [BERN] } : mock.geocode(name);
+      route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) }).catch(() => {});
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#q');
+    await page.fill('#q', 'Ber');
+    await page.waitForSelector('#search-results .row-main:has-text("Berlin")');
+    await page.press('#q', 'n');
+    if (waitMs) await page.waitForTimeout(waitMs);
+    await page.press('#q', 'Enter');
+    await page.waitForSelector('.hero-temp');
+    const title = await page.textContent('#today-title');
+    check(`Suche, Enter (${label}): Treffer zur Eingabe „Bern“ gewählt`, title === 'Bern', title);
+    if (waitMs) check('Suche, Enter: laufende Anfrage abgewartet, keine zweite', asked.filter((n) => n === 'Bern').length === 1, asked.join(', '));
+    allErrors.push(...errors.map((e) => `Suche Enter (${label}): ` + e));
+    await ctx.close();
+  }
+
   // ---------- 2. iPhone 390×844, dunkel ----------
   {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
