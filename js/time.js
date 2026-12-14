@@ -20,6 +20,10 @@ function fmt(tz, opts) {
 
 const ms = (ts) => ts * 1000;
 
+/** Monatsnamen (Januar …) und Kürzel mit drei Buchstaben (Jan …) */
+export const MONTHS = Array.from({ length: 12 }, (_, i) => fmt('UTC', { month: 'long' }).format(Date.UTC(2000, i, 15)));
+export const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3));
+
 export const fmtTime = (ts, tz) => fmt(tz, { hour: '2-digit', minute: '2-digit' }).format(ms(ts));
 export const fmtHour = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '') + ' Uhr';
 export const fmtHourShort = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '');

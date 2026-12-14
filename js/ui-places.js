@@ -15,7 +15,6 @@ import { APP_VERSION } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
 
-
 let root;
 let handlers;
 let editMode = false;
@@ -346,7 +345,7 @@ function renderInfo() {
       <p><strong>Klima:</strong> Open-Meteo Historical Weather (ERA5); Meerestemperatur aus Open-Meteo Marine (erst ab 2023).</p>
       <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
-      <p><strong>Rainbow Radar</strong> · © 2026 Jakob Gemassmer · Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a>) · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">GitHub</a></p>
+      <p><strong>Rainbow Radar</strong> · © Jakob Gemassmer · Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a>) · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">GitHub</a></p>
     </div>`;
 }
 

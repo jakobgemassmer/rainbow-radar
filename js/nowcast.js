@@ -243,7 +243,7 @@ export function trajectory(field, gw, gh, maxSub) {
   };
 }
 
-/** Verschiebung (Zellen) an Pixelposition, bilinear zwischen den Zellmitten -> DX, DY */
+/** Verschiebung (Zellen) an Pixelposition, bilinear zwischen den Zellmitten -> DX, DY (gemeinsame Ablage: nicht verschachtelt aufrufen) */
 let DX = 0, DY = 0;
 function dispAt(disp, gw, gh, C, x, y) {
   const fy = Math.max(0, Math.min(lastCell(gh), (y + 0.5) / C - 0.5)), fx = Math.max(0, Math.min(lastCell(gw), (x + 0.5) / C - 0.5));

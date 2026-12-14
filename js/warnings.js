@@ -132,7 +132,6 @@ const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? S
 const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
 const short = (v) => txt(v, LIMITS.warnShort);
 
-
 const dwdCache = new Map();
 
 /** WFS-Abfrage der Warnungen für einen Punkt */

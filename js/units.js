@@ -37,6 +37,9 @@ const num = (v, d = 0) => {
   return f.format(Object.is(Math.round(v * 10 ** d), -0) ? 0 : v).replace('-', '−');
 };
 export const fmtNum = num;
+const nfShort = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
+/** Zahl mit so vielen Nachkommastellen wie nötig (höchstens 2): 1 · 1,5 · 0,25 */
+export const fmtNumShort = (v) => nfShort.format(v).replace('-', '−');
 
 export const UNIT_OPTIONS = {
   temp: [['c', '°C'], ['f', '°F']],
@@ -86,7 +89,6 @@ export function precip(mm, withUnit = true) {
   const d = inch ? 2 : v > 0 && v < 10 ? 1 : 0;
   return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
 }
-
 
 export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');
 

@@ -460,7 +460,7 @@ function init() {
 
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
-  const expired = () => st.fc && Date.now() - st.fc.fetchedAt > FORECAST_TTL;
+  const expired = () => st.fc && !isFresh(st.fc);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
   });

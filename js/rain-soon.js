@@ -8,6 +8,7 @@ import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
+import { fmtNumShort } from './units.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
@@ -130,7 +131,7 @@ const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
 export function spanWords(min) {
   if (min < 60) return `${min} Minuten`;
   const h = Math.round((min / 60) * 100) / 100;
-  return `${String(h).replace('.', ',')} ${h === 1 ? 'Stunde' : 'Stunden'}`;
+  return `${fmtNumShort(h)} ${h === 1 ? 'Stunde' : 'Stunden'}`;
 }
 const LONG = spanWords(RAIN_LONG_MIN); // „Über 1 Stunde“, „Danach über 1 Stunde trocken“ – folgt RAIN_LONG_MIN
 
@@ -210,7 +211,6 @@ export function rainText(p, tz, now = null) {
   };
 }
 
-
 /**
  * Wetter-Code für „jetzt“, abgestimmt auf das Radar (es misst, das Modell rechnet). Wo beide nicht
  * recht zusammenpassen, heißt es „Vereinzelt …“ (ein paar Tropfen möglich):
@@ -237,7 +237,6 @@ export function nowCode(cur, p, near = 0) {
   if (x.cover < PATCHY) return x.snow ? FEW.snow : FEW.rain;
   return codeForRate(x.rate, x.snow);
 }
-
 
 /**
  * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die

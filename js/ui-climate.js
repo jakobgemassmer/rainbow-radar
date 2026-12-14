@@ -8,6 +8,7 @@ import { errorText } from './api.js';
 import { blendForecast } from './spread.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
+import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
 import { SKELETON } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { cssPx } from './css-vars.js';
@@ -37,8 +38,6 @@ const CLIMATE_CHART = frozen({
 });
 const CC = CLIMATE_CHART;
 
-const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 // Farben aus css/tokens.css (wie Schnee in den Niederschlagsbalken der App, Wasser, Thermometer)
 const SNOW = 'var(--snow)';
 const WATER = 'var(--water)';
@@ -64,7 +63,6 @@ function load(place, { retry = false } = {}) {
 
 // ---------- Formatierung ----------
 
-const minus = (s) => s.replace(/-/g, '−');
 const deg = (c) => U.temp(c);
 const f1 = (v) => U.fmtNum(v, 1);
 const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
@@ -190,8 +188,7 @@ function fitLine(root) {
 
 /** Aktueller Monat (0–11) in der Zeitzone des Ortes */
 function curMonth(tz) {
-  try { return +new Intl.DateTimeFormat('en', { month: 'numeric', timeZone: tz || undefined }).format(new Date()) - 1; }
-  catch { return new Date().getMonth(); }
+  return localParts(Date.now() / 1000, tz).m - 1;
 }
 
 function tile(label, icon, value, sub) {
@@ -272,7 +269,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   const band = (i, cls) => `<rect x="${L + cw * i}" y="${T - hl.pad}" width="${cw}" height="${H - T - B + hl.pad}" rx="${hl.radius}" class="${cls}"/>`;
   s += band(cur, 'clim-cur');
   if (sel != null) s += band(sel, 'clim-sel');
-  for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - CC.text.axis}" y="${y(t) + CC.text.axis}" text-anchor="end" class="clim-ax">${minus(String(t))}°</text>`;
+  for (let t = tmin; t <= tmax; t += step) s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="clim-grid"/><text x="${L - CC.text.axis}" y="${y(t) + CC.text.axis}" text-anchor="end" class="clim-ax">${U.fmtNumShort(t)}°</text>`;
   for (let p = 0; p < pmax; p += CC.dayStep) s += `<text x="${W - R + CC.text.axis}" y="${yp(p) + CC.text.axis}" class="clim-ax clim-ax-r">${p}</text>`;
   // Balken: Regentage unten, Schneetage darauf; abgerundet nur oben und unten
   ms.forEach((m, i) => {
@@ -291,7 +288,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   s += `<path d="${hi}" fill="none" stroke="url(#clim-g)" stroke-width="3" stroke-linecap="round"/>`;
   s += `<path d="${smoothPath(lo)}" fill="none" stroke="url(#clim-g)" stroke-width="2.25" stroke-linecap="round"/>`;
   if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" style="stroke:${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
-  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - CC.text.month}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MS[i][0]}</text>`; });
+  ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - CC.text.month}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MONTHS_SHORT[i][0]}</text>`; });
   if (sel != null) {
     const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" fill="${tempColor(m[k])}" class="clim-dot ${c}"/>`;
     s += dot('tmin', 'clim-dot-lo') + dot('tmax', 'clim-dot-hi');
@@ -349,7 +346,7 @@ function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
     return td(n, 'clim-d', `--k:${Math.min(1, n / CC.tableFull.days).toFixed(2)};--p:${p}%`);
   };
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
-      <th scope="row" class="clim-m">${MS[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
+      <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
       ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`)}</tr>`).join('');
   const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const yt = (k) => avg(ms.map((m) => m[k]));
