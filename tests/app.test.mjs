@@ -255,13 +255,13 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const raw = mock.forecast(52.52, 13.41, 'normal');
   // wie im Alltag: Augenblickswerte weichen von der Stundenspalte ab
   Object.assign(raw.current, { temperature_2m: raw.current.temperature_2m + 1.6, apparent_temperature: raw.current.apparent_temperature - 1.2,
-    relative_humidity_2m: 41, cloud_cover: 7, wind_speed_10m: 23, wind_direction_10m: 95, wind_gusts_10m: 61, pressure_msl: 1003.4, time: nowTs - (nowTs % 900) });
+    relative_humidity_2m: 41, dew_point_2m: -4.2, cloud_cover: 7, wind_speed_10m: 23, wind_direction_10m: 95, wind_gusts_10m: 61, pressure_msl: 1003.4, time: nowTs - (nowTs % 900) });
   const d = normalizeForecast(raw);
   const s = d.hourIndex, before = JSON.stringify(d.hourly);
   const n = nowColumn(d);
-  const keys = ['temp', 'feels', 'rh', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
-  check('„Jetzt“: Stundenspalte = Augenblickswerte (Temperatur, gefühlt, Feuchte, Bewölkung, Wind, Richtung, Böen, Druck)',
-    keys.every((k) => n.hourly[k][s] === d.current[k]), keys.map((k) => `${k} ${n.hourly[k][s]}/${d.current[k]}`).join(', '));
+  const keys = ['temp', 'feels', 'rh', 'dew', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+  check('„Jetzt“: Stundenspalte = Augenblickswerte (Temperatur, gefühlt, Feuchte, Taupunkt, Bewölkung, Wind, Richtung, Böen, Druck)',
+    d.current.dew === -4.2 && keys.every((k) => n.hourly[k][s] === d.current[k]), keys.map((k) => `${k} ${n.hourly[k][s]}/${d.current[k]}`).join(', '));
   check('„Jetzt“: übrige Stunden unverändert', keys.every((k) => n.hourly[k].every((v, i) => i === s || v === d.hourly[k][i])));
   check('„Jetzt“: Modell selbst unverändert (Warnungen und Tageswerte rechnen damit)', JSON.stringify(d.hourly) === before && n !== d);
   const w = withRadar(d, null, nowTs).data;
@@ -292,8 +292,12 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const cold = nowColumn({ ...d, current: { ...d.current, temp: d.daily.tmin[di] - 1 } });
   check('„Jetzt“ kälter als alle Stunden: Tagestief = „Jetzt“', cold.daily.tmin[di] === d.daily.tmin[di] - 1 && cold.daily.tmax[di] === d.daily.tmax[di]);
   const mid = (a, b) => (a + b) / 2;
-  const inside = nowColumn({ ...d, current: { ...d.current, temp: mid(d.daily.tmin[di], d.daily.tmax[di]), feels: mid(d.daily.feelsMin[di], d.daily.feelsMax[di]) } });
+  const inside = nowColumn({ ...d, current: { ...d.current, temp: mid(d.daily.tmin[di], d.daily.tmax[di]), feels: mid(d.daily.feelsMin[di], d.daily.feelsMax[di]), wind: 0, gust: 0 } });
   check('„Jetzt“ innerhalb der Spanne: Tageswerte unverändert', inside.daily === d.daily);
+  const windy = nowColumn({ ...d, current: { ...d.current, wind: d.daily.windMax[di] + 8, gust: d.daily.gustMax[di] + 10 } });
+  check('„Jetzt“ windiger als alle Stunden: stärkster Wind und stärkste Böe des Tages = „Jetzt“',
+    windy.daily.windMax[di] === d.daily.windMax[di] + 8 && windy.daily.gustMax[di] === d.daily.gustMax[di] + 10 && windy.daily.windMax[di + 1] === d.daily.windMax[di + 1],
+    `${d.daily.windMax[di]}/${d.daily.gustMax[di]} -> ${windy.daily.windMax[di]}/${windy.daily.gustMax[di]}`);
   check('Tageshoch ≥ „Jetzt“ auch in der Vorschau (nach dem Radarabgleich)', withRadar({ ...d, current: { ...d.current, temp: d.daily.tmax[di] + 2 } }, null, nowTs).data.daily.tmax[di] === d.daily.tmax[di] + 2);
   check('Modell selbst unverändert', d.daily.tmax[di] !== warm.daily.tmax[di] && warm.daily !== d.daily);
 }
