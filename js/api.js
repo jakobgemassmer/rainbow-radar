@@ -3,7 +3,7 @@
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
-import { dayCode } from './days.js';
+import { dayCode, dailyFromHours } from './days.js';
 import { coord } from './util.js';
 import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
@@ -166,13 +166,13 @@ function remap(block, map) {
 }
 
 // Open-Meteo liefert für den letzten Tag oft keine Tageswerte (null), obwohl ein Großteil
-// der Stunden vorhanden ist. Fehlende Tageswerte aus den Stunden ergänzen (ab 18 Stunden);
-// Tage am Ende, für die das nicht reicht, entfallen.
+// der Stunden vorhanden ist. Fehlende Tageswerte aus den Stunden ergänzen (ab LIMITS.dayHours Stunden);
+// Tage am Ende, für die das nicht reicht, entfallen. Niederschlag, Risiko und Böen bildet dailyFromHours
+// (js/days.js) für alle Tage aus den Stunden.
 function fillDaily(daily, hourly) {
   const n = daily.time.length;
   const vals = (arr, a, b) => { const o = []; for (let i = a; i < b; i++) if (arr[i] != null) o.push(arr[i]); return o; };
   const max = (a) => (a.length ? Math.max(...a) : null), min = (a) => (a.length ? Math.min(...a) : null);
-  const sum = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) * 10) / 10 : null);
   let j = 0;
   for (let d = 0; d < n; d++) {
     if (daily.tmax[d] != null && daily.tmin[d] != null) continue;
@@ -186,12 +186,8 @@ function fillDaily(daily, hourly) {
     fill('tmax', max(temps)); fill('tmin', min(temps));
     const feels = vals(hourly.feels, j, e); fill('feelsMax', max(feels)); fill('feelsMin', min(feels));
     fill('code', max(vals(hourly.code, j, e)));
-    const pr = vals(hourly.precip, j, e); fill('precip', sum(pr)); fill('precipHours', pr.length ? pr.filter((x) => x > 0).length : null);
-    fill('popMax', max(vals(hourly.pop, j, e)));
-    fill('snow', sum(vals(hourly.snow, j, e)));
     fill('uvMax', max(vals(hourly.uv, j, e)));
     fill('windMax', max(vals(hourly.wind, j, e)));
-    fill('gustMax', max(vals(hourly.gust, j, e)));
   }
   let keep = n;
   while (keep > 0 && (daily.tmax[keep - 1] == null || daily.tmin[keep - 1] == null)) keep--;
@@ -286,8 +282,10 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
     hourly,
     daily,
   };
+  // Niederschlag, Risiko und Böen je Tag aus denselben Stunden wie Stundenleiste und Diagramm (0–24 Uhr)
+  d.daily = dailyFromHours(d);
   // Tagessymbol aus den Tagesabschnitten (Open-Meteo nimmt die „schlechteste“ Stunde des Tages)
-  daily.code = daily.code.map((c, di) => dayCode(d, di) ?? c);
+  d.daily.code = d.daily.code.map((c, di) => dayCode(d, di) ?? c);
   return Object.assign(d, nowParts(d, nowMs));
 }
 

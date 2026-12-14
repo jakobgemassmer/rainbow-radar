@@ -43,9 +43,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
   const day = 5;
   // Tag 5: trocken bis auf eine Stunde mit 0,15 mm (Code „Leichter Regen“), auch als Tageswert
-  const t0 = raw.daily.time[day], t1 = raw.daily.time[day + 2]; // Tage 5 und 6 trocken
+  // Tage 5 und 6 trocken; Open-Meteo-Werte gelten für die Stunde davor, also bis einschließlich 0 Uhr an Tag 7
+  const t0 = raw.daily.time[day] + 3600, t1 = raw.daily.time[day + 2];
   raw.hourly.time.forEach((t, k) => {
-    if (t < t0 || t >= t1) return;
+    if (t < t0 || t > t1) return;
     raw.hourly.precipitation[k] = 0; raw.hourly.snowfall[k] = 0; raw.hourly.weather_code[k] = 2; raw.hourly.cloud_cover[k] = 50;
   });
   const wetHour = raw.hourly.time.findIndex((t) => t >= t0 + 14 * 3600);
@@ -169,6 +170,42 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Nächstes Bild zur Zeit (bei Gleichstand das frühere)', nearestFrame(r.frames, T + 30 * 60) === r.nowIdx + 6 && nearestFrame(r.frames, T + 150) === r.nowIdx);
   const tm = tomorrowFrames(Date.parse('2026-12-12T21:20:00+01:00') / 1000, 'Europe/Berlin');
   check('Morgen-Modus: stündlich von 22 Uhr bis 23 Uhr morgen', tm.length === 26 && tm.every((x) => x.series === 'hourly'), String(tm.length));
+}
+
+// ---------- Tageswerte aus denselben Stunden wie Stundenleiste und Diagramm (0–24 Uhr) ----------
+{
+  const nowTs = Math.floor(Date.now() / 1000);
+  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+  // Regen nur 23–24 Uhr an Tag 4 (Open-Meteo: Zeitstempel 0 Uhr an Tag 5); Tag 4 und 5 sonst trocken
+  const t4 = raw.daily.time[4], t6 = raw.daily.time[6];
+  raw.hourly.time.forEach((t, k) => { if (t > t4 && t <= t6) { raw.hourly.precipitation[k] = 0; raw.hourly.snowfall[k] = 0; raw.hourly.precipitation_probability[k] = 0; } });
+  const late = raw.hourly.time.indexOf(raw.daily.time[5]);
+  raw.hourly.precipitation[late] = 1.2; raw.hourly.precipitation_probability[late] = 70; raw.hourly.weather_code[late] = 61;
+  const d = normalizeForecast(raw);
+  const days = dayHours(d);
+  const sumOf = (k, di) => Math.round(days[di].hours.reduce((s, { i }) => s + (d.hourly[k][i] || 0), 0) * 100) / 100;
+  const full = days.map((x, di) => di).filter((di) => days[di].hours.filter(({ i }) => d.hourly.precip[i] != null).length >= 18);
+  const bad = full.filter((di) => Math.abs(d.daily.precip[di] - sumOf('precip', di)) > 0.05 || Math.abs(d.daily.snow[di] - sumOf('snow', di)) > 0.005
+    || d.daily.precipHours[di] !== days[di].hours.filter(({ i }) => d.hourly.precip[i] >= 0.1).length
+    || d.daily.popMax[di] !== Math.max(...days[di].hours.map(({ i }) => d.hourly.pop[i]).filter((v) => v != null))
+    || d.daily.gustMax[di] !== Math.max(...days[di].hours.map(({ i }) => d.hourly.gust[i]).filter((v) => v != null)));
+  check('Tageswerte = Stunden desselben Tages (Menge, Schnee, Stunden, Risiko, Böen)', full.length >= 13 && !bad.length, `Tage ${bad.join(', ')}`);
+  check('Regen nur 23–24 Uhr zählt zum selben Tag (Menge, Stunden, Risiko)', d.daily.precip[4] === 1.2 && d.daily.precipHours[4] === 1
+    && d.daily.popMax[4] === 70 && d.daily.precip[5] === 0 && d.daily.popMax[5] === 0, `${d.daily.precip[4]} / ${d.daily.precip[5]}`);
+  check('Regen nur 23–24 Uhr: Tagessymbol und Tropfen am selben Tag', WET_CODES.has(d.daily.code[4]) && dayDrops(d.daily, 4) >= 1 && !WET_CODES.has(d.daily.code[5]),
+    `${d.daily.code[4]} / ${d.daily.code[5]}`);
+  // Heute mit Radarabgleich: Menge, Stunden und Risiko aus denselben (abgeglichenen) Stunden
+  const d0 = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', nowTs), nowTs * 1000);
+  const t0 = nowTs - (nowTs % 300);
+  const rain = { t0, near: 0.5, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 4, peak: 4, snow: false })) };
+  const r = withRadar(d0, rain, nowTs).data;
+  const ti = dayHours(r).findIndex((x) => x.hours.some(({ i }) => i === r.hourIndex));
+  const hrs = dayHours(r)[ti].hours.map(({ i }) => i);
+  const rSum = Math.round(hrs.reduce((s, i) => s + (r.hourly.precip[i] || 0), 0) * 10) / 10;
+  check('Heute mit Radar: Menge, Stunden und Risiko aus denselben Stunden', r.daily.precip[ti] === rSum
+    && r.daily.precipHours[ti] === hrs.filter((i) => r.hourly.precip[i] >= 0.1).length
+    && r.daily.popMax[ti] === Math.max(...hrs.map((i) => r.hourly.pop[i]).filter((v) => v != null)),
+    `${r.daily.precip[ti]} mm (${rSum}), ${r.daily.precipHours[ti]} Std., ${r.daily.popMax[ti]} %`);
 }
 
 // ---------- Eine Spalte „Jetzt“: Augenblickswerte (current) in der Stunde „Jetzt“ ----------

@@ -9,7 +9,7 @@ import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
-import { dayHours, dayCode } from './days.js';
+import { dayHours, dayCode, dailyFromHours } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
@@ -265,28 +265,20 @@ export function withRadar(model, rain, now = Date.now() / 1000) {
     hourly.code[data.hourIndex] = code;
   }
   const out = { ...data, current: { ...data.current, code }, hourly };
-  out.daily = radarDays(out, data.hourly, data.hourIndex);
+  out.daily = radarDays(out, data.hourIndex);
   return { data: out, p };
 }
 
-const round = (x, f) => Math.round(x * f) / f;
 /**
- * Tageswerte der Tage mit abgeglichenen Stunden („Jetzt“ und die nächste) nachziehen: Menge und Schnee um
- * die Änderung der Stunden, Symbol neu aus den Abschnitten (js/days.js: dayCode) – so zeigt die Vorschau
- * „Heute“ dasselbe wie die Heute-Ansicht.
+ * Tageswerte der Tage mit abgeglichenen Stunden („Jetzt“ und die nächste) neu aus den Stunden bilden: Menge,
+ * Schnee, Stunden mit Niederschlag, höchstes Risiko (dailyFromHours), Symbol aus den Abschnitten (dayCode) –
+ * so zeigt die Vorschau „Heute“ dasselbe wie die Heute-Ansicht. Böen bleiben Modell (das Radar kennt keine).
  */
-function radarDays(d, before, start) {
+function radarDays(d, start) {
   const days = dayHours(d);
-  const touched = new Set();
-  const daily = { ...d.daily, precip: d.daily.precip.slice(), snow: d.daily.snow.slice(), code: d.daily.code.slice() };
-  for (const i of [start, start + 1]) {
-    const di = days.findIndex((x) => x.hours.some((h) => h.i === i));
-    if (di < 0) continue;
-    touched.add(di);
-    const dp = (d.hourly.precip[i] || 0) - (before.precip[i] || 0), ds = (d.hourly.snow[i] || 0) - (before.snow[i] || 0);
-    if (daily.precip[di] != null) daily.precip[di] = Math.max(0, round(daily.precip[di] + dp, 10));
-    if (daily.snow[di] != null) daily.snow[di] = Math.max(0, round(daily.snow[di] + ds, 100));
-  }
+  const touched = new Set([start, start + 1].map((i) => days.findIndex((x) => x.hours.some((h) => h.i === i))).filter((di) => di >= 0));
+  const daily = dailyFromHours(d, touched, ['precip', 'snow', 'precipHours', 'popMax']);
+  daily.code = daily.code.slice();
   const next = { ...d, daily };
   for (const di of touched) daily.code[di] = dayCode(next, di) ?? daily.code[di];
   return daily;
