@@ -2,7 +2,7 @@
 // als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { dryCode, typeCode, precipType } from './api.js';
+import { dryCode, typeCode, precipType, nowColumn } from './api.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
@@ -249,10 +249,11 @@ export function heroCode(data, rain, now = Date.now() / 1000) {
  * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
  * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (RADAR_SPAN_MIN):
  * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
- * radarHours. Alle späteren Stunden bleiben Modell.
+ * radarHours. Alle späteren Stunden bleiben Modell. Die Stunde „Jetzt“ trägt die Augenblickswerte (nowColumn).
  * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
  */
-export function withRadar(data, rain, now = Date.now() / 1000) {
+export function withRadar(model, rain, now = Date.now() / 1000) {
+  const data = nowColumn(model);
   const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
   const code = nowCode(data.current, p, rain?.near);
   let hourly = radarHours(data.hourly, data.hourIndex, p, now);

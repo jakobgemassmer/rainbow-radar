@@ -168,6 +168,30 @@ function watch(page, errors) {
     await page.waitForSelector('.hero-temp');
     check('Heute-Ansicht nach Auswahl', (await page.textContent('#today-title')) === 'Berlin');
     check('Kein Status-Hinweis bei aktuellen Daten', (await page.$('.status-line')) == null);
+    {
+      // Eine Spalte „Jetzt“: Kopf, Stundenleiste, Stundendetail, Diagramm und Wind-Karte zeigen dieselben Werte
+      // (Testdaten: Augenblickswerte weichen von der Stundenspalte ab)
+      await page.click('.hr-btn >> nth=0');
+      await page.waitForSelector('#hour-detail:not([hidden])');
+      const box = await page.locator('#chart24 svg').boundingBox();
+      await page.mouse.move(box.x + 31, box.y + box.height / 2);
+      await page.waitForSelector('#chart24 .chart-tip:not([hidden])');
+      const v = await page.evaluate(() => {
+        const t = (sel) => document.querySelector(sel)?.textContent.trim();
+        const cells = Object.fromEntries([...document.querySelectorAll('#hour-detail .hd-cell')].map((c) => [c.querySelector('.hd-k').textContent.trim(), c.querySelector('.hd-v').textContent.trim()]));
+        const wind = [...document.querySelectorAll('.wind-card .wind-row .tile-big')].map((e) => e.textContent.trim());
+        return { hero: t('.hero-temp'), feels: t('.hero-sub').replace('Gefühlt ', ''), strip: t('.hourly .hr-temp'), detailTitle: t('#hour-detail .hd-title'),
+          detailTemp: cells.Temperatur, detailWind: cells['Wind/Böen'], tip: t('#chart24 .chart-tip'), windTile: wind };
+      });
+      const [dTemp, dFeels] = /^(\S+)\s+\(gef\. (\S+)\)$/.exec(v.detailTemp)?.slice(1) || [];
+      const [dWind, dGust] = (v.detailWind || '').split(/[/\s]/);
+      check('„Jetzt“ überall gleich: Temperatur in Kopf, Leiste, Detail und Diagramm', v.detailTitle.startsWith('Jetzt') && v.strip === v.hero
+        && dTemp === v.hero && v.tip.startsWith('Jetzt') && v.tip.includes(v.hero), JSON.stringify(v));
+      check('„Jetzt“ überall gleich: gefühlt in Kopf und Detail', dFeels === v.feels, `${v.feels} / ${dFeels}`);
+      check('„Jetzt“ überall gleich: Wind und Böen in Wind-Karte und Detail', dWind === v.windTile[0] && dGust === v.windTile[1], `${v.windTile} / ${v.detailWind}`);
+      await page.click('.hr-btn >> nth=0'); // Detail wieder zu
+      await page.mouse.move(box.x + box.width / 2, box.y - 60);
+    }
     const hours = await page.$$eval('.hourly .hr', (els) => els.length);
     check('Stundenleiste hat 25 Einträge (Jetzt + 24 h)', hours === 25, String(hours));
     {
