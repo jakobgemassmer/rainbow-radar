@@ -7,7 +7,7 @@ import { getSettings, on } from './state.js';
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
 
 /** 'light' | 'dark' aus Einstellung und Systemeinstellung */
-export function resolveTheme(pref, systemDark) {
+function resolveTheme(pref, systemDark) {
   return pref === 'dark' || (pref !== 'light' && systemDark) ? 'dark' : 'light';
 }
 

@@ -23,7 +23,7 @@ let lastFetch = 0;
 const cachedPoint = (key) => { const e = pointCache.get(key); return e && Date.now() - e.at < MODEL_TTL ? e : null; };
 
 /** Modellwerte (Niederschlag, Höhenwind, Bewölkung) für mehrere Gitterpunkte; MODEL_PAST_H zurück für die Radarbilder */
-export function modelPointsUrl(pts) {
+function modelPointsUrl(pts) {
   const p = new URLSearchParams({
     latitude: pts.map((x) => x.lat).join(','), longitude: pts.map((x) => x.lon).join(','),
     minutely_15: 'precipitation', hourly: 'precipitation,showers,snowfall,wind_speed_700hPa,wind_direction_700hPa,cloud_cover',

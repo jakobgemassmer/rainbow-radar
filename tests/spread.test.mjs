@@ -63,7 +63,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
     tz: 'UTC',
     daily: { time: T, tmax: T.map(() => 3), tmin: T.map(() => -3), feelsMax: T.map(() => 1), feelsMin: T.map(() => -5), code: T.map(() => 3), precip: T.map(() => 0), snow: T.map(() => 0) },
     hourly: { time, temp: model, feels: model.map((v) => v - 2), code: time.map(() => 3), precip: time.map((_, k) => (k === W || k === R ? 2 : 0)),
-      snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 0), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), vis: time.map(() => 20000), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
+      snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 0), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
   };
   d.hourly.code[W] = 73; d.hourly.code[R] = 73; // Einzelmodell: mäßiger Schneefall
   const sp = {

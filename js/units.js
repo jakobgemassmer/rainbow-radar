@@ -8,8 +8,6 @@ import { LOCALE } from './config/display.js';
 export const MM_PER_INCH = 25.4;
 /** cm je Zoll (Schnee in inch) */
 const CM_PER_INCH = 2.54;
-/** m je Meile (Sichtweite) */
-const M_PER_MILE = 1609.344;
 /** km/h je mph (Wind) */
 const KMH_PER_MPH = 1.609344;
 /** km/h je m/s (Wind) */
@@ -24,7 +22,7 @@ const F_OFFSET = 32;
 const COMPASS_POINTS = 16;
 
 /** °C → °F; °F → °C; Temperaturdifferenz °C → °F */
-export const cToF = (c) => c * F_PER_C + F_OFFSET;
+const cToF = (c) => c * F_PER_C + F_OFFSET;
 export const fToC = (f) => (f - F_OFFSET) / F_PER_C;
 export const cToFDiff = (d) => d * F_PER_C;
 /** mm → in, cm → in */
@@ -89,15 +87,6 @@ export function precip(mm, withUnit = true) {
   return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
 }
 
-export function visibility(m) {
-  if (!valid(m)) return '–';
-  if (getSettings().wind === 'mph') {
-    const mi = m / M_PER_MILE;
-    return num(mi, mi < 10 ? 1 : 0) + ' mi';
-  }
-  const km = m / 1000;
-  return km < 1 ? num(Math.round(m / 10) * 10) + ' m' : num(km, km < 10 ? 1 : 0) + ' km';
-}
 
 export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');
 

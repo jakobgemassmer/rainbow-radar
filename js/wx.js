@@ -30,7 +30,7 @@ export const keepCode = (code) => code == null || isThunder(code) || isFog(code)
  * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.
  * abgeglichene Stundenmenge). Dieselben Schwellen und Wörter für Symbol und Satz (js/rain-soon.js: rainText).
  */
-export function rateLevel(rate, snow) {
+function rateLevel(rate, snow) {
   const { moderate, heavy } = snow ? SNOW_RATE : RAIN_RATE;
   return rate < moderate ? 0 : rate < heavy ? 1 : 2;
 }

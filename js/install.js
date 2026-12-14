@@ -37,7 +37,7 @@ export function initInstall(changed) {
   });
 }
 
-export async function install() {
+async function install() {
   if (deferred) {
     const ev = deferred;
     deferred = null; // ein Prompt ist nur einmal verwendbar

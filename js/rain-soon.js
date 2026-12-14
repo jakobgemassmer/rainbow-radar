@@ -17,19 +17,18 @@ import {
   RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
 } from './config/thresholds.js';
 import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
-import { NOWCAST_STEP_MIN, TTL_MIN, CLOCK_SKEW_S } from './config/timing.js';
+import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
+const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
 // 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
 const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);
-export const TTL = TTL_MIN.rain * 60 * 1000; // so oft neu
 
 // ---------------- Daten (Browser) ----------------
 

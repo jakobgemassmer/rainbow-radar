@@ -124,9 +124,9 @@ function mergePeak(a, b) {
 
 // ---------------- Amtliche Warnungen: DWD ----------------
 
-export const DWD_FIELDS = ['IDENTIFIER', 'EVENT', 'SEVERITY', 'ONSET', 'EXPIRES', 'HEADLINE', 'DESCRIPTION', 'INSTRUCTION',
+const DWD_FIELDS = ['IDENTIFIER', 'EVENT', 'SEVERITY', 'ONSET', 'EXPIRES', 'HEADLINE', 'DESCRIPTION', 'INSTRUCTION',
   'SENDERNAME', 'EC_GROUP', 'STATUS', 'MSGTYPE'];
-export const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
+const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? SEVERITY[s] : 1);
 /** Text aus der DWD-Antwort: nur Strings, Länge begrenzt */
 const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -136,7 +136,7 @@ const short = (v) => txt(v, LIMITS.warnShort);
 const dwdCache = new Map();
 
 /** WFS-Abfrage der Warnungen für einen Punkt */
-export function dwdUrl(lat, lon) {
+function dwdUrl(lat, lon) {
   const p = new URLSearchParams({
     service: 'WFS', version: '2.0.0', request: 'GetFeature', typeName: DWD_LAYER,
     outputFormat: 'application/json',

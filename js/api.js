@@ -112,21 +112,21 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 
 // ---------- Vorhersage ----------
 
-export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
+const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
   'weather_code', 'cloud_cover', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
-export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
+const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
   'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover',
-  'visibility', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'cape', 'sunshine_duration'];
+  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration'];
 /** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
-export const MINUTELY_15 = ['sunshine_duration'];
-export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
-  'apparent_temperature_min', 'sunrise', 'sunset', 'daylight_duration', 'sunshine_duration', 'uv_index_max',
+const MINUTELY_15 = ['sunshine_duration'];
+const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
+  'apparent_temperature_min', 'sunrise', 'sunset', 'sunshine_duration', 'uv_index_max',
   'precipitation_sum', 'precipitation_hours', 'precipitation_probability_max', 'snowfall_sum',
   'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant'];
 
 const QUARTERS_PER_H = 4;
 
-export function forecastUrl(lat, lon) {
+function forecastUrl(lat, lon) {
   const p = new URLSearchParams({
     latitude: coord(lat),
     longitude: coord(lon),
@@ -147,13 +147,13 @@ export function forecastUrl(lat, lon) {
 const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
   precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
-  pressure_msl: 'pressure', cloud_cover: 'cloud', visibility: 'vis', wind_speed_10m: 'wind',
-  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', cape: 'cape',
+  pressure_msl: 'pressure', cloud_cover: 'cloud', wind_speed_10m: 'wind',
+  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
 };
 const D_MAP = {
   weather_code: 'code', temperature_2m_max: 'tmax', temperature_2m_min: 'tmin', apparent_temperature_max: 'feelsMax',
-  apparent_temperature_min: 'feelsMin', sunrise: 'sunrise', sunset: 'sunset', daylight_duration: 'daylight',
+  apparent_temperature_min: 'feelsMin', sunrise: 'sunrise', sunset: 'sunset',
   sunshine_duration: 'sunshine', uv_index_max: 'uvMax', precipitation_sum: 'precip', precipitation_hours: 'precipHours',
   precipitation_probability_max: 'popMax', snowfall_sum: 'snow', wind_speed_10m_max: 'windMax',
   wind_gusts_10m_max: 'gustMax', wind_direction_10m_dominant: 'windDir',
@@ -300,7 +300,6 @@ function nowParts(d, nowMs) {
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
       dew: pick(c.dew_point_2m, 'dew'),
-      vis: h('vis'),
       uv: h('uv'),
       pop: h('pop'),
     },
@@ -406,7 +405,7 @@ export async function getCurrentMany(places, { signal } = {}) {
 
 // ---------- Ortssuche ----------
 
-export function geoUrl(q) {
+function geoUrl(q) {
   const p = new URLSearchParams({ name: q, count: String(GEO_RESULTS), language: LANG, format: 'json' });
   return `${GEO_URL}?${p}`;
 }
@@ -432,7 +431,7 @@ export async function searchPlaces(query, { signal } = {}) {
     }));
 }
 
-export function reverseUrl(lat, lon) {
+function reverseUrl(lat, lon) {
   const p = new URLSearchParams({
     format: 'jsonv2', lat: coord(lat), lon: coord(lon), zoom: String(REVERSE_ZOOM), 'accept-language': LANG,
   });

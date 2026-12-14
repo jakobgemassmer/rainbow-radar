@@ -25,8 +25,6 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Hochrechnung: Radarabstand ist ein Vielfaches des Schritts', (SRC.RV_STEP_S / 60) % TM.NOWCAST_STEP_MIN === 0);
   check('Radar-Vergangenheit in ganzen Radarabständen', (TH.RADAR_PAST_MIN * 60) % SRC.RV_STEP_S === 0);
   check('Viertelstunden: Schrittweite 15 min', SRC.M15_S === 15 * 60);
-  check('Radar gilt mindestens so lange, wie sein Abruf gültig ist', TH.RADAR_MAX_AGE_MIN >= TM.TTL_MIN.rain);
-  check('Vorladen hält mindestens so lange wie der normale Abruf', TM.TTL_MIN.rainPreload >= TM.TTL_MIN.rain);
   check('Sichere Radarzeit liegt in der Reichweite', TH.RADAR_SURE_MIN <= TH.RADAR_SPAN_MIN);
   check('Modell-Viertelstunden reichen über die Hochrechnung', SRC.MODEL_M15_AHEAD * 15 >= TH.RADAR_SPAN_MIN + 15);
   check('Modus „Morgen“: Modellraster reicht bis Ende morgen', DSP.RADAR_TOMORROW_MAX_H <= SRC.MODEL_AHEAD_H);

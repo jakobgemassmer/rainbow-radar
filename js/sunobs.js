@@ -11,7 +11,7 @@ const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen Ã
 const TTL = TTL_MIN.sunObs * 60 * 1000;
 const cache = new Map();
 
-export function sunObsUrl(lat, lon, from, to) {
+function sunObsUrl(lat, lon, from, to) {
   const p = new URLSearchParams({
     lat: coord(lat), lon: coord(lon),
     date: new Date(from * 1000).toISOString(), last_date: new Date(to * 1000).toISOString(),

@@ -121,22 +121,16 @@ export function aggregate(d, idx) {
     tmax: max(vals(h.temp, idx)),
     tmin: min(vals(h.temp, idx)),
     tmean: mean(vals(h.temp, idx)),
-    feelsMax: max(vals(h.feels, idx)),
-    feelsMin: min(vals(h.feels, idx)),
     pop: max(vals(h.pop, idx)),
     precip: idx.reduce((s, i) => s + (h.precip[i] || 0), 0),
-    precipHours: idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP).length,
     snow: idx.reduce((s, i) => s + (h.snow[i] || 0), 0),
     wind: max(vals(h.wind, idx)),
-    windMean: mean(vals(h.wind, idx)),
     gust: max(vals(h.gust, idx)),
     windDir: meanDir(idx.map((i) => h.windDir[i]), winds),
     uv: max(vals(h.uv, idx)),
     rh: mean(vals(h.rh, idx)),
     pressure: mean(vals(h.pressure, idx)),
     cloud: mean(vals(h.cloud, idx)),
-    dew: mean(vals(h.dew, idx)),
-    vis: min(vals(h.vis, idx)),
   };
 }
 
@@ -147,7 +141,7 @@ export function aggregate(d, idx) {
 const round = (x, f) => Math.round(x * f) / f;
 const PRECIP_DIGITS = 10, SNOW_DIGITS = 100;
 /** Tageswert aus den Stunden: [Tageswert, Stundenwert, Zusammenfassung] */
-export const DAY_FROM_HOURS = [
+const DAY_FROM_HOURS = [
   ['precip', 'precip', (v) => round(v.reduce((s, x) => s + x, 0), PRECIP_DIGITS)],
   ['snow', 'snow', (v) => round(v.reduce((s, x) => s + x, 0), SNOW_DIGITS)],
   ['precipHours', 'precip', (v) => v.filter((x) => x >= MIN_PRECIP).length],

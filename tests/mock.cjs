@@ -59,7 +59,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
   const base = 22 - Math.abs(lat) * 0.3 + (scenario === 'heat' ? 16 : scenario === 'frost' || scenario === 'snow' ? -14 : 0);
   const H = { time: [], temperature_2m: [], apparent_temperature: [], relative_humidity_2m: [], dew_point_2m: [],
     precipitation_probability: [], precipitation: [], snowfall: [], weather_code: [], pressure_msl: [], cloud_cover: [],
-    visibility: [], wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], cape: [], sunshine_duration: [] };
+    wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], sunshine_duration: [] };
   for (let i = 0; i < N; i++) {
     const t = mid + i * 3600;
     const hr = i % 24, day = Math.floor(i / 24);
@@ -67,9 +67,9 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     const wetPhase = Math.sin(i / 7 + lat) > 0.55 || (day % 5 === 2 && hr >= 13 && hr <= 18);
     let code = wetPhase ? (day % 3 === 0 ? 63 : 61) : [0, 1, 2, 3][(i + day) % 4];
     let precip = wetPhase ? +(0.3 + ((i * 7) % 10) / 4).toFixed(1) : 0;
-    let snow = 0, gust = 18 + 10 * Math.abs(Math.sin(i / 5)), wind = gust * 0.55, cape = 50;
+    let snow = 0, gust = 18 + 10 * Math.abs(Math.sin(i / 5)), wind = gust * 0.55;
     if (scenario === 'storm' && t >= nowTs + 2 * 3600 && t <= nowTs + 8 * 3600) { gust = 95; wind = 60; }
-    if (scenario === 'thunder' && day <= 1 && hr >= 15 && hr <= 18) { code = 95; precip = 6; cape = 1800; gust = 70; }
+    if (scenario === 'thunder' && day <= 1 && hr >= 15 && hr <= 18) { code = 95; precip = 6; gust = 70; }
     if (scenario === 'snow' && wetPhase) { code = 73; snow = 1.4; }
     if (scenario === 'frost' && i < 48) { code = hr % 6 === 0 ? 61 : 3; precip = hr % 6 === 0 ? 0.4 : 0; }
     const dew = temp - (wetPhase ? 1 : 6);
@@ -85,20 +85,18 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     H.weather_code.push(code);
     H.pressure_msl.push(+(1013 + 6 * Math.sin(i / 30)).toFixed(1));
     H.cloud_cover.push(code >= 3 ? 100 : code * 30);
-    H.visibility.push(wetPhase ? 6000 : 24140);
     H.wind_speed_10m.push(+wind.toFixed(1));
     H.wind_direction_10m.push((200 + i * 3) % 360);
     H.wind_gusts_10m.push(+gust.toFixed(1));
     H.uv_index.push(isDay ? +(Math.max(0, 6 * Math.sin(((hr - 7) / 10) * Math.PI))).toFixed(2) : 0);
     H.is_day.push(isDay);
-    H.cape.push(cape);
     // Sonne der VORHERGEHENDEN Stunde (wie Open-Meteo), nur zwischen Auf- (7:12) und Untergang (16:48)
     const dd = Math.floor((t - 1 - mid) / 86400), rise = mid + dd * 86400 + 7 * 3600 + 12 * 60, set = rise + 9.6 * 3600;
     const light = Math.max(0, Math.min(t, set) - Math.max(t - 3600, rise));
     H.sunshine_duration.push(Math.round(light * ([1, 0.75, 0.4][code] ?? 0)));
   }
   const D = { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [], apparent_temperature_max: [],
-    apparent_temperature_min: [], sunrise: [], sunset: [], daylight_duration: [], sunshine_duration: [], uv_index_max: [],
+    apparent_temperature_min: [], sunrise: [], sunset: [], sunshine_duration: [], uv_index_max: [],
     precipitation_sum: [], precipitation_hours: [], precipitation_probability_max: [], snowfall_sum: [],
     wind_speed_10m_max: [], wind_gusts_10m_max: [], wind_direction_10m_dominant: [] };
   for (let d = 0; d < 14; d++) {
@@ -112,7 +110,6 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     D.apparent_temperature_min.push(Math.min(...sl('apparent_temperature')));
     D.sunrise.push(mid + d * 86400 + 7 * 3600 + 12 * 60);
     D.sunset.push(mid + d * 86400 + 16 * 3600 + 48 * 60);
-    D.daylight_duration.push(9.6 * 3600);
     D.sunshine_duration.push(H.sunshine_duration.slice(d * 24 + 1, d * 24 + 25).reduce((x, y) => x + y, 0));
     D.uv_index_max.push(Math.max(...sl('uv_index')));
     D.precipitation_sum.push(sum(sl('precipitation')));
