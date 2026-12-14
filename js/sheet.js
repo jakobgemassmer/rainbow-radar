@@ -17,7 +17,8 @@ let el = null, backdrop = null, body = null, titleEl = null, extraEl = null;
 let lastFocus = null;
 let openState = false;
 let onCloseCb = null;
-let closingViaHistory = false;
+let ownBacks = 0; // eigene history.back(), deren popstate noch aussteht
+const pushEntry = () => history.pushState({ sheet: true }, '', location.hash || '#');
 
 function build() {
   backdrop = document.createElement('div');
@@ -46,7 +47,13 @@ function build() {
   document.addEventListener('keydown', (e) => { if (openState && e.key === 'Escape' && !el.contains(e.target)) { e.preventDefault(); closeSheet(); } });
   initDrag();
   window.addEventListener('popstate', () => {
-    if (openState) { closingViaHistory = true; closeSheet(); }
+    // eigenes Zurück beim Schließen: nichts tun (sonst schlösse es ein gleich wieder geöffnetes Blatt)
+    if (ownBacks) {
+      // gleich wieder geöffnet: Verlaufseintrag erst jetzt anlegen (vorher hätte das Zurück ihn genommen)
+      if (!--ownBacks && openState && !history.state?.sheet) pushEntry();
+      return;
+    }
+    if (openState) close(true);
   });
 }
 
@@ -80,7 +87,7 @@ export function openSheet({ title, extra = '', render, onClose, onSwipe }) {
   lastFocus = document.activeElement;
   document.documentElement.classList.add('sheet-open');
   document.body.classList.add('sheet-open');
-  history.pushState({ sheet: true }, '', location.hash || '#');
+  if (!ownBacks) pushEntry();
   el.style.transform = '';
   requestAnimationFrame(() => {
     backdrop.classList.add('show');
@@ -99,7 +106,10 @@ export function updateSheetTitle(title, extra) {
 export function sheetBody() { return body; }
 export const isSheetOpen = () => openState;
 
-export function closeSheet() {
+export const closeSheet = () => close(false);
+
+/** viaHistory: per Zurück-Geste/-Taste geschlossen, der Verlaufseintrag ist schon weg */
+function close(viaHistory) {
   if (!openState) return;
   openState = false;
   el.classList.remove('show');
@@ -107,8 +117,7 @@ export function closeSheet() {
   el.style.transform = '';
   document.documentElement.classList.remove('sheet-open');
   document.body.classList.remove('sheet-open');
-  if (!closingViaHistory && history.state?.sheet) history.back();
-  closingViaHistory = false;
+  if (!viaHistory && history.state?.sheet) { ownBacks++; history.back(); }
   const cb = onCloseCb;
   onCloseCb = null;
   onSwipeCb = null;

@@ -1,6 +1,6 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient } from '../js/nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
 import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor } from '../js/radar-tiles.js';
@@ -253,6 +253,56 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   const loc = { minutely_15: { time: [0], precipitation: [0] }, hourly: { time: [0], precipitation: [2], snowfall: [1.4], showers: [0], wind_speed_700hPa: [0], wind_direction_700hPa: [0], cloud_cover: [0] } };
   const m = assembleModel({ nx: 1, ny: 1, bounds: { s: 0, n: 1, w: 0, e: 1 } }, [pointEntry(loc, 1)]);
   check('Modell: Schneeanteil im Raster', m.hourly.snow?.[0]?.[0] === 1, JSON.stringify(m.hourly.snow));
+}
+
+// ---------- Hintergrund-Worker: Zeitlimit nur für die laufende Anfrage, Neustart nach Ausfall ----------
+{
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** Worker-Attrappe: beantwortet Anfragen nacheinander nach je `ms`; hang = antwortet nie */
+  function fake({ ms = 30, hang = false } = {}) {
+    const q = [];
+    let busy = false, dead = false;
+    const w = {
+      onmessage: null, onerror: null, onmessageerror: null,
+      postMessage(m) { q.push(m); next(); },
+      terminate() { dead = true; },
+    };
+    function next() {
+      if (busy || hang || !q.length) return;
+      busy = true;
+      setTimeout(() => { busy = false; if (dead) return; w.onmessage({ data: { req: q.shift().req, ok: true } }); next(); }, ms);
+    }
+    return w;
+  }
+  const settle = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, worker: !!e.worker }));
+
+  // drei Anfragen hintereinander: zusammen länger als das Zeitlimit, jede einzelne schneller
+  let c = workerClient(() => fake({ ms: 30 }), 2);
+  let r = await Promise.all([1, 2, 3].map(() => settle(c.ask({ type: 'x' }, [], 50))));
+  check('Worker: wartende Anfragen laufen nicht ins Zeitlimit', r.every((x) => x.ok), JSON.stringify(r));
+
+  // hängt einmal: Anfrage scheitert, danach startet ein neuer Worker
+  let spawned = 0;
+  c = workerClient(() => fake({ hang: ++spawned === 1 }), 2);
+  const first = await settle(c.ask({ type: 'x' }, [], 40));
+  const second = await settle(c.ask({ type: 'x' }, [], 40));
+  check('Worker: nach einem Ausfall startet er neu', !first.ok && first.worker && second.ok && spawned === 2, JSON.stringify({ first, second, spawned }));
+
+  // hängt immer: nach zwei Ausfällen kein Worker mehr (dann rechnet der Hauptthread)
+  spawned = 0;
+  c = workerClient(() => (spawned++, fake({ hang: true })), 2);
+  await settle(c.ask({ type: 'x' }, [], 20));
+  await settle(c.ask({ type: 'x' }, [], 20));
+  check('Worker: nach zwei Ausfällen bleibt der Hauptthread', c.ask({ type: 'x' }, [], 20) === null && spawned === 2, `gestartet: ${spawned}`);
+
+  // Seite verborgen (Ruhezustand): Zeitlimit steht still und beginnt beim Zurückkehren neu
+  c = workerClient(() => fake({ ms: 90 }), 2);
+  c.pause();
+  const p = settle(c.ask({ type: 'x' }, [], 60));
+  await sleep(50);
+  c.resume();
+  r = await p;
+  check('Worker: Zeitlimit beginnt nach dem Ruhezustand neu', r.ok, JSON.stringify(r));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');

@@ -12,7 +12,7 @@ import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
 import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { gpsPlace, placeKey, distKm } from '../js/state.js';
+import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -35,6 +35,30 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const fc = { data: d, fetchedAt: t0, stale: false };
   check('Vorhersage gilt FORECAST_TTL lang als aktuell', isFresh(fc, t0 + FORECAST_TTL - 1) && !isFresh(fc, t0 + FORECAST_TTL + 1));
   check('Nicht aktualisierbare Vorhersage gilt nicht als aktuell', !isFresh({ ...fc, stale: true }, t0));
+}
+
+// ---------- Speicher voll: nur die ältesten Vorhersagen weichen ----------
+{
+  /** localStorage-Attrappe mit Platz für `quota` Zeichen (Schlüssel + Wert) */
+  const store = new Map(), quota = 500;
+  const used = (skip) => [...store].reduce((n, [k, v]) => n + (k === skip ? 0 : k.length + v.length), 0);
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem(k, v) { if (used(k) + k.length + v.length > quota) throw new DOMException('voll', 'QuotaExceededError'); store.set(k, String(v)); },
+    removeItem: (k) => store.delete(k),
+  };
+  const val = (n) => ({ raw: 'x'.repeat(100), n });
+  storage.write('favorites', [{ id: 1, name: 'Favorit' }]);
+  for (const k of ['a', 'b', 'c']) cachePut(k, val(k));
+  const before = ['a', 'b', 'c'].every((k) => cacheGet(k)?.n === k);
+  cachePut('d', val('d'));
+  const kept = ['a', 'b', 'c', 'd'].map((k) => cacheGet(k)?.n || '-').join('');
+  check('Speicher voll: nur der älteste Eintrag weicht, der neue ist gespeichert', before && kept === '-bcd', kept);
+  check('Speicher voll: Index ohne den geräumten Eintrag', JSON.stringify(storage.read('cacheIndex', [])) === '["d","c","b"]', JSON.stringify(storage.read('cacheIndex', [])));
+  check('Speicher voll: Favoriten bleiben', storage.read('favorites', [])[0]?.name === 'Favorit');
+  cachePut('e', { raw: 'x'.repeat(quota) });
+  check('Eintrag größer als der Speicher: nicht im Index', !storage.read('cacheIndex', []).includes('e') && cacheGet('e') === null);
+  delete globalThis.localStorage;
 }
 
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------

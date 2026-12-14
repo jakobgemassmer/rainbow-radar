@@ -33,6 +33,7 @@ export const NOWCAST = frozen({
   minZoom: 3,           // gerechnet wird bei Zoom minZoom … RV_TILE.maxZoom (js/config/sources.js)
   margin: { km: 150, minPx: 192, maxPx: 512 }, // Rand für hereinziehende Niederschläge
   tiles: { small: 6, large: 10, smallDevice: 4 }, // Kacheln je Richtung; small auf Geräten mit ≤ smallDevice GB/Kernen
+  workerStrikes: 2,     // so oft darf der Hintergrund-Worker ausfallen (Fehler, Zeitlimit), dann rechnet der Hauptthread
   point: { radiusKm: 2, nearKm: 30, zoom: 7, viewDeg: 0.02, maxTiles: 3, minRadiusPx: 1.5 }, // „Regen in X Minuten“
 });
 
