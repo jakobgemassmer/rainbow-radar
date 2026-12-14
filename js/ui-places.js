@@ -10,7 +10,7 @@ import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js'
 import { heroCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
-import { RADAR_SPAN_MIN, WARN_HOURS } from './config/thresholds.js';
+import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { APP_VERSION } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
@@ -345,7 +345,7 @@ function renderInfo() {
       <p><strong>Radar:</strong> ${a('https://www.rainviewer.com/', 'RainViewer')}; Hochrechnung der nächsten ${RADAR_SPAN_MIN} Minuten berechnet Rainbow Radar selbst. Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}.</p>
       <p><strong>Klima:</strong> Open-Meteo Historical Weather (ERA5); Meerestemperatur aus Open-Meteo Marine (erst ab 2023).</p>
       <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
-      <p>Alle Angaben ohne Gewähr. Berechnete Hinweise kommen aus den Stundenwerten des Vorhersagemodells für die nächsten ${WARN_HOURS} Stunden (ohne Radar und Modellvergleich) und ersetzen keine amtlichen Warnungen.</p>
+      <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
       <p><strong>Rainbow Radar</strong> · © 2026 Jakob Gemassmer · Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a>) · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">GitHub</a></p>
     </div>`;
 }
