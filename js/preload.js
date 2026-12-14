@@ -3,7 +3,7 @@
 // bleibt flüssig und die freien Kontingente der Wetterdienste werden geschont. Was im Zwischenspeicher
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
-import { retryAt } from './api.js';
+import { limitedUntil } from './api.js';
 import { PRELOAD_MS } from './config/timing.js';
 
 const GAP = PRELOAD_MS.gap; // ms Pause zwischen zwei Abrufen
@@ -12,10 +12,11 @@ let steps = [];
 let ready = () => true;
 const queue = [];
 let running = false;
-let pausedUntil = 0; // nach einem Ratenlimit: bis dahin nichts vorladen
 
 /**
- * steps: [async (place) => void] – je ein Reiter/Datensatz; Fehler werden ignoriert (alles optional).
+ * steps: [async (place) => void] – je ein Reiter/Datensatz; Fehler werden ignoriert (alles optional). Nach einem
+ * Ratenlimit (js/api.js: limitedUntil) ruht das Vorladen bis zum geschätzten Ende – was du selbst öffnest, fragt
+ * weiter direkt an.
  * isReady: () => boolean – erst loslegen, wenn die sichtbare Ansicht fertig geladen ist.
  */
 export function initPreload({ steps: s, isReady }) {
@@ -37,7 +38,7 @@ const wait = (ms) => new Promise((res) => setTimeout(res, ms));
  * Ein Ort, der schon wartet, wird nicht doppelt angemeldet.
  */
 export function preload(places, { first = false, key = (p) => `${p.lat},${p.lon}` } = {}) {
-  if (saveData() || Date.now() < pausedUntil) return;
+  if (saveData() || Date.now() < limitedUntil()) return;
   const list = places.filter(Boolean);
   for (const p of first ? [...list].reverse() : list) {
     const k = key(p);
@@ -59,11 +60,8 @@ async function run() {
       for (const step of steps) {
         await idle();
         if (offline()) break;
-        try { await step(p); } catch (e) {
-          // Kontingent erschöpft: Vorladen pausieren, bis es wieder frei ist – was du selbst öffnest,
-          // fragt weiter direkt an
-          if (e?.kind === 'ratelimit') { pausedUntil = retryAt(e); queue.length = 0; break; }
-        }
+        if (Date.now() < limitedUntil()) { queue.length = 0; break; }
+        try { await step(p); } catch { /* optional */ }
         await wait(GAP);
       }
     }

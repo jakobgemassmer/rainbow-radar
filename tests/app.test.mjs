@@ -5,7 +5,9 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart, nowColumn } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart, nowColumn, getSpreadRaw, limitedUntil, peekForecast } from '../js/api.js';
+import { initPreload, preload } from '../js/preload.js';
+import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
 import { withRadar, heroCode, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
@@ -58,6 +60,19 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Speicher voll: Favoriten bleiben', storage.read('favorites', [])[0]?.name === 'Favorit');
   cachePut('e', { raw: 'x'.repeat(quota) });
   check('Eintrag größer als der Speicher: nicht im Index', !storage.read('cacheIndex', []).includes('e') && cacheGet('e') === null);
+  delete globalThis.localStorage;
+}
+
+// ---------- Gespeicherte Vorhersage: einmal je Abruf aufbereiten (Favoritenliste zeichnet oft neu) ----------
+{
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const place = { lat: 48.1, lon: 11.6 }, t0 = Date.now();
+  cachePut('fc:' + placeKey(place), { raw: mock.forecast(48.1, 11.6, 'normal', Math.floor(t0 / 1000)), fetchedAt: t0 });
+  const a = peekForecast(place), b = peekForecast(place);
+  cachePut('fc:' + placeKey(place), { raw: mock.forecast(48.1, 11.6, 'normal', Math.floor(t0 / 1000)), fetchedAt: t0 + 1 });
+  const c = peekForecast(place);
+  check('Gespeicherte Vorhersage: zweites Zeichnen ohne neues Aufbereiten, neuer Abruf wird neu aufbereitet', a.data === b.data && c.data !== a.data && c.fetchedAt === t0 + 1);
   delete globalThis.localStorage;
 }
 
@@ -154,7 +169,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const d = normalizeForecast(raw);
   const t0 = nowTs - (nowTs % 300);
   const rain = { t0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 1, peak: 1, snow: false })) };
+  const warnBefore = JSON.stringify(computeWarnings(d)), codes = d.hourly.code.join();
   const hero = withRadar(d, rain, nowTs).data.current.code, fav = heroCode(d, rain, nowTs);
+  check('Berechnete Hinweise ohne Radar: der Radarabgleich ändert die Modellwerte nicht',
+    JSON.stringify(computeWarnings(d)) === warnBefore && d.hourly.code.join() === codes);
   check('Favorit zeigt dasselbe Symbol wie der Hero (Bewölkung jetzt 40 %, Stunden 5 %, Radar nass)',
     fav === hero && WET_CODES.has(hero), `${fav} / ${hero}`);
 }
@@ -396,6 +414,23 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   for (let k = 0; k < 6; k++) { lat += m2deg(100); const r = gpsPlace(cur, lat, prev.lon); cur = r.place; if (r.moved) n++; }
   check('6 × 100 m in eine Richtung: erst nach über 500 m ein neuer Ort (kein Mitwandern)', n === 1 && cur.lat === lat);
   check('Ohne bisherigen GPS-Ort: neuer Ort', gpsPlace(null, 50, 8).moved);
+}
+
+// ---------- Ratenlimit auch aus optionalen Abrufen: Vorladen ruht ----------
+{
+  const realFetch = globalThis.fetch;
+  let calls = 0, later = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ error: true, reason: 'Hourly API request limit exceeded. Please try again in the next hour.' }), { status: 429 }); };
+  const t0 = Date.now();
+  const raw = await getSpreadRaw({ lat: 50, lon: 8 });
+  const until = limitedUntil();
+  check('Modellvergleich im Stundenlimit: keine Daten, kein Fehler, Limit bis zur nächsten vollen Stunde vermerkt',
+    raw === null && until > t0 && new Date(until).getMinutes() === 0 && until - t0 <= 3600e3);
+  initPreload({ steps: [(p) => getSpreadRaw(p), () => { later++; }] });
+  preload([{ lat: 51, lon: 9 }, { lat: 52, lon: 10 }]);
+  await new Promise((r) => setTimeout(r, 800));
+  check('Vorladen ruht nach dem Limit: kein weiterer Abruf, kein weiterer Schritt', calls === 1 && later === 0, `${calls} Abrufe, ${later} Schritte`);
+  globalThis.fetch = realFetch;
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');

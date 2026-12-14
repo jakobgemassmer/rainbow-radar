@@ -78,12 +78,23 @@ check('Hält an, später schwächer: steht darunter', say([[0, 30, 9], [30, 121,
   check('Hält an, Wechsel Regen/Schnee: steht darunter', turn(40, false).title === 'Leichter Regen hält an' && turn(40, false).sub === 'Ab ca. 12:40 Schnee'
     && turn(40, true).title === 'Schneefall hält an' && turn(40, true).sub === 'Ab ca. 12:40 Regen', `${JSON.stringify(turn(40, false))} ${JSON.stringify(turn(40, true))}`);
 }
+// Regel: Titel = jetzt bzw. die kommende Phase, Untertitel = was folgt; Regen/Schnee je Abschnitt, nicht über alles
+{
+  const mixed = (ranges) => { const n = nc(ranges.map(([a, b, r]) => [a, b, r])); // [von, bis, Rate, Schnee]
+    n.steps = n.steps.map((x) => ({ ...x, snow: ranges.some(([a, b, , sn]) => sn && x.lead >= a && x.lead < b) })); return rainText(timeline(n, T0 + 60), TZ); };
+  const shower = mixed([[20, 30, 8, false], [60, 121, 1, true]]), back = mixed([[0, 20, 1, false], [40, 50, 1, true]]);
+  const strongSnow = mixed([[0, 20, 1, false], [40, 50, 5, true]]), sameAgain = mixed([[0, 20, 1, true], [40, 50, 1, true]]);
+  check('Satz: jede Zeile nach ihrem Abschnitt (Regenschauer vor Schnee; nach Regen kommt Schnee, nicht „wieder“)',
+    shower.title === 'Kurzer Schauer gegen 12:20' && shower.code === 65 && back.title === 'Leichter Regen hört gegen 12:20 auf' && back.sub === 'Ab ca. 12:40 Schnee'
+    && strongSnow.sub === 'Ab ca. 12:40 starker Schneefall' && sameAgain.sub === 'Ab ca. 12:40 wieder Schnee',
+    [shower, back, strongSnow, sameAgain].map((t) => JSON.stringify(t)).join(' '));
+}
 check('Pause, danach stark: „wieder starker Regen“', say([[0, 25, 1], [50, 121, 9]]).sub === 'Ab ca. 12:50 wieder starker Regen'
   && say([[0, 25, 1], [50, 121, 1]]).sub === 'Ab ca. 12:50 wieder Regen' && say([[0, 25, 1], [50, 121, 9]], { snow: true }).sub === 'Ab ca. 12:50 wieder starker Schneefall',
   JSON.stringify(say([[0, 25, 1], [50, 121, 9]], { snow: true })));
 check('Später: nur „möglich“', say([[70, 121]]).title === 'Leichter Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
-check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).kind === 'rain');
-check('Schnee', say([[10, 121]], { snow: true }).title === 'Schneefall ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');
+check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).code === 61);
+check('Schnee', say([[10, 121]], { snow: true }).title === 'Schneefall ab ca. 12:10' && say([[10, 121]], { snow: true }).code === 73);
 check('Kurze Lücken (bis 15 min) sind kein Ende', say([[0, 20], [25, 121]]).title === 'Leichter Regen hält an' && say([[0, 40], [55, 121]]).title === 'Leichter Regen hält an');
 // Symbol zum Satz: Stärke wie Hero und Stundenleiste (Eisleben: leichter Schnee jetzt -> zwei Flocken, nicht drei)
 check('Symbol zum Satz: Schnee nach Stärke', say([[0, 121]], { rate: 0.6, snow: true }).code === 71 && say([[0, 121]], { rate: 2, snow: true }).code === 73

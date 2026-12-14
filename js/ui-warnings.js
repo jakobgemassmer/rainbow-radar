@@ -73,7 +73,7 @@ export function openWarnings(list, tz) {
             ? `${w.description ? `<p>${esc(w.description)}</p>` : ''}${w.instruction ? `<p class="wi-instr">${esc(w.instruction).replace(/\n/g, '<br>')}</p>` : ''}
                <p class="wi-src">Quelle: ${esc(w.sender)} (amtlich)</p>`
             : `${peakText(w.peak) ? `<p>${esc(peakText(w.peak))}.</p>` : ''}
-               <p class="wi-src">Berechnet aus der Vorhersage – nicht amtlich.</p>`}
+               <p class="wi-src">Berechnet aus den Stundenwerten des Vorhersagemodells (ohne Radar) – nicht amtlich.</p>`}
         </article>`;
       }).join('');
     },

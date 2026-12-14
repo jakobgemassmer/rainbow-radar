@@ -66,9 +66,15 @@ export function retryAt(err, now = Date.now()) {
   }
 }
 
+// Bis wann (ms) nach einem Ratenlimit nichts im Hintergrund abgerufen wird – gemeldet von jedem Abruf, auch
+// von denen, die ihre Fehler selbst abfangen (Modellvergleich, Luft); js/preload.js richtet sich danach
+let limitUntil = 0;
+export const limitedUntil = () => limitUntil;
+
 function rateLimit(reason, status) {
   const e = new ApiError('ratelimit', reason || 'rate limit', status);
   e.scope = limitScope(reason);
+  limitUntil = Math.max(limitUntil, retryAt(e));
   return e;
 }
 
@@ -364,6 +370,16 @@ export function atNow(d, nowMs = Date.now()) {
   return p.hourIndex === d.hourIndex && p.liveUsed === d.liveUsed ? d : { ...d, ...p };
 }
 
+// Zuletzt aufbereitete Vorhersage je Ort: gespeicherte Daten nur einmal je Abruf aufbereiten (Favoritenliste
+// zeichnet oft neu), danach nur die Stunde „jetzt“ nachführen
+const prepared = new Map(); // 'fc:<Ort>' -> { fetchedAt, data }
+function fromCache(key, cached) {
+  let m = prepared.get(key);
+  if (m?.fetchedAt !== cached.fetchedAt) prepared.set(key, (m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }));
+  else m.data = atNow(m.data);
+  return m.data;
+}
+
 /**
  * Vorhersage laden. Liefert { data, fetchedAt, fromCache, stale, error }.
  * Bei Netzfehler mit vorhandenem Cache wird der Cache mit error zurückgegeben.
@@ -373,18 +389,19 @@ export async function getForecast(place, { force = false, signal } = {}) {
   const cached = cacheGet(key);
   const fresh = cached && Date.now() - cached.fetchedAt < FORECAST_TTL;
   if (cached && fresh && !force) {
-    return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
+    return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
   }
   try {
     const raw = await fetchJSON(forecastUrl(place.lat, place.lon), { signal });
     const data = normalizeForecast(raw);
     const fetchedAt = Date.now();
     cachePut(key, { raw, fetchedAt });
+    prepared.set(key, { fetchedAt, data });
     return { data, fetchedAt, fromCache: false, stale: false };
   } catch (err) {
     if (err.kind === 'aborted') throw err;
     if (cached) {
-      return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true, stale: true, error: err };
+      return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true, stale: true, error: err };
     }
     throw err;
   }
@@ -392,10 +409,11 @@ export async function getForecast(place, { force = false, signal } = {}) {
 
 /** Gecachte Vorhersage sofort (ohne Netz), oder null */
 export function peekForecast(place) {
-  const cached = cacheGet('fc:' + placeKey(place));
+  const key = 'fc:' + placeKey(place);
+  const cached = cacheGet(key);
   if (!cached) return null;
   try {
-    return { data: normalizeForecast(cached.raw), fetchedAt: cached.fetchedAt, fromCache: true,
+    return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true,
       stale: Date.now() - cached.fetchedAt >= FORECAST_TTL };
   } catch {
     return null;

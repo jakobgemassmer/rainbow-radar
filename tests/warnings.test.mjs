@@ -14,6 +14,14 @@ const check = (name, cond, info = '') => {
 const run = (scenario, lat = 52.52, lon = 13.41) => computeWarnings(normalizeForecast(mock.forecast(lat, lon, scenario)));
 const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', ');
 
+// Berechnet aus den Stundenwerten des Modells (so steht es in der Info): „Jetzt“ und Radar zählen nicht
+{
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  const before = kinds(computeWarnings(d));
+  const now = { ...d, current: { ...d.current, gust: 150, wind: 90, temp: -20, code: 95 } };
+  check('Berechnet: nur Stundenwerte des Modells („Jetzt“ ändert nichts)', kinds(computeWarnings(now)) === before, kinds(computeWarnings(now)));
+}
+
 // Normalwetter (Mitteleuropa, ~5–15 °C, mäßiger Wind): keine markanten Hinweise
 {
   // je nach Tageszeit streift der Mock die 0 °C – für "normal" deutlich darüber legen
