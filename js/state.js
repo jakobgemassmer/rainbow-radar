@@ -139,13 +139,13 @@ export function cachePut(key, value) {
   const idx = read('cacheIndex', []).filter((k) => k !== key);
   idx.unshift(key);
   while (idx.length > cacheMax()) write('c:' + idx.pop(), undefined);
-  write('cacheIndex', idx);
-  if (!write('c:' + key, value)) {
-    // Quota: alles außer diesem Eintrag räumen und erneut versuchen
-    idx.slice(1).forEach((k) => write('c:' + k, undefined));
-    write('cacheIndex', [key]);
-    write('c:' + key, value);
+  // Speicher voll: den jeweils ältesten Eintrag räumen, bis der neue passt
+  let ok = write('c:' + key, value);
+  while (!ok && idx.length > 1) {
+    write('c:' + idx.pop(), undefined);
+    ok = write('c:' + key, value);
   }
+  write('cacheIndex', ok ? idx : idx.slice(1));
 }
 
 export const storage = { read, write };
