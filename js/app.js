@@ -406,7 +406,11 @@ function wireGlobalActions() {
       else go(v);
     }),
   );
-  window.addEventListener('popstate', () => show(location.hash.slice(1)));
+  // nur bei anderer Ansicht: Zurück schließt auch das Blatt (js/sheet.js), die Ansicht bleibt dann wie sie ist
+  window.addEventListener('popstate', () => {
+    const name = location.hash.slice(1);
+    if ((VIEWS.includes(name) ? name : 'heute') !== view.current) show(name);
+  });
 }
 
 function registerSW() {

@@ -811,6 +811,18 @@ function watch(page, errors) {
     await page.goBack();
     await page.waitForTimeout(500);
     check(`${label}: Zurück schließt Sheet, bleibt in Vorschau`, !(await page.$('.sheet.show')) && await page.isVisible('#view-vorschau'));
+    {
+      // schließen und sofort wieder öffnen: das neue Sheet bleibt offen (das Zurück des Schließens schließt es nicht)
+      await page.click('.day-row >> nth=1');
+      await page.waitForSelector('.sheet.show');
+      await page.evaluate(() => { document.querySelector('.sheet-close').click(); document.querySelectorAll('.day-row')[2].click(); });
+      await page.waitForTimeout(600);
+      const reopened = await page.evaluate(() => ({ open: !!document.querySelector('.sheet.show'), state: !!history.state?.sheet }));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+      const after = await page.evaluate(() => ({ open: !!document.querySelector('.sheet.show'), hash: location.hash, state: !!history.state?.sheet }));
+      check(`${label}: Sheet schließen und gleich wieder öffnen: bleibt offen, danach sauber zu`, reopened.open && reopened.state && !after.open && after.hash === '#vorschau' && !after.state, JSON.stringify({ reopened, after }));
+    }
 
     // Radar
     await page.click('.tabbar a[data-view="radar"]');
@@ -820,6 +832,21 @@ function watch(page, errors) {
     const tl = await page.evaluate(() => { const r = document.querySelector('.tl'); return { max: +r.max, val: +r.value }; });
     check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
     check(`${label}: Hochrechnung in 5-min-Schritten`, await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 19; r.dispatchEvent(new Event('input', { bubbles: true })); const t = document.querySelector('.tl-time').textContent; r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true })); return t; }).then((t) => /:\d5$/.test(t)), '');
+    {
+      // ein Sheet über dem Radar schließen: Ansicht bleibt, wie sie ist (gewählte Zeit bleibt)
+      const kept = await page.evaluate(async () => {
+        const r = document.querySelector('.tl'); r.value = 10; r.dispatchEvent(new Event('input', { bubbles: true }));
+        const { openSheet, closeSheet } = await import('./js/sheet.js');
+        openSheet({ title: 'Test', render: (b) => { b.textContent = 'x'; } });
+        await new Promise((res) => setTimeout(res, 300));
+        closeSheet();
+        await new Promise((res) => setTimeout(res, 600));
+        const v = +r.value;
+        r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true }));
+        return v;
+      });
+      check(`${label}: Sheet über dem Radar schließen lässt die gewählte Zeit stehen`, kept === 10, String(kept));
+    }
     // Vergangenheit ebenfalls in 5-min-Schritten: Zwischenbild als „gemessen“, gerechnet als Bild über der Karte
     const inter = await page.evaluate(async () => {
       const r = document.querySelector('.tl'); r.value = 17; r.dispatchEvent(new Event('input', { bubbles: true }));
