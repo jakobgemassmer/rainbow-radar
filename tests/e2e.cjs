@@ -169,6 +169,10 @@ function watch(page, errors) {
     check('Heute-Ansicht nach Auswahl', (await page.textContent('#today-title')) === 'Berlin');
     check('Kein Status-Hinweis bei aktuellen Daten', (await page.$('.status-line')) == null);
     {
+      const foot = await page.evaluate(() => [...document.querySelectorAll('.tiles-today .tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag')?.querySelector('.tile-foot').textContent.trim());
+      check('Niederschlagskachel Heute: „Nächste 24h: … mm“', /^Nächste 24h: [\d,]+ mm$/.test(foot), foot);
+    }
+    {
       // Eine Spalte „Jetzt“: Kopf, Stundenleiste, Stundendetail, Diagramm und Wind-Karte zeigen dieselben Werte
       // (Testdaten: Augenblickswerte weichen von der Stundenspalte ab)
       await page.click('.hr-btn >> nth=0');
@@ -778,6 +782,12 @@ function watch(page, errors) {
     check(`${label}: Detail mit Modellvergleich`, /Modelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
     check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
     check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
+    {
+      // Niederschlagskachel: „Menge / Stunden“ (wie die Tageszeile aus den Stunden), darunter „Risiko: … %“
+      const pt = await page.evaluate(() => { const t = [...document.querySelectorAll('.sheet .tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
+        return { big: t.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(), foot: t.querySelector('.tile-foot').textContent.replace(/\s+/g, ' ').trim() }; });
+      check(`${label}: Niederschlagskachel „Menge / Stunden“ und „Risiko“`, /^[\d,]+ mm( \/ \d+ Std\.)?$/.test(pt.big) && /^Risiko: \d+ %/.test(pt.foot), JSON.stringify(pt));
+    }
     await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
     await page.click('.sheet [data-nav="1"]');
     await page.waitForTimeout(150);

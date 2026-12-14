@@ -4,6 +4,7 @@ import { localParts, dayKey } from './time.js';
 import { isPrecipCode, dryCode } from './wx.js';
 import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
+import { LIMITS } from './config/sources.js';
 import { WMO, WET_CODES, FEW_CODES, CLOUD_CODES, isThunder, isFog } from './weathercodes.js';
 
 /** Tagesabschnitte (js/config/display.js) */
@@ -130,6 +131,40 @@ export function aggregate(d, idx) {
     dew: mean(vals(h.dew, idx)),
     vis: min(vals(h.vis, idx)),
   };
+}
+
+// Tageswerte aus den Stunden: Open-Meteo bildet Tagessumme, Niederschlagsstunden, höchstes Risiko und
+// stärkste Böe über die Zeitstempel 0–23 Uhr – das sind Werte der jeweils vorhergehenden Stunde, also 23–23 Uhr.
+// Die App liest Stunden ab dem Zeitpunkt (api.js: toHourStart), Tage also 0–24 Uhr. Damit Tageszeile,
+// Tagesdetail, Stundenbalken und Abschnitte zusammenpassen, kommen diese Tageswerte aus denselben Stunden.
+const round = (x, f) => Math.round(x * f) / f;
+const PRECIP_DIGITS = 10, SNOW_DIGITS = 100;
+/** Tageswert aus den Stunden: [Tageswert, Stundenwert, Zusammenfassung] */
+export const DAY_FROM_HOURS = [
+  ['precip', 'precip', (v) => round(v.reduce((s, x) => s + x, 0), PRECIP_DIGITS)],
+  ['snow', 'snow', (v) => round(v.reduce((s, x) => s + x, 0), SNOW_DIGITS)],
+  ['precipHours', 'precip', (v) => v.filter((x) => x >= MIN_PRECIP).length],
+  ['popMax', 'pop', (v) => Math.max(...v)],
+  ['gustMax', 'gust', (v) => Math.max(...v)],
+];
+/**
+ * Tageswerte (DAY_FROM_HOURS) der Tage `which` (Standard: alle) aus den Stunden neu bilden. Hat ein Tag zu
+ * wenige Stundenwerte (LIMITS.dayHours, z. B. der letzte Tag), bleibt der Wert von Open-Meteo.
+ * @returns neues daily (d.daily bleibt unverändert)
+ */
+export function dailyFromHours(d, which = null, keys = DAY_FROM_HOURS.map(([k]) => k)) {
+  const days = dayHours(d);
+  const daily = { ...d.daily };
+  for (const [k, src, agg] of DAY_FROM_HOURS) {
+    if (!keys.includes(k) || !Array.isArray(daily[k])) continue;
+    daily[k] = daily[k].slice();
+    days.forEach((day, di) => {
+      if (which && !which.has(di)) return;
+      const v = vals(d.hourly[src], day.hours.map((x) => x.i));
+      if (v.length >= LIMITS.dayHours) daily[k][di] = agg(v);
+    });
+  }
+  return daily;
 }
 
 /** Vier Tagesabschnitte für Tag di; past=true, wenn Abschnitt schon vorbei ist */

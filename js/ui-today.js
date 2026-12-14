@@ -379,7 +379,7 @@ function tiles(d, ti, air) {
     </section>
     ${aqiTile(air?.aqi)}
     ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Diese Stunde · ${PRECIP_SUM_H} h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 

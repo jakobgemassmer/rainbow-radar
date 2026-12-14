@@ -118,6 +118,20 @@ function segCell(s, full = false, range = null) {
   </span>`;
 }
 
+/** Niederschlagskachel im Tagesdetail: Menge, klein daneben die Stunden mit Niederschlag („6 mm / 3 Std.“) */
+function precipBig(dl, i, mm) {
+  const h = dl.precipHours[i];
+  return `${U.precip(mm)}${h > 0 ? ` <span class="tile-sub">/ ${U.fmtNum(h)}\u00a0Std.</span>` : ''}`;
+}
+/** Fußtext: „Risiko: 80 %“, bei Schnee „· 1,5 cm Schnee“ (Zahl und Einheit nicht getrennt) */
+function precipFoot(dl, i) {
+  const NB = '\u00a0';
+  const parts = [];
+  if (dl.popMax[i] != null) parts.push(`Risiko:${NB}${Math.round(dl.popMax[i])}${NB}%`);
+  if ((dl.snow[i] || 0) > 0) parts.push(`${U.fmtNum(dl.snow[i], 1)}${NB}cm${NB}Schnee`);
+  return parts.join(' · ');
+}
+
 function windArrow(dir) {
   if (dir == null) return '';
   const rot = (dir + 180) % 360;
@@ -218,7 +232,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
 
     <div class="tiles">
       ${tile('Temperatur', `${U.temp(dl.tmax[i])} <span class="tile-sub">/ ${U.temp(dl.tmin[i])}</span>`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`)}
-      ${tile('Niederschlag', U.precip(dl.precip[i] ?? agg.precip), `${dl.precipHours[i] != null ? `${U.fmtNum(dl.precipHours[i])} Std.` : ''}${dl.popMax[i] != null ? ` · ${Math.round(dl.popMax[i])} %` : ''}${(dl.snow[i] || 0) > 0 ? ` · ${U.fmtNum(dl.snow[i], 1)} cm Schnee` : ''}`)}
+      ${tile('Niederschlag', precipBig(dl, i, dl.precip[i] ?? agg.precip), precipFoot(dl, i))}
       ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${U.wind(dl.gustMax[i] ?? agg.gust)}${dl.windDir[i] != null ? ` · ${windArrow(dl.windDir[i])} ${U.compass(dl.windDir[i])}` : ''}`)}
       <section class="tile"><h3 class="tile-title">UV-Index</h3>
         <p class="tile-big">${dl.uvMax[i] != null ? U.fmtNum(Math.round(dl.uvMax[i])) : '–'}</p>
