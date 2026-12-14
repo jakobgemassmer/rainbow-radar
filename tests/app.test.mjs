@@ -251,6 +251,25 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('„Jetzt“: auch nach dem Radarabgleich (Heute und Vorschau)', keys.every((k) => w.hourly[k][s] === d.current[k]));
 }
 
+// ---------- Tageshöchst- und -tiefstwert schließen „Jetzt“ ein ----------
+{
+  const nowTs = Math.floor(Date.now() / 1000);
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  const di = dayHours(d).findIndex((day) => day.hours.some((x) => x.i === d.hourIndex));
+  const warm = nowColumn({ ...d, current: { ...d.current, temp: d.daily.tmax[di] + 2, feels: d.daily.feelsMin[di] - 3 } });
+  check('„Jetzt“ wärmer als alle Stunden: Tageshoch = „Jetzt“, Tief bleibt',
+    warm.daily.tmax[di] === d.daily.tmax[di] + 2 && warm.daily.tmin[di] === d.daily.tmin[di] && warm.daily.tmax[di + 1] === d.daily.tmax[di + 1],
+    `${d.daily.tmax[di]} -> ${warm.daily.tmax[di]}`);
+  check('„Jetzt“ gefühlt kälter: gefühlter Tiefstwert = „Jetzt“', warm.daily.feelsMin[di] === d.daily.feelsMin[di] - 3 && warm.daily.feelsMax[di] === d.daily.feelsMax[di]);
+  const cold = nowColumn({ ...d, current: { ...d.current, temp: d.daily.tmin[di] - 1 } });
+  check('„Jetzt“ kälter als alle Stunden: Tagestief = „Jetzt“', cold.daily.tmin[di] === d.daily.tmin[di] - 1 && cold.daily.tmax[di] === d.daily.tmax[di]);
+  const mid = (a, b) => (a + b) / 2;
+  const inside = nowColumn({ ...d, current: { ...d.current, temp: mid(d.daily.tmin[di], d.daily.tmax[di]), feels: mid(d.daily.feelsMin[di], d.daily.feelsMax[di]) } });
+  check('„Jetzt“ innerhalb der Spanne: Tageswerte unverändert', inside.daily === d.daily);
+  check('Tageshoch ≥ „Jetzt“ auch in der Vorschau (nach dem Radarabgleich)', withRadar({ ...d, current: { ...d.current, temp: d.daily.tmax[di] + 2 } }, null, nowTs).data.daily.tmax[di] === d.daily.tmax[di] + 2);
+  check('Modell selbst unverändert', d.daily.tmax[di] !== warm.daily.tmax[di] && warm.daily !== d.daily);
+}
+
 // ---------- App-Gerüst ----------
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
