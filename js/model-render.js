@@ -14,10 +14,12 @@ import { snowToMm } from './wx.js';
 import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './config/thresholds.js';
 import { MODEL_ZOOM, MODEL_IMG, MODEL_CLOUDS, MODEL_GRID } from './config/tuning.js';
 import { CLOUDS } from './config/palette.js';
-import { MODEL_MAX_LAT } from './config/physics.js';
 import { M15_S } from './config/sources.js';
 import { cellNoise } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, wrapLon, catmullRom as cr, smoothstep } from './math.js';
+
+/** Grad – Modell-Raster nur bis hierhin (oberhalb ist das Raster zu verzerrt) */
+const MODEL_MAX_LAT = 80;
 
 const NOISE = MODEL_IMG.noiseSize;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)
 const NOISE_CELL = MODEL_IMG.noiseCell; // Weltpixel (MODEL_ZOOM) je Rauschzelle

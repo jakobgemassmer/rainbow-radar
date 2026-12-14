@@ -1,7 +1,12 @@
 // Formeln ohne Einstellungen: Kartenprojektion, Farbräume, Interpolation, Zufallszahlen.
 // Die Zahlen hier sind Teil der jeweiligen Formel (Koeffizienten, Normierungen) und keine Stellschrauben –
 // darum gehören sie nicht nach js/config/. tests/config.test.mjs nimmt diese Datei von der Zahlenprüfung aus.
-import { TILE_PX, EARTH_CIRCUMFERENCE_KM, MERCATOR_MAX_LAT } from './config/physics.js';
+import { TILE_PX } from './config/sources.js';
+
+/** km – Erdumfang am Äquator (Kilometer je Kartenpixel) */
+const EARTH_CIRCUMFERENCE_KM = 40075;
+/** Grad – Web-Mercator reicht bis ±85,05° (darüber/darunter wird begrenzt) */
+const MERCATOR_MAX_LAT = 85;
 
 const RAD = Math.PI / 180;
 

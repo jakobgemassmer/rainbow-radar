@@ -10,8 +10,19 @@ import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLI
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { TIMEOUT_MS } from './config/timing.js';
 import { STORE as KEEP_N } from './config/tuning.js';
-import { MONTH_MID_DAY, YEAR_DAYS, AXIAL_TILT, SPRING_DAY, DEG_PER_HOUR } from './config/physics.js';
 import { coord } from './util.js';
+import { frozen } from './config/freeze.js';
+
+/** Grad – Neigung der Erdachse; Sonnendeklination = TILT · sin(2π/365 · (Tag − SPRING_DAY)) */
+const AXIAL_TILT = 23.44;
+/** Tag im Jahr mit Deklination 0 (Frühlingsanfang ≈ 22. März) */
+const SPRING_DAY = 81;
+/** Tage je Jahr (ohne Schalttag) */
+const YEAR_DAYS = 365;
+/** Grad Erddrehung je Stunde */
+const DEG_PER_HOUR = 15;
+/** Tag im Jahr der Monatsmitte (Januar … Dezember, ohne Schalttag) */
+const MONTH_MID_DAY = frozen([15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258, 288.5, 319, 349.5]);
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 

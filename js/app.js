@@ -23,10 +23,13 @@ import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
 import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
-import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS } from './config/timing.js';
+import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, TIMEOUT_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
-import { TOAST_MS, ANNOUNCE_MS } from './config/display.js';
-import { GEO_ERROR } from './config/sources.js';
+import { TOAST_MS } from './config/display.js';
+import { GEO_ERROR, APP_VERSION } from './config/sources.js';
+
+/** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
+const ANNOUNCE_MS = 30;
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -409,7 +412,9 @@ function wireGlobalActions() {
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   // Der Service Worker lädt immer zuerst vom Netz und aktiviert Updates selbst – keine Nachfrage nötig.
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  // Version und Zeitlimit reichen wir als Parameter durch – sw.js kann js/config/ nicht importieren.
+  const url = `./sw.js?v=${encodeURIComponent(APP_VERSION)}&t=${TIMEOUT_MS.swNetwork}`;
+  navigator.serviceWorker.register(url, { updateViaCache: 'none' }).catch(() => {});
 }
 
 function init() {

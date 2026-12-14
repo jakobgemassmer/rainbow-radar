@@ -3,7 +3,6 @@
 // hier wird es nachgeführt, wenn sich die Einstellung oder das System ändert.
 // Das Stylesheet richtet sich nur nach [data-theme="dark"].
 import { getSettings, on } from './state.js';
-import { BAR_COLOR as BAR } from './config/palette.js';
 
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
 
@@ -24,7 +23,9 @@ function apply() {
   const el = document.documentElement;
   const changed = el.dataset.theme !== t;
   el.dataset.theme = t;
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = BAR[t]; });
+  // Browser-/Statusleiste in der Farbe des Hintergrunds (--bg in css/tokens.css, je Erscheinungsbild)
+  const bar = getComputedStyle(el).getPropertyValue('--bg').trim();
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = bar; });
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
   if (changed) subs.forEach((fn) => fn(t));
 }

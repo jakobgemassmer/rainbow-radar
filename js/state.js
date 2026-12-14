@@ -1,9 +1,11 @@
 // Persistenter App-Zustand in localStorage + einfacher Pub/Sub.
 import { GPS_SAME_M } from './config/thresholds.js';
 import { KEY_DECIMALS } from './config/sources.js';
-import { EARTH_RADIUS_KM } from './config/physics.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
 import { STORE, STORAGE_NS } from './config/tuning.js';
+
+/** km – mittlerer Erdradius (Abstand zweier Orte) */
+const EARTH_RADIUS_KM = 6371;
 
 const NS = STORAGE_NS;
 

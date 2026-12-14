@@ -7,13 +7,34 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
-import { CLIMATE_CHART as CC, SKELETON } from './config/display.js';
+import { SKELETON } from './config/display.js';
+import { frozen } from './config/freeze.js';
+import { cssPx } from './css-vars.js';
 import { CLIMATE_TEMP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import {
   getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
 } from './climate.js';
 import { NORMAL_FROM, NORMAL_TO } from './config/sources.js';
 import { CLIMATE_ANOMALY } from './config/thresholds.js';
+
+/** Klimadiagramm: Maße in px (Höhe: --climate-chart-h in css/tokens.css) */
+const CLIMATE_CHART = frozen({
+  width: { min: 260, fallback: 320 }, // mindestens so breit; fallback, solange die Breite noch unbekannt ist
+  pad: { l: 28, r: 26, t: 14, b: 22 }, // Ränder: links Temperatur-, rechts Tage-Achse
+  tempStep: { c: 5, f: 10 },  // ° – Abstand der Temperaturachse je Einheit
+  maxDays: 35, dayStep: 5,    // Tage mit Niederschlag: überall gleich skaliert (ein Monat hat höchstens 31)
+  bar: { share: 0.56, radius: 2.5 }, // Balkenbreite als Anteil der Monatsbreite, Eckenradius
+  highlight: { pad: 6, radius: 6 }, // Markierung des aktuellen bzw. gewählten Monats
+  text: { axis: 4, month: 5 }, // Abstand der Achsenwerte zur Achse, der Monatsnamen zum Unterrand
+  // Blase zum Monat: Abstände (px)
+  tip: { gap: 12, overTop: 10, side: 16, sideTop: 8, sideBottom: 24, arrowMin: 12 },
+  icon: { tile: 13, tip: 12, sub: 10, precip: { h: 12.5, w: 18 } }, // Symbolgrößen: Kachel, Blase, Unterzeile, Regen+Schnee
+  // Vergleichszeile einzeilig: Schrift verkleinern bis minPx
+  fitFont: { minPx: 11, step: 0.5 },
+  // Tabelle: Hintergrundbalken voll bei so vielen Tagen bzw. Sonnenstunden
+  tableFull: { days: 18, sun: 11 },
+});
+const CC = CLIMATE_CHART;
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
@@ -226,7 +247,7 @@ function legend(ms, sea, snowy) {
 }
 
 function chart(ms, { cur, sea, snowy, w, sel = null }) {
-  const W = Math.max(CC.width.min, w || CC.width.fallback), H = CC.height;
+  const W = Math.max(CC.width.min, w || CC.width.fallback), H = cssPx('--climate-chart-h'); // Höhe steht in css/tokens.css
   const { l: L, r: R, t: T, b: B } = CC.pad;
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);

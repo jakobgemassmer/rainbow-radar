@@ -1,11 +1,45 @@
 // Dezente Wetter-Animationen (reines CSS, keine Schleife in JS).
 // Positionen sind fest (Pseudo-Zufall mit Startwert), die Animationsphase hängt an der Uhrzeit:
 // Wird die Ansicht neu gezeichnet (z. B. jede Minute), läuft die Bewegung nahtlos weiter.
-// Bei "Bewegung reduzieren" blendet das CSS alle Effekte aus. Mengen und Tempi: FX in js/config/display.js.
+// Bei "Bewegung reduzieren" blendet das CSS alle Effekte aus.
 import { WIND_FX_KMH } from './config/thresholds.js';
-import { FX } from './config/display.js';
+import { frozen } from './config/freeze.js';
 import { lcg } from './math.js';
 import { FEW, WMO, SNOW_CODES, DRIZZLE_CODES, isFog, isThunder } from './weathercodes.js';
+
+// Mengen und Tempi. Bereiche [von, bis]; Dauer in s, Größe als Faktor, Lage in % der Fläche.
+
+export const FX = frozen({
+  /** Fallende Teilchen: Standard-Dauer und -Größe, Streuung der Lage (Anteil des Abstands), Deckkraft */
+  particle: { dur: [0.7, 1.1], size: [0.8, 1.2], jitter: 0.9, opacity: [0.45, 0.95] },
+  /** Ziehende Wolken: Dauer, Höhe, Breite (px), Versatz der Startphase */
+  cloud: { dur: [70, 120], top: [4, 44], widthPx: [110, 200], jitter: 0.2 },
+  /** Sterne (klare Nacht): Funkel-Dauer, Höhe bis, Größe */
+  star: { dur: [2.5, 5.5], top: 55, size: [0.6, 1.5] },
+  /** Startwerte des Pseudo-Zufalls (feste Positionen) */
+  seed: { drop: 7, flake: 11, cloud: 5, star: 3, tile: 21 },
+  /** Wetterkopf je Wetterlage: Anzahl Teilchen (n), Wolken, Dauer, Größe */
+  hero: {
+    few: { clouds: 3, drops: 5, dur: [0.8, 1.2] },                 // „Vereinzelt Niesel/Regen“
+    fewSnow: { flakes: 6, dur: [5, 8], size: [0.6, 1] },          // „Vereinzelt Schnee“
+    stars: 16,                                                     // klare Nacht
+    clouds: { partly: 3, overcast: 4 },
+    storm: { clouds: 3, drops: 34, dur: [0.5, 0.75] },
+    /** Flocken je WMO-Code (Schneefall, Schneegriesel, Schneeschauer) */
+    snow: { 71: 14, 73: 22, 75: 34, 77: 14, 85: 22, 86: 34 },
+    snowDefault: 22, snowDur: [4.5, 7.5], snowSize: [0.6, 1.3],
+    /** Tropfen je WMO-Code (Niesel, Regen, Schauer, gefrierend); sonst rainDefault */
+    rain: { 51: 10, 53: 14, 55: 18, 56: 12, 57: 18, 61: 16, 63: 24, 65: 36, 66: 18, 67: 30, 80: 18, 81: 26, 82: 38 },
+    rainDefault: 20,
+    rainDur: [0.55, 0.85], drizzleDur: [0.9, 1.3],
+  },
+  /** Niederschlagskachel: Anzahl = base + √(mm) · perSqrtMm, begrenzt auf [min, max] */
+  tile: { min: 5, max: 14, base: 4, perSqrtMm: 5, snow: { dur: [4, 6.5], size: [0.5, 1] }, rain: { dur: [0.7, 1.05], size: [0.7, 1] } },
+  /** Windlinien im Kompass: Dauer = k / √(km/h), begrenzt auf [von, bis] s */
+  streaks: { k: 9, dur: [0.7, 3] },
+  /** Pendeln des Windpfeils: Grad = base + Böenüberschuss / perDeg (≤ maxDeg); Dauer = k / √(km/h + offset) */
+  sway: { base: 1.5, perDeg: 6, maxDeg: 9, k: 30, offset: 4, dur: [1.6, 6] },
+});
 
 /** Negative Verzögerung passend zur Uhrzeit, damit ein Neuzeichnen die Phase nicht zurücksetzt */
 const phase = (dur, off = 0) => `-${(((Date.now() / 1000) + off * dur) % dur).toFixed(2)}s`;

@@ -1,6 +1,7 @@
 // Zeiten: wie lange Daten gelten, wie lange auf Antworten gewartet wird, wie oft nachgesehen wird.
 // Nur Werte, keine Logik. Einheit steht im Namen (_MIN Minuten, _S Sekunden, _MS Millisekunden).
-// Animations- und Gestenzeiten der Oberfläche stehen in js/config/display.js.
+// Animations- und Gestenzeiten der Oberfläche: Zeitleiste und Hinweise in js/config/display.js, Übergänge, die
+// auch das CSS braucht, in css/tokens.css, reine Gestenzeiten oben in js/swipe.js, js/sheet.js, js/ptr.js.
 //
 // Hängt zusammen (prüft tests/config.test.mjs):
 // - NOWCAST_STEP_MIN teilt den RainViewer-Takt (RV_STEP_S, js/config/sources.js) und die Radar-Reichweite
@@ -39,7 +40,7 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
-  swNetwork: 4000,     // Service Worker: so lange aufs Netz warten, dann aus dem Cache (Kopie in sw.js)
+  swNetwork: 4000,     // Service Worker: so lange aufs Netz warten, dann aus dem Cache (js/app.js gibt es sw.js mit)
   search: 8000,        // Ortssuche
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder

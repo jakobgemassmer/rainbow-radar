@@ -2,8 +2,26 @@
 // (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
 import { getSettings } from './state.js';
 import { UV_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
-import { F_PER_C, F_OFFSET, KMH_PER_MPH, KMH_PER_MS, INHG_PER_HPA, MM_PER_INCH, CM_PER_INCH, M_PER_MILE, COMPASS_POINTS } from './config/physics.js';
 import { LOCALE } from './config/display.js';
+
+/** mm je Zoll (Niederschlag in inch) */
+export const MM_PER_INCH = 25.4;
+/** cm je Zoll (Schnee in inch) */
+const CM_PER_INCH = 2.54;
+/** m je Meile (Sichtweite) */
+const M_PER_MILE = 1609.344;
+/** km/h je mph (Wind) */
+const KMH_PER_MPH = 1.609344;
+/** km/h je m/s (Wind) */
+const KMH_PER_MS = 3.6;
+/** inHg je hPa (Luftdruck) */
+const INHG_PER_HPA = 0.0295299830714;
+/** °F = °C · 9/5 + 32 */
+const F_PER_C = 9 / 5;
+/** °F bei 0 °C */
+const F_OFFSET = 32;
+/** Himmelsrichtungen der Windrose (16) */
+const COMPASS_POINTS = 16;
 
 /** °C → °F; °F → °C; Temperaturdifferenz °C → °F */
 export const cToF = (c) => c * F_PER_C + F_OFFSET;

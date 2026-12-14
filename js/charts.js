@@ -1,16 +1,50 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
-import { tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
+import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip } from './units.js';
 import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
 import { LEGEND_MM, SNOW_SHARE } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
-import { HOUR_COUNT, HOUR_CHART, DAY_CHART, GRADIENT_MIN_PX, LOCALE } from './config/display.js';
+import { HOUR_COUNT, LOCALE } from './config/display.js';
+import { frozen } from './config/freeze.js';
+import { cssPx } from './css-vars.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { MM_PER_INCH, CM_PER_INCH } from './config/physics.js';
 import { smoothPath, rgbToLch, lchToRgb, mixLch } from './math.js';
+
+/** Stundendiagramm: Maße in px (Höhe: --hour-chart-h in css/tokens.css) */
+const HOUR_CHART = frozen({
+  width: { min: 260, fallback: 320 }, // mindestens so breit; fallback, solange die Breite noch unbekannt ist
+  pad: { l: 30, r: 32, t: 22, b: 24 }, // links Temperatur-, rechts Niederschlagsachse
+  tempStep: 5,            // ° – Abstand der Temperaturachse
+  minTempMarks: 4,        // mindestens so viele Achsenwerte
+  // Niederschlagsachse: [Obergrenze, Achsenwerte]; die erste, die die größte Stundenmenge fasst
+  precipScales: {
+    mm: [[10, [0.5, 2, 5]], [20, [1, 5, 10]], [50, [2, 10, 25]], [100, [5, 20, 50]]],
+    in: [[0.4, [0.02, 0.1, 0.2]], [0.8, [0.05, 0.2, 0.4]], [2, [0.1, 0.5, 1]], [4, [0.2, 1, 2]]],
+  },
+  bar: { share: 0.56, minPx: 3, radius: 1.5 }, // Balkenbreite als Anteil der Stundenbreite
+  // Zeitachse: Abstand der Beschriftung (Stunden), Mindestabstände (px)
+  labels: { every: 3, narrowEvery: 6, narrowPx: 34, firstPx: 24, px: 14, gap: 4, charPx: 6 },
+  // Versatz der Texte (px)
+  text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, edge: 24, top: 6 },
+  legendInset: 10,        // Legende beginnt so weit links vom Diagrammanfang
+  hideTipMs: 1000,        // Anzeige der Stunde nach dem Loslassen so lange stehen lassen
+});
+/** Tagesdiagramm der Vorschau: Maße in px (Höhe: --day-chart-h in css/tokens.css) */
+const DAY_CHART = frozen({
+  widthFallback: 358,     // Breite, solange sie noch unbekannt ist
+  padR: 6,                // Rand rechts
+  top: 62, bandBottom: 76, // Temperaturkurven zwischen top (oben) und bandBottom über dem Unterrand
+  minSpan: 6,             // ° – mindestens diese Spanne zwischen höchstem und tiefstem Wert
+  iconPx: 22,             // Wettersymbol je Tag (höchstens; bei schmalen Spalten kleiner)
+  dropGap: { rain: 5.5, snow: 7 }, // waagerechter Abstand der Tropfen bzw. Flocken (unter dem Symbol)
+  // Versatz der Texte und Symbole (px)
+  text: { day: 15, date: 29, max: 7, min: 14, icon: 52, drop: 22, flake: 18 },
+});
+/** px – Mindesthöhe eines Farbverlaufs (ein Verlauf der Höhe 0 wird nicht gezeichnet) */
+const GRADIENT_MIN_PX = 0.01;
 
 /** Regen- und Schneeanteil (mm) einer Stunde (Schneehöhe in Schmelzwasser umgerechnet) */
 function splitPrecip(mm, snowCm) {
@@ -81,7 +115,7 @@ function tempGradient(id, yTop, yBot, tMaxC, tMinC, opacity = 1) {
 export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabel = 'Jetzt', band = null, now = null }) {
   const C = HOUR_CHART, TX = C.text, LB = C.labels;
   const W = Math.max(C.width.min, Math.round(el.clientWidth || C.width.fallback));
-  const H = C.height;
+  const H = cssPx('--hour-chart-h'); // Höhe steht in css/tokens.css
   const pad = C.pad;
   const end = Math.min(hourly.time.length, start + count);
   const idx = [];
@@ -251,7 +285,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
     const sn = snowCm[k];
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
-    const sv = Math.round((inch ? sn / CM_PER_INCH : sn) * 10) / 10; // eine Nachkommastelle
+    const sv = Math.round((inch ? cmToIn(sn) : sn) * 10) / 10; // eine Nachkommastelle
     const cm = `${sv < 1 / 10 ? '< 0,1' : '≈ ' + String(sv).replace('.', ',')} ${inch ? 'in' : 'cm'}`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
@@ -314,7 +348,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
   const C = DAY_CHART, TX = C.text;
   const W = Math.round(el.clientWidth || C.widthFallback);
   const padR = C.padR, colW = (W - padR) / n;
-  const H = C.height, top = C.top, bandBot = H - C.bandBottom;
+  const H = cssPx('--day-chart-h'), top = C.top, bandBot = H - C.bandBottom;
   const tmaxs = daily.tmax.slice(0, n), tmins = daily.tmin.slice(0, n);
   const sp = spread ? spread.slice(0, n) : null;
   const hasSpread = !!sp && sp.some(Boolean);

@@ -15,7 +15,11 @@
 import { MIN_ALPHA, rgbaKey, ubToDbz, snowToDbz } from './rv-palette.js';
 import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
 import { DBZ_CODE, RADAR_PAINT, STORE } from './config/tuning.js';
-import { TILE_PX, ZR } from './config/physics.js';
+import { TILE_PX } from './config/sources.js';
+import { frozen } from './config/freeze.js';
+
+/** Marshall-Palmer: Z = a · R^b (Z in mm⁶/m³, R in mm/h); dBZ = 10 · log10(Z) */
+const ZR = frozen({ a: 200, b: 1.6 });
 
 export const TILE = TILE_PX;
 /** Kleinste angezeigte Stärke (dBZ): erster Punkt der Farbskala */
@@ -146,7 +150,7 @@ const gradient = (zs, snow) => `linear-gradient(90deg, ${zs.map((z, i, a) => {
 export const SCALE_CSS = gradient(RADAR_LEGEND.rain, false);
 export const SNOW_SCALE_CSS = gradient(RADAR_LEGEND.snow, true);
 
-/** Regenrate (mm/h) -> dBZ nach Marshall-Palmer (Z = a·R^b, js/config/physics.js) */
+/** Regenrate (mm/h) -> dBZ nach Marshall-Palmer (Z = a·R^b, ZR oben) */
 export const rateToDbz = (r) => (r <= 0 ? -Infinity : 10 * Math.log10(ZR.a * Math.pow(r, ZR.b)));
 /** dBZ -> Regenrate (mm/h), Umkehrung von rateToDbz */
 export const dbzToRate = (dbz) => (10 ** (dbz / 10) / ZR.a) ** (1 / ZR.b);

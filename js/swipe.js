@@ -2,7 +2,23 @@
 // Nur transform/opacity, passive Listener. Bereiche, die selbst waagerecht reagieren
 // (Stundenleiste, Tagesdiagramm, Karte, Schieberegler, Diagramme), sind ausgenommen.
 import { reducedMotion } from './util.js';
-import { SWIPE as S } from './config/display.js';
+import { frozen } from './config/freeze.js';
+
+/** Wischen zwischen den Ansichten: Strecken in px, sonst Anteile der Breite */
+const SWIPE = frozen({
+  lockPx: 12,        // bis zur Richtungsentscheidung
+  dirRatio: 1.3,     // waagerecht, wenn so viel mehr als senkrecht
+  dist: 0.26,        // Anteil der Breite, ab dem gewechselt wird
+  flick: 0.45,       // px/ms – schnelles Wischen genügt auch bei kurzer Strecke (ab flickMinPx)
+  flickMinPx: 40,
+  ms: 220,           // Dauer des Übergangs
+  edgeGive: 0.2,     // am Rand (kein Nachbar) gibt die Ansicht nur so weit nach
+  fade: { max: 0.35, rate: 0.5 }, // beim Ziehen ausblenden: höchstens max, je Breite rate
+  out: { share: 0.7, shift: 0.45 }, // alte Ansicht: Anteil der Dauer, Weg (Anteil der Breite)
+  inShift: 0.3,      // neue Ansicht kommt von so weit her
+  cleanupMs: { back: 20, in: 30 }, // nach dem Übergang aufräumen (zusätzlich zur Dauer)
+});
+const S = SWIPE;
 
 const IGNORE = '.hourly, .leaflet-container, input, textarea, .chart-svg, #chart24, .sheet, .no-swipe';
 const LOCK = S.lockPx, DIST = S.dist, FLICK = S.flick, DUR = S.ms;

@@ -1,4 +1,4 @@
-// Ansicht "Vorschau": 14-Tage-Diagramm + Tagesliste mit vier Abschnitten; Detail-Sheet je Tag.
+// Ansicht "Vorschau": Diagramm über FORECAST_DAYS Tage + Tagesliste mit vier Abschnitten; Detail-Sheet je Tag.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';

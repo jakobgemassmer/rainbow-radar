@@ -2,7 +2,16 @@
 // Escape, Zurück-Geste/-Taste, Tippen auf den Hintergrund oder Ziehen nach unten.
 import { uiIcon } from './icons.js';
 import { reducedMotion } from './util.js';
-import { SHEET } from './config/display.js';
+import { frozen } from './config/freeze.js';
+import { cssMs } from './css-vars.js';
+
+/** Gesten im Blatt (px); Laufzeiten: --sheet-ms, --sheet-fade-ms in css/tokens.css */
+const SHEET = frozen({
+  lockPx: 10, dirRatio: 1.3, // px bis zur Richtungsentscheidung; seitlich, wenn so viel mehr waagerecht als senkrecht
+  // seitlich zum nächsten Tag wischen
+  side: { follow: 0.35, fadeMax: 0.4, fadePx: 600, switchPx: 60, inShiftPx: 60, inOpacity: 0.4 },
+  closePx: 110,      // nach unten ziehen schließt ab dieser Strecke
+});
 
 let el = null, backdrop = null, body = null, titleEl = null, extraEl = null;
 let lastFocus = null;
@@ -76,7 +85,7 @@ export function openSheet({ title, extra = '', render, onClose, onSwipe }) {
   requestAnimationFrame(() => {
     backdrop.classList.add('show');
     el.classList.add('show');
-    setTimeout(() => el.querySelector('.sheet-close').focus({ preventScroll: true }), reducedMotion() ? 0 : SHEET.fadeMs);
+    setTimeout(() => el.querySelector('.sheet-close').focus({ preventScroll: true }), reducedMotion() ? 0 : cssMs('--sheet-fade-ms'));
   });
   return el;
 }
@@ -104,7 +113,7 @@ export function closeSheet() {
   onCloseCb = null;
   onSwipeCb = null;
   cb?.();
-  setTimeout(() => { if (!openState) body.innerHTML = ''; }, SHEET.slideMs);
+  setTimeout(() => { if (!openState) body.innerHTML = ''; }, cssMs('--sheet-ms'));
   lastFocus?.focus?.({ preventScroll: true });
 }
 

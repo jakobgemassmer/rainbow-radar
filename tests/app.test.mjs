@@ -178,8 +178,6 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const need = [...files('js'), ...files('css')];
   const missing = need.filter((f) => !shell.has(f));
   check('Offline: jede Datei aus js/ und css/ steht in der Liste des Service Workers', !missing.length, missing.join(', '));
-  const swVersion = sw.match(/VERSION = 'rr-shell-v([\d.]+)'/)?.[1];
-  const appVersion = readFileSync(join(ROOT, 'js/config/sources.js'), 'utf8').match(/APP_VERSION = '([\d.]+)'/)?.[1];
   // Startpfad: jedes Modul, das app.js (auch über Umwege) statisch importiert, wird vorgeladen – und nur diese
   const seen = new Set();
   (function walk(f) {
@@ -191,7 +189,11 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
-  check('Version in „Orte“ = Version des Service Workers', swVersion && swVersion === appVersion, `${appVersion} / ${swVersion}`);
+  // Version und Zeitlimit stehen nur in js/config/ – die App gibt sie sw.js beim Registrieren mit
+  const appJs = readFileSync(join(ROOT, 'js/app.js'), 'utf8');
+  check('Service Worker bekommt Version und Zeitlimit von der App (keine Kopie in sw.js)',
+    appJs.includes('sw.js?v=${encodeURIComponent(APP_VERSION)}&t=${TIMEOUT_MS.swNetwork}')
+    && !/rr-shell-v\d/.test(sw) && !/NET_TIMEOUT = \d/.test(sw) && /searchParams/.test(sw));
 }
 
 // ---------- Tagessymbol folgt den Abschnitten ----------

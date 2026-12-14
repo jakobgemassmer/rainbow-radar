@@ -9,8 +9,8 @@
 
 import { frozen } from './freeze.js';
 
-/** App-Version (Anzeige „Über“). sw.js führt sie als eigene Kopie (klassisches Skript, kann nicht importieren);
- *  tests/app.test.mjs prüft, dass beide gleich sind. */
+/** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app.js gibt sie sw.js beim Registrieren mit).
+ *  Bei jeder Veröffentlichung erhöhen – dann lädt der Service Worker die App-Dateien neu. */
 export const APP_VERSION = '1.4.0';
 
 /** HTTP-Status „zu viele Anfragen“ (Abruflimit) */
@@ -90,9 +90,11 @@ export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 export const RV_DEFAULT_HOST = 'https://tilecache.rainviewer.com';
 /** s – RainViewer liefert alle 10 min ein Bild */
 export const RV_STEP_S = 600;
-/** Kacheln: Größe (px), höchster echter Zoom, Farbschema 2 (Universal Blue), geglättet, Schnee in eigenen Farben
- *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema) */
-export const RV_TILE = frozen({ size: 256, maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
+/** px – Kantenlänge einer Kartenkachel (Web-Mercator; auch Größe der abgefragten RainViewer-Kacheln) */
+export const TILE_PX = 256;
+/** Kacheln: höchster echter Zoom, Farbschema 2 (Universal Blue), geglättet, Schnee in eigenen Farben
+ *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema); Größe: TILE_PX */
+export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
 

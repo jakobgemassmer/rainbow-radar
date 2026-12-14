@@ -1,6 +1,15 @@
 // Leichtgewichtiges Pull-to-Refresh (nur transform/opacity, passive Listener).
 import { reducedMotion } from './util.js';
-import { PTR } from './config/display.js';
+import { frozen } from './config/freeze.js';
+import { cssPx, cssMs } from './css-vars.js';
+
+/** Ziehen zum Aktualisieren (Versatz und Zurückfedern: --ptr-offset, --ptr-settle-ms in css/tokens.css) */
+const PTR = frozen({
+  thresholdPx: 72, maxPx: 110, // px – ab thresholdPx wird beim Loslassen aktualisiert; weiter als maxPx geht es nicht
+  resist: 0.5,       // Anzeige folgt dem Finger mit diesem Anteil
+  turnDeg: 270,      // Drehung bis zur Auslöseschwelle
+  vibrateMs: 8,       // ms – kurzes Vibrieren, wenn das Aktualisieren ausgelöst wird
+});
 
 const THRESHOLD = PTR.thresholdPx;
 const MAX = PTR.maxPx;
@@ -13,7 +22,7 @@ export function initPullToRefresh(onRefresh) {
   const paint = () => {
     raf = 0;
     const p = Math.min(1, dist / THRESHOLD);
-    ind.style.transform = `translate3d(-50%, ${Math.min(dist, MAX) - PTR.offsetPx}px, 0) rotate(${p * PTR.turnDeg}deg)`;
+    ind.style.transform = `translate3d(-50%, ${Math.min(dist, MAX) - cssPx('--ptr-offset')}px, 0) rotate(${p * PTR.turnDeg}deg)`;
     ind.style.opacity = String(p);
     ind.classList.toggle('armed', dist >= THRESHOLD);
   };
@@ -21,7 +30,7 @@ export function initPullToRefresh(onRefresh) {
     ind.classList.add('settle');
     dist = 0;
     paint();
-    setTimeout(() => ind.classList.remove('settle', 'loading'), PTR.settleMs);
+    setTimeout(() => ind.classList.remove('settle', 'loading'), cssMs('--ptr-settle-ms'));
   };
 
   window.addEventListener('touchstart', (e) => {

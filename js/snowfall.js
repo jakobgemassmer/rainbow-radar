@@ -10,8 +10,29 @@
 // keine Animation und kein Zeitgeber: Die Maske wird nur neu bestimmt, wenn sich etwas ändert
 // (anderes Bild, Kacheln nachgeladen, Karte verschoben – update() bzw. Kartenereignisse).
 
-import { SNOWFALL as SF } from './config/display.js';
+import { frozen } from './config/freeze.js';
 import { flakeSprite } from './dials.js';
+
+/** Schneeflocken auf der Radarkarte */
+export const SNOWFALL = frozen({
+  cellPx: 12,               // Raster der Schnee-Maske
+  density: 1 / 1500,        // Flocken je px² (über die ganze Karte verteilt; sichtbar nur im Schnee)
+  rebuildMs: 400,           // Maske höchstens so oft neu (Kacheln laden nacheinander nach)
+  fps: 30,                  // Bilder je Sekunde
+  pad: 0.25,                // Rand um den sichtbaren Ausschnitt (Anteil der Kartengröße je Seite)
+  sizes: [1.4, 2.6, 4],     // Radius: Punkt, kleiner Stern, Stern mit Seitenästen
+  mix: [0.45, 0.6],         // Anteil Punkte; vom Rest Anteil kleiner Sterne
+  speed: [14, 30],          // px/s
+  sway: [4, 12],            // px seitliches Pendeln
+  swayRate: 0.8, spinRate: 0.4, // je s
+  alpha: 0.92, minAlpha: 0.03, fadeRate: 4, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s
+  maxDtS: 0.1,              // s – längere Pausen (Tab im Hintergrund) zählen nur so viel, sonst springen die Flocken
+  minWaitMs: 16,            // ms – kürzeste Wartezeit bis zum nächsten Neuaufbau der Maske
+  edgePx: 4,                // px – Flocken verschwinden erst so weit außerhalb des Randes
+  maxDpr: 2,                // Auflösung höchstens doppelt (spart Akku auf hochauflösenden Displays)
+  timerMinMs: 4,            // kürzere Wartezeiten gleich mit dem nächsten Bild statt per Zeitgeber
+});
+const SF = SNOWFALL;
 
 const { cellPx: CELL, density: DENSITY, rebuildMs: REBUILD_MS, fps: FPS, pad: PAD } = SF;
 

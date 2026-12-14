@@ -10,7 +10,8 @@ import * as TM from '../js/config/timing.js';
 import * as DSP from '../js/config/display.js';
 import * as PAL from '../js/config/palette.js';
 import * as TUN from '../js/config/tuning.js';
-import * as PHY from '../js/config/physics.js';
+import { FX } from '../js/fx.js';
+import { SNOWFALL } from '../js/snowfall.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -51,8 +52,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Karte: Zoom beim Öffnen im erlaubten Bereich', DSP.RADAR_MAP.minZoom <= DSP.RADAR_MAP.zoom && DSP.RADAR_MAP.zoom <= DSP.RADAR_MAP.maxZoom);
   check('Karte: Hochrechnung ab Mindestzoom, Radar-Kacheln bis maxZoom', TUN.NOWCAST.minZoom <= SRC.RV_TILE.maxZoom);
   check('Pollen-Voreinstellung passt in die Kachel', DSP.DEFAULT_SETTINGS.pollen.length <= DSP.POLLEN_MAX);
-  check('Effekte: Bereiche [von, bis] aufsteigend', [DSP.FX.particle.dur, DSP.FX.cloud.dur, DSP.FX.star.dur, DSP.FX.streaks.dur,
-    DSP.FX.sway.dur, DSP.SNOWFALL.speed, DSP.SNOWFALL.sway].every(([a, b]) => a < b));
+  check('Effekte: Bereiche [von, bis] aufsteigend', [FX.particle.dur, FX.cloud.dur, FX.star.dur, FX.streaks.dur,
+    FX.sway.dur, SNOWFALL.speed, SNOWFALL.sway].every(([a, b]) => a < b));
 }
 
 // ---------- Adressen ↔ CSP (index.html) ----------
@@ -68,44 +69,52 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('CSP img-src erlaubt die Grundkarte', dir('img-src').includes(origin(SRC.OSM_URL)));
 }
 
-// ---------- Werte, die auch in CSS, HTML und Manifest stehen ----------
+// ---------- Werte, die CSS und JavaScript beide brauchen: nur in css/tokens.css ----------
 {
   const css = read('css/tokens.css');
-  const ms = (name) => { const m = new RegExp(`--${name}:\\s*([\\d.]+)(ms|s)`).exec(css); return m ? +m[1] * (m[2] === 's' ? 1000 : 1) : NaN; };
-  const px = (name) => { const m = new RegExp(`--${name}:\\s*([\\d.]+)px`).exec(css); return m ? +m[1] : NaN; };
-  check('CSS --sheet-ms = SHEET.slideMs', ms('sheet-ms') === DSP.SHEET.slideMs, `${ms('sheet-ms')}`);
-  check('CSS --sheet-fade-ms = SHEET.fadeMs', ms('sheet-fade-ms') === DSP.SHEET.fadeMs, `${ms('sheet-fade-ms')}`);
-  check('CSS --ptr-settle-ms = PTR.settleMs', ms('ptr-settle-ms') === DSP.PTR.settleMs, `${ms('ptr-settle-ms')}`);
-  check('CSS --ptr-offset = PTR.offsetPx', px('ptr-offset') === DSP.PTR.offsetPx, `${px('ptr-offset')}`);
-  check('CSS --range-thumb = Abstand des Jetzt-Strichs in der Zeitleiste', px('range-thumb') === DSP.TIMELINE.nowInsetPx, `${px('range-thumb')}`);
-  check('CSS Diagrammhöhen = HOUR_CHART / DAY_CHART / CLIMATE_CHART', px('hour-chart-h') === DSP.HOUR_CHART.height
-    && px('day-chart-h') === DSP.DAY_CHART.height && px('climate-chart-h') === DSP.CLIMATE_CHART.height,
-    `${px('hour-chart-h')} / ${px('day-chart-h')} / ${px('climate-chart-h')}`);
-  // Farbe der Browserleiste = Hintergrund, auch in index.html und im Manifest
+  // jede Variable, die JavaScript über js/css-vars.js liest, steht in tokens.css – mit passender Einheit
+  const js = readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js')).map((n) => read(`js/${n}`)).join('\n');
+  const reads = [...js.matchAll(/css(Px|Ms)\('(--[\w-]+)'\)/g)];
+  const bad = reads.filter(([, kind, name]) => !new RegExp(`${name}:\\s*[\\d.]+(${kind === 'Px' ? 'px' : 'ms|s'})\\s*;`).test(css))
+    .map(([, , name]) => name);
+  check('JavaScript liest nur CSS-Variablen, die in tokens.css stehen (mit Einheit)', reads.length > 0 && !bad.length, bad.join(', '));
+  // Farbe der Browserleiste = Hintergrund --bg; index.html und Manifest brauchen eine feste Kopie
   const block = (sel) => css.slice(css.indexOf(sel + ' {'), css.indexOf('}', css.indexOf(sel + ' {')));
-  const bg = (sel) => /--bg:\s*(#[0-9a-fA-F]+)/.exec(block(sel))?.[1];
-  check('BAR_COLOR = --bg (hell, dunkel)', bg(':root') === PAL.BAR_COLOR.light && bg(':root[data-theme="dark"]') === PAL.BAR_COLOR.dark,
-    `${bg(':root')} / ${bg(':root[data-theme="dark"]')}`);
-  const hex = /--chart-rain:\s*#([0-9a-fA-F]{6})/.exec(block(':root'))?.[1];
-  const rgb = /--rain-rgb:\s*([\d ]+);/.exec(css)?.[1].trim().split(/\s+/).map(Number);
-  check('CSS --rain-rgb = --chart-rain (hell)', !!hex && rgb?.join() === [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join());
+  const bg = { light: /--bg:\s*(#[0-9a-fA-F]+)/.exec(block(':root'))?.[1], dark: /--bg:\s*(#[0-9a-fA-F]+)/.exec(block(':root[data-theme="dark"]'))?.[1] };
   const html = read('index.html');
   const meta = (scheme) => new RegExp(`theme-color" media="\\(prefers-color-scheme: ${scheme}\\)" content="([^"]+)"`).exec(html)?.[1];
-  check('index.html theme-color = BAR_COLOR', meta('light') === PAL.BAR_COLOR.light && meta('dark') === PAL.BAR_COLOR.dark);
+  check('index.html theme-color = --bg (hell, dunkel)', !!bg.light && meta('light') === bg.light && meta('dark') === bg.dark,
+    `${meta('light')} / ${meta('dark')} ↔ ${bg.light} / ${bg.dark}`);
   const man = JSON.parse(read('manifest.webmanifest'));
-  check('Manifest: Farben aus BAR_COLOR', Object.values(PAL.BAR_COLOR).includes(man.theme_color) && Object.values(PAL.BAR_COLOR).includes(man.background_color));
+  check('Manifest: Farben = --bg', [man.theme_color, man.background_color].every((c) => Object.values(bg).includes(c)));
+}
+
+// ---------- Feste Texte außerhalb von js/ nennen dieselben Zeiträume wie die Konfiguration ----------
+// index.html, Manifest, Vorschaubild (tools/og-image.cjs) und README können js/config/ nicht lesen
+{
+  const files = ['index.html', 'manifest.webmanifest', 'tools/og-image.cjs', 'README.md'];
+  const wrong = [];
+  for (const f of files) {
+    const t = read(f);
+    for (const m of t.matchAll(/(\d+)(-Tage-Vorschau| Tage mit Diagramm)/g)) if (+m[1] !== SRC.FORECAST_DAYS) wrong.push(`${f}: ${m[0]}`);
+    for (const m of t.matchAll(/\b(\d{4})–(\d{4})\b/g)) if (+m[1] !== SRC.NORMAL_FROM || +m[2] !== SRC.NORMAL_TO) wrong.push(`${f}: ${m[0]}`);
+  }
+  check(`Feste Texte: ${SRC.FORECAST_DAYS}-Tage-Vorschau, Klima ${SRC.NORMAL_FROM}–${SRC.NORMAL_TO}`, !wrong.length, wrong.join(' | '));
 }
 
 // ---------- Kopien in klassischen Skripten (können nicht importieren) ----------
 {
-  const sw = read('sw.js'), boot = read('js/theme-boot.js');
-  check('sw.js NET_TIMEOUT = TIMEOUT_MS.swNetwork', +/const NET_TIMEOUT = (\d+)/.exec(sw)?.[1] === TM.TIMEOUT_MS.swNetwork);
+  const boot = read('js/theme-boot.js');
   check('theme-boot.js liest STORAGE_NS + settings', boot.includes(`'${TUN.STORAGE_NS}settings'`));
+  check('theme-boot.js: Voreinstellung = DEFAULT_SETTINGS.theme', boot.includes(`var pref = '${DSP.DEFAULT_SETTINGS.theme}'`) && boot.includes(`.theme || '${DSP.DEFAULT_SETTINGS.theme}'`));
 }
 
 // ---------- Keine losen Zahlen im Code ----------
-// Erlaubt: 0–4, 0.5 (Hälfte), 10/100/1000 (Dezimalstellen, Prozent, ms), Zeit (60, 24, 3600, 86400), Kalender
-// (12, 31, 365), Winkel (180, 360), 255 (Farbkanal). Ausgenommen sind reine Zeichnungen und Datentabellen.
+// Jede Zahl steht an genau einer, benannten Stelle: in js/config/ (fachliche Stellschrauben und Werte, die mehrere
+// Module brauchen) oder als Konstante oben im einzigen Modul, das sie braucht (const GROSS_GESCHRIEBEN = …;,
+// z. B. Abstände in einer Zeichnung). Mitten im Code erlaubt sind nur: 0–4, 0.5 (Hälfte), 10/100/1000
+// (Dezimalstellen, Prozent, ms), Zeit (60, 24, 3600, 86400), Kalender (12, 31, 365), Winkel (180, 360),
+// 255 (Farbkanal). Ausgenommen sind reine Zeichnungen und Datentabellen.
 // Grenze: Eine erlaubte Zahl mit fachlicher Bedeutung (z. B. „3 Stunden“) fällt hier nicht auf.
 {
   const ALLOWED = new Set(['0', '1', '2', '3', '4', '0.5', '10', '100', '1000', '60', '24', '3600', '86400', '12', '31', '365', '180', '360', '255']);
@@ -118,9 +127,9 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const found = [];
   for (const f of readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js') && !EXEMPT.has(n))) {
     const src = read(`js/${f}`);
-    for (const x of numbers(src)) if (!ALLOWED.has(x.v)) found.push(`js/${f}:${x.line} ${x.v}`);
+    for (const x of numbers(src)) if (!ALLOWED.has(x.v) && !x.named) found.push(`js/${f}:${x.line} ${x.v}`);
   }
-  check('Keine losen Zahlen außerhalb von js/config/', !found.length, found.slice(0, 12).join(' | ') + (found.length > 12 ? ` … (${found.length})` : ''));
+  check('Keine losen Zahlen mitten im Code (nur in js/config/ oder benannten Modulkonstanten)', !found.length, found.slice(0, 12).join(' | ') + (found.length > 12 ? ` … (${found.length})` : ''));
 }
 
 // ---------- Jeder Konfigurationswert wird benutzt ----------
@@ -128,7 +137,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const code = [...readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js')).map((n) => `js/${n}`), 'sw.js'].map(read).join('\n');
   const configs = readdirSync(join(ROOT, 'js/config')).filter((n) => n.endsWith('.js'));
   const configSrc = configs.map((n) => read(`js/config/${n}`)).join('\n');
-  const mods = { thresholds: TH, sources: SRC, timing: TM, display: DSP, palette: PAL, tuning: TUN, physics: PHY };
+  const mods = { thresholds: TH, sources: SRC, timing: TM, display: DSP, palette: PAL, tuning: TUN };
   const word = (k) => new RegExp(`\\b${k}\\b`);
   const unused = [];
   for (const [file, mod] of Object.entries(mods)) {

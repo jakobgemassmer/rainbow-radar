@@ -16,13 +16,13 @@ import {
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
   RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
 } from './config/thresholds.js';
-import { RV_TILE, RV_COVERAGE_ZOOM } from './config/sources.js';
+import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
 import { NOWCAST_STEP_MIN, TTL_MIN, CLOCK_SKEW_S } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${RV_TILE.size}/${z}/${x}/${y}/0/0_0.png`;
+export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)

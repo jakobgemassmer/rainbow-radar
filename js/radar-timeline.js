@@ -4,6 +4,9 @@ import { uiIcon } from './icons.js';
 import { nearestFrame, timelineUnit } from './radar-frames.js';
 import { RV_STEP_S } from './config/sources.js';
 import { TIMELINE } from './config/display.js';
+import { cssPx } from './css-vars.js';
+
+
 
 const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STEP_S)
 
@@ -85,7 +88,7 @@ export function createTimeline(els, { show, label, onPlay }) {
       if (nowIdx >= 0 && max > 0) {
         const r = pos(nowIdx) / max;
         els.now.hidden = false;
-        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * TIMELINE.nowInsetPx}px)`;
+        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * cssPx('--range-thumb')}px)`;
       } else els.now.hidden = true;
       select(i);
     },

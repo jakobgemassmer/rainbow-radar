@@ -7,7 +7,10 @@
 // CSS-Variable am Bereich und gilt auch für verwandte Texte (Wind-, Sonnenkarte), damit alles
 // einheitlich aussieht.
 
-import { FIT_TEXT } from './config/display.js';
+import { frozen } from './config/freeze.js';
+
+/** Kacheltexte verkleinern, bis sie in eine Zeile passen: höchstens auf minScale, mit etwas Luft (margin) */
+const FIT_TEXT = frozen({ minScale: 0.75, margin: 0.97 });
 
 const GROUPS = [
   { sel: '.tiles .tile-title', v: '--title-fs', cls: 'fit-title' },

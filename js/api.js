@@ -8,10 +8,12 @@ import { coord } from './util.js';
 import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { MAX_LAT } from './config/physics.js';
 import { TO_SNOW, TO_RAIN } from './weathercodes.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
+
+/** ° – gültige geografische Breite (±) */
+const MAX_LAT = 90;
 
 const MIN_MS = 60 * 1000;
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */

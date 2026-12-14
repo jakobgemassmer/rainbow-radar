@@ -9,7 +9,8 @@
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", Roboto, system-ui, "Segoe UI", sans-serif;
 
   /* Grundfarben der Oberfläche */
-  --bg: #f2f2f7;            /* Seitenhintergrund (auch Statusleiste: BAR_COLOR in js/config/palette.js) */
+  --bg: #f2f2f7;            /* Seitenhintergrund und Statusleiste (js/theme.js liest ihn; Kopie in index.html und
+                               manifest.webmanifest, prüft tests/config.test.mjs) */
   --card: #ffffff;          /* Karten und Kacheln */
   --label: #000000;         /* Haupttext */
   --label2: #5d5d63;        /* Nebentext (Uhrzeiten, Einheiten, Erklärungen) */
@@ -28,7 +29,7 @@
 
   /* Diagramme */
   --chart-temp: #d46b00;    /* Temperaturkurve */
-  --chart-rain: #2f7fe0;    /* Niederschlagsbalken */
+  --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
   --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Tropfensymbol) */
 
   /* Wettersymbole (js/icons.js) */
@@ -52,7 +53,7 @@
 
   /* Niederschlag und Wasser – überall gleich (Balken, Legenden, Klima, Symbole). Regen und Schnee als
      Farbkanäle, weil sie mit verschiedener Deckkraft vorkommen: rgb(var(--snow-rgb) / .6) */
-  --rain-rgb: 47 127 224;   /* wie --chart-rain (hell) */
+  --rain-rgb: 47 127 224;   /* Regen (Balken, Legenden, Klima); hell auch --chart-rain */
   --snow-rgb: 167 123 220;  /* Schnee (Balken, Radar-Legende, Klima) */
   --snow: rgb(var(--snow-rgb));
   --water: #00a8b5;         /* Meerestemperatur (Klima) */
@@ -123,15 +124,15 @@
   --fx-flash: rgba(200, 210, 255, .3); --fx-glow: rgba(255, 210, 90, .16);
 }
 
-/* Laufzeiten und Maße, die auch das JavaScript kennt (js/config/display.js) – müssen übereinstimmen,
-   tests/config.test.mjs prüft das */
+/* Laufzeiten und Maße, die auch das JavaScript braucht – stehen nur hier, JavaScript liest sie über
+   js/css-vars.js (tests/config.test.mjs prüft, dass jede gelesene Variable hier steht). Einheit px bzw. ms/s. */
 :root {
-  --sheet-ms: 320ms;       /* SHEET.slideMs: Blatt ein-/ausfahren */
-  --sheet-fade-ms: 280ms;  /* SHEET.fadeMs: Hintergrund abdunkeln */
-  --ptr-settle-ms: 250ms;  /* PTR.settleMs: Ziehen-zum-Aktualisieren federt zurück */
-  --ptr-offset: 48px;      /* PTR.offsetPx: Startlage der Anzeige über dem Rand */
-  --range-thumb: 22px;     /* TIMELINE.nowInsetPx: Griff der Zeitleiste, der Jetzt-Strich rückt um ihn ein */
-  --hour-chart-h: 162px;   /* HOUR_CHART.height: Stundendiagramm (und sein Platzhalter) */
-  --day-chart-h: 270px;    /* DAY_CHART.height: Tagesdiagramm der Vorschau (und sein Platzhalter) */
-  --climate-chart-h: 190px; /* CLIMATE_CHART.height: Klimadiagramm */
+  --sheet-ms: 320ms;       /* Blatt ein-/ausfahren; danach leert js/sheet.js den Inhalt */
+  --sheet-fade-ms: 280ms;  /* Hintergrund abdunkeln; danach Fokus auf „Schließen“ */
+  --ptr-settle-ms: 250ms;  /* Ziehen-zum-Aktualisieren federt zurück */
+  --ptr-offset: 48px;      /* Ziehen-zum-Aktualisieren: Startlage der Anzeige über dem Rand */
+  --range-thumb: 22px;     /* Griff der Zeitleiste; der Jetzt-Strich rückt um ihn ein */
+  --hour-chart-h: 162px;   /* Stundendiagramm (und sein Platzhalter) */
+  --day-chart-h: 270px;    /* Tagesdiagramm der Vorschau (und sein Platzhalter) */
+  --climate-chart-h: 190px; /* Klimadiagramm */
 }

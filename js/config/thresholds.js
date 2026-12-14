@@ -1,7 +1,8 @@
 // Alle fachlichen Schwellen der App an einer Stelle – zum Prüfen und Anpassen. Jedes Modul nimmt seine Werte
 // nur von hier. Nur Zahlen (und die Stufen-Namen, die zu ihnen gehören), keine Logik; die Regeln dazu stehen
 // an den jeweils genannten Stellen. Nicht hier: Technik (Cache-Zeiten, Timeouts, Pixel, Animationstempo) und
-// die Rechen-Interna der Radar-Hochrechnung (js/nowcast.js) und der Kartenfarben (js/radar-tiles.js).
+// die Rechen-Interna der Radar-Hochrechnung und des Modellbilds (js/config/tuning.js) sowie die Kartenfarben
+// (js/config/palette.js).
 //
 // Wo es passt, steht zum Vergleich dabei, was der Deutsche Wetterdienst (DWD) bzw. Open-Meteo nimmt.
 // Quellen: DWD-Wetterlexikon („Niederschlagsintensität“, „Niederschlagstag“, „Schneedichte“, „Schneetag“),
@@ -133,7 +134,7 @@ export const MODEL_MAP_RATE = 0.12;
 /** mm, ab denen ein Rasterpunkt der Modellkarte einen eigenen Schnee- bzw. Schaueranteil hat (sonst Nachbarn). */
 export const MODEL_MAP_MIN_MM = 0.05;
 
-// Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/radar-tiles.js (STOPS).
+// Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/config/palette.js (RADAR_RAIN).
 // DWD zum Vergleich: stark ab 10 mm/h ≈ 39 dBZ, sehr stark ab 50 mm/h ≈ 50 dBZ (Marshall-Palmer).
 
 // =====================================================================================================
@@ -274,10 +275,10 @@ export const WARN_SNOW_SUM_H = 12;
 /** Berechnete Warnungen je Art: ab welchem Wert (min/max/hour/sum6/sum12) welche Stufe (level) mit welchem
  *  Titel (title, so in der App angezeigt). Die Einheiten stehen bei jeder Art. */
 export const WARN_CONFIG = frozen({
-  /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */
+  /** Windböen in km/h. DWD: Sturmböen ab 75 (Bft 9), orkanartige Böen ab 103 (Bft 11). */
   gust: [
     { min: 75, level: 2, title: 'Sturmböen' },
-    { min: 100, level: 3, title: 'Orkanartige Böen' },
+    { min: 103, level: 3, title: 'Orkanartige Böen' },
   ],
 
   /** Frost: Lufttemperatur in °C. */
@@ -317,11 +318,11 @@ export const WARN_CONFIG = frozen({
     hail: { 96: { level: 2, title: 'Gewitter mit Hagel' }, 99: { level: 3, title: 'Schweres Gewitter mit Hagel' } },
   },
 
-  /** Schneefall: Neuschnee (cm) in 12 Stunden.
+  /** Schneefall: Neuschnee (cm) in 12 Stunden, wie beim DWD (Stufe 4 „extrem“ ab 25 cm gibt es hier nicht).
    *  DWD (bis 800 m): 12 h: 10–15 (Stufe 2), 15–25 (3), > 25 (4); 6 h: 5–10 / 10–20 / > 20;
    *  24 h: 15–30 / 30–40 / > 40. Darüber höhere Werte. */
   snow: [
     { sum12: 10, level: 2, title: 'Schneefall' },
-    { sum12: 25, level: 3, title: 'Starker Schneefall' },
+    { sum12: 15, level: 3, title: 'Starker Schneefall' },
   ],
 });
