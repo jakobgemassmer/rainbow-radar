@@ -73,6 +73,10 @@ export const SNOW_SHARE = 0.5;
 export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
 /** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
 export const SNOW_TEMP = 0;
+/** °C – ab Tag MEDIAN_FROM_DAY: Schneeanteil nach der Median-Temperatur verschieben, mit dem Anteil nach Temperatur:
+ *  bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen, dazwischen linear (Mitte +1 °C: dort fallen über Land etwa
+ *  gleich oft Regen und Schnee). DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
+export const RAIN_TEMP = 2;
 
 // =====================================================================================================
 // 4. Tropfen und Legende

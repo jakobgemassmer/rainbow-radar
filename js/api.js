@@ -3,7 +3,7 @@
 import { cacheGet, cachePut, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { WET_CODES, SNOW_CODES, isPrecipCode, cloudCode, dryCode } from './wx.js';
-import { dayCode, dailyFromHours } from './days.js';
+import { dayCode, dailyFromHours, dayHours } from './days.js';
 import { coord } from './util.js';
 import { MIN_PRECIP, SNOW_CM_PER_MM, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import {
@@ -329,18 +329,30 @@ function nowParts(d, nowMs) {
 // Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
 // Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
 const NOW_FIELDS = ['temp', 'feels', 'rh', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+// Tageswerte, die „jetzt“ einschließen müssen: Wert, Höchst-, Tiefstwert
+const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin']];
 /**
  * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
- * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Nur für die Anzeige: Warnungen und Tageswerte rechnen mit
- * den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
+ * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) des Tages schließen
+ * „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte rechnen mit den Stundenwerten des
+ * Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
  */
 export function nowColumn(d) {
   const i = d.hourIndex, c = d.current;
   const keys = NOW_FIELDS.filter((k) => c[k] != null && Array.isArray(d.hourly[k]) && d.hourly[k][i] !== c[k]);
-  if (!keys.length) return d;
+  const di = dayHours(d).findIndex((day) => day.hours.some((x) => x.i === i));
+  const day = (k) => d.daily[k]?.[di];
+  const above = (k, v) => day(k) != null && v > day(k), below = (k, v) => day(k) != null && v < day(k);
+  const wide = di < 0 ? [] : NOW_DAY.filter(([k, hi, lo]) => c[k] != null && (above(hi, c[k]) || below(lo, c[k])));
+  if (!keys.length && !wide.length) return d;
   const hourly = { ...d.hourly };
   for (const k of keys) { hourly[k] = hourly[k].slice(); hourly[k][i] = c[k]; }
-  return { ...d, hourly };
+  const daily = wide.length ? { ...d.daily } : d.daily;
+  for (const [k, hi, lo] of wide) {
+    if (above(hi, c[k])) { daily[hi] = daily[hi].slice(); daily[hi][di] = c[k]; }
+    if (below(lo, c[k])) { daily[lo] = daily[lo].slice(); daily[lo][di] = c[k]; }
+  }
+  return { ...d, hourly, daily };
 }
 
 /**
