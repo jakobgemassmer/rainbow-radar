@@ -131,12 +131,14 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
   return {
     latitude: lat, longitude: lon, generationtime_ms: 1, utc_offset_seconds: off, timezone: tz,
     timezone_abbreviation: '', elevation: 40,
+    // Augenblickswerte weichen wie bei der echten API etwas von der Stundenspalte ab (andere Datenreihe)
     current: {
       time: curT, interval: 900,
-      temperature_2m: H.temperature_2m[ci], relative_humidity_2m: H.relative_humidity_2m[ci],
-      apparent_temperature: H.apparent_temperature[ci], is_day: H.is_day[ci], precipitation: H.precipitation[ci],
+      temperature_2m: H.temperature_2m[ci] == null ? null : H.temperature_2m[ci] + 1.6, relative_humidity_2m: H.relative_humidity_2m[ci],
+      apparent_temperature: H.apparent_temperature[ci] == null ? null : H.apparent_temperature[ci] - 1.3, is_day: H.is_day[ci], precipitation: H.precipitation[ci],
       weather_code: H.weather_code[ci], cloud_cover: H.cloud_cover[ci], pressure_msl: H.pressure_msl[ci],
-      wind_speed_10m: H.wind_speed_10m[ci], wind_direction_10m: H.wind_direction_10m[ci], wind_gusts_10m: H.wind_gusts_10m[ci],
+      wind_speed_10m: H.wind_speed_10m[ci], wind_direction_10m: H.wind_direction_10m[ci],
+      wind_gusts_10m: H.wind_gusts_10m[ci] == null ? null : H.wind_gusts_10m[ci] + 7,
     },
     hourly: H,
     minutely_15: quarters(H, mid, nowTs),

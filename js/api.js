@@ -328,6 +328,23 @@ function nowParts(d, nowMs) {
   };
 }
 
+// Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.
+// Beide sind Modellwerte aus verschiedenen Reihen und weichen oft um 0–2 °C bzw. einige km/h voneinander ab.
+const NOW_FIELDS = ['temp', 'feels', 'rh', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+/**
+ * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
+ * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Nur für die Anzeige: Warnungen und Tageswerte rechnen mit
+ * den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
+ */
+export function nowColumn(d) {
+  const i = d.hourIndex, c = d.current;
+  const keys = NOW_FIELDS.filter((k) => c[k] != null && Array.isArray(d.hourly[k]) && d.hourly[k][i] !== c[k]);
+  if (!keys.length) return d;
+  const hourly = { ...d.hourly };
+  for (const k of keys) { hourly[k] = hourly[k].slice(); hourly[k][i] = c[k]; }
+  return { ...d, hourly };
+}
+
 /**
  * Vorhersage auf die Uhrzeit bringen (App bleibt offen): beginnt eine neue Stunde oder verfallen die
  * „jetzt“-Werte, ein neues Objekt mit neuem current/hourIndex; sonst dasselbe Objekt.

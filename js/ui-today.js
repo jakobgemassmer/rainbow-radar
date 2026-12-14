@@ -172,7 +172,7 @@ function showHourDetail(root, i, userAction) {
   const h = d.hourly;
   const isNow = i === d.hourIndex;
   const isDay = h.isDay[i] === 1;
-  const code = isNow ? d.current.code : h.code[i];
+  const code = h.code[i]; // Stunde „Jetzt“: Werte von jetzt (withRadar)
   const label = isNow ? 'Jetzt' : fmtHour(h.time[i], d.tz);
   const snow = h.snow[i] || 0;
   const cell = (k, v) => `<div class="hd-cell"><span class="hd-k">${k}</span><span class="hd-v">${v}</span></div>`;
@@ -182,7 +182,7 @@ function showHourDetail(root, i, userAction) {
       ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
       ${cell('Menge', U.precip(h.precip[i] || 0))}
       ${snow > 0 ? cell('Neuschnee', U.fmtNum(snow, 1) + ' cm') : cell('Bewölkung', U.percent(h.cloud[i]))}
-      ${cell('Temperatur', `${U.temp(isNow ? d.current.temp : h.temp[i])} <span class="muted">(gef. ${U.temp(h.feels[i])})</span>`)}
+      ${cell('Temperatur', `${U.temp(h.temp[i])} <span class="muted">(gef. ${U.temp(h.feels[i])})</span>`)}
       ${cell('Wind/Böen', `${U.wind(h.wind[i], false)}/${U.wind(h.gust[i], false)} <span class="muted">${U.windUnit()}</span>`)}
       ${cell('Luftfeuchte', U.percent(h.rh[i]))}
     </div>`;
@@ -254,8 +254,7 @@ function hourlyItems(d) {
   for (let i = start; i < end; i++) {
     const isNow = i === start;
     const isDay = h.isDay[i] === 1;
-    const code = isNow ? d.current.code : h.code[i];
-    const tmp = isNow ? d.current.temp : h.temp[i];
+    const code = h.code[i], tmp = h.temp[i]; // Stunde „Jetzt“: Werte von jetzt (withRadar)
     const label = isNow ? 'Jetzt' : fmtHour(h.time[i], tz);
     const aria = `${label}, ${wxText(code, isDay)}, ${U.temp(tmp, true)}. Details anzeigen`;
     out.push(`<li class="hr${isNow ? ' hr-now' : ''}">

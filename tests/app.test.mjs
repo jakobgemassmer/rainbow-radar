@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart, nowColumn } from '../js/api.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
 import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
@@ -81,7 +81,8 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const t0 = nowTs - (nowTs % 300);
   const rain = { t0, near: 0.5, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 4, peak: 4, snow: false })) };
   const dry = withRadar(d, null, nowTs);
-  check('Ohne Radar: Daten unverändert (dasselbe Objekt)', dry.data === d && dry.p === null);
+  check('Ohne Radar: nur die Stunde „Jetzt“ trägt die Werte von jetzt, sonst Modell', dry.p === null
+    && JSON.stringify(dry.data) === JSON.stringify(nowColumn(d)));
   // Modell: Stunde „Jetzt“ anders als „jetzt“ (Viertelstunde) -> die Stunde trägt das Symbol von jetzt
   const mixed = { ...d, hourly: { ...d.hourly, code: d.hourly.code.map((c, k) => (k === d.hourIndex ? 3 : c)) } };
   const m = withRadar(mixed, null, nowTs).data;
@@ -168,6 +169,25 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Nächstes Bild zur Zeit (bei Gleichstand das frühere)', nearestFrame(r.frames, T + 30 * 60) === r.nowIdx + 6 && nearestFrame(r.frames, T + 150) === r.nowIdx);
   const tm = tomorrowFrames(Date.parse('2026-12-12T21:20:00+01:00') / 1000, 'Europe/Berlin');
   check('Morgen-Modus: stündlich von 22 Uhr bis 23 Uhr morgen', tm.length === 26 && tm.every((x) => x.series === 'hourly'), String(tm.length));
+}
+
+// ---------- Eine Spalte „Jetzt“: Augenblickswerte (current) in der Stunde „Jetzt“ ----------
+{
+  const nowTs = Math.floor(Date.now() / 1000);
+  const raw = mock.forecast(52.52, 13.41, 'normal');
+  // wie im Alltag: Augenblickswerte weichen von der Stundenspalte ab
+  Object.assign(raw.current, { temperature_2m: raw.current.temperature_2m + 1.6, apparent_temperature: raw.current.apparent_temperature - 1.2,
+    relative_humidity_2m: 41, cloud_cover: 7, wind_speed_10m: 23, wind_direction_10m: 95, wind_gusts_10m: 61, pressure_msl: 1003.4, time: nowTs - (nowTs % 900) });
+  const d = normalizeForecast(raw);
+  const s = d.hourIndex, before = JSON.stringify(d.hourly);
+  const n = nowColumn(d);
+  const keys = ['temp', 'feels', 'rh', 'cloud', 'wind', 'windDir', 'gust', 'pressure'];
+  check('„Jetzt“: Stundenspalte = Augenblickswerte (Temperatur, gefühlt, Feuchte, Bewölkung, Wind, Richtung, Böen, Druck)',
+    keys.every((k) => n.hourly[k][s] === d.current[k]), keys.map((k) => `${k} ${n.hourly[k][s]}/${d.current[k]}`).join(', '));
+  check('„Jetzt“: übrige Stunden unverändert', keys.every((k) => n.hourly[k].every((v, i) => i === s || v === d.hourly[k][i])));
+  check('„Jetzt“: Modell selbst unverändert (Warnungen und Tageswerte rechnen damit)', JSON.stringify(d.hourly) === before && n !== d);
+  const w = withRadar(d, null, nowTs).data;
+  check('„Jetzt“: auch nach dem Radarabgleich (Heute und Vorschau)', keys.every((k) => w.hourly[k][s] === d.current[k]));
 }
 
 // ---------- App-Gerüst ----------
