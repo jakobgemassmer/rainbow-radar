@@ -1069,7 +1069,7 @@ function watch(page, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d. Hängender Web Worker: nach dem Zeitlimit rechnet der Hauptthread ----------
+  // ---------- 5d. Hängender Web Worker: erst Neustart, nach dem zweiten Zeitlimit rechnet der Hauptthread ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -1086,10 +1086,14 @@ function watch(page, errors) {
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 24; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(1500);
     const hung = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
-    await page.clock.fastForward(25000); // Zeitlimit (20 s) abgelaufen
+    // Zeitlimit (20 s) abgelaufen: Worker startet neu, hängt wieder; nach dem zweiten Ausfall rechnet der Hauptthread
+    await page.clock.fastForward(25000);
+    await page.waitForTimeout(1500);
+    const again = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
+    await page.clock.fastForward(25000);
     await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 }).catch(() => {});
     const ok = await page.evaluate(() => ({ img: !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'), kind: document.querySelector('.tl-kind').textContent }));
-    check('Hängender Worker: Hochrechnung erscheint nach dem Zeitlimit trotzdem (Hauptthread)', !hung && ok.img && ok.kind === 'Hochrechnung', JSON.stringify({ hung, ...ok }));
+    check('Hängender Worker: nach zwei Zeitlimits erscheint die Hochrechnung trotzdem (Hauptthread)', !hung && !again && ok.img && ok.kind === 'Hochrechnung', JSON.stringify({ hung, again, ...ok }));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Hängender Worker: ' + e));
     await ctx.close();
   }

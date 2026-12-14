@@ -49,8 +49,8 @@ export const TIMEOUT_MS = frozen({
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
-  ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker); danach rechnet der Hauptthread
-  ncAsk: 20000,        // Hochrechnung: einzelnes Bild
+  ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread
+  ncAsk: 20000,        // Hochrechnung: einzelnes Bild (ebenso)
 });
 
 /** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
