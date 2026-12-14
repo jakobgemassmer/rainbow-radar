@@ -14,11 +14,20 @@ export const SEGMENTS = DAY_SEGMENTS;
  *  Zeitumstellung und ungenauen Mitternachts-Zeitstempeln */
 export const DAY_MID = DAY_MID_H * 3600;
 
-const memo = new WeakMap();
+// gemerkt an den Zeitachsen: Kopien (atNow, withRadar, blendForecast …) teilen dieselben Arrays
+const memo = new WeakMap(); // hourly.time -> WeakMap(daily.time -> Map(tz -> Ergebnis))
 
-/** Stundenindizes je Tag: [{ key, start, end, hours:[{i,h}] }] passend zu daily.time */
+/** Stundenindizes je Tag: [{ key, hours:[{i,h}] }] passend zu daily.time */
 export function dayHours(d) {
-  if (memo.has(d)) return memo.get(d);
+  let byDaily = memo.get(d.hourly.time);
+  if (!byDaily) memo.set(d.hourly.time, (byDaily = new WeakMap()));
+  let byTz = byDaily.get(d.daily.time);
+  if (!byTz) byDaily.set(d.daily.time, (byTz = new Map()));
+  if (!byTz.has(d.tz)) byTz.set(d.tz, computeDayHours(d));
+  return byTz.get(d.tz);
+}
+
+function computeDayHours(d) {
   const map = new Map();
   d.hourly.time.forEach((t, i) => {
     const k = dayKey(t, d.tz);
@@ -26,12 +35,10 @@ export function dayHours(d) {
     if (!map.has(k)) map.set(k, []);
     map.get(k).push({ i, h });
   });
-  const res = d.daily.time.map((t) => {
+  return d.daily.time.map((t) => {
     const k = dayKey(t + DAY_MID, d.tz);
     return { key: k, hours: map.get(k) || [] };
   });
-  memo.set(d, res);
-  return res;
 }
 
 const sumPrecip = (h, idx) => idx.reduce((s, i) => s + (h.precip[i] || 0), 0);

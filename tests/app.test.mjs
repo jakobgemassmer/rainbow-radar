@@ -251,6 +251,17 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('„Jetzt“: auch nach dem Radarabgleich (Heute und Vorschau)', keys.every((k) => w.hourly[k][s] === d.current[k]));
 }
 
+// ---------- Tageseinteilung: einmal je Zeitachse, nicht je Kopie ----------
+{
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  const a = dayHours(d);
+  check('Tageseinteilung: Kopien (atNow, Radarabgleich, Median) teilen das Ergebnis', dayHours({ ...d }) === a && dayHours(withRadar(d, null).data) === a && dayHours(atNow(d, Date.now() + 3 * 3600e3)) === a);
+  const ny = dayHours({ ...d, tz: 'America/New_York' });
+  check('Tageseinteilung: andere Zeitzone wird neu berechnet', ny !== a && dayHours({ ...d, tz: 'America/New_York' }) === ny);
+  const fresh = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  check('Tageseinteilung: neue Vorhersage wird neu berechnet', dayHours(fresh) !== a && JSON.stringify(dayHours(fresh)) === JSON.stringify(a));
+}
+
 // ---------- Tageshöchst- und -tiefstwert schließen „Jetzt“ ein ----------
 {
   const nowTs = Math.floor(Date.now() / 1000);
