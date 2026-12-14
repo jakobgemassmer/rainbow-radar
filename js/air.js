@@ -8,11 +8,13 @@
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
 import { dayKey } from './time.js';
-import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './thresholds.js';
+import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
+import { AIR_URL, SHORT_DAYS } from './config/sources.js';
+import { TTL_MIN } from './config/timing.js';
+import { coord } from './util.js';
+import { DEFAULT_SETTINGS, POLLEN_MAX } from './config/display.js';
 
-const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
-
-/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/thresholds.js) */
+/** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/config/thresholds.js) */
 export const POLLEN = [
   { id: 'grass', name: 'Gräser', v: 'grass_pollen', lv: LV.grass },
   { id: 'birch', name: 'Birke', v: 'birch_pollen', lv: LV.birch },
@@ -21,9 +23,6 @@ export const POLLEN = [
   { id: 'ragweed', name: 'Ambrosia', v: 'ragweed_pollen', lv: LV.ragweed },
   { id: 'olive', name: 'Olive', v: 'olive_pollen', lv: LV.olive },
 ];
-/** Voreinstellung: die häufigsten Auslöser in Deutschland (Gräser, Birke; Erle als häufigster Frühblüher, Hasel liefert das Modell nicht) */
-export const POLLEN_DEFAULT = ['grass', 'birch', 'alder'];
-export const POLLEN_MAX = 3;
 export const POLLEN_LEVELS = ['keine', 'gering', 'mittel', 'stark'];
 
 const AQI_PARTS = [
@@ -35,14 +34,15 @@ export const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];
 
 export function airUrl(lat, lon) {
   const q = new URLSearchParams({
-    latitude: lat.toFixed(4), longitude: lon.toFixed(4), timezone: 'auto', timeformat: 'unixtime', forecast_days: '2',
+    latitude: coord(lat), longitude: coord(lon), timezone: 'auto', timeformat: 'unixtime', forecast_days: String(SHORT_DAYS),
     current: AQI_FIELDS.join(','),
     hourly: POLLEN.map((p) => p.v).join(','),
   });
   return `${AIR_URL}?${q}`;
 }
 
-const AIR_TTL = 60 * 60 * 1000;
+const MIN_MS = 60 * 1000;
+const AIR_TTL = TTL_MIN.air * MIN_MS;
 /** Rohdaten; Fehler -> null (die Kacheln sind optional) */
 export async function getAirRaw(place, { force = false, signal } = {}) {
   const key = 'aq:' + placeKey(place);
@@ -59,10 +59,10 @@ export async function getAirRaw(place, { force = false, signal } = {}) {
   }
 }
 
-/** Gespeicherte Rohdaten sofort (ohne Netz, höchstens 12 Stunden alt), oder null */
+/** Gespeicherte Rohdaten sofort (ohne Netz, höchstens TTL_MIN.airShow alt), oder null */
 export function peekAir(place) {
   const c = cacheGet('aq:' + placeKey(place));
-  return c && Date.now() - c.fetchedAt < 12 * 3600e3 ? c.raw : null;
+  return c && Date.now() - c.fetchedAt < TTL_MIN.airShow * MIN_MS ? c.raw : null;
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -130,6 +130,6 @@ function dayPollen(raw, keys, key) {
 
 /** Gültige Auswahl aus den Einstellungen (höchstens POLLEN_MAX, nur bekannte Arten) */
 export function pollenSelection(setting) {
-  const ids = Array.isArray(setting) ? setting : POLLEN_DEFAULT;
+  const ids = Array.isArray(setting) ? setting : DEFAULT_SETTINGS.pollen;
   return POLLEN.filter((p) => ids.includes(p.id)).slice(0, POLLEN_MAX);
 }

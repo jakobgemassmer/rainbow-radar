@@ -5,7 +5,6 @@
 import { getSettings, on } from './state.js';
 
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
-const BAR = { light: '#f2f2f7', dark: '#000000' }; // Farbe der Browser-/Statusleiste
 
 /** 'light' | 'dark' aus Einstellung und Systemeinstellung */
 export function resolveTheme(pref, systemDark) {
@@ -24,7 +23,9 @@ function apply() {
   const el = document.documentElement;
   const changed = el.dataset.theme !== t;
   el.dataset.theme = t;
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = BAR[t]; });
+  // Browser-/Statusleiste in der Farbe des Hintergrunds (--bg in css/tokens.css, je Erscheinungsbild)
+  const bar = getComputedStyle(el).getPropertyValue('--bg').trim();
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = bar; });
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
   if (changed) subs.forEach((fn) => fn(t));
 }

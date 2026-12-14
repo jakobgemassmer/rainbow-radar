@@ -2,32 +2,31 @@
 // die Liste der RainViewer-Radarbilder wird einmal geladen und von allen genutzt (auch beim Vorladen
 // mehrerer Orte), laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
 import { fetchJSON } from './api.js';
+import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS } from './config/sources.js';
+import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 
-export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 // Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
 export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
-export const RV_PATH = /^\/[\w\/.-]{1,200}$/;
-const RV_DEFAULT_HOST = 'https://tilecache.rainviewer.com';
-/** Farbschema 2 (Universal Blue), geglättet, mit eigenen Schneefarben (radar-tiles.js rechnet beide zurück) */
-export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/256/${z}/${x}/${y}/2/1_1.png`;
+export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
+/** Kachel im Farbschema aus RV_TILE (radar-tiles.js rechnet Regen- und Schneefarben zurück) */
+const { scheme, smooth, snow } = RV_TILE;
+export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/${TILE_PX}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
 
-export const RV_TTL = 5 * 60 * 1000;     // Radarliste höchstens so alt
-// RainViewer liefert alle 10 min ein Bild, meist schon unter einer Minute nach seiner Uhrzeit.
-const RV_STEP = 600, RV_GRACE = 30;      // s: Bildabstand, Wartezeit nach der Bilduhrzeit
-const RV_RETRY = 10 * 1000;              // ms: so oft nachsehen, solange das fällige Bild noch fehlt
-const RV_LATE = 10 * 60;                 // s: fehlt es länger, nur noch alle RV_TTL (Störung bei RainViewer)
+export const RV_TTL = TTL_MIN.radarList * 60 * 1000; // Radarliste höchstens so alt
+// RainViewer liefert alle RV_STEP s ein Bild, meist schon unter einer Minute nach seiner Uhrzeit (js/config/timing.js: RV_POLL)
+const { grace: RV_GRACE, retryMs: RV_RETRY, late: RV_LATE } = RV_POLL;
 
 /**
  * Radarliste neu laden? Richtet sich nach dem 10-min-Takt statt nach dem Alter der Liste:
- * vor dem nächsten fälligen Bild nicht (spätestens nach 2 × RV_TTL zur Sicherheit doch),
- * ab 30 s nach der Bilduhrzeit alle 10 s, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
+ * vor dem nächsten fälligen Bild nicht (spätestens nach RV_POLL.safety × RV_TTL zur Sicherheit doch),
+ * ab RV_GRACE nach der Bilduhrzeit alle RV_RETRY, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
  * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
  */
 export function radarDue(newest, fetchedAt, now = Date.now()) {
   const age = now - fetchedAt;
   if (!newest) return age > RV_TTL;
   const late = now / 1000 - (newest + RV_STEP + RV_GRACE);
-  if (late < 0) return age > 2 * RV_TTL;
+  if (late < 0) return age > RV_POLL.safety * RV_TTL;
   return age > (late > RV_LATE ? RV_TTL : RV_RETRY);
 }
 
@@ -43,7 +42,7 @@ const radarListDue = () => !list || radarDue(list.past.at(-1)?.time, list.at);
  */
 export function getRadarList() {
   if (!radarListDue()) return Promise.resolve(list);
-  return (pending ||= fetchJSON(RV_URL, { timeout: 10000 })
+  return (pending ||= fetchJSON(RV_URL, { timeout: TIMEOUT_MS.radarList })
     .then((j) => {
       const past = (j.radar?.past || []).filter((f) => RV_PATH.test(f?.path) && Number.isFinite(f.time));
       const res = { host: RV_HOST.test(j.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };

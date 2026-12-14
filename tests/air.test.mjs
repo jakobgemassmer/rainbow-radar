@@ -1,9 +1,12 @@
 // „Regen in X Minuten“ (Auswertung) sowie Luftqualität und Pollen (ohne Browser). Aufruf: node tests/air.test.mjs
-import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, STEP } from '../js/rain-soon.js';
-import { RADAR_SPAN_MIN as SPAN } from '../js/thresholds.js';
+import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
+import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
+import { wxText } from '../js/weathercodes.js';
 import { dryCode, typeCode, precipType, precipKind, limitScope, retryAt, errorText } from '../js/api.js';
 import { radarDue } from '../js/radar-source.js';
-import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN, POLLEN_DEFAULT } from '../js/air.js';
+import { computeAir, pollenLevel, pollenSelection, airUrl, POLLEN } from '../js/air.js';
+import { DEFAULT_SETTINGS } from '../js/config/display.js';
+const POLLEN_DEFAULT = DEFAULT_SETTINGS.pollen;
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
@@ -53,7 +56,9 @@ check('Zeitleiste: verlässlich bis +50 min ab Radarbild', tl.filter((x) => x.su
 check('Zeitleiste: altes Radarbild -> keine Aussage', timeline(nc(), T0 + 40 * 60) === null);
 check('Trocken: keine Zeile', say([]) === null);
 check('Regen kommt', say([[20, 45]]).title === 'Leichter Regen ab ca. 12:20' && say([[20, 45]]).sub === 'Etwa 25 Min., danach trocken', JSON.stringify(say([[20, 45]])));
-check('Kräftiger Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Kräftig, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
+check('Starker kurzer Schauer', say([[20, 30]], { rate: 8 }).title === 'Kurzer Schauer gegen 12:20' && say([[20, 30]], { rate: 8 }).sub === 'Stark, nach ca. 10 Min. vorbei', JSON.stringify(say([[20, 30]], { rate: 8 })));
+check('Zeitspanne in Worten (RAIN_LONG_MIN)', spanWords(60) === '1 Stunde' && spanWords(90) === '1,5 Stunden' && spanWords(120) === '2 Stunden' && spanWords(45) === '45 Minuten',
+  [60, 90, 120, 45].map(spanWords).join(' / '));
 check('Regen hört auf', say([[0, 25]]).title === 'Leichter Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
 check('Regen hört später auf', say([[0, 35]]).sub === 'Danach trocken bis mind. 13:30', JSON.stringify(say([[0, 35]])));
 check('Regen hört auf, kommt wieder', say([[0, 20], [40, 70]]).sub === 'Ab ca. 12:40 wieder Regen' && say([[0, 20], [70, 121]]).sub === 'Ab ca. 13:10 evtl. wieder Regen', JSON.stringify(say([[0, 20], [40, 70]])));
@@ -64,7 +69,18 @@ check('Satz nennt die Stärke wie das Symbol (leicht / – / stark)', say([[0, 1
 // Dresden: jetzt leichter Regen, ab +55 min (unsicher) stark -> nicht „Starker Regen hält an“
 check('Hält an, später stärker: steht darunter', say([[0, 55, 1.5], [55, 121, 9]]).title === 'Leichter Regen hält an'
   && say([[0, 55, 1.5], [55, 121, 9]]).sub === 'Ab ca. 12:55 evtl. stärker' && say([[0, 55, 1.5], [55, 121, 9]]).code === 61
-  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 stärker' && say([[0, 30, 9], [30, 121, 1.5]]).sub === 'Mindestens bis 13:30', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
+  && say([[0, 30, 1.5], [30, 121, 9]]).sub === 'Ab ca. 12:30 stärker' && say([[0, 121, 9]]).sub === 'Mindestens bis 13:30', JSON.stringify(say([[0, 55, 1.5], [55, 121, 9]])));
+// Später anders: steht darunter (Stufe „stark“ wie im Symbol)
+check('Hält an, später schwächer: steht darunter', say([[0, 30, 9], [30, 121, 1.5]]).title === 'Starker Regen hält an' && say([[0, 30, 9], [30, 121, 1.5]]).sub === 'Ab ca. 12:30 schwächer',
+  JSON.stringify(say([[0, 30, 9], [30, 121, 1.5]])));
+{
+  const turn = (snowFrom, first) => rainText(timeline({ ...nc([[0, 121]]), steps: nc([[0, 121]]).steps.map((x) => ({ ...x, snow: (x.lead >= snowFrom) !== first })) }, T0 + 60), TZ);
+  check('Hält an, Wechsel Regen/Schnee: steht darunter', turn(40, false).title === 'Leichter Regen hält an' && turn(40, false).sub === 'Ab ca. 12:40 Schnee'
+    && turn(40, true).title === 'Schneefall hält an' && turn(40, true).sub === 'Ab ca. 12:40 Regen', `${JSON.stringify(turn(40, false))} ${JSON.stringify(turn(40, true))}`);
+}
+check('Pause, danach stark: „wieder starker Regen“', say([[0, 25, 1], [50, 121, 9]]).sub === 'Ab ca. 12:50 wieder starker Regen'
+  && say([[0, 25, 1], [50, 121, 1]]).sub === 'Ab ca. 12:50 wieder Regen' && say([[0, 25, 1], [50, 121, 9]], { snow: true }).sub === 'Ab ca. 12:50 wieder starker Schneefall',
+  JSON.stringify(say([[0, 25, 1], [50, 121, 9]], { snow: true })));
 check('Später: nur „möglich“', say([[70, 121]]).title === 'Leichter Regen möglich ab ca. 13:10' && say([[70, 121]]).sub === 'Zeitpunkt noch unsicher');
 check('Unsicher: einzelner nasser Punkt am Ende ist Rauschen', say([[90, 95]]) === null && say([[85, 95]]).kind === 'rain');
 check('Schnee', say([[10, 121]], { snow: true }).title === 'Schneefall ab ca. 12:10' && say([[10, 121]], { snow: true }).kind === 'snow');
@@ -106,10 +122,25 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   const patchy = timeline({ ...nc([[0, 121]], { rate: 1 }), steps: nc([[0, 121]], { rate: 1 }).steps.map((x) => ({ ...x, cover: x.cover && 0.45 })) }, T0 + 60);
   check('Jetzt: Modell trocken, Radar lückenhaft -> vereinzelt Regen', nowCode({ code: 3, cloud: 90 }, patchy) === 161);
   check('Jetzt: Modell klar, Radar Regen/Schnee -> nach Stärke', nowCode({ code: 0, cloud: 0 }, wet) === 63 && nowCode({ code: 3, cloud: 90 }, snow) === 71);
-  check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 81, cloud: 90 }, wet) === 81 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
+  check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 63, cloud: 90 }, wet) === 63 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
   const heavyNow = timeline(nc([[0, 121]], { rate: 9 }), T0 + 60), lightNow = timeline(nc([[0, 55, 1.5], [55, 121, 9]]), T0 + 60);
   check('Jetzt: beide Regen -> Stärke laut Radar, Art laut Modell', nowCode({ code: 61, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 65, cloud: 100 }, wet) === 63
-    && nowCode({ code: 80, cloud: 100 }, heavyNow) === 82 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
+    && nowCode({ code: 82, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
+  // Fall Kreuzberg: Modell „Leichte Regenschauer“, Radar leichter Regen -> Hero, „Jetzt“ und Satz sagen „Leichter Regen“
+  const light = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
+  check('Jetzt: Schauer heißen „jetzt“ wie Dauerregen/-schnee gleicher Stärke, auch ohne Radar',
+    nowCode({ code: 80, cloud: 100 }, light) === 61 && nowCode({ code: 80, cloud: 100 }, light) === rainText(light, TZ).code
+    && nowCode({ code: 81, cloud: 100 }, wet) === 63 && nowCode({ code: 81, cloud: 90 }, null) === 63 && nowCode({ code: 82, cloud: 90 }, null) === 65
+    && nowCode({ code: 85, cloud: 90 }, null) === 71 && nowCode({ code: 86, cloud: 90 }, null) === 75 && nowCode({ code: 85, cloud: 100 }, snow) === 71);
+  // Fällt schon etwas: Satz mit Wort und Symbol des Heros (nowCode) – auch Niesel, gefrierend, vereinzelt, Regen/Schnee
+  const agree = (cur, tl, near) => { const c = nowCode(cur, tl, near), t = rainText(tl, TZ, c); return t.code === c && t.title.startsWith(wxText(c)); };
+  const half = timeline({ ...nc([[0, 121]], { rate: 0.3 }), steps: nc([[0, 121]], { rate: 0.3 }).steps.map((x) => ({ ...x, cover: x.cover && 0.45 })) }, T0 + 60);
+  const turns = timeline({ ...nc([[0, 121]]), steps: nc([[0, 121]]).steps.map((x) => ({ ...x, snow: x.lead >= 10 })) }, T0 + 60);
+  check('Jetzt: Satz und Hero einig, wenn es schon fällt',
+    agree({ code: 51, cloud: 100 }, timeline(nc([[0, 121]], { rate: 0.3 }), T0 + 60)) && agree({ code: 66, cloud: 100 }, light)
+    && agree({ code: 3, cloud: 100 }, half) && agree({ code: 61, cloud: 100 }, turns) && agree({ code: 80, cloud: 100 }, light)
+    && rainText(turns, TZ, nowCode({ code: 61, cloud: 100 }, turns)).title.startsWith('Leichter Regen'));
+  check('Jetzt: Gewitter im Hero -> Satz nennt den Regen', rainText(light, TZ, 95).title === 'Leichter Regen hält an' && rainText(light, TZ, 95).code === 61);
   check('Jetzt: Symbol und Satz einig (leicht jetzt, stark später)', nowCode({ code: 63, cloud: 100 }, lightNow) === 61 && rainText(lightNow, TZ).title === 'Leichter Regen hält an');
 }
 // „Jetzt“ und nächste Stunde: Menge, Regenrisiko, Symbol mit dem Radar abgleichen
@@ -136,8 +167,8 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   // Gewitter und Nebel bleiben; zu wenig verlässliche Punkte -> Symbol nur nach Menge
   // Regen/Schnee laut Radar (Fall Kreuzberg: Modell „Leichter Regen“, Radar Schnee)
   const sn = timeline(nc([[0, 121]], { rate: 1, snow: true }), T0 + 60), rn = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
-  check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Radarstärke', nowCode({ code: 61, cloud: 100 }, sn) === 73 && nowCode({ code: 65, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 85);
-  check('Jetzt: Modell Schnee, Radar Regen -> Regen', nowCode({ code: 73, cloud: 100 }, rn) === 61 && nowCode({ code: 85, cloud: 100 }, rn) === 80);
+  check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Radarstärke', nowCode({ code: 61, cloud: 100 }, sn) === 73 && nowCode({ code: 65, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 73);
+  check('Jetzt: Modell Schnee, Radar Regen -> Regen', nowCode({ code: 73, cloud: 100 }, rn) === 61 && nowCode({ code: 85, cloud: 100 }, rn) === 61);
   check('Jetzt: gefrierender Regen bleibt', nowCode({ code: 66, cloud: 100 }, sn) === 66);
   const k = run([[0, 121]], { ...H([0.8, 0.6, 0.4], [61, 61, 61], [60, 60, 60]), snow: [0.4, 0.3, 0.1] }, { rate: 1, snow: true });
   check('Stunden: Modell Regen, Radar Schnee -> nächste Stunde Schnee, Balken überwiegend Schnee', k.code[1] === 71 && k.snow[0] / 0.7 >= k.precip[0] * 0.5 && k.snow[1] / 0.7 >= k.precip[1] * 0.5, `Code ${k.code[1]}, ${k.precip[0]} mm/${k.snow[0]} cm, ${k.precip[1]} mm/${k.snow[1]} cm`);

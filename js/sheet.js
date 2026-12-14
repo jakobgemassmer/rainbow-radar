@@ -2,6 +2,16 @@
 // Escape, Zurück-Geste/-Taste, Tippen auf den Hintergrund oder Ziehen nach unten.
 import { uiIcon } from './icons.js';
 import { reducedMotion } from './util.js';
+import { frozen } from './config/freeze.js';
+import { cssMs } from './css-vars.js';
+
+/** Gesten im Blatt (px); Laufzeiten: --sheet-ms, --sheet-fade-ms in css/tokens.css */
+const SHEET = frozen({
+  lockPx: 10, dirRatio: 1.3, // px bis zur Richtungsentscheidung; seitlich, wenn so viel mehr waagerecht als senkrecht
+  // seitlich zum nächsten Tag wischen
+  side: { follow: 0.35, fadeMax: 0.4, fadePx: 600, switchPx: 60, inShiftPx: 60, inOpacity: 0.4 },
+  closePx: 110,      // nach unten ziehen schließt ab dieser Strecke
+});
 
 let el = null, backdrop = null, body = null, titleEl = null, extraEl = null;
 let lastFocus = null;
@@ -75,7 +85,7 @@ export function openSheet({ title, extra = '', render, onClose, onSwipe }) {
   requestAnimationFrame(() => {
     backdrop.classList.add('show');
     el.classList.add('show');
-    setTimeout(() => el.querySelector('.sheet-close').focus({ preventScroll: true }), reducedMotion() ? 0 : 280);
+    setTimeout(() => el.querySelector('.sheet-close').focus({ preventScroll: true }), reducedMotion() ? 0 : cssMs('--sheet-fade-ms'));
   });
   return el;
 }
@@ -103,7 +113,7 @@ export function closeSheet() {
   onCloseCb = null;
   onSwipeCb = null;
   cb?.();
-  setTimeout(() => { if (!openState) body.innerHTML = ''; }, 320);
+  setTimeout(() => { if (!openState) body.innerHTML = ''; }, cssMs('--sheet-ms'));
   lastFocus?.focus?.({ preventScroll: true });
 }
 
@@ -123,14 +133,14 @@ function initDrag() {
     if (!dragging) return;
     dx = e.touches[0].clientX - x0; dy = e.touches[0].clientY - y0;
     if (mode == null || mode === 'side-only') {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      if (onSwipeCb && Math.abs(dx) > Math.abs(dy) * 1.3) mode = 'side';
+      if (Math.abs(dx) < SHEET.lockPx && Math.abs(dy) < SHEET.lockPx) return;
+      if (onSwipeCb && Math.abs(dx) > Math.abs(dy) * SHEET.dirRatio) mode = 'side';
       else mode = mode === 'side-only' ? 'none' : 'down';
     }
     if (mode === 'side') {
       body.classList.add('swiping');
-      body.style.transform = `translate3d(${dx * 0.35}px, 0, 0)`;
-      body.style.opacity = String(1 - Math.min(0.4, Math.abs(dx) / 600));
+      body.style.transform = `translate3d(${dx * SHEET.side.follow}px, 0, 0)`;
+      body.style.opacity = String(1 - Math.min(SHEET.side.fadeMax, Math.abs(dx) / SHEET.side.fadePx));
       return;
     }
     if (mode !== 'down') return;
@@ -144,12 +154,12 @@ function initDrag() {
     if (mode === 'side') {
       body.classList.remove('swiping');
       const dir = dx < 0 ? 1 : -1;
-      const go = Math.abs(dx) > 60 && onSwipeCb && onSwipeCb(dir) !== false;
+      const go = Math.abs(dx) > SHEET.side.switchPx && onSwipeCb && onSwipeCb(dir) !== false;
       if (go && !reducedMotion()) {
         // neuer Inhalt gleitet von der Seite herein
         body.style.transition = 'none';
-        body.style.transform = `translate3d(${dir * 60}px, 0, 0)`;
-        body.style.opacity = '0.4';
+        body.style.transform = `translate3d(${dir * SHEET.side.inShiftPx}px, 0, 0)`;
+        body.style.opacity = String(SHEET.side.inOpacity);
         requestAnimationFrame(() => requestAnimationFrame(() => {
           body.style.transition = '';
           body.style.transform = '';
@@ -162,7 +172,7 @@ function initDrag() {
       return;
     }
     el.classList.remove('dragging');
-    if (mode === 'down' && dy > 110) closeSheet();
+    if (mode === 'down' && dy > SHEET.closePx) closeSheet();
     else el.style.transform = '';
   };
   el.addEventListener('touchend', end, { passive: true });

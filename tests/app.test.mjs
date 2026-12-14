@@ -4,12 +4,12 @@
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, posix } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, precipKind, toHourStart } from '../js/api.js';
 import { daySegments, dayHours, dropCount, dayDrops } from '../js/days.js';
 import { withRadar, nowCode, STEP } from '../js/rain-soon.js';
 import { WET_CODES, SNOW_CODES, codeForRate, isPrecipCode } from '../js/wx.js';
-import { SHOW_PRECIP, GPS_SAME_M } from '../js/thresholds.js';
+import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { gpsPlace, placeKey, distKm } from '../js/state.js';
@@ -82,6 +82,13 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const rain = { t0, near: 0.5, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 4, peak: 4, snow: false })) };
   const dry = withRadar(d, null, nowTs);
   check('Ohne Radar: Daten unverändert (dasselbe Objekt)', dry.data === d && dry.p === null);
+  // Modell: Stunde „Jetzt“ anders als „jetzt“ (Viertelstunde) -> die Stunde trägt das Symbol von jetzt
+  const mixed = { ...d, hourly: { ...d.hourly, code: d.hourly.code.map((c, k) => (k === d.hourIndex ? 3 : c)) } };
+  const m = withRadar(mixed, null, nowTs).data;
+  check('Ohne Radar: Stunde „Jetzt“ trägt das Symbol von jetzt (Hero, Leiste, Vorschau)', m.hourly.code[d.hourIndex] === d.current.code && m.current.code === d.current.code);
+  const shower = { ...d, current: { ...d.current, code: 80 } };
+  const sh = withRadar(shower, null, nowTs).data;
+  check('Ohne Radar: Schauer heißen „jetzt“ wie Regen, auch in der Stunde „Jetzt“', sh.current.code === 61 && sh.hourly.code[d.hourIndex] === 61);
   const { data: r, p } = withRadar(d, rain, nowTs);
   const s = d.hourIndex;
   check('Zeitleiste deckt 90 Minuten ab', p && (p.at(-1).t - p[0].t) / 60 === 90, p && String((p.at(-1).t - p[0].t) / 60));
@@ -167,23 +174,26 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
   const shell = new Set([...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]));
-  const need = [...readdirSync(join(ROOT, 'js')).map((f) => 'js/' + f), ...readdirSync(join(ROOT, 'css')).map((f) => 'css/' + f)];
+  const files = (d) => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : [`${d}/${e.name}`]));
+  const need = [...files('js'), ...files('css')];
   const missing = need.filter((f) => !shell.has(f));
   check('Offline: jede Datei aus js/ und css/ steht in der Liste des Service Workers', !missing.length, missing.join(', '));
-  const swVersion = sw.match(/VERSION = 'rr-shell-v([\d.]+)'/)?.[1];
-  const appVersion = readFileSync(join(ROOT, 'js/ui-places.js'), 'utf8').match(/APP_VERSION = '([\d.]+)'/)?.[1];
   // Startpfad: jedes Modul, das app.js (auch über Umwege) statisch importiert, wird vorgeladen – und nur diese
   const seen = new Set();
   (function walk(f) {
     if (seen.has(f)) return;
     seen.add(f);
-    for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'\.\/([^']+)'/gm)) walk('js/' + m[1]);
+    for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'(\.\.?\/[^']+)'/gm)) walk(posix.join(posix.dirname(f), m[1]));
   })('js/app.js');
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
   const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
-  check('Version in „Orte“ = Version des Service Workers', swVersion && swVersion === appVersion, `${appVersion} / ${swVersion}`);
+  // Version und Zeitlimit stehen nur in js/config/ – die App gibt sie sw.js beim Registrieren mit
+  const appJs = readFileSync(join(ROOT, 'js/app.js'), 'utf8');
+  check('Service Worker bekommt Version und Zeitlimit von der App (keine Kopie in sw.js)',
+    appJs.includes('sw.js?v=${encodeURIComponent(APP_VERSION)}&t=${TIMEOUT_MS.swNetwork}')
+    && !/rr-shell-v\d/.test(sw) && !/NET_TIMEOUT = \d/.test(sw) && /searchParams/.test(sw));
 }
 
 // ---------- Tagessymbol folgt den Abschnitten ----------

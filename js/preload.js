@@ -4,8 +4,9 @@
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
 import { retryAt } from './api.js';
+import { PRELOAD_MS } from './config/timing.js';
 
-const GAP = 250; // ms Pause zwischen zwei Abrufen
+const GAP = PRELOAD_MS.gap; // ms Pause zwischen zwei Abrufen
 
 let steps = [];
 let ready = () => true;
@@ -26,8 +27,8 @@ const offline = () => navigator.onLine === false;
 const saveData = () => navigator.connection?.saveData === true;
 
 const idle = () => new Promise((res) => {
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => res(), { timeout: 2000 });
-  else setTimeout(res, 50);
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => res(), { timeout: PRELOAD_MS.idle });
+  else setTimeout(res, PRELOAD_MS.idleFallback);
 });
 const wait = (ms) => new Promise((res) => setTimeout(res, ms));
 
@@ -52,7 +53,7 @@ async function run() {
   try {
     while (queue.length) {
       // warten, bis die sichtbare Ansicht ihre Daten hat und der Browser Luft hat
-      while (!ready()) await wait(300);
+      while (!ready()) await wait(PRELOAD_MS.readyPoll);
       if (offline()) { queue.length = 0; break; }
       const { p } = queue.shift();
       for (const step of steps) {

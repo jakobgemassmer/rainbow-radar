@@ -255,7 +255,7 @@ function watch(page, errors) {
       }), () => null);
       check('Regen in X Minuten: Zeile mit Balken oben in der 24-h-Kachel', nc && nc.first && /Regen|Schnee|Schauer/.test(nc.title) && nc.bars === 19, JSON.stringify(nc));
       check('Regen in X Minuten: Untertitel einzeilig', nc && nc.oneLine);
-      check('Regen in X Minuten: Achse aus der Reichweite (js/thresholds.js)', nc && nc.axis === 'Jetzt|+30 min|+60 min|+90 min', nc && nc.axis);
+      check('Regen in X Minuten: Achse aus der Reichweite (js/config/thresholds.js)', nc && nc.axis === 'Jetzt|+30 min|+60 min|+90 min', nc && nc.axis);
       // „Jetzt“ mit dem Radar abgeglichen: Detail (Menge, Regenrisiko) passt zur Regenzeile
       await p2.click('.hourly li:first-child .hr-btn');
       const jd = await p2.evaluate(() => ({ title: document.querySelector('#rain-soon strong')?.textContent || '',

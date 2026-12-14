@@ -16,24 +16,28 @@ import { uiIcon } from './icons.js';
 import { errorText } from './api.js';
 import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
 import { esc, reducedMotion } from './util.js';
-import { buildNowcast, lon2px, lat2px } from './nowcast.js';
+import { buildNowcast, nowcastZoom } from './nowcast.js';
+import { lon2px, lat2px } from './math.js';
 import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
 import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
-import { RADAR_SURE_MIN } from './thresholds.js';
+import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
+import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S } from './config/sources.js';
+import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
+import { MODEL_GRID, STORE } from './config/tuning.js';
+import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
-export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const LEAFLET = 'vendor/leaflet-1.9.4/';
-const RADAR_OPACITY = 0.8;
-const MAX_GRID_POINTS = 240;  // Rasterpunkte pro Modellabfrage für die Karte (ein Aufruf)
-const AUTO_REFRESH = 10 * 1000;    // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
-const AUTO_REBUILD = 60 * 1000;    // sonst (und im Morgen-Modus) einmal pro Minute auffrischen
+const RADAR_OPACITY = RM.opacity;
+const MAX_GRID_POINTS = MODEL_GRID.maxPoints;  // Rasterpunkte pro Modellabfrage für die Karte (ein Aufruf)
+const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
+const AUTO_REBUILD = RADAR_REFRESH_MS.rebuild; // sonst (und im Morgen-Modus) regelmäßig auffrischen
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
 let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false;
@@ -46,7 +50,7 @@ let tl = null;           // Zeitleiste: Bilderfolge, gewähltes Bild, Abspielen 
 const radarLayers = new Map();
 let model = null;        // { at, zoom, bounds:{s,w,n,e}, nx, ny, minutely:{t[], v[][]}, hourly:{t[], v[][]} }
 let modelPromise = null;
-const imgs = imageCache(80); // Modell- und Wolkenbilder (Blob-URLs)
+const imgs = imageCache(STORE.images); // Modell- und Wolkenbilder (Blob-URLs)
 let baseErrors = 0, radarErrors = 0, loading = 0;
 const loadingLayers = new Set();
 let visible = false;
@@ -129,7 +133,7 @@ export function initRadarView(el) {
     const a = b.dataset.map;
     if (a === 'in') map.zoomIn();
     else if (a === 'out') map.zoomOut();
-    else if (a === 'center' && place) map.setView([place.lat, place.lon], Math.max(map.getZoom(), 7));
+    else if (a === 'center' && place) map.setView([place.lat, place.lon], Math.max(map.getZoom(), RM.zoom));
     else if (a === 'play') tl.toggle();
   });
   root.addEventListener('change', (e) => {
@@ -155,7 +159,7 @@ export async function showRadar(p, zone) {
   if (!map) createMap();
   map.invalidateSize();
   if (place && moved) {
-    map.setView([place.lat, place.lon], 7, { animate: false });
+    map.setView([place.lat, place.lon], RM.zoom, { animate: false });
     marker.setLatLng([place.lat, place.lon]).addTo(map);
     model = null;
   } else if (!place) {
@@ -182,35 +186,35 @@ export function hideRadar() {
 
 function createMap() {
   map = L.map(els.map, {
-    zoomControl: false, minZoom: 3, maxZoom: 11, worldCopyJump: true, fadeAnimation: false,
-    zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: 120, tapTolerance: 15, center: place ? [place.lat, place.lon] : [51, 10], zoom: 7,
+    zoomControl: false, minZoom: RM.minZoom, maxZoom: RM.maxZoom, worldCopyJump: true, fadeAnimation: false,
+    zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: RM.wheelPx, tapTolerance: RM.tapTolerance, center: place ? [place.lat, place.lon] : RM.center, zoom: RM.zoom,
   });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   base = L.tileLayer(OSM_URL, {
-    maxZoom: 19, className: 'base-tiles', updateWhenIdle: true, keepBuffer: 1,
+    maxZoom: OSM_MAX_ZOOM, className: 'base-tiles', updateWhenIdle: true, keepBuffer: 1,
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
   }).addTo(map);
-  base.on('tileerror', () => { if (++baseErrors >= 4) status('Kartenkacheln konnten nicht geladen werden.', 'error'); });
+  base.on('tileerror', () => { if (++baseErrors >= RM.errors.base) status('Kartenkacheln konnten nicht geladen werden.', 'error'); });
   base.on('tileload', () => { if (baseErrors) baseErrors = Math.max(0, baseErrors - 1); });
   map.attributionControl.addAttribution('Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> · Modell: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>');
   map.createPane('wx');
-  map.getPane('wx').style.zIndex = 350;
+  map.getPane('wx').style.zIndex = RM.pane.radar;
   map.getPane('wx').style.pointerEvents = 'none';
   map.getPane('wx').style.display = layers.rain ? '' : 'none';
   map.createPane('clouds');
-  map.getPane('clouds').style.zIndex = 340;
+  map.getPane('clouds').style.zIndex = RM.pane.clouds;
   map.getPane('clouds').style.pointerEvents = 'none';
   cloudOverlay = L.imageOverlay('data:,', [[0, 0], [1, 1]], { pane: 'clouds', className: 'cloud-overlay', interactive: false });
   marker = L.marker([0, 0], {
-    icon: L.divIcon({ className: 'loc-pin', html: '<span></span>', iconSize: [22, 22] }),
+    icon: L.divIcon({ className: 'loc-pin', html: '<span></span>', iconSize: [RM.pinPx, RM.pinPx] }),
     interactive: false, keyboard: false,
   });
   overlay = L.imageOverlay('data:,', [[0, 0], [1, 1]], { pane: 'wx', className: 'model-overlay', interactive: false, opacity: RADAR_OPACITY });
   ncOverlay = L.imageOverlay('data:,', [[0, 0], [1, 1]], { pane: 'wx', className: 'nowcast-overlay', interactive: false, opacity: RADAR_OPACITY });
   let t = 0;
-  map.on('moveend', () => { clearTimeout(t); t = setTimeout(onMoveEnd, 700); });
+  map.on('moveend', () => { clearTimeout(t); t = setTimeout(onMoveEnd, RM.moveDebounceMs); });
   map.createPane('snow');
-  map.getPane('snow').style.zIndex = 450;
+  map.getPane('snow').style.zIndex = RM.pane.snow;
   map.getPane('snow').style.pointerEvents = 'none';
   snow = createSnowfall({ L, map, pane: 'snow', snowAt: snowAtLatLng, reduced: reducedMotion });
   document.addEventListener('visibilitychange', () => {
@@ -235,7 +239,7 @@ function snowAtLatLng(lat, lng) {
   if (!f || !layers.rain || !map) return false;
   const ll = { lat, lng };
   if (f.kind === 'radar') {
-    const z = Math.max(3, Math.min(7, Math.round(map.getZoom()))), n = 2 ** z;
+    const z = nowcastZoom(map.getZoom()), n = 2 ** z;
     const px = Math.floor(lon2px(ll.lng, z)), py = Math.floor(lat2px(ll.lat, z));
     const ty = Math.floor(py / TILE), tx = Math.floor(px / TILE);
     if (ty < 0 || ty >= n) return false;
@@ -363,24 +367,24 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     l = radarGridLayer(L, (z, x, y) => radarTileUrl(path, z, x, y), {
-      pane: 'wx', opacity: 0, maxNativeZoom: 7, maxZoom: 11, updateWhenIdle: true, keepBuffer: 0, tileSize: 256,
+      pane: 'wx', opacity: 0, maxNativeZoom: RV_TILE.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
     l.on('load remove', () => { loadingLayers.delete(l); busy(0); });
     l.on('tileload', () => snow?.update()); // Schnee-Maske: neue Kacheln einbeziehen
     l.on('tileerror', () => {
-      if (++radarErrors >= 3) status('Radarbilder konnten nicht geladen werden.', 'error');
+      if (++radarErrors >= RM.errors.radar) status('Radarbilder konnten nicht geladen werden.', 'error');
     });
     radarLayers.set(path, l);
   }
   return l;
 }
 
-/** Nächstes gemessenes Bild nach Index i (höchstens zwei Schritte weiter) */
+/** Nächstes gemessenes Bild nach Index i (höchstens TIMELINE.radarLookahead Schritte weiter) */
 function nextRadar(i) {
   const frames = tl.frames;
-  for (let k = i + 1; k <= i + 2 && k < frames.length; k++) if (frames[k].kind === 'radar') return frames[k];
+  for (let k = i + 1; k <= i + TIMELINE.radarLookahead && k < frames.length; k++) if (frames[k].kind === 'radar') return frames[k];
   return null;
 }
 
@@ -403,7 +407,7 @@ function showRadarFrame(f, owner = f) {
     if (tl.current !== owner) return;
     for (const l of radarLayers.values()) if (l !== cur && map.hasLayer(l)) l.setOpacity(0);
     clearTimeout(cleanupT);
-    cleanupT = setTimeout(cleanupRadar, 400);
+    cleanupT = setTimeout(cleanupRadar, RM.cleanupMs);
   };
   if (cur.isLoading && cur.isLoading()) cur.once('load', hideOthers);
   else hideOthers();
@@ -431,7 +435,7 @@ function showModelFrame(f) {
     if (!model) return;
   }
   const m = model, series = m[f.series];
-  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? 1800 : 450));
+  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? 3600 : M15_S) / 2);
   if (k < 0) { if (map.hasLayer(overlay)) overlay.remove(); return; }
   imgs.get(`${m.at}|${f.series}|${k}`, () => renderModel(m, f.series, k)).then((img) => {
     if (tl.current !== f || model !== m || !img?.url) return;
@@ -455,7 +459,7 @@ function showClouds(f) {
   const m = model, c = cloudAt(m.hourly, f.t);
   if (!c) { if (map.hasLayer(cloudOverlay)) cloudOverlay.remove(); return; }
   const dark = isDark();
-  imgs.get(`${m.at}|cloud|${Math.round(f.t / 300)}|${dark ? 1 : 0}`, () => renderClouds(m, c, dark)).then((img) => {
+  imgs.get(`${m.at}|cloud|${Math.round(f.t / (NOWCAST_STEP_MIN * 60))}|${dark ? 1 : 0}`, () => renderClouds(m, c, dark)).then((img) => {
     if (tl.current !== f || model !== m || !layers.cloud || isDark() !== dark || !img?.url) return;
     const b = m.bounds;
     cloudOverlay.setBounds(L.latLngBounds([b.s, b.w], [b.n, b.e]));
@@ -471,7 +475,7 @@ const radarTileUrl = (path, z, x, y) => rvTileUrl(rv.host, path, z, x, y);
 function nowcastCovers() {
   if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time) return false;
   const b = map.getBounds();
-  if (Math.max(3, Math.min(7, Math.round(map.getZoom()))) !== nowcast.z) return false;
+  if (nowcastZoom(map.getZoom()) !== nowcast.z) return false;
   const inside = (r) => b.getSouth() >= r.s && b.getNorth() <= r.n && b.getWest() >= r.w && b.getEast() <= r.e;
   // Sehr große Ausschnitte deckt die Hochrechnung nicht ganz ab (begrenzte Kachelzahl):
   // dann gilt der Ausschnitt, für den sie gebaut wurde (sonst würde sie endlos neu gebaut)
@@ -582,7 +586,7 @@ function modelCovers() {
 function loadModel(what = 'Modell-Prognose') {
   if (modelCovers()) return Promise.resolve(model);
   if (modelPromise) return modelPromise;
-  const b = map.getBounds().pad(0.35);
+  const b = map.getBounds().pad(RM.modelPad);
   busy(+1);
   modelPromise = modelFor({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, MAX_GRID_POINTS, map.getZoom())
     .then((m) => {

@@ -4,9 +4,10 @@
 import { openSheet, closeSheet } from './sheet.js';
 import { uiIcon } from './icons.js';
 import { toast } from './util.js';
+import { FORECAST_DAYS } from './config/sources.js';
 
 const TITLE = 'Rainbow Radar';
-const TEXT = 'Wetter, 14-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Konto und ohne Tracker.';
+const TEXT = `Wetter, ${FORECAST_DAYS}-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Konto und ohne Tracker.`;
 
 /** Öffentliche Adresse der App (aus <link rel="canonical">, sonst die aktuelle). */
 function appUrl() {

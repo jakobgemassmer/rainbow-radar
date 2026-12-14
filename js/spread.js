@@ -9,14 +9,14 @@
 //  - wie viele Modelle an einem Tag Regen (ab SPREAD_RAIN_MM) erwarten,
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
-// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/thresholds.js.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './thresholds.js';
-
-export const SPREAD_MODELS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
+// (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL } from './config/thresholds.js';
+import { SPREAD_MODELS } from './config/sources.js';
+import { coord } from './util.js';
 
 export function spreadUrl(base, lat, lon, days) {
   const p = new URLSearchParams({
-    latitude: (+lat).toFixed(4), longitude: (+lon).toFixed(4),
+    latitude: coord(lat), longitude: coord(lon),
     hourly: 'temperature_2m',
     daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum',
     models: SPREAD_MODELS.join(','),
@@ -146,7 +146,8 @@ export function daySpreads(daily, sp) {
  */
 export function hourBand(hourly, idx, sp, ds) {
   if (!ds) return null;
-  const wl = Math.max(0, ((ds.tmax[1] - ds.tmax[0]) + (ds.tmin[1] - ds.tmin[0])) / 4);
+  // halbe Spanne, gemittelt über Höchst- und Tiefstwert
+  const wl = Math.max(0, ((ds.tmax[1] - ds.tmax[0]) / 2 + (ds.tmin[1] - ds.tmin[0]) / 2) / 2);
   return idx.map((k) => {
     const v = hourly.temp[k];
     if (v == null) return null;

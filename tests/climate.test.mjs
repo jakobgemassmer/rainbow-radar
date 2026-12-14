@@ -4,7 +4,7 @@ import {
   monthlyFromDaily, seaFromDaily, hasSnow, yearAnomaly, normalOnDay, forecastAnomaly, monthIcon,
   archiveUrl, marineUrl, lastYear, storedFor,
 } from '../js/climate.js';
-import { WET_DAY_MM, CLIMATE_SAME_KM } from '../js/thresholds.js';
+import { WET_DAY_MM, CLIMATE_SAME_KM } from '../js/config/thresholds.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };

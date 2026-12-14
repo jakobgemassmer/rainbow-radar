@@ -5,45 +5,50 @@
 import { dryCode, typeCode, precipType } from './api.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
-import { pointNowcast, lon2px, lat2px } from './nowcast.js';
+import { pointNowcast } from './nowcast.js';
+import { lon2px, lat2px } from './math.js';
 import { fmtTime } from './time.js';
-import { FEW, wxText } from './weathercodes.js';
+import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode } from './days.js';
 import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
   RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
-} from './thresholds.js';
+} from './config/thresholds.js';
+import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
+import { NOWCAST_STEP_MIN, TTL_MIN, CLOCK_SKEW_S } from './config/timing.js';
+import { STORE } from './config/tuning.js';
+import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/256/${z}/${x}/${y}/0/0_0.png`;
+export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
-export const STEP = 5;           // Minuten zwischen zwei Punkten
-// angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/thresholds.js)
+export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
+// angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
 // 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
 const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);
-export const TTL = 5 * 60 * 1000; // so oft neu (RainViewer liefert alle 10 min ein Bild)
+export const TTL = TTL_MIN.rain * 60 * 1000; // so oft neu
 
 // ---------------- Daten (Browser) ----------------
 
 const covCache = new Map();
 /** Hat RainViewer am Ort Radar? Unbekannt (Fehler) zählt als ja */
 async function covered(host, lat, lon) {
-  const z = 6, px = lon2px(lon, z), py = lat2px(lat, z);
+  const z = RV_COVERAGE_ZOOM, px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
   const url = coverageUrl(host, z, tx, ty);
   let p = covCache.get(url);
   if (!p) {
     p = tilePixels(url).catch(() => null);
     covCache.set(url, p);
-    if (covCache.size > 16) covCache.delete(covCache.keys().next().value);
+    if (covCache.size > STORE.coverage) covCache.delete(covCache.keys().next().value);
   }
   const d = await p;
   if (!d) return true;
-  const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4;
-  return d[i + 3] < 128;
+  const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4; // RGBA
+  return d[i + 3] < 255 / 2; // eher durchsichtig als schwarz
 }
 
 /**
@@ -91,7 +96,7 @@ export function modelAt(hourly) {
  */
 export function timeline(nc, now = Date.now() / 1000, model = null) {
   const age = now - nc.t0;
-  if (age < -300 || age > MAX_AGE) return null;
+  if (age < -CLOCK_SKEW_S || age > MAX_AGE) return null;
   const first = Math.max(0, Math.floor(age / 60 / STEP) * STEP);
   const byLead = new Map(nc.steps.map((s) => [s.lead, s]));
   const out = [];
@@ -122,20 +127,30 @@ function dryFrom(p, i) {
   return -1;
 }
 const minutes = (a, b) => Math.round((b - a) / 60 / STEP) * STEP;
+/** Zeitspanne in Worten: „45 Minuten“, „1 Stunde“, „2 Stunden“, „1,5 Stunden“ */
+export function spanWords(min) {
+  if (min < 60) return `${min} Minuten`;
+  const h = Math.round((min / 60) * 100) / 100;
+  return `${String(h).replace('.', ',')} ${h === 1 ? 'Stunde' : 'Stunden'}`;
+}
+const LONG = spanWords(RAIN_LONG_MIN); // „Über 1 Stunde“, „Danach über 1 Stunde trocken“ – folgt RAIN_LONG_MIN
+
 function duration(min) {
-  return min >= RAIN_LONG_MIN ? 'Über 1 Stunde' : `Etwa ${min} Min.`;
+  return min >= RAIN_LONG_MIN ? `Über ${LONG}` : `Etwa ${min} Min.`;
 }
 
 /**
  * Satz für „Heute“: { title, sub, kind:'rain'|'snow', code } – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder
  * Schnee fällt (oder aufhört); sonst null (dann zeigt die App nichts an).
  * Meldet das Modell nach dem Ende weiter Niederschlag (Stundenleiste), heißt es „lässt nach“ statt „hört auf“.
- * code: Symbol zum Satz, Stärke wie Hero und Stundenleiste (wx.js: codeForRate) – fällt schon etwas, die
- * Stärke jetzt (wie nowCode), sonst die stärkste der kommenden Phase. Der Satz nennt sie mit demselben Wort
- * wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“). Wird es erst später stark,
- * steht das darunter.
+ * code: Symbol zum Satz. Fällt schon etwas, dasselbe wie im Hero (nowCode, als now übergeben: auch Niesel,
+ * gefrierender Regen, „Vereinzelt …“, Regen oder Schnee); zeigt der Hero dabei keinen Niederschlag (Gewitter,
+ * Nebel), die Stärke jetzt (wx.js: codeForRate). Kommt erst etwas, die stärkste der kommenden Phase. Der Satz
+ * nennt es mit demselben Wort wie das Symbol („Leichter Schneefall hält an“, „Starker Regen ab ca. 12:20“).
+ * Was sich danach ändert, steht darunter: stärker, schwächer (Stufe stark, wx.js: isHeavy), Wechsel zu Schnee
+ * bzw. Regen, nach einer Pause „wieder starker Regen“.
  */
-export function rainText(p, tz) {
+export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
   // Unsicherer Bereich: einzelne nasse 5-min-Punkte sind Rauschen der Hochrechnung
   p = p.map((x, k) => (x.wet && !x.sure && !p[k - 1]?.wet && !p[k + 1]?.wet ? { ...x, wet: false } : x));
@@ -151,17 +166,29 @@ export function rainText(p, tz) {
     && (x.col !== p[k].col || p[k].t - p[k].col < RAIN_SAME_HOUR_MIN * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
   const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), kind === 'snow');
+  const at = (x) => `Ab ca. ${hm(x.t)} ${x.sure ? '' : 'evtl. '}`;
   if (p[0].wet) {
-    const code = icon([p[0]]), what = wxText(code);
+    const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : codeForRate(p[0].rate, p[0].snow), what = wxText(code);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
+      // Später anders: erst Wechsel Regen/Schnee (bleibt bis zum Ende), sonst stärker bzw. schwächer (Stufe stark)
+      const turn = p.findIndex((x, k) => k > 0 && x.wet && x.snow !== p[0].snow && p.slice(k).every((y) => !y.wet || y.snow === x.snow));
       const more = strong(p[0]) ? null : p.find(strong);
-      return { kind, code, title: `${what} hält an`, sub: more ? `Ab ca. ${hm(more.t)} ${more.sure ? '' : 'evtl. '}stärker` : `Mindestens bis ${hm(end)}` };
+      const less = strong(p[0]) ? p.findIndex((x, k) => k > 0 && p.slice(k).every((y) => !strong(y))) : -1;
+      const sub = turn > 0 ? `${at(p[turn])}${WORDS[p[turn].snow ? 'snow' : 'rain'].n}`
+        : more ? `${at(more)}stärker` : less > 0 ? `${at(p[less])}schwächer` : `Mindestens bis ${hm(end)}`;
+      return { kind, code, title: `${what} hält an`, sub };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
-    if (again >= 0) return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `Ab ca. ${hm(p[again].t)} ${p[again].sure ? '' : 'evtl. '}wieder ${W.n}` };
+    if (again >= 0) {
+      // nächste Phase stark: so benennen („wieder starker Regen“)
+      const end2 = dryFrom(p, again + 1), next = p.slice(again, end2 < 0 ? undefined : end2).filter((x) => x.wet);
+      const sn = next.filter((x) => x.snow).length >= next.length * SNOW_SHARE;
+      const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : W.n;
+      return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
+    }
     if (goesOn(stop)) return { kind, code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${W.n}` };
-    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? 'Danach über 1 Stunde trocken' : `Danach trocken bis mind. ${hm(end)}` };
+    return { kind, code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? `Danach über ${LONG} trocken` : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
   const stop = dryFrom(p, start + 1);
@@ -172,7 +199,7 @@ export function rainText(p, tz) {
   }
   const dur = stop < 0 ? null : minutes(p[start].t, p[stop].t);
   if (dur != null && dur <= SHOWER_MAX_MIN && heavy && !goesOn(stop)) {
-    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Kräftig, nach ca. ${dur} Min. vorbei` };
+    return { kind, code, title: `${W.shower} gegen ${hm(p[start].t)}`, sub: `Stark, nach ca. ${dur} Min. vorbei` };
   }
   return {
     kind, code,
@@ -188,12 +215,13 @@ export function rainText(p, tz) {
  * - Modell Niederschlag, Radar am Ort nicht: Echos am Ort oder in der Nähe -> vereinzelt Regen/Schnee;
  *   Modell Niesel (vom Radar schlecht erfasst) -> vereinzelt Niesel; sonst Bewölkung
  * - Radar Niederschlag, Modell nicht: lückenhaft -> vereinzelt, sonst Regen/Schnee nach Stärke
- * - beide Niederschlag: Art laut Modell (Schauer, Niesel …), Regen/Schnee und Stärke laut Radar
- * Ohne Radar bleibt der Modell-Code.
+ * - beide Niederschlag: Art laut Modell (Niesel, gefrierend …), Regen/Schnee und Stärke laut Radar
+ * Ohne Radar bleibt der Modell-Code. Schauer heißen „jetzt“ immer wie Dauerregen bzw. -schnee gleicher
+ * Stärke (TO_STEADY) – passend zum Satz und Symbol der Hochrechnung (rainText).
  * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
  */
 export function nowCode(cur, p, near = 0) {
-  const code = cur.code;
+  const code = TO_STEADY[cur.code] ?? cur.code;
   if (!p?.length || keepCode(code)) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {
@@ -228,8 +256,10 @@ export function withRadar(data, rain, now = Date.now() / 1000) {
   const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
   const code = nowCode(data.current, p, rain?.near);
   let hourly = radarHours(data.hourly, data.hourIndex, p, now);
-  if (code === data.current.code && hourly === data.hourly) return { data, p };
-  if (code !== data.current.code) {
+  // Die Stunde „Jetzt“ trägt immer das Symbol von jetzt – so zeigen Hero, Stundenleiste und Vorschau dasselbe
+  const same = code === data.current.code && code === data.hourly.code[data.hourIndex];
+  if (same && hourly === data.hourly) return { data, p };
+  if (!same) {
     if (hourly === data.hourly) hourly = { ...hourly, code: hourly.code.slice() };
     hourly.code[data.hourIndex] = code;
   }
@@ -261,11 +291,12 @@ function radarDays(d, before, start) {
   return daily;
 }
 
-/** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch, 0,2 … 30 mm/h) */
+/** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch zwischen RAIN_BARS.rate, js/config/display.js) */
 export function barHeight(x) {
   if (!x.wet) return 0;
-  const f = Math.log(Math.max(0.2, x.rate) / 0.2) / Math.log(30 / 0.2);
-  return Math.min(1, Math.max(0.15, (0.25 + 0.75 * Math.min(1, f)) * Math.min(1, x.cover / 0.7)));
+  const { rate: [lo, hi], min, base, fullCover } = RAIN_BARS;
+  const f = Math.log(Math.max(lo, x.rate) / lo) / Math.log(hi / lo);
+  return Math.min(1, Math.max(min, (base + (1 - base) * Math.min(1, f)) * Math.min(1, x.cover / fullCover)));
 }
 
 // ---------------- Stundenleiste: „Jetzt“ und nächste Stunde ans Radar angleichen ----------------
@@ -307,7 +338,7 @@ export function radarHours(hourly, start, p, now) {
     const cm = Math.min(mm, (1 - w) * modelSnowMm + w * radarSnowMm) * SNOW_CM_PER_MM;
     out.precip[i] = mm;
     out.snow[i] = Math.round(cm * 100) / 100;
-    if (hourly.pop[i] != null) out.pop[i] = Math.round(((1 - w) * hourly.pop[i] + w * (100 * wet.length) / pts.length) / 5) * 5;
+    if (hourly.pop[i] != null) out.pop[i] = Math.round(((1 - w) * hourly.pop[i] + w * (100 * wet.length) / pts.length) / POP_STEP) * POP_STEP;
     if (i !== start) out.code[i] = hourCode(hourly.code[i], hourly.cloud?.[i], pts, mm, out.snow[i]);
   }
   return out;

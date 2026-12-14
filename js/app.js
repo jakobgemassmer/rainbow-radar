@@ -18,11 +18,18 @@ import { initInstall } from './install.js';
 import { openShare } from './share.js';
 import { $, $$, toast, asyncSlot } from './util.js';
 import { initTheme } from './theme.js';
-import { rainSoon, withRadar, TTL as RAIN_TTL } from './rain-soon.js';
+import { rainSoon, withRadar } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
-import { RADAR_MAX_AGE_MIN } from './thresholds.js';
+import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
+import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, TIMEOUT_MS } from './config/timing.js';
+import { STORE } from './config/tuning.js';
+import { TOAST_MS } from './config/display.js';
+import { GEO_ERROR, APP_VERSION } from './config/sources.js';
+
+/** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
+const ANNOUNCE_MS = 30;
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
@@ -113,9 +120,9 @@ const sunObsSlot = asyncSlot({
   load(slot, place, fc) {
     const now = Math.floor(Date.now() / 1000);
     const { sunrise, sunset } = fc.data.daily;
-    // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+30 Min.) noch nicht vorbei
+    // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+SUN_OBS_AFTER_SET_MIN) noch nicht vorbei
     const i = sunrise.findLastIndex((r) => r != null && r <= now);
-    if (i < 0 || !sunset[i] || now > sunset[i] + 30 * 60 || offline()) return null;
+    if (i < 0 || !sunset[i] || now > sunset[i] + SUN_OBS_AFTER_SET_MIN * 60 || offline()) return null;
     return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % 3600)).then((obs) => obs || undefined);
   },
   onUpdate: () => render(),
@@ -126,7 +133,7 @@ const sunObsFor = (fc, place) => sunObsSlot.get(fc, S.placeKey(place), place, fc
 // (angestoßen durch das minütliche Neuzeichnen von „Heute“).
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
-const RAIN_KEEP = 16; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
+const RAIN_KEEP = STORE.rain; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
 const rainSaved = (key) => S.storage.read('rain', {})[key] || null;
 function saveRain(key, data) {
   const all = S.storage.read('rain', {});
@@ -149,7 +156,7 @@ function rainFor(place) {
   return rainSlot.get(key, key, place);
 }
 
-// Luftqualität und Pollen (Zwischenspeicher 1 h; gespeicherte Werte sofort zeigen)
+// Luftqualität und Pollen (Zwischenspeicher TTL_MIN.air; gespeicherte Werte sofort zeigen)
 const airSlot = asyncSlot({
   initial: (place) => peekAir(place),
   load: (slot, place) => getAirRaw(place).then((raw) => raw || undefined),
@@ -171,7 +178,7 @@ const spreadFor = (fc, place) => spreadSlot.get(fc, S.placeKey(place), place);
 // Klima kostet bei Open-Meteo pro Ort einmalig rund 900 Abrufe (30 Jahre Tageswerte; frei sind etwa
 // 5000 pro Stunde): darum nur für die obersten Favoriten und den gewählten Ort (gesucht oder in der
 // Favoritenliste angetippt) vorladen. Wer schnell weiterwechselt, lädt das Klima der übersprungenen Orte nicht.
-const CLIMATE_PRELOAD = 2;
+const CLIMATE_PRELOAD = STORE.climatePreload;
 const PRELOAD_STEPS = [
   async (p) => {                                           // Heute, Vorschau
     const res = await getForecast(p);
@@ -184,7 +191,7 @@ const PRELOAD_STEPS = [
     const key = S.placeKey(p);
     if (rainSlot.current?.key === key) return; // gewählter Ort: rainFor kümmert sich
     const saved = rainSaved(key);
-    if (saved && Date.now() / 1000 - (saved.t0 || 0) < RAIN_TTL / 1000 + 10 * 60) return;
+    if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
     saveRain(key, await rainSoon(p));
   },
   (p) => {                                                 // Klima (oberste Favoriten, gewählter Ort)
@@ -244,7 +251,7 @@ async function load({ force = false } = {}) {
 
 function announce(msg) {
   const el = $('#sr-announce');
-  if (el) { el.textContent = ''; setTimeout(() => (el.textContent = msg), 30); }
+  if (el) { el.textContent = ''; setTimeout(() => (el.textContent = msg), ANNOUNCE_MS); }
 }
 
 // ---------------- Geolocation ----------------
@@ -264,11 +271,11 @@ const geoPermission = async () => {
 /** Position holen: erst schnell (Netz/Cache), bei Timeout/Fehler einmal mit GPS (hohe Genauigkeit). */
 function getPosition() {
   const once = (opts) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, opts));
-  return once({ enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 }).catch(async (err) => {
+  return once({ enableHighAccuracy: false, timeout: GEO_MS.quick, maximumAge: GEO_MS.maxAge }).catch(async (err) => {
     // Chrome/Android meldet "verweigert" auch, wenn nur der Geräte-Standort aus ist –
     // dann (und bei Timeout/Fehler) einmal mit GPS erneut versuchen. Echte Ablehnung: sofort aufgeben.
     if (err.code === 1 && (await geoPermission()) !== 'granted') throw err;
-    return once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    return once({ enableHighAccuracy: true, timeout: GEO_MS.precise, maximumAge: 0 });
   });
 }
 
@@ -286,7 +293,7 @@ function locate({ userInitiated = true } = {}) {
     async (pos) => {
       st.gpsBusy = false;
       const { latitude: lat, longitude: lon } = pos.coords;
-      // innerhalb von GPS_SAME_M (js/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
+      // innerhalb von GPS_SAME_M (js/config/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
       const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
       if (S.getSelection()?.type !== 'gps') S.selectGps(place);
       else if (moved) S.updateGpsPlace(place);
@@ -307,15 +314,15 @@ function locate({ userInitiated = true } = {}) {
       renderGps();
       render();
       let msg;
-      if (err.code === 1) {
+      if (err.code === GEO_ERROR.denied) {
         // "verweigert" trotz erteilter Berechtigung => Ortungsdienst des Geräts ist aus
         const perm = await geoPermission();
         msg = perm === 'granted' ? GEO_MSG.deviceOff : GEO_MSG.blocked;
       } else {
-        msg = err.code === 3 ? GEO_MSG.timeout : GEO_MSG.unavailable;
+        msg = err.code === GEO_ERROR.timeout ? GEO_MSG.timeout : GEO_MSG.unavailable;
       }
       setGpsMessage(msg);
-      if (!userInitiated || view.current !== 'orte') toast(msg, { duration: 7000 });
+      if (!userInitiated || view.current !== 'orte') toast(msg, { duration: TOAST_MS.geoError });
     },
   );
 }
@@ -325,7 +332,7 @@ async function relocateOnStart() {
   try {
     const p = await navigator.permissions?.query({ name: 'geolocation' });
     if (p && p.state === 'denied') {
-      toast('Standortzugriff ist blockiert – zeige den zuletzt bekannten Standort.', { duration: 5000 });
+      toast('Standortzugriff ist blockiert – zeige den zuletzt bekannten Standort.', { duration: TOAST_MS.geoBlocked });
       return;
     }
   } catch { /* Permissions-API fehlt (ältere Safari): einfach versuchen */ }
@@ -405,7 +412,9 @@ function wireGlobalActions() {
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   // Der Service Worker lädt immer zuerst vom Netz und aktiviert Updates selbst – keine Nachfrage nötig.
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  // Version und Zeitlimit reichen wir als Parameter durch – sw.js kann js/config/ nicht importieren.
+  const url = `./sw.js?v=${encodeURIComponent(APP_VERSION)}&t=${TIMEOUT_MS.swNetwork}`;
+  navigator.serviceWorker.register(url, { updateViaCache: 'none' }).catch(() => {});
 }
 
 function init() {
@@ -457,7 +466,7 @@ function init() {
     if (document.visibilityState !== 'visible' || st.loading) return;
     if (expired() && navigator.onLine !== false && Date.now() - lastTry > FORECAST_TTL) { load(); preloadAll(); return; }
     if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
-  }, 60 * 1000);
+  }, CLOCK_MS);
 
   const sel = S.getSelection();
   const initial = location.hash.slice(1);

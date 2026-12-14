@@ -34,6 +34,15 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
   check('Sturm: ein zusammenhängender Zeitraum', ws.filter((w) => w.kind === 'gust' && w.level === 2).length === 1);
 }
 
+// Grenzen nach DWD: orkanartige Böen ab 103 km/h, starker Schneefall ab 15 cm in 12 h
+{
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  const gustAt = (v) => { const x = structuredClone(d); for (let k = 3; k < 6; k++) x.hourly.gust[x.hourIndex + k] = v; return Math.max(0, ...computeWarnings(x).filter((w) => w.kind === 'gust').map((w) => w.level)); };
+  check('Böen 102 km/h → Stufe 2, 103 km/h → Stufe 3', gustAt(102) === 2 && gustAt(103) === 3, `${gustAt(102)} / ${gustAt(103)}`);
+  const snowAt = (cm) => { const x = structuredClone(d); for (let k = 3; k < 15; k++) { x.hourly.snow[x.hourIndex + k] = cm / 12; x.hourly.temp[x.hourIndex + k] = -2; } return Math.max(0, ...computeWarnings(x).filter((w) => w.kind === 'snow').map((w) => w.level)); };
+  check('Schnee 14 cm / 12 h → Stufe 2, 15 cm → Stufe 3', snowAt(14) === 2 && snowAt(15.1) === 3, `${snowAt(14)} / ${snowAt(15.1)}`);
+}
+
 // Frost + Glätte: -10 bis -2 °C, zeitweise leichter Regen
 {
   const ws = run('frost');

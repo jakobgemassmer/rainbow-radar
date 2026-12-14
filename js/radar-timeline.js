@@ -2,8 +2,13 @@
 // Was ein Bild auf der Karte zeigt, entscheidet die Karte (show); hier liegt nur, welches Bild gewählt ist.
 import { uiIcon } from './icons.js';
 import { nearestFrame, timelineUnit } from './radar-frames.js';
+import { RV_STEP_S } from './config/sources.js';
+import { TIMELINE } from './config/display.js';
+import { cssPx } from './css-vars.js';
 
-const FRAME_MS = 650;
+
+
+const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STEP_S)
 
 /**
  * @param els  { tl (input range), now (Markierung), play (Knopf), time, kind (Beschriftung) }
@@ -18,8 +23,8 @@ export function createTimeline(els, { show, label, onPlay }) {
   const pos = (i) => Math.round((frames[i].t - frames[0].t) / unit);
   /** Anzeigedauer je Bild: gleiche Geschwindigkeit in Echtzeit (5-min-Bilder halb so lang wie 10-min-Bilder) */
   const delay = (i) => {
-    const dt = frames[i + 1] ? frames[i + 1].t - frames[i].t : 600;
-    return Math.round(Math.max(FRAME_MS / 2, Math.min(FRAME_MS, (FRAME_MS * dt) / 600)));
+    const dt = frames[i + 1] ? frames[i + 1].t - frames[i].t : RV_STEP_S;
+    return Math.round(Math.max(FRAME_MS / 2, Math.min(FRAME_MS, (FRAME_MS * dt) / RV_STEP_S)));
   };
 
   function select(i) {
@@ -40,7 +45,7 @@ export function createTimeline(els, { show, label, onPlay }) {
     if (idx >= frames.length - 1) { select(0); timer = setTimeout(tick, delay(0)); return; }
     select(idx + 1);
     // am Ende kurz halten
-    timer = setTimeout(tick, idx >= frames.length - 1 ? FRAME_MS * 3 : delay(idx));
+    timer = setTimeout(tick, idx >= frames.length - 1 ? FRAME_MS * TIMELINE.endPause : delay(idx));
   }
 
   function play() {
@@ -83,7 +88,7 @@ export function createTimeline(els, { show, label, onPlay }) {
       if (nowIdx >= 0 && max > 0) {
         const r = pos(nowIdx) / max;
         els.now.hidden = false;
-        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * 22}px)`;
+        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * cssPx('--range-thumb')}px)`;
       } else els.now.hidden = true;
       select(i);
     },

@@ -2,16 +2,18 @@
 // Ersetzt in der Sonnenkachel die bereits vergangenen Stunden von heute (Modell → Messung).
 import { fetchJSON } from './api.js';
 import { inGermany } from './warnings.js';
-import { SUN_STATION_KM } from './thresholds.js';
+import { SUN_STATION_KM } from './config/thresholds.js';
+import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
+import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
+import { coord } from './util.js';
 
-const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
 const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
-const TTL = 10 * 60 * 1000;
+const TTL = TTL_MIN.sunObs * 60 * 1000;
 const cache = new Map();
 
 export function sunObsUrl(lat, lon, from, to) {
   const p = new URLSearchParams({
-    lat: (+lat).toFixed(4), lon: (+lon).toFixed(4),
+    lat: coord(lat), lon: coord(lon),
     date: new Date(from * 1000).toISOString(), last_date: new Date(to * 1000).toISOString(),
     max_dist: String(MAX_DIST),
   });
@@ -33,7 +35,7 @@ export function parseSunObs(j) {
     const t = Date.parse(w.timestamp) / 1000, min = w.sunshine;
     if (!Number.isFinite(t) || !Number.isFinite(min) || min < 0 || min > 60) continue;
     hours.push({ t, sec: min * 60 });
-    station = typeof src.station_name === 'string' ? src.station_name.slice(0, 60) : station;
+    station = typeof src.station_name === 'string' ? src.station_name.slice(0, LIMITS.station) : station;
   }
   return hours.length ? { hours, station } : null;
 }
@@ -43,11 +45,11 @@ export async function fetchSunObs(lat, lon, from, { force = false } = {}) {
   if (!inGermany(lat, lon)) return null;
   const now = Math.floor(Date.now() / 1000);
   if (from >= now) return null;
-  const key = `${(+lat).toFixed(3)},${(+lon).toFixed(3)},${from}`;
+  const key = `${(+lat).toFixed(KEY_DECIMALS.place)},${(+lon).toFixed(KEY_DECIMALS.place)},${from}`;
   const c = cache.get(key);
   if (c && !force && Date.now() - c.at < TTL) return c.obs;
   try {
-    const obs = parseSunObs(await fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: 10000 }));
+    const obs = parseSunObs(await fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: TIMEOUT_MS.sunObs }));
     cache.set(key, { at: Date.now(), obs });
     return obs;
   } catch {

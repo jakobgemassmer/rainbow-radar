@@ -11,16 +11,23 @@
 // Reine Array-Funktionen, ohne Browser testbar (tests/nowcast.test.mjs).
 import { enc, rateToDbz } from './radar-tiles.js';
 import { snowToMm } from './wx.js';
-import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './thresholds.js';
-import { cellNoise, lon2px, lat2px, px2lon, px2lat } from './nowcast.js';
+import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './config/thresholds.js';
+import { MODEL_ZOOM, MODEL_IMG, MODEL_CLOUDS, MODEL_GRID } from './config/tuning.js';
+import { CLOUDS } from './config/palette.js';
+import { M15_S } from './config/sources.js';
+import { cellNoise } from './nowcast.js';
+import { lon2px, lat2px, px2lon, px2lat, kmPerPx, wrapLon, catmullRom as cr, smoothstep } from './math.js';
 
-const NOISE = 512;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)
-const NOISE_CELL = 4; // Pixel bei Zoom 7 je Rauschzelle (~4 km)
+/** Grad – Modell-Raster nur bis hierhin (oberhalb ist das Raster zu verzerrt) */
+const MODEL_MAX_LAT = 80;
+
+const NOISE = MODEL_IMG.noiseSize;   // Rauschfeld in Zellen (gespiegelt fortgesetzt)
+const NOISE_CELL = MODEL_IMG.noiseCell; // Weltpixel (MODEL_ZOOM) je Rauschzelle
 let noiseField = null;
-const noise = () => (noiseField ||= cellNoise(NOISE, NOISE, 20240607));
+const noise = () => (noiseField ||= cellNoise(NOISE, NOISE, MODEL_IMG.noiseSeed));
 const mirror = (i) => { const m = ((i % (2 * NOISE)) + 2 * NOISE) % (2 * NOISE); return m < NOISE ? m : 2 * NOISE - 1 - m; };
 
-/** Rauschen an Weltposition (Pixel bei Zoom 7), bilinear */
+/** Rauschen an Weltposition (Pixel bei MODEL_ZOOM), bilinear */
 function noiseAt(wx, wy) {
   const f = noise();
   const x = wx / NOISE_CELL, y = wy / NOISE_CELL;
@@ -31,12 +38,11 @@ function noiseAt(wx, wy) {
 
 /** Faktor für die Zellstruktur: conv = Schaueranteil 0…1; im Mittel mengentreu (für das verwendete Rauschen geeicht) */
 export function textureFactor(n, conv) {
-  const strat = 1 + 1.4 * (n - 0.5);                    // Landregen: Schwankung, keine Löcher
-  const cells = Math.max(0, n - 0.48) ** 1.4 * 32;      // Schauer: einzelne Zellen mit kräftigem Kern
+  const { strat: s, cellsFrom, cellsExp, cellsGain } = MODEL_IMG;
+  const strat = 1 + s * (n - 0.5);                                   // Landregen: Schwankung, keine Löcher
+  const cells = Math.max(0, n - cellsFrom) ** cellsExp * cellsGain;  // Schauer: einzelne Zellen mit kräftigem Kern
   return Math.max(0, (1 - conv) * strat + conv * cells);
 }
-
-const cr = (p0, p1, p2, p3, t) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 
 /** Catmull-Rom auf einem Raster (nx × ny), Koordinaten in Rasterpunkten */
 function bicubic(g, nx, ny, gx, gy) {
@@ -65,7 +71,7 @@ export function gridSnowShare(precip, snowfall, nx, ny) {
     const p = precip[i] || 0;
     if (p > MODEL_MAP_MIN_MM) { f[i] = Math.min(1, snowToMm(snowfall[i] || 0) / p); known[i] = 1; }
   }
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < MODEL_IMG.snowFillPasses; pass++) {
     let changed = false;
     const add = [];
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -90,12 +96,12 @@ export function gridSnowShare(precip, snowfall, nx, ny) {
  * @param o.conv   Schaueranteil je Rasterpunkt (0…1) oder null
  * @param o.snow   Schneeanteil je Rasterpunkt (0…1) oder null; ab 0,5 als Schnee kodiert
  * @param o.W,o.H  Bildgröße
- * @param o.wx0, o.wy0, o.wpp  Weltpixel (Zoom 7) der linken oberen Ecke und je Bildpixel
- * @param o.ox, o.oy  Verschiebung des Musters (Weltpixel Zoom 7) durch den Wind
+ * @param o.wx0, o.wy0, o.wpp  Weltpixel (MODEL_ZOOM) der linken oberen Ecke und je Bildpixel
+ * @param o.ox, o.oy  Verschiebung des Musters (Weltpixel MODEL_ZOOM) durch den Wind
  */
 export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 = 0, wy0 = 0, wpp = 1, ox = 0, oy = 0 }) {
   // Rate auf grobem Zwischenraster (alle S Pixel) bikubisch, dann bilinear je Pixel
-  const S = 4, cw = Math.ceil(W / S) + 1, ch = Math.ceil(H / S) + 1;
+  const S = MODEL_IMG.coarse, cw = Math.ceil(W / S) + 1, ch = Math.ceil(H / S) + 1;
   const sq = rate.map((r) => Math.sqrt(Math.max(0, r)));
   const R = new Float32Array(cw * ch), Cv = new Float32Array(cw * ch), Sn = snow ? new Float32Array(cw * ch) : null;
   for (let j = 0; j < ch; j++) {
@@ -104,7 +110,7 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
       const gx = Math.min(nx - 1, ((i * S) / Math.max(1, W - 1)) * (nx - 1));
       const v = Math.max(0, bicubic(sq, nx, ny, gx, gy));
       R[j * cw + i] = v * v;
-      Cv[j * cw + i] = conv ? Math.max(0, Math.min(1, bicubic(conv, nx, ny, gx, gy))) : 0.5;
+      Cv[j * cw + i] = conv ? Math.max(0, Math.min(1, bicubic(conv, nx, ny, gx, gy))) : MODEL_IMG.convUnknown;
       if (Sn) Sn[j * cw + i] = bilinear(snow, nx, ny, gx, gy);
     }
   }
@@ -115,12 +121,12 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
       const fx = x / S, i = Math.min(cw - 2, Math.floor(fx)), tx = fx - i;
       const k = j * cw + i;
       const r = (R[k] * (1 - tx) + R[k + 1] * tx) * (1 - ty) + (R[k + cw] * (1 - tx) + R[k + cw + 1] * tx) * ty;
-      if (r < 0.06) continue;
+      if (r < MODEL_IMG.edgeMin) continue;
       const c = (Cv[k] * (1 - tx) + Cv[k + 1] * tx) * (1 - ty) + (Cv[k + cw] * (1 - tx) + Cv[k + cw + 1] * tx) * ty;
       const n = noiseAt(wx0 + x * wpp - ox, wy0 + y * wpp - oy);
       // Ränder straffen: sehr schwache, weich auslaufende Werte (Interpolation) zurücknehmen
-      const edge = Math.min(1, Math.max(0, (r - 0.06) / 0.3));
-      const rr = r * textureFactor(n, c) * edge * edge * (3 - 2 * edge);
+      const edge = Math.min(1, Math.max(0, (r - MODEL_IMG.edgeMin) / MODEL_IMG.edgeWidth));
+      const rr = r * textureFactor(n, c) * smoothstep(edge);
       if (rr <= MODEL_MAP_RATE) continue;
       const sn = Sn ? (Sn[k] * (1 - tx) + Sn[k + 1] * tx) * (1 - ty) + (Sn[k + cw] * (1 - tx) + Sn[k + cw + 1] * tx) * ty : 0;
       out[y * W + x] = enc(rateToDbz(rr), sn >= SNOW_SHARE);
@@ -134,7 +140,8 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
 /** Bedeckung (0…1) zum Zeitpunkt t: linear zwischen den Stunden; null, wenn t außerhalb liegt */
 export function cloudAt(hourly, t) {
   const ts = hourly?.t || [], c = hourly?.cloud;
-  if (!c || !ts.length || t < ts[0] - 1800 || t > ts[ts.length - 1] + 1800) return null;
+  const half = 3600 / 2; // eine halbe Stunde über die erste und letzte hinaus
+  if (!c || !ts.length || t < ts[0] - half || t > ts[ts.length - 1] + half) return null;
   let k = ts.findIndex((x) => x >= t);
   if (k <= 0) return { cover: c[Math.max(0, k)].map((v) => v / 100), off: hourly.off?.[Math.max(0, k)] || { ox: 0, oy: 0 } };
   const f = (t - ts[k - 1]) / (ts[k] - ts[k - 1]);
@@ -149,18 +156,18 @@ export function cloudAt(hourly, t) {
  */
 export function cloudImage({ cover, nx, ny, W, H, wx0 = 0, wy0 = 0, wpp = 1, ox = 0, oy = 0, dark = false }) {
   const out = new Uint8ClampedArray(W * H * 4);
-  const lo = dark ? [176, 184, 198] : [226, 230, 236], hi = dark ? [214, 220, 232] : [128, 138, 154];
-  const amax = dark ? 0.52 : 0.7;
+  const { lo, hi, maxAlpha: amax } = dark ? CLOUDS.dark : CLOUDS.light;
+  const C = MODEL_CLOUDS;
   for (let y = 0; y < H; y++) {
     const gy = Math.min(ny - 1, (y / Math.max(1, H - 1)) * (ny - 1));
     for (let x = 0; x < W; x++) {
       const gx = Math.min(nx - 1, (x / Math.max(1, W - 1)) * (nx - 1));
       const c = Math.max(0, Math.min(1, bicubic(cover, nx, ny, gx, gy)));
-      if (c < 0.08) continue;
-      const n = noiseAt((wx0 + x * wpp - ox) / 2, (wy0 + y * wpp - oy) / 2);
-      const cc = Math.max(0, Math.min(1, c + (n - 0.5) * 0.5 * (1 - c * 0.6)));
-      const a = Math.max(0, (cc - 0.1) / 0.9) ** 1.15 * amax;
-      if (a < 0.01) continue;
+      if (c < C.min) continue;
+      const n = noiseAt((wx0 + x * wpp - ox) / C.noiseScale, (wy0 + y * wpp - oy) / C.noiseScale);
+      const cc = Math.max(0, Math.min(1, c + (n - 0.5) * C.noiseAmp * (1 - c * C.noiseDamp)));
+      const a = Math.max(0, (cc - C.floor) / (1 - C.floor)) ** C.gamma * amax;
+      if (a < C.minAlpha) continue;
       const k = (y * W + x) * 4;
       out[k] = lo[0] + (hi[0] - lo[0]) * cc; out[k + 1] = lo[1] + (hi[1] - lo[1]) * cc; out[k + 2] = lo[2] + (hi[2] - lo[2]) * cc;
       out[k + 3] = a * 255;
@@ -185,10 +192,10 @@ export function meanWind(speeds, dirs) {
  * Verschiebung des Musters je Zeitschritt aus dem mittleren Höhenwind.
  * @param uv     [[u, v], …] km/h je Zeitschritt
  * @param hours  Länge eines Zeitschritts in Stunden
- * @returns [{ox, oy}] in Weltpixeln bei Zoom 7, kumuliert ab dem ersten Zeitschritt
+ * @returns [{ox, oy}] in Weltpixeln bei MODEL_ZOOM, kumuliert ab dem ersten Zeitschritt
  */
 export function windOffsets(uv, lat, hours = 1) {
-  const kmPerPx7 = (40075 * Math.cos((lat * Math.PI) / 180)) / (256 * 128);
+  const kmPerPx7 = kmPerPx(lat, MODEL_ZOOM);
   const out = [{ ox: 0, oy: 0 }];
   let ox = 0, oy = 0;
   for (let k = 1; k < uv.length; k++) {
@@ -206,33 +213,33 @@ export function windOffsets(uv, lat, hours = 1) {
 // Die Gitterweite hängt vom Ausschnitt ab und springt in Stufen von √2, damit auch nach
 // leichtem Zoomen dieselben Punkte wieder passen.
 
-const x7 = (lon) => lon2px(lon, 7);
-const y7 = (lat) => lat2px(lat, 7);
-const lon7 = (x) => px2lon(x, 7);
-const lat7 = (y) => px2lat(y, 7);
-const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
+const x7 = (lon) => lon2px(lon, MODEL_ZOOM);
+const y7 = (lat) => lat2px(lat, MODEL_ZOOM);
+const lon7 = (x) => px2lon(x, MODEL_ZOOM);
+const lat7 = (y) => px2lat(y, MODEL_ZOOM);
 
 /**
  * Gitterpunkte für einen Ausschnitt.
  * @returns { k, nx, ny, bounds:{s,w,n,e}, points:[{ key, lat, lon }] } – Zeilen von Nord nach Süd
  */
 export function modelLattice(bb, maxPoints) {
-  const s = Math.max(-80, bb.s), n = Math.min(80, bb.n);
+  const s = Math.max(-MODEL_MAX_LAT, bb.s), n = Math.min(MODEL_MAX_LAT, bb.n);
   const X0 = x7(bb.w), X1 = x7(bb.e), Y0 = y7(n), Y1 = y7(s);
-  let k = Math.max(0, Math.ceil(2 * Math.log2(Math.sqrt(Math.max(1, (X1 - X0) * (Y1 - Y0)) / maxPoints) / 8)));
+  const { spacing, slack, maxStep, keyDecimals: kd } = MODEL_GRID;
+  let k = Math.max(0, Math.ceil(2 * Math.log2(Math.sqrt(Math.max(1, (X1 - X0) * (Y1 - Y0)) / maxPoints) / spacing)));
   let g;
   for (;; k++) {
-    const sp = 8 * 2 ** (k / 2);
+    const sp = spacing * 2 ** (k / 2);
     g = { k, sp, i0: Math.floor(X0 / sp), i1: Math.ceil(X1 / sp), j0: Math.floor(Y0 / sp), j1: Math.ceil(Y1 / sp) };
     g.nx = g.i1 - g.i0 + 1; g.ny = g.j1 - g.j0 + 1;
-    if ((g.nx * g.ny <= maxPoints * 1.15 && g.nx >= 2 && g.ny >= 2) || k > 40) break;
+    if ((g.nx * g.ny <= maxPoints * slack && g.nx >= 2 && g.ny >= 2) || k > maxStep) break;
   }
   const { sp } = g, points = [];
   for (let j = g.j0; j <= g.j1; j++) {
     const lat = lat7(j * sp);
     for (let i = g.i0; i <= g.i1; i++) {
       const lon = wrapLon(lon7(i * sp));
-      points.push({ key: `${k}|${j}|${lon.toFixed(3)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3) });
+      points.push({ key: `${k}|${j}|${lon.toFixed(kd)}`, lat: +lat.toFixed(kd), lon: +lon.toFixed(kd) });
     }
   }
   return {
@@ -258,16 +265,16 @@ export function pointEntry(loc, at) {
 export function assembleModel(lattice, entries) {
   const { nx, ny, bounds } = lattice;
   const ref = entries.reduce((a, b) => (b.at > a.at ? b : a));
-  const ht = ref.hv.map((_, k) => ref.ht0 + k * 3600), mt = ref.mv.map((_, k) => ref.mt0 + k * 900);
+  const ht = ref.hv.map((_, k) => ref.ht0 + k * 3600), mt = ref.mv.map((_, k) => ref.mt0 + k * M15_S);
   const val = (arr, t0, step, t) => { const i = Math.round((t - t0) / step); return i >= 0 && i < arr.length ? (arr[i] ?? 0) : 0; };
   const hv = ht.map((t) => entries.map((e) => val(e.hv, e.ht0, 3600, t)));
   const hs = ht.map((t) => entries.map((e) => val(e.hs, e.ht0, 3600, t)));
-  const conv = hv.map((row, k) => row.map((p, i) => (p > MODEL_MAP_MIN_MM ? Math.min(1, (hs[k][i] || 0) / p) : 0.5)));
+  const conv = hv.map((row, k) => row.map((p, i) => (p > MODEL_MAP_MIN_MM ? Math.min(1, (hs[k][i] || 0) / p) : MODEL_IMG.convUnknown)));
   const snow = ht.map((t, k) => gridSnowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, 3600, t)), nx, ny));
   const wind = ht.map((t) => meanWind(entries.map((e) => val(e.ws, e.ht0, 3600, t)), entries.map((e) => val(e.wd, e.ht0, 3600, t))));
   return {
     at: entries.reduce((a, e) => Math.min(a, e.at), Infinity), bounds, nx, ny,
-    minutely: { t: mt, v: mt.map((t) => entries.map((e) => val(e.mv, e.mt0, 900, t))) },
+    minutely: { t: mt, v: mt.map((t) => entries.map((e) => val(e.mv, e.mt0, M15_S, t))) },
     hourly: { t: ht, v: hv, conv, snow, off: windOffsets(wind, (bounds.s + bounds.n) / 2, 1), cloud: ht.map((t) => entries.map((e) => val(e.cc, e.ht0, 3600, t))) },
   };
 }

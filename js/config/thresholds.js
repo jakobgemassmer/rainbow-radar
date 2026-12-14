@@ -1,7 +1,8 @@
 // Alle fachlichen Schwellen der App an einer Stelle – zum Prüfen und Anpassen. Jedes Modul nimmt seine Werte
 // nur von hier. Nur Zahlen (und die Stufen-Namen, die zu ihnen gehören), keine Logik; die Regeln dazu stehen
 // an den jeweils genannten Stellen. Nicht hier: Technik (Cache-Zeiten, Timeouts, Pixel, Animationstempo) und
-// die Rechen-Interna der Radar-Hochrechnung (js/nowcast.js) und der Kartenfarben (js/radar-tiles.js).
+// die Rechen-Interna der Radar-Hochrechnung und des Modellbilds (js/config/tuning.js) sowie die Kartenfarben
+// (js/config/palette.js).
 //
 // Wo es passt, steht zum Vergleich dabei, was der Deutsche Wetterdienst (DWD) bzw. Open-Meteo nimmt.
 // Quellen: DWD-Wetterlexikon („Niederschlagsintensität“, „Niederschlagstag“, „Schneedichte“, „Schneetag“),
@@ -17,6 +18,8 @@
 //  5. Radar und Hochrechnung      11. Modellvergleich (Spannbreite)
 //  6. Wolken, Sonne, Wind         12. Orte und Gebiete
 //                                 13. Warnungen (berechnet)
+
+import { frozen } from './freeze.js';
 
 // =====================================================================================================
 // 1. Niederschlag: Menge – ab wann es „nass“ ist
@@ -42,12 +45,12 @@ export const SHOW_POP = 20;
 /** Regen (auch Schauer), mm/h: ab moderate „Regen“, ab heavy „Starker Regen“.
  *  DWD: mäßig ab 2,5, stark ab 10, sehr stark ab 50 (Schauer je 10 min: ≈ 3 / 10 mm/h).
  *  Open-Meteo: 2,5 / 7,6 (darunter bis 1,3 mm/h „Nieselregen“). */
-export const RAIN_RATE = { moderate: 2.5, heavy: 7.6 };
+export const RAIN_RATE = frozen({ moderate: 2.5, heavy: 7.6 });
 
 /** Schnee (auch Schneeschauer), mm/h Wasser: ab moderate „Schneefall“, ab heavy „Starker Schneefall“.
  *  DWD: mäßig ab 1, stark ab 5 (Schneeschauer je 10 min: ≈ 1,2 / 5,4 mm/h).
  *  Open-Meteo: 0,2 / 0,8 cm/h ≈ 0,3 / 1,1 mm/h (Schneeschauer nur leicht / stark ab 0,8 cm/h). */
-export const SNOW_RATE = { moderate: 1, heavy: 4 };
+export const SNOW_RATE = frozen({ moderate: 1, heavy: 4 });
 
 // Niesel: keine eigenen Stufen (immer „Nieselregen“). Meldet das Modell Niesel, das Radar aber mindestens
 // RAIN_RATE.moderate, wird daraus Regen (js/wx.js: withRate).
@@ -65,9 +68,10 @@ export const SNOW_CM_PER_MM = 0.7;
 /** Anteil Schnee an der Menge, ab dem Symbol, Radar, Modellkarte, Kachel und Klima Schnee zeigen. DWD: –. */
 export const SNOW_SHARE = 0.5;
 
-/** Art für die Risiko-Angabe (Tropfen, Flocke oder beides): Schnee ab snow, Regen bis rain, dazwischen
- *  gemischt (Schneeregen). Ohne Menge: Schnee bis SNOW_TEMP °C. DWD: –. */
-export const KIND_SHARE = { snow: 0.8, rain: 0.2 };
+/** Art für die Risiko-Angabe (Tropfen, Flocke oder beides) nach Schneeanteil der Menge: Schnee ab snow, Regen
+ *  bis rain, dazwischen gemischt (Schneeregen). DWD: –. */
+export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
+/** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
 export const SNOW_TEMP = 0;
 
 // =====================================================================================================
@@ -76,7 +80,7 @@ export const SNOW_TEMP = 0;
 
 /** Tropfen in der Vorschau nach Tagesmenge (mm): 1 ab SHOW_PRECIP, 2 ab two, 3 ab three.
  *  DWD: – (Dauerregen-Warnung ab 30 mm in 24 h). */
-export const DROPS_MM = { two: 2, three: 10 };
+export const DROPS_MM = frozen({ two: 2, three: 10 });
 
 /** mm Regen bzw. Schnee in einer Stunde, ab denen die Legende des Diagramms „Regen“ / „Schnee“ nennt. */
 export const LEGEND_MM = 0.05;
@@ -113,13 +117,15 @@ export const SHOWER_MAX_MIN = 15;
 /** min nach dem Ende, ab denen weiterer Niederschlag laut Modell „lässt nach“ statt „hört auf“ ergibt –
  *  in einer späteren Stunde, oder in derselben, wenn das Ende in deren ersten RAIN_SAME_HOUR_MIN liegt. */
 export const RAIN_GOES_ON_MIN = 15;
+/** min – endet der Niederschlag so früh in einer Stunde, zählt Modell-Niederschlag derselben Stunde als „weiter“. */
 export const RAIN_SAME_HOUR_MIN = 30;
-/** min, ab denen der Satz „Über 1 Stunde“ bzw. „Danach über 1 Stunde trocken“ sagt. */
+/** min, ab denen der Satz „Über 1 Stunde“ bzw. „Danach über 1 Stunde trocken“ sagt; der Text folgt dem Wert
+ *  (90 -> „Über 1,5 Stunden“, 120 -> „Über 2 Stunden“, 45 -> „Über 45 Minuten“). Wirkt nur bis RADAR_SPAN_MIN. */
 export const RAIN_LONG_MIN = 60;
 
 /** Gewicht des Radars beim Abgleich der Stunden „Jetzt“ und der nächsten (Rest: Modell), wenn es die
  *  Stunde verlässlich abdeckt; Punkte nach RADAR_SURE_MIN zählen nur mit unsure. */
-export const RADAR_WEIGHT = { sure: 0.8, unsure: 0.5 };
+export const RADAR_WEIGHT = frozen({ sure: 0.8, unsure: 0.5 });
 /** min verlässliche Radardaten, die das Symbol der nächsten Stunde braucht. */
 export const RADAR_HOUR_SURE_MIN = 15;
 
@@ -128,7 +134,7 @@ export const MODEL_MAP_RATE = 0.12;
 /** mm, ab denen ein Rasterpunkt der Modellkarte einen eigenen Schnee- bzw. Schaueranteil hat (sonst Nachbarn). */
 export const MODEL_MAP_MIN_MM = 0.05;
 
-// Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/radar-tiles.js (STOPS).
+// Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/config/palette.js (RADAR_RAIN).
 // DWD zum Vergleich: stark ab 10 mm/h ≈ 39 dBZ, sehr stark ab 50 mm/h ≈ 50 dBZ (Marshall-Palmer).
 
 // =====================================================================================================
@@ -137,13 +143,13 @@ export const MODEL_MAP_MIN_MM = 0.05;
 
 /** % Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Teilweise
  *  bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
-export const CLOUD_CODE = { mostlyClear: 15, partly: 45, overcast: 85 };
+export const CLOUD_CODE = frozen({ mostlyClear: 15, partly: 45, overcast: 85 });
 
 /** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
 export const DRY_DAY_FROM = 6;
 
 /** Sonnenkachel: Anteil Sonne je Zeitschritt, ab dem er „sonnig“ bzw. „teils sonnig“ gezeichnet wird. */
-export const SUN_LEVEL = { sun: 0.6, part: 0.25 };
+export const SUN_LEVEL = frozen({ sun: 0.6, part: 0.25 });
 /** min nach Sonnenuntergang, ab denen Sonne, UV und Pollen „Morgen“ zeigen; so lange (auch vor Sonnenaufgang)
  *  zeigt der Himmel der Sonnenkachel Dämmerung statt Nacht. */
 export const TWILIGHT_MIN = 30;
@@ -152,16 +158,16 @@ export const TWILIGHT_MIN = 30;
 export const SKY_GLOW_MIN = 90;
 
 /** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
-export const BEAUFORT_KMH = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]);
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
-export const WIND_FX_KMH = { streaks: 3, sway: 1 };
+export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
 // =====================================================================================================
 // 7. UV
 // =====================================================================================================
 
 /** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. */
-export const UV_LEVEL = { moderate: 3, high: 6, veryHigh: 8, extreme: 11 };
+export const UV_LEVEL = frozen({ moderate: 3, high: 6, veryHigh: 8, extreme: 11 });
 /** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */
 export const UV_SHOW = 3;
 
@@ -170,27 +176,27 @@ export const UV_SHOW = 3;
 // =====================================================================================================
 
 /** Luftdruck-Tendenz: ab hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
-export const PRESSURE_TREND = { hpa: 1, hours: 3 };
+export const PRESSURE_TREND = frozen({ hpa: 1, hours: 3 });
 
 // =====================================================================================================
 // 9. Luftqualität und Pollen
 // =====================================================================================================
 
 /** Europäischer Luftqualitätsindex (EAQI, Europäische Umweltagentur): Untergrenzen der Stufen. */
-export const AQI_LEVELS = [[0, 'Gut'], [20, 'Ordentlich'], [40, 'Mäßig'], [60, 'Schlecht'], [80, 'Sehr schlecht'], [100, 'Extrem schlecht']];
+export const AQI_LEVELS = frozen([[0, 'Gut'], [20, 'Ordentlich'], [40, 'Mäßig'], [60, 'Schlecht'], [80, 'Sehr schlecht'], [100, 'Extrem schlecht']]);
 /** EAQI, ab dem die Kachel den Hauptschadstoff nennt. */
 export const AQI_MAIN = 20;
 
 /** Pollen je m³ (Tagesmittel): Untergrenzen für gering, mittel, stark – Belastungsklassen von MeteoSchweiz
  *  („stark“ und „sehr stark“ zusammengefasst); Olive wie Birke und Erle. */
-export const POLLEN_LEVELS_AT = {
+export const POLLEN_LEVELS_AT = frozen({
   grass: [1, 20, 50],
   birch: [1, 11, 70],
   alder: [1, 11, 70],
   mugwort: [1, 6, 15],
   ragweed: [1, 6, 11],
   olive: [1, 11, 70],
-};
+});
 
 // =====================================================================================================
 // 10. Klima (Monatswerte 1991–2020)
@@ -202,7 +208,7 @@ export const POLLEN_LEVELS_AT = {
 export const WET_DAY_MM = 1;
 
 /** „Nächste Tage wärmer/kälter als üblich“: Mittel der nächsten days Vorhersagetage, nur mit mindestens minDays. */
-export const CLIMATE_ANOMALY = { days: 7, minDays: 3 };
+export const CLIMATE_ANOMALY = frozen({ days: 7, minDays: 3 });
 
 /** Tage mit Daten, ab denen ein Monat eines Jahres zählt (fehlende Tage am Ende verfälschen sonst Summen). */
 export const CLIMATE_FULL_MONTH_DAYS = 25;
@@ -213,11 +219,11 @@ export const SNOW_DAYS_MIN = 5;
 /** Monatssymbol: Schnee ab few Schneetagen (und mindestens die Hälfte der nassen Tage), „Schneefall“ ab many;
  *  Schauer ab wetDays nassen Tagen bei weniger als sunBelow Sonnenanteil; sonst nach Sonnenanteil der
  *  Tageslänge (ERA5 schätzt Sonne eher hoch, daher höher als bei Messwerten). */
-export const MONTH_ICON = {
+export const MONTH_ICON = frozen({
   snowDays: { few: 3, many: 8 },
   showers: { wetDays: 14, sunBelow: 0.45 },
   sun: { clear: 0.8, mostlyClear: 0.62, partly: 0.4 },
-};
+});
 
 // =====================================================================================================
 // 11. Modellvergleich (Spannbreite in der Vorschau)
@@ -232,7 +238,7 @@ export const SPREAD_TRIM_FROM = 5;
 /** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins
  *  sind), sicher bis sure °C ohne Regen-Uneinigkeit. Uneins beim Regen: zwischen rainSplit[0] und
  *  rainSplit[1] der Modelle melden Regen (ab rainModels Modellen). */
-export const SPREAD_LEVEL = { unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 };
+export const SPREAD_LEVEL = frozen({ unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 });
 
 // =====================================================================================================
 // 12. Orte und Gebiete
@@ -245,9 +251,9 @@ export const CLIMATE_SAME_KM = 10;
 /** km – weiter entfernte DWD-Stationen zählen nicht für die gemessene Sonnenscheindauer. */
 export const SUN_STATION_KM = 25;
 /** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
-export const DWD_AREA = { lat: [47.2, 55.1], lon: [5.8, 15.1] };
+export const DWD_AREA = frozen({ lat: [47.2, 55.1], lon: [5.8, 15.1] });
 /** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */
-export const POLLEN_AREA = { lat: [30, 72], lon: [-25, 45] };
+export const POLLEN_AREA = frozen({ lat: [30, 72], lon: [-25, 45] });
 
 // =====================================================================================================
 // 13. Warnungen (berechnet, nicht amtlich; Stundenwerte von Open-Meteo)
@@ -261,12 +267,18 @@ export const WARN_HOURS = 48;
 export const MIN_LEVEL = 2;
 /** Stunden Pause, ab denen eine Warnung als neuer Zeitraum zählt (mehr als 1 Stunde). */
 export const WARN_GAP_H = 1;
+/** h – Starkregen: Summe über so viele Stunden (sum6 in WARN_CONFIG.rain) */
+export const WARN_RAIN_SUM_H = 6;
+/** h – Neuschnee: Summe über so viele Stunden (sum12 in WARN_CONFIG.snow) */
+export const WARN_SNOW_SUM_H = 12;
 
-export const WARN_CONFIG = {
-  /** Windböen in km/h. DWD: Sturmböen ab 75, orkanartige Böen ab ~103. */
+/** Berechnete Warnungen je Art: ab welchem Wert (min/max/hour/sum6/sum12) welche Stufe (level) mit welchem
+ *  Titel (title, so in der App angezeigt). Die Einheiten stehen bei jeder Art. */
+export const WARN_CONFIG = frozen({
+  /** Windböen in km/h. DWD: Sturmböen ab 75 (Bft 9), orkanartige Böen ab 103 (Bft 11). */
   gust: [
     { min: 75, level: 2, title: 'Sturmböen' },
-    { min: 100, level: 3, title: 'Orkanartige Böen' },
+    { min: 103, level: 3, title: 'Orkanartige Böen' },
   ],
 
   /** Frost: Lufttemperatur in °C. */
@@ -306,11 +318,11 @@ export const WARN_CONFIG = {
     hail: { 96: { level: 2, title: 'Gewitter mit Hagel' }, 99: { level: 3, title: 'Schweres Gewitter mit Hagel' } },
   },
 
-  /** Schneefall: Neuschnee (cm) in 12 Stunden.
+  /** Schneefall: Neuschnee (cm) in 12 Stunden, wie beim DWD (Stufe 4 „extrem“ ab 25 cm gibt es hier nicht).
    *  DWD (bis 800 m): 12 h: 10–15 (Stufe 2), 15–25 (3), > 25 (4); 6 h: 5–10 / 10–20 / > 20;
    *  24 h: 15–30 / 30–40 / > 40. Darüber höhere Werte. */
   snow: [
     { sum12: 10, level: 2, title: 'Schneefall' },
-    { sum12: 25, level: 3, title: 'Starker Schneefall' },
+    { sum12: 15, level: 3, title: 'Starker Schneefall' },
   ],
-};
+});

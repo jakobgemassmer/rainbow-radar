@@ -1,0 +1,92 @@
+// Anzeige: Zeiträume, Karte, Voreinstellungen und Bedienung – was fachlich wirkt. Nur Werte, keine Logik.
+// Längen in CSS-Pixeln (px), Zeiten in Millisekunden (ms) bzw. Sekunden (s), wenn nicht anders genannt.
+//
+// Wo andere Anzeigewerte stehen (jede Zahl genau einmal):
+// - Farben: js/config/palette.js.
+// - Maße und Laufzeiten, die CSS und JavaScript beide brauchen (Diagrammhöhen, Blatt ein-/ausfahren,
+//   Ziehen-zum-Aktualisieren, Griff der Zeitleiste): nur css/tokens.css; JavaScript liest sie über js/css-vars.js.
+// - Reine Zeichen- und Gestenmaße, die nur ein Modul braucht: als Konstante oben im Modul – Diagramme
+//   (js/charts.js, js/ui-climate.js), Wischen (js/swipe.js), Blatt (js/sheet.js), Ziehen-zum-Aktualisieren
+//   (js/ptr.js), Schneeflocken (js/snowfall.js), Wetter-Effekte (js/fx.js), Kacheltexte (js/fit.js).
+//
+// Hängt zusammen (prüft tests/config.test.mjs):
+// - HOUR_COUNT Stunden ab jetzt liegen in den abgefragten Stunden (FORECAST_DAYS, js/config/sources.js).
+// - RADAR_TOMORROW_MAX_H ≤ MODEL_AHEAD_H (Modell-Raster) und ≤ M15_AHEAD_H (Sonne bis Ende morgen).
+
+import { frozen } from './freeze.js';
+
+// ---------------- Zeiträume ----------------
+
+/** Stunden ab jetzt in Stundenleiste, Diagramm und Legende von „Heute“ (jetzt + 24 Stunden) */
+export const HOUR_COUNT = 25;
+/** Tagesabschnitte (Stunden von–bis, Ortszeit) – Vorschau-Details und Tagessymbol (js/days.js) */
+export const DAY_SEGMENTS = frozen([
+  { key: 'night', label: 'Nacht', from: 0, to: 6 },
+  { key: 'morning', label: 'Vormittag', from: 6, to: 12 },
+  { key: 'afternoon', label: 'Nachmittag', from: 12, to: 18 },
+  { key: 'evening', label: 'Abend', from: 18, to: 24 },
+]);
+/** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
+export const DAY_MID_H = 3;
+/** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
+export const RADAR_TOMORROW_MAX_H = 48;
+
+/** Platzhalter beim ersten Laden: Stunden in der Stundenleiste, Textbreiten im Wetterkopf, Zeilen der Vorschau,
+ *  Höhen der Klima-Platzhalter (px). Die Diagramm-Platzhalter haben die Höhe der Diagramme (css/tokens.css) */
+export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 84, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
+
+// ---------------- „Regen in X Minuten“ ----------------
+
+/** Balken: Höhe nach Stärke (logarithmisch zwischen rate[0] und rate[1] mm/h) und nassem Anteil (voll ab fullCover);
+ *  jeder nasse Balken mindestens min, Stärke ab base */
+export const RAIN_BARS = frozen({ rate: [0.2, 30], min: 0.15, base: 0.25, fullCover: 0.7,
+  dryPct: 6,       // % – Höhe eines trockenen Balkens
+  axisMarks: 3 });  // Zeitmarken unter den Balken nach „Jetzt“ (gleiche Abstände bis RADAR_SPAN_MIN)
+/** % – Regenrisiko auf diese Schritte gerundet */
+export const POP_STEP = 5;
+
+// ---------------- Radarkarte (js/radar.js, js/radar-timeline.js) ----------------
+
+/** Radarkarte: Darstellung und Bedienung */
+export const RADAR_MAP = frozen({
+  opacity: 0.8,             // Deckkraft von Radar, Hochrechnung und Modellbild
+  zoom: 7,                  // Zoom beim Öffnen und beim Zentrieren (mindestens)
+  minZoom: 3, maxZoom: 11,  // weiter heraus bzw. hinein lässt die Karte nicht zoomen
+  center: [51, 10],         // ohne Ort: Mitte Deutschlands
+  wheelPx: 120,             // Mausrad: Pixel je Zoomstufe
+  tapTolerance: 15,         // px
+  pinPx: 22,                // Standortmarke
+  pane: { clouds: 340, radar: 350, snow: 450 }, // Ebenen übereinander (z-index; Leaflet: Kacheln 200, Overlays 400)
+  errors: { base: 4, radar: 3 }, // so viele Kachelfehler, bis ein Hinweis erscheint
+  moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
+  cleanupMs: 400,           // ausgeblendete Radarbilder danach entfernen
+  modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
+});
+/** Zeitleiste der Radarkarte */
+export const TIMELINE = frozen({
+  frameMs: 650,        // ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände schneller, höchstens doppelt)
+  endPause: 3,         // am letzten Bild so viele Bildlängen stehen bleiben
+  radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
+  modelSlackS: 60,     // s – Modell-Viertelstunden ohne Hochrechnung: so viel über RADAR_SPAN_MIN hinaus
+});
+
+// ---------------- Voreinstellungen ----------------
+
+/** Einstellungen beim ersten Start. pollen: die häufigsten Auslöser in Deutschland (Gräser, Birke; Erle als
+ *  häufigster Frühblüher, Hasel liefert das Modell nicht). theme steht als geprüfte Kopie auch in js/theme-boot.js */
+export const DEFAULT_SETTINGS = frozen({ temp: 'c', wind: 'kmh', pressure: 'hpa', precip: 'mm', theme: 'auto', pollen: ['grass', 'birch', 'alder'] });
+/** Höchstens so viele Pollenarten in der Pollen-Kachel */
+export const POLLEN_MAX = 3;
+
+// ---------------- Bedienung ----------------
+
+/** ms – Ortssuche: nach der letzten Eingabe so lange warten; Suchfeld nach dem Öffnen so spät fokussieren */
+export const SEARCH_MS = frozen({ debounce: 280, focus: 50 });
+/** Ortssuche erst ab so vielen Zeichen */
+export const SEARCH_MIN_CHARS = 2;
+/** Sprache und Region für Datum, Uhrzeit und Zahlen */
+export const LOCALE = 'de-DE';
+/** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */
+export const PRECIP_SUM_H = 24;
+/** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
+export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });

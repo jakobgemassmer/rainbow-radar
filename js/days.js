@@ -2,18 +2,16 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
 import { isPrecipCode, dryCode } from './wx.js';
-import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './thresholds.js';
+import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
+import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
+import { WMO, WET_CODES, FEW_CODES, CLOUD_CODES, isThunder, isFog } from './weathercodes.js';
 
-export const SEGMENTS = [
-  { key: 'night', label: 'Nacht', from: 0, to: 6 },
-  { key: 'morning', label: 'Vormittag', from: 6, to: 12 },
-  { key: 'afternoon', label: 'Nachmittag', from: 12, to: 18 },
-  { key: 'evening', label: 'Abend', from: 18, to: 24 },
-];
+/** Tagesabschnitte (js/config/display.js) */
+export const SEGMENTS = DAY_SEGMENTS;
 
 /** Zeitstempel eines Tages (daily.time, Mitternacht Ortszeit) + DAY_MID liegt sicher in diesem Tag, auch bei
  *  Zeitumstellung und ungenauen Mitternachts-Zeitstempeln */
-export const DAY_MID = 3 * 3600;
+export const DAY_MID = DAY_MID_H * 3600;
 
 const memo = new WeakMap();
 
@@ -43,11 +41,11 @@ function repCode(d, idx) {
   const h = d.hourly;
   const codes = idx.map((i) => h.code[i]).filter((c) => c != null);
   if (!codes.length) return null;
-  const storm = codes.filter((c) => c >= 95 && c < 100);
+  const storm = codes.filter(isThunder);
   if (storm.length) return Math.max(...storm);
-  const few = codes.filter((c) => c >= 100); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
+  const few = codes.filter((c) => FEW_CODES.has(c)); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
   if (few.length) return Math.max(...few);
-  const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && h.code[i] >= 51);
+  const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && WET_CODES.has(h.code[i]));
   if (wet.length && sumPrecip(h, idx) >= SHOW_PRECIP) {
     const cnt = new Map();
     wet.forEach((i) => cnt.set(h.code[i], (cnt.get(h.code[i]) || 0) + 1));
@@ -62,8 +60,8 @@ function dryRep(d, idx) {
   const h = d.hourly;
   const codes = idx.filter((i) => h.code[i] != null).map((i) => dryCode(h.code[i], 0, h.cloud[i]));
   if (!codes.length) return null;
-  if (codes.filter((c) => c === 45 || c === 48).length > codes.length / 2) return 45;
-  const dry = codes.filter((c) => c <= 3);
+  if (codes.filter(isFog).length > codes.length / 2) return WMO.fog;
+  const dry = codes.filter((c) => c <= CLOUD_CODES.at(-1));
   if (!dry.length) return Math.max(...codes);
   return Math.round(dry.reduce((a, b) => a + b, 0) / dry.length);
 }
@@ -78,7 +76,7 @@ export function dayCode(d, di) {
   if (!day?.hours.length) return null;
   const segs = SEGMENTS.map((seg) => day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i)).filter((idx) => idx.length);
   const coded = segs.map((idx) => ({ code: repCode(d, idx), mm: sumPrecip(d.hourly, idx) }));
-  const storm = coded.filter((s) => s.code >= 95 && s.code < 100);
+  const storm = coded.filter((s) => isThunder(s.code));
   if (storm.length) return Math.max(...storm.map((s) => s.code));
   const wet = coded.filter((s) => isPrecipCode(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
   if (wet.length) return wet[0].code;
