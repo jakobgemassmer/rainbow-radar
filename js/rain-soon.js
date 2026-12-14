@@ -184,10 +184,10 @@ export function rainText(p, tz, now = null) {
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
     if (again >= 0) {
-      // nächste Phase stark: so benennen („wieder starker Regen“)
+      // nächste Phase stark: so benennen („wieder starker Regen“); „wieder“ nur, wenn es dasselbe ist wie jetzt
       const next = phaseOf(again), sn = snowy(next);
       const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : WORDS[sn ? 'snow' : 'rain'].n;
-      return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}wieder ${word}` };
+      return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}${sn === snowy(phaseOf(0)) ? 'wieder ' : ''}${word}` };
     }
     // danach nur das Modell (ohne Regen/Schnee): weiter wie zuletzt
     if (goesOn(stop)) return { code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${WORDS[p[stop - 1].snow ? 'snow' : 'rain'].n}` };
