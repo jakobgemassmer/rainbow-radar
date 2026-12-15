@@ -37,7 +37,14 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false };
+const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+// Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
+// eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
+function releaseAir(keepLat = null) {
+  const keep = (h) => keepLat != null && Math.abs(h.lat - keepLat) < 0.01;
+  for (const h of api.airHeld.filter((x) => !keep(x))) h.release();
+  api.airHeld = api.airHeld.filter(keep);
+}
 // 1×1 transparentes PNG für Kartenkacheln
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
@@ -66,15 +73,18 @@ async function routeApis(ctx) {
     const u = new URL(route.request().url());
     const q = (k) => u.searchParams.get(k);
     const isArchive = u.hostname.startsWith('archive');
-    if (isArchive) api.climate++;
+    if (isArchive) { api.climate++; api.climateLog.push({ lat: +q('latitude'), t: Date.now() }); }
     if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}' });
     const body = (isArchive ? mock.archive : mock.marine)(+q('latitude'), +q('longitude'), q('start_date'), q('end_date'));
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
-  await ctx.route('https://air-quality-api.open-meteo.com/**', (route) => {
+  await ctx.route('https://air-quality-api.open-meteo.com/**', async (route) => {
     const u = new URL(route.request().url());
+    const lat = +u.searchParams.get('latitude');
     api.air++;
-    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.airQuality(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'))) });
+    if (api.airHold) await new Promise((release) => api.airHeld.push({ lat, release }));
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.airQuality(lat, +u.searchParams.get('longitude'))) })
+      .catch(() => {}); // Anfrage inzwischen abgebrochen (anderer Ort)
   });
   await ctx.route('https://geocoding-api.open-meteo.com/**', (route) => {
     const u = new URL(route.request().url());
@@ -411,8 +421,11 @@ function watch(page, errors) {
       check('Orte: immer oben', y1 === 0 && y2 === 0, `${y1}, ${y2}`);
     }
 
-    // Weitere Orte in anderen Zeitzonen
+    // Weitere Orte in anderen Zeitzonen. Tokio und Los Angeles gelten als übersprungen: ihr Vorladen hängt bei der
+    // Luft, bis der nächste Ort gewählt ist – so kommt es nie mit dem Ort noch gewählt beim Klima an
     const topY = [];
+    let sydneyPicked = 0;
+    api.airHold = true;
     for (const [q, name, tz] of [['Tok', 'Tokio', 'Asia/Tokyo'], ['Los', 'Los Angeles', 'America/Los_Angeles'], ['Syd', 'Sydney', 'Australia/Sydney']]) {
       // Heute und Vorschau unten verlassen: beim neuen Ort beginnen sie wieder oben
       await page.click('.tabbar a[data-view="vorschau"]');
@@ -422,8 +435,12 @@ function watch(page, errors) {
       await page.click('.tabbar a[data-view="orte"]');
       await page.fill('#q', q);
       await page.waitForSelector(`#search-results .row-main:has-text("${name}")`);
+      const pickedAt = Date.now();
       await page.click(`#search-results .row-main:has-text("${name}")`);
       await page.waitForFunction((n) => document.querySelector('#today-title')?.textContent === n && document.querySelector('.hero-temp'), name);
+      if (name === 'Sydney') sydneyPicked = pickedAt;
+      if (name === 'Sydney') { api.airHold = false; releaseAir(); } // bleibt gewählt: Klima nach PRELOAD_MS.climateDwell
+      else releaseAir(await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place.lat));
       // vor und nach dem Ablesen: springt dazwischen die Stunde um, gilt beides
       const hourAt = () => new Intl.DateTimeFormat('de-DE', { timeZone: tz, hour: '2-digit' }).format(new Date(Date.now() + 3600e3)).replace(/\D/g, '');
       const expA = hourAt();
@@ -458,8 +475,12 @@ function watch(page, errors) {
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
     // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
     check('Vorladen: gewählter Ort (Sydney, gesucht) mit Klima, ohne die Klima-Ansicht zu öffnen', (await stored(sydney)).klima);
+    {
+      const first = api.climateLog.find((c) => Math.abs(c.lat - sydney.lat) < 0.01);
+      check('Vorladen: Klima des gewählten Orts erst nach 3 s (PRELOAD_MS.climateDwell)', first && first.t - sydneyPicked >= 3000, first ? `${first.t - sydneyPicked} ms` : 'kein Abruf');
+    }
     const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
-    check('Vorladen: kein Klima für schnell übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
+    check('Vorladen: kein Klima für übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
     // Favoriten: Liste, Wechsel, Entfernen
     await page.click('.tabbar a[data-view="orte"]');

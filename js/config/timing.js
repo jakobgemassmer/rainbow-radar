@@ -80,6 +80,7 @@ export const PRELOAD_MS = frozen({
   idle: 2000,         // höchstens so lange warten, bis der Browser Leerlauf meldet
   idleFallback: 50,   // Browser ohne Leerlauf-Meldung (requestIdleCallback): kurze Pause
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
+  climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
 });
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

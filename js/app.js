@@ -26,7 +26,7 @@ import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
 import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
-import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS } from './config/timing.js';
+import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS } from './config/display.js';
 import { GEO_ERROR } from './config/sources.js';
@@ -178,8 +178,10 @@ const spreadFor = (fc, place) => spreadSlot.get(fc, S.placeKey(place), place);
 
 // Klima kostet bei Open-Meteo pro Ort einmalig rund 900 Abrufe (30 Jahre Tageswerte; frei sind etwa
 // 5000 pro Stunde): darum nur für die obersten Favoriten und den gewählten Ort (gesucht oder in der
-// Favoritenliste angetippt) vorladen. Wer schnell weiterwechselt, lädt das Klima der übersprungenen Orte nicht.
+// Favoritenliste angetippt) vorladen – diesen erst, wenn er PRELOAD_MS.climateDwell lang gewählt bleibt.
+// Wer schnell weiterwechselt, lädt das Klima der übersprungenen Orte nicht (die Klima-Ansicht lädt es sofort).
 const CLIMATE_PRELOAD = STORE.climatePreload;
+let selectedAt = Date.now(); // seit wann der gewählte Ort gewählt ist (beim Start: seit dem Laden)
 const PRELOAD_STEPS = [
   async (p) => {                                           // Heute, Vorschau
     const res = await getForecast(p);
@@ -195,11 +197,16 @@ const PRELOAD_STEPS = [
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
     saveRain(key, await rainSoon(p));
   },
-  (p) => {                                                 // Klima (oberste Favoriten, gewählter Ort)
+  async (p) => {                                           // Klima (oberste Favoriten, gewählter Ort)
     const key = S.placeKey(p);
-    const cur = S.currentPlace();
-    const want = (cur && S.placeKey(cur) === key) || S.getFavorites().slice(0, CLIMATE_PRELOAD).some((f) => S.placeKey(f) === key);
-    return want && !climateComplete(p) ? getClimate(p) : null;
+    const selected = () => S.currentPlace() && S.placeKey(S.currentPlace()) === key;
+    if (!S.getFavorites().slice(0, CLIMATE_PRELOAD).some((f) => S.placeKey(f) === key)) {
+      if (!selected()) return null;
+      const left = selectedAt + PRELOAD_MS.climateDwell - Date.now();
+      if (left > 0) await new Promise((res) => setTimeout(res, left));
+      if (!selected()) return null; // inzwischen weitergewechselt
+    }
+    return climateComplete(p) ? null : getClimate(p);
   },
 ];
 
@@ -433,7 +440,7 @@ function init() {
   S.on('selection', () => {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
-    if (key !== selKey) { selKey = key; view.scroll = {}; }
+    if (key !== selKey) { selKey = key; selectedAt = Date.now(); view.scroll = {}; }
     load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
     if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
   });
