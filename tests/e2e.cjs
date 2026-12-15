@@ -939,6 +939,17 @@ function watch(page, errors) {
     await page.click('.dc-hit >> nth=9');
     await page.waitForSelector('.sheet.show');
     check(`${label}: Modellvergleich auch an Tag 10`, /Modelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
+    {
+      // letzter Tag (Testdaten: ein Abschnitt ohne Regenrisiko): Menge, Wind und Böen stehen in allen Abschnitten auf einer Höhe
+      for (let k = 0; k < 4; k++) { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(100); }
+      const rows = await page.evaluate(() => {
+        const cells = [...document.querySelectorAll('.sheet .seg-cell')];
+        const top = (c, sel) => Math.round(c.querySelector(sel).getBoundingClientRect().top);
+        return { empty: cells.filter((c) => !c.querySelector('.sc-rain').textContent.trim()).length,
+          tops: ['.sc-mm', '.sc-wind', '.sc-gust'].map((sel) => [...new Set(cells.map((c) => top(c, sel)))].length) };
+      });
+      check(`${label}: Abschnitte ohne Regenrisiko: Zeilen auf einer Höhe mit den Nachbarn`, rows.empty > 0 && rows.tops.every((n) => n === 1), JSON.stringify(rows));
+    }
     await page.goBack();
     await page.waitForTimeout(500);
     check(`${label}: Zurück schließt Sheet, bleibt in Vorschau`, !(await page.$('.sheet.show')) && await page.isVisible('#view-vorschau'));

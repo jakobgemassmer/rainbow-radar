@@ -623,6 +623,8 @@ button.row:active { background: var(--fill); }
 .sc-temp { font-size: 1.0625rem; font-weight: 600; }
 .sc-rain.is-snow { color: var(--snow); }
 .sc-rain { display: inline-flex; align-items: center; gap: 2px; font-size: 0.75rem; font-weight: 600; color: var(--rain-text); min-height: 1.15em; }
+/* ohne Regenrisiko: leere Zeile so hoch wie eine Textzeile – die Zeilen darunter bleiben auf einer Höhe mit den Nachbarn */
+.sc-rain:empty::before { content: '\00a0'; }
 .sc-wind { display: inline-flex; align-items: center; gap: 2px; font-size: 0.75rem; color: var(--label2); white-space: nowrap; }
 .sc-wind small { font-size: 0.6875rem; }
 .sc-uv { min-height: 1.2em; }
@@ -861,9 +863,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .unc-note { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 4px 10px; font-size: 0.8125rem; color: var(--label2); }
 .unc-note .conf { margin-left: 0; font-size: 0.8125rem; }
 .unc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.median-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: 999px;
+.median-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 9px 2px 7px; border-radius: 999px;
   background: var(--fill2); color: var(--label2); font-size: 0.75rem; font-weight: 600; }
-.median-chip .thermo-ic { width: 1.35em; height: 1.35em; color: var(--thermo); }
+.median-chip .thermo-ic { width: 1.35em; height: 1.35em; margin-inline: -3px; color: var(--thermo); } /* Zeichnung ist schmaler als ihr Rahmen */
 .sc-range { display: block; font-size: 0.75rem; color: var(--label2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chart-svg .spread-band { opacity: .22; }
 .day-svg .dc-spread { stroke: none; }
