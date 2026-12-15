@@ -240,6 +240,30 @@ function watch(page, errors) {
     }));
     await page.click('.hr-btn >> nth=3');
     check('Erneutes Antippen schließt Details', await page.isHidden('#hour-detail'));
+    {
+      // Neuzeichnen gleicht ab statt zu ersetzen (js/morph.js): Fokus bleibt, offene Details werden nicht neu vorgelesen
+      await page.focus('.hr-btn >> nth=5');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#hour-detail:not([hidden])');
+      const before = await page.evaluate(() => {
+        window.__hero = document.querySelector('#view-heute .hero');
+        window.__muts = 0;
+        new MutationObserver((m) => { window.__muts += m.length; }).observe(document.querySelector('#hour-detail'), { childList: true, subtree: true, characterData: true });
+        return document.activeElement?.dataset.hour;
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.waitForTimeout(200);
+      const after = await page.evaluate(() => ({
+        hour: document.activeElement?.dataset.hour,
+        heroKept: window.__hero === document.querySelector('#view-heute .hero'),
+        open: !document.querySelector('#hour-detail').hidden,
+        muts: window.__muts,
+      }));
+      check('Neuzeichnen: Fokus bleibt auf der Stunde', before != null && after.hour === before, `${before} -> ${after.hour}`);
+      check('Neuzeichnen: Elemente bleiben erhalten, offene Details unverändert', after.heroKept && after.open && after.muts === 0, JSON.stringify(after));
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => document.activeElement?.blur());
+    }
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
       // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)

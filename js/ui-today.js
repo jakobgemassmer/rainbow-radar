@@ -12,6 +12,7 @@ import { HOUR_COUNT, SKELETON, RAIN_BARS, PRECIP_SUM_H } from './config/display.
 import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
+import { morph } from './morph.js';
 import { errorText } from './api.js';
 import { snowToMm, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
@@ -37,13 +38,13 @@ export function renderToday(root, ctx) {
   const { place, fc, loading, error, isGps, isFav } = ctx;
 
   if (!place && !isGps) {
-    root.innerHTML = `
+    morph(root, `
       <div class="empty-state">
         ${LOGO_MARK}
         <h1>Willkommen bei Rainbow Radar</h1>
         <p>Wähle einen Ort, um das Wetter zu sehen.</p>
         <button type="button" class="btn btn-primary" data-action="goto-places">Ort suchen</button>
-      </div>`;
+      </div>`);
     return;
   }
 
@@ -72,9 +73,9 @@ export function renderToday(root, ctx) {
 
   if (!fc) {
     if (error) {
-      root.innerHTML = header + errorCard(error);
+      morph(root, header + errorCard(error));
     } else {
-      root.innerHTML = header + skeleton();
+      morph(root, header + skeleton());
     }
     return;
   }
@@ -91,7 +92,9 @@ export function renderToday(root, ctx) {
 
   const status = statusLine(fc, error);
 
-  root.innerHTML = header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
+  // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
+  // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
+  morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
     ${status}
     <section class="hero ${skyClass(c.code, c.isDay)}" aria-labelledby="today-title">
       ${heroFx(c.code, c.isDay)}
@@ -108,12 +111,12 @@ export function renderToday(root, ctx) {
     <section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
       ${rainBlock(rainP, tz, c.code)}
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
-      <div class="hour-detail" id="hour-detail" aria-live="polite" hidden></div>
+      <div class="hour-detail" id="hour-detail" data-own="detail" aria-live="polite" hidden></div>
     </section>
 
     <section class="card" aria-labelledby="chart-title">
       <h2 class="card-title" id="chart-title">Temperatur &amp; Niederschlag</h2>
-      <div class="chart" id="chart24" role="img" aria-label="${esc(chartLabel(d))}"></div>
+      <div class="chart" id="chart24" data-own="chart" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
         ${precipLegend(d.hourly, d.hourIndex, HOUR_COUNT)}
@@ -122,11 +125,12 @@ export function renderToday(root, ctx) {
 
     ${sunTile(d, todayIdx, nowSec, ctx.sunObs)}
     ${windTile(c)}
-    <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>`;
+    <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>`);
 
   const stripKey = place ? placeKey(place) : '';
+  const strip = root.querySelector('.hourly');
   if (stripPos.place !== stripKey) Object.assign(stripPos, { place: stripKey, left: 0 });
-  else if (stripPos.left) root.querySelector('.hourly').scrollLeft = stripPos.left;
+  if (strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left; // neu angelegt oder anderer Ort
 
   const chartEl = root.querySelector('#chart24');
   const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });
@@ -140,6 +144,7 @@ export function renderToday(root, ctx) {
 
   lastData = d;
   if (openHour != null) showHourDetail(root, openHour, false);
+  else closeHourDetail(root);
   if (!root.dataset.wired) {
     root.dataset.wired = '1';
     root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('hourly')) stripPos.left = e.target.scrollLeft; }, { capture: true, passive: true });
@@ -159,7 +164,7 @@ let openHour = null;
 function closeHourDetail(root) {
   openHour = null;
   const panel = root.querySelector('#hour-detail');
-  if (panel) { panel.hidden = true; panel.innerHTML = ''; }
+  if (panel) { panel.hidden = true; if (panel.firstChild) panel.textContent = ''; }
   root.querySelectorAll('.hr-btn[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
 }
 
@@ -178,7 +183,7 @@ function showHourDetail(root, i, userAction) {
   const label = isNow ? 'Jetzt' : fmtHour(h.time[i], d.tz);
   const snow = h.snow[i] || 0;
   const cell = (k, v) => `<div class="hd-cell"><span class="hd-k">${k}</span><span class="hd-v">${v}</span></div>`;
-  panel.innerHTML = `
+  const html = `
     <p class="hd-title"><strong>${esc(label)}</strong> · ${esc(wxText(code, isDay))}</p>
     <div class="hd-grid">
       ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
@@ -188,6 +193,10 @@ function showHourDetail(root, i, userAction) {
       ${cell('Wind/Böen', `${U.wind(h.wind[i], false)}/${U.wind(h.gust[i], false)} <span class="muted">${U.windUnit()}</span>`)}
       ${cell('Luftfeuchte', U.percent(h.rh[i]))}
     </div>`;
+  // Angetippt: neu vorlesen lassen; beim Neuzeichnen nur Geändertes anpassen (sonst liest der Bildschirmleser
+  // den Bereich jede Minute erneut vor)
+  if (userAction) panel.innerHTML = html;
+  else morph(panel, html);
   panel.hidden = false;
   if (userAction) {
     const strip = btn.closest('.hourly');

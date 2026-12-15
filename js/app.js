@@ -23,6 +23,7 @@ import { rainSoon } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
+import { keepFocus } from './morph.js';
 import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
 import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, TIMEOUT_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
@@ -58,7 +59,8 @@ let lastData = null;
 function paint(name) {
   if (!lastData || !dirty.has(name)) return;
   dirty.delete(name);
-  RENDERERS[name]($('#view-' + name), lastData);
+  const root = $('#view-' + name);
+  keepFocus(root, () => RENDERERS[name](root, lastData));
 }
 
 // Solange ein Finger auf dem Bildschirm liegt, wird nicht neu gezeichnet: Ersetzt das Neuzeichnen das
