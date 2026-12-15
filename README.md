@@ -44,7 +44,7 @@ Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben i
 
 ## Wartung
 
-Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft wöchentlich, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
+Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft jede Woche in der Nacht von Samstag auf Sonntag um 3 Uhr, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
 
 ## Lizenz und Urheber
 
