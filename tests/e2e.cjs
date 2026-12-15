@@ -856,7 +856,7 @@ function watch(page, errors) {
     {
       // Modellzeile: Regen ab 0,1 mm mit Spanne der Mengen; ab übermorgen Hinweis auf den Median der Temperatur
       const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
-        return c ? { text: c.textContent.trim(), icon: !!c.querySelector('svg use[href="#ui-climate"]') } : null; });
+        return c ? { text: c.textContent.trim(), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
       const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Regen in)/.test(t)) || '';
       check(`${label}: Morgen ohne Median-Hinweis, übermorgen „Temperatur: Median aus … Wettermodellen“ mit Thermometer`,
         !/Median/.test(note) && chip && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.text) && chip.icon, JSON.stringify(chip));

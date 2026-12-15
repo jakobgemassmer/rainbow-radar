@@ -208,7 +208,7 @@ function modelRain(ds) {
 /** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
 function medianChip(i, ds) {
   if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
-  return `<span class="median-chip">${uiIcon('climate', 'ui-ic ui-ic-inline')}Temperatur: Median aus ${ds.nT} Wettermodellen</span>`;
+  return `<span class="median-chip">${uiIcon('thermo', 'ui-ic thermo-ic')}Temperatur: Median aus ${ds.nT} Wettermodellen</span>`;
 }
 
 function renderDayBody(body, d, i, sp = null, ds = null) {
