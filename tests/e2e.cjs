@@ -853,6 +853,16 @@ function watch(page, errors) {
     await page.waitForTimeout(150);
     const t2 = await page.textContent('.sheet-title');
     check(`${label}: Nächster Tag im Sheet`, t2 !== t1, `${t1} → ${t2}`);
+    {
+      // Modellzeile: Regen ab 0,1 mm mit Spanne der Mengen; ab übermorgen Hinweis auf den Median der Temperatur
+      const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
+        return c ? { text: c.textContent.trim(), icon: !!c.querySelector('svg use[href="#ui-climate"]') } : null; });
+      const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Regen in)/.test(t)) || '';
+      check(`${label}: Morgen ohne Median-Hinweis, übermorgen „Temperatur: Median aus … Wettermodellen“ mit Thermometer`,
+        !/Median/.test(note) && chip && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.text) && chip.icon, JSON.stringify(chip));
+      check(`${label}: Modellzeile Regen mit Spanne der Mengen`,
+        /^(in keinem Modell Regen|Regen in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm)$/.test(rainLine), rainLine);
+    }
     // seitlich wischen blättert zwischen den Tagen
     const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);
     await swipe(page, 320, 80, sy);

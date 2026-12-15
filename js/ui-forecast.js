@@ -11,7 +11,7 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
@@ -195,6 +195,22 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
+/** Regen in den Modellen (ab MIN_PRECIP) mit der Spanne der Mengen: „Regen in 5 von 7 Modellen · 0,3 bis 12 mm“ */
+function modelRain(ds) {
+  if (!ds?.n) return '';
+  if (!ds.wetN) return '<span>in keinem Modell Regen</span>';
+  const who = ds.wetN === ds.n ? `in allen ${ds.n} Modellen` : `in ${ds.wetN} von ${ds.n} Modellen`;
+  const [lo, hi] = ds.wetMm;
+  const mm = U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`;
+  return `<span>Regen ${who} · ${mm}</span>`;
+}
+
+/** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
+function medianChip(i, ds) {
+  if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
+  return `<span class="median-chip">${uiIcon('climate', 'ui-ic ui-ic-inline')}Temperatur: Median aus ${ds.nT} Wettermodellen</span>`;
+}
+
 function renderDayBody(body, d, i, sp = null, ds = null) {
   stopSheetResize?.();
   const dl = d.daily;
@@ -204,8 +220,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const rain = ds && ds.n ? (ds.rainN === 0 ? 'in keinem Modell Regen' : ds.rainN === ds.n ? `Regen in allen ${ds.n} Modellen` : `Regen in ${ds.rainN} von ${ds.n} Modellen`) : '';
-  const spreadNote = ds ? `<p class="unc-note">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${rain ? `<span>${rain}</span>` : ''}</p>` : '';
+  const spreadNote = ds ? `<p class="unc-note">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}${medianChip(i, ds)}</p>` : '';
   const tile = (title, value, foot = '') => `<section class="tile"><h3 class="tile-title">${title}</h3><p class="tile-big">${value}</p>${foot ? `<p class="tile-foot">${foot}</p>` : ''}</section>`;
   const sunshine = dl.sunshine[i];
 

@@ -216,7 +216,8 @@ function spread(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1
     });
     out.daily[`temperature_2m_max_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? +(f.daily.temperature_2m_max[d] + dev(m, d)).toFixed(1) : null));
     out.daily[`temperature_2m_min_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? +(f.daily.temperature_2m_min[d] + dev(m, d) * 0.6).toFixed(1) : null));
-    out.daily[`precipitation_sum_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? ((d < 3 ? d === 1 : d === 4 ? m % 2 : (d + m) % 3 === 0) ? 3.2 : 0) : null));
+    // Regentage: Mengen je Modell verschieden (alle ab 1 mm); übermorgen ein Hauch Niesel in einem Modell (unter 1 mm)
+    out.daily[`precipitation_sum_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? ((d < 3 ? d === 1 : d === 4 ? m % 2 : (d + m) % 3 === 0) ? +(1.2 + m * 0.9).toFixed(1) : d === 2 && m === 0 ? 0.3 : 0) : null));
   });
   return out;
 }
