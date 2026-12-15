@@ -47,6 +47,8 @@ const FOCUS_KEYS = ['data-action', 'data-i', 'data-hour', 'data-day-row', 'data-
 
 function focusSelector(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
+  // Auswahlfelder (Einheiten, Design, Pollen): gleicher Name und Wert
+  if (el.name) return `${el.localName}[name="${CSS.escape(el.name)}"]${el.hasAttribute('value') ? `[value="${CSS.escape(el.getAttribute('value'))}"]` : ''}`;
   const attrs = FOCUS_KEYS.filter((k) => el.hasAttribute(k));
   return attrs.length ? el.localName + attrs.map((k) => `[${k}="${CSS.escape(el.getAttribute(k))}"]`).join('') : null;
 }

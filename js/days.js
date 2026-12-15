@@ -138,6 +138,8 @@ export function aggregate(d, idx) {
 // Die App liest Stunden ab dem Zeitpunkt (api.js: toHourStart), Tage also 0–24 Uhr. Damit Tageszeile,
 // Tagesdetail, Stundenbalken und Abschnitte zusammenpassen, kommen diese Tageswerte aus denselben Stunden.
 const round = (x, f) => Math.round(x * f) / f;
+// gerundet wie die Tagessummen von Open-Meteo (mm auf eine, cm auf zwei Nachkommastellen) – keine Einstellung,
+// sonst wichen die selbst gebildeten Tageswerte von denen des Dienstes ab
 const PRECIP_DIGITS = 10, SNOW_DIGITS = 100;
 /** Tageswert aus den Stunden: [Tageswert, Stundenwert, Zusammenfassung] */
 const DAY_FROM_HOURS = [

@@ -9,6 +9,7 @@ import { POLLEN, pollenSelection } from './air.js';
 import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
 import { heroCode, currentCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
+import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { APP_VERSION } from './config/sources.js';
@@ -93,7 +94,7 @@ export function initPlaces(el, h) {
   renderInfo();
   S.on('favorites', () => { renderFavs(); loadFavCurrent(); });
   S.on('selection', renderFavs);
-  S.on('settings', () => keepFocus(() => { renderUnits(); renderTheme(); renderFavs(); }));
+  S.on('settings', () => keepFocus(root, () => { renderUnits(); renderTheme(); renderFavs(); }));
   renderGps();
   renderFavs();
 }
@@ -324,15 +325,6 @@ function renderTheme() {
         <p class="pl-note">Bis zu ${POLLEN_MAX} Arten für die Pollen-Kachel</p>
       </fieldset>
     </div>`;
-}
-
-/** Neu zeichnen, ohne dass ein fokussiertes Bedienelement den Fokus verliert */
-function keepFocus(fn) {
-  const a = document.activeElement;
-  const sel = a && root.contains(a) && a.name ? `[name="${a.name}"][value="${a.value}"]`
-    : a?.dataset?.action === 'pollen-toggle' ? '[data-action="pollen-toggle"]' : null;
-  fn();
-  if (sel) $(sel, root)?.focus();
 }
 
 function renderInfo() {

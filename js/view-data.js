@@ -1,5 +1,5 @@
 // Eine Datenbasis für alle Aussagen: einmal abgleichen, überall lesen. Heute, Vorschau, Klima und die
-// berechneten Hinweise sehen so dieselben Stunden – mit Radar für die nächsten 90 Minuten und ab
+// berechneten Hinweise sehen so dieselben Stunden – mit Radar für die nächsten RADAR_SPAN_MIN Minuten und ab
 // MEDIAN_FROM_DAY dem Median der Modelle.
 import { withRadar } from './rain-soon.js';
 import { blendForecast } from './spread.js';
