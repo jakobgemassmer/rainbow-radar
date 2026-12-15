@@ -6,8 +6,8 @@ import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS
 import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 
 // Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
-const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
-const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
+export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
+export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
 /** Kachel im Farbschema aus RV_TILE (radar-tiles.js rechnet Regen- und Schneefarben zurück) */
 const { scheme, smooth, snow } = RV_TILE;
 export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/${TILE_PX}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;

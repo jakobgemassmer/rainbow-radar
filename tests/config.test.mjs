@@ -1,5 +1,5 @@
 // Konfiguration (js/config/): Werte, die zusammenhängen, passen zueinander; im übrigen Code stehen keine
-// losen Zahlen; jeder Konfigurationswert wird benutzt, jeder Export importiert. Aufruf: node tests/config.test.mjs
+// losen Zahlen; jeder Konfigurationswert wird benutzt, jeder Export importiert, jeder Import findet seinen Export. Aufruf: node tests/config.test.mjs
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
@@ -184,6 +184,40 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const unused = mods.flatMap((m) => [...read(m).matchAll(/^export\s+(?:async\s+)?(?:const|let|function\*?|class)\s+(\w+)/gm)]
     .map(([, n]) => n).filter((n) => !imported.get(m)?.has(n)).map((n) => `${m}: ${n}`));
   check('Jeder Export wird irgendwo importiert (sonst „export“ weglassen oder löschen)', !unused.length, unused.join(', '));
+}
+
+// ---------- Jeder Import findet seinen Export (auch in tests/ und tools/, die die App selbst nie lädt) ----------
+{
+  const files = (dir, ext) => readdirSync(join(ROOT, dir)).filter((n) => n.endsWith(ext)).map((n) => `${dir}/${n}`);
+  const users = [...files('js', '.js'), ...files('js/config', '.js'), ...files('tests', '.mjs'), ...files('tests', '.cjs'),
+    ...files('tools', '.mjs'), ...files('tools', '.cjs')];
+  const exportsOf = new Map(); // Modul -> exportierte Namen (null: Datei fehlt)
+  const names = (mod) => {
+    if (!exportsOf.has(mod)) {
+      let src = null;
+      try { src = read(mod); } catch { /* Datei fehlt */ }
+      exportsOf.set(mod, src && new Set([
+        ...[...src.matchAll(/^export\s+(?:async\s+)?(?:const|let|function\*?|class)\s+([\w$]+)/gm)].map((m) => m[1]),
+        ...[...src.matchAll(/^export\s*\{([^}]*)\}/gm)].flatMap((m) => m[1].split(',').map((x) => x.trim().split(/\s+as\s+/).pop()).filter(Boolean)),
+      ]));
+    }
+    return exportsOf.get(mod);
+  };
+  const broken = [];
+  const need = (file, from, list) => {
+    if (!from.startsWith('.') || !from.endsWith('.js')) return;
+    const mod = posix.normalize(posix.join(posix.dirname(file), from));
+    const have = names(mod);
+    if (!have) { broken.push(`${file}: ${from} fehlt`); return; }
+    for (const n of list) if (!have.has(n)) broken.push(`${file}: ${n} aus ${from}`);
+  };
+  for (const f of users) {
+    const src = read(f);
+    for (const [, list, from] of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g)) need(f, from, list.split(',').map((x) => x.trim().split(/\s+as\s+/)[0]).filter(Boolean));
+    for (const [, list, from] of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*await import\('([^']+)'\)/g)) need(f, from.replace(/^\.\/js\//, '../js/'), list.split(',').map((x) => x.trim().split(/\s*:\s*/)[0]).filter(Boolean));
+    for (const [, alias, from] of src.matchAll(/import\s*\*\s*as\s*(\w+)\s*from\s*'([^']+)'/g)) need(f, from, [...new Set([...src.matchAll(new RegExp(`\\b${alias}\\.(\\w+)`, 'g'))].map((m) => m[1]))]);
+  }
+  check('Jeder Import findet seinen Export (sonst bricht z. B. der Wartungs-Check beim Start ab)', !broken.length, broken.join(', '));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zur Konfiguration bestanden');
