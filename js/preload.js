@@ -35,16 +35,21 @@ const wait = (ms) => new Promise((res) => setTimeout(res, ms));
 
 /**
  * Orte zum Vorladen anmelden. first: vor alle wartenden (z. B. gerade gesuchter Ort).
- * Ein Ort, der schon wartet, wird nicht doppelt angemeldet.
+ * from: erst ab diesem Schritt (Index in steps), z. B. um einen aufgeschobenen Schritt nachzuholen.
+ * Ein Ort, der schon wartet, wird nicht doppelt angemeldet (er behält den früheren Startschritt).
  */
-export function preload(places, { first = false, key = (p) => `${p.lat},${p.lon}` } = {}) {
+export function preload(places, { first = false, key = (p) => `${p.lat},${p.lon}`, from = 0 } = {}) {
   if (saveData() || Date.now() < limitedUntil()) return;
   const list = places.filter(Boolean);
   for (const p of first ? [...list].reverse() : list) {
     const k = key(p);
     const at = queue.findIndex((q) => q.k === k);
-    if (at >= 0) { if (!first) continue; queue.splice(at, 1); }
-    first ? queue.unshift({ k, p }) : queue.push({ k, p });
+    let start = from;
+    if (at >= 0) {
+      if (!first) { queue[at].from = Math.min(queue[at].from, from); continue; }
+      start = Math.min(start, queue.splice(at, 1)[0].from);
+    }
+    first ? queue.unshift({ k, p, from: start }) : queue.push({ k, p, from: start });
   }
   if (!running) run();
 }
@@ -56,8 +61,8 @@ async function run() {
       // warten, bis die sichtbare Ansicht ihre Daten hat und der Browser Luft hat
       while (!ready()) await wait(PRELOAD_MS.readyPoll);
       if (offline()) { queue.length = 0; break; }
-      const { p } = queue.shift();
-      for (const step of steps) {
+      const { p, from } = queue.shift();
+      for (const step of steps.slice(from)) {
         await idle();
         if (offline()) break;
         if (Date.now() < limitedUntil()) { queue.length = 0; break; }

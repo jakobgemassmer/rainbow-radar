@@ -1,5 +1,5 @@
 // „Regen in X Minuten“ auf „Heute“: die eigene Radar-Hochrechnung (js/nowcast.js) am gewählten Ort,
-// als kurzer Satz und Balken für die nächsten 90 Minuten. Bis +50 min (ab dem neuesten Radarbild)
+// als kurzer Satz und Balken für die nächsten RADAR_SPAN_MIN Minuten. Bis RADAR_SURE_MIN (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
 import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
@@ -248,7 +248,10 @@ export function nowCode(cur, p, near = 0) {
 /** „Jetzt“ mit Radar: Spalte „jetzt“ des Modells, Hochrechnung am Ort (p) und das Symbol von jetzt */
 function radarNow(model, rain, now) {
   const data = nowColumn(model);
-  const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
+  // Punkte bis jetzt: ob ein Echo Störecho ist, entscheidet die Bewölkung von jetzt (wie in der Favoritenliste,
+  // currentCode) – nicht die höhere der beiden Stunden, zwischen denen der Punkt liegt
+  const at = modelAt(data.hourly), cloudNow = data.current.cloud;
+  const p = rain ? timeline(rain, now, (t) => (t <= now ? { ...at(t), cloud: cloudNow } : at(t))) : null;
   return { data, p, code: nowCode(data.current, p, rain?.near) };
 }
 

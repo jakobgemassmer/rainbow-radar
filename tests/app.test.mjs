@@ -1,5 +1,5 @@
 // Zusammenspiel der Ansichten (ohne Browser): Zeitbasis bei offener App, Tagessymbol passend zu Tropfen und
-// Tagesabschnitten, Radarabgleich nur für die nächsten 90 Minuten (gleich in Heute und Vorschau),
+// Tagesabschnitten, Radarabgleich nur für die nächsten RADAR_SPAN_MIN Minuten (gleich in Heute und Vorschau),
 // einheitliche Fachregeln, Ratenlimit und Zwischenspeicher, App-Gerüst (Offline-Liste, Version). Aufruf: node tests/app.test.mjs
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -12,10 +12,10 @@ import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
 import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
 import { viewData } from '../js/view-data.js';
 import * as ST from '../js/stats.js';
-import { blendForecast } from '../js/spread.js';
+import { blendForecast, computeSpread } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
-import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
+import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage } from '../js/state.js';
@@ -128,7 +128,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
     d.hourly.code[wetHour - 1] === 61 && d.hourly.precip[wetHour - 1] === 0.15 && d.hourly.code[wetHour] !== 61);
 }
 
-// ---------- Radarabgleich: nur die nächsten 90 Minuten, gleich für Heute und Vorschau ----------
+// ---------- Radarabgleich: nur die nächsten RADAR_SPAN_MIN Minuten, gleich für Heute und Vorschau ----------
 {
   const nowTs = Math.floor(Date.now() / 1000);
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
@@ -154,12 +154,12 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Ohne Radar: Schauer heißen „jetzt“ wie Regen, auch in der Stunde „Jetzt“', sh.current.code === 61 && sh.hourly.code[d.hourIndex] === 61);
   const { data: r, p } = withRadar(d, rain, nowTs);
   const s = d.hourIndex;
-  check('Zeitleiste deckt 90 Minuten ab', p && (p.at(-1).t - p[0].t) / 60 === 90, p && String((p.at(-1).t - p[0].t) / 60));
+  check(`Zeitleiste deckt ${RADAR_SPAN_MIN} Minuten ab`, p && (p.at(-1).t - p[0].t) / 60 === RADAR_SPAN_MIN, p && String((p.at(-1).t - p[0].t) / 60));
   check('„jetzt“: Regen laut Radar', WET_CODES.has(r.current.code) && r.current.code === nowCode(d.current, p, rain.near), String(r.current.code));
   check('Stunde „Jetzt“ trägt das Symbol von jetzt (auch für die Vorschau)', r.hourly.code[s] === r.current.code);
   check('„Jetzt“: Menge vom Radar', r.hourly.precip[s] > 0, String(r.hourly.precip[s]));
   const later = r.hourly.time.map((_, k) => k).filter((k) => k > s + 1);
-  check('Ab der übernächsten Stunde: unverändert Modell (außerhalb der 90 Minuten)',
+  check('Ab der übernächsten Stunde: unverändert Modell (außerhalb der Hochrechnung)',
     later.every((k) => r.hourly.precip[k] === d.hourly.precip[k] && r.hourly.code[k] === d.hourly.code[k] && r.hourly.pop[k] === d.hourly.pop[k]));
   check('Vergangene Stunden unverändert', r.hourly.time.every((_, k) => k >= s || r.hourly.precip[k] === d.hourly.precip[k]));
   // Vorschau „Heute“: Tageswerte folgen dem Radarabgleich (Menge, Symbol), die anderen Tage bleiben Modell
@@ -261,6 +261,73 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   });
   check('Favorit nur aus der Sammelabfrage: dasselbe Symbol wie der Hero (nass, lückenhaft, ohne Radar, Störecho)',
     cases.every(([a, b, h]) => a === b && b === h), JSON.stringify(cases));
+}
+
+// ---------- Alle Ansichten stimmen überein: zufällige Wetterlagen mit und ohne Radar ----------
+// Hero, Favorit (mit geladener Vorhersage und nur aus der Sammelabfrage), Stundenleiste „Jetzt“, Tageszeile,
+// Tagesabschnitte und Vorschau müssen dasselbe sagen – für jede Lage, nicht nur für ausgesuchte Beispiele.
+{
+  let seed = 20261215;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const DRY = [0, 1, 2, 3, 45], RAIN = [51, 53, 61, 63, 65, 80, 81, 82], SNOW = [71, 73, 75, 85, 86], STORM = [95];
+  const sum1 = (v) => Math.round(v.reduce((a, b) => a + (b || 0), 0) * 10) / 10;
+  const nowTs0 = Math.floor(Date.now() / 1000);
+  const fails = [];
+  let withRadarN = 0, wetHero = 0;
+  for (let n = 0; n < 150 && fails.length < 5; n++) {
+    const nowTs = nowTs0 + Math.floor(rnd() * 86400);
+    const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+    const H = raw.hourly;
+    const wetness = rnd();               // Anteil nasser Stunden
+    const cold = rnd() < 0.3;            // Schneelage
+    H.time.forEach((_, k) => {
+      const wet = rnd() < wetness * 0.6;
+      const storm = wet && rnd() < 0.05;
+      H.weather_code[k] = storm ? pick(STORM) : wet ? pick(cold ? SNOW : RAIN) : pick(DRY);
+      H.precipitation[k] = wet ? Math.round((0.1 + rnd() * 8) * 10) / 10 : rnd() < 0.1 ? 0.05 : 0;
+      H.snowfall[k] = wet && cold ? Math.round(H.precipitation[k] * 0.7 * 100) / 100 : 0;
+      H.cloud_cover[k] = wet ? 60 + Math.floor(rnd() * 41) : Math.floor(rnd() * 101);
+      if (cold) H.temperature_2m[k] -= 10;
+    });
+    const nowWet = rnd() < wetness;
+    raw.current = { ...raw.current, time: nowTs - (nowTs % 900), weather_code: nowWet ? pick(cold ? SNOW : RAIN) : pick(DRY),
+      precipitation: nowWet ? Math.round(rnd() * 30) / 10 : 0, cloud_cover: Math.floor(rnd() * 101) };
+    const d = atNow(normalizeForecast(raw, nowTs * 1000), nowTs * 1000);
+    // Radar: keins (außerhalb der Abdeckung), trocken, nass, lückenhaft – Regen oder Schnee
+    const kind = pick(['none', 'dry', 'wet', 'patchy']);
+    const t0 = nowTs - (nowTs % 300) - Math.floor(rnd() * 3) * 300;
+    const rate = Math.round(rnd() * 120) / 10, snow = cold && rnd() < 0.8;
+    const rain = kind === 'none' ? null : { t0, near: kind === 'dry' ? 0 : rnd(), steps: Array.from({ length: 25 }, (_, k) => ({
+      lead: k * STEP, cover: kind === 'dry' ? 0 : kind === 'wet' ? 0.6 + rnd() * 0.4 : rnd() * 0.5,
+      rate: kind === 'dry' ? 0 : rate * (0.5 + rnd()), peak: kind === 'dry' ? 0 : rate * 1.5, snow })) };
+    if (rain) withRadarN++;
+    const spread = rnd() < 0.7 ? computeSpread(mock.spread(52.52, 13.41, 'normal', nowTs)) : null;
+    const v = viewData(d, rain, spread, nowTs);
+    const today = v.today.data, shown = v.shown, i = today.hourIndex;
+    const hero = today.current.code;
+    if (isPrecipCode(hero)) wetHero++;
+    const bad = (what, info) => fails.push(`#${n} (${kind}${cold ? ', kalt' : ''}): ${what} ${info}`);
+    // Hero = Favorit = Stundenleiste „Jetzt“
+    const fav = heroCode(d, rain, nowTs), bulk = currentCode({ code: d.current.code, cloud: d.current.cloud }, rain, nowTs);
+    if (!(fav === hero && bulk === hero && today.hourly.code[i] === hero)) bad('Hero/Favorit/Sammelabfrage/Jetzt', `${hero}/${fav}/${bulk}/${today.hourly.code[i]}`);
+    if (today.hourly.temp[i] !== today.current.temp) bad('Temperatur Jetzt', `${today.hourly.temp[i]} vs ${today.current.temp}`);
+    const di0 = dayHours(today).findIndex((day) => day.hours.some((x) => x.i === i));
+    if (!(today.daily.tmin[di0] <= today.current.temp && today.current.temp <= today.daily.tmax[di0])) bad('Tagesspanne schließt jetzt ein', `${today.daily.tmin[di0]} ≤ ${today.current.temp} ≤ ${today.daily.tmax[di0]}`);
+    // Vorschau: vor MEDIAN_FROM_DAY genau Heute; jede vollständige Tageszeile passt zu Abschnitten und Stunden
+    const days = dayHours(shown);
+    for (let di = 0; di < days.length; di++) {
+      if (days[di].hours.length < 24) continue;
+      if (di < MEDIAN_FROM_DAY && !['code', 'tmax', 'tmin', 'precip'].every((k) => shown.daily[k][di] === today.daily[k][di])) bad(`Vorschau Tag ${di} ≠ Heute`, '');
+      const segWet = daySegments(shown, di).some((s) => isPrecipCode(s.agg?.code));
+      if (isPrecipCode(shown.daily.code[di]) !== segWet) bad(`Tag ${di}: Symbol ${shown.daily.code[di]} passt nicht zu den Abschnitten`, `(nass: ${segWet})`);
+      const mm = sum1(days[di].hours.map((x) => shown.hourly.precip[x.i]));
+      if (Math.abs(shown.daily.precip[di] - mm) > 0.051) bad(`Tag ${di}: Tagesmenge ≠ Summe der Stunden`, `${shown.daily.precip[di]} vs ${mm}`);
+      if (dayDrops(shown.daily, di) > 0 && !segWet) bad(`Tag ${di}: Tropfen ohne nassen Abschnitt`, '');
+    }
+  }
+  check('Alle Ansichten stimmen überein: 150 zufällige Wetterlagen (Hero, Favorit, Stundenleiste, Tageszeile, Abschnitte, Vorschau)',
+    !fails.length && withRadarN > 50 && wetHero > 20, fails.length ? fails.join(' | ') : `${withRadarN} mit Radar, ${wetHero} nass jetzt`);
 }
 
 // ---------- Einheitliche Fachregeln ----------
@@ -513,6 +580,21 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
   check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
   check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
+}
+
+// ---------- Vorladen: einzelnen Schritt nachholen (from) ----------
+{
+  const log = [];
+  const until = async (n) => { for (let i = 0; i < 100 && log.length < n; i++) await new Promise((r) => setTimeout(r, 50)); };
+  initPreload({ steps: [(p) => { log.push(p.n + '0'); }, (p) => { log.push(p.n + '1'); }] });
+  const X = { n: 'X', lat: 1, lon: 1 }, A = { n: 'A', lat: 2, lon: 2 }, B = { n: 'B', lat: 3, lon: 3 };
+  preload([X, A]);
+  preload([A], { first: true, from: 1 }); // A wartet schon mit allen Schritten: bleibt dabei
+  await until(4);
+  preload([B], { from: 1 });               // nur der aufgeschobene Schritt
+  await until(5);
+  await new Promise((r) => setTimeout(r, 400));
+  check('Vorladen: wartender Ort behält alle Schritte, nachgeholter Schritt läuft allein', log.join() === 'X0,X1,A0,A1,B1', log.join());
 }
 
 // ---------- Ratenlimit auch aus optionalen Abrufen: Vorladen ruht ----------
