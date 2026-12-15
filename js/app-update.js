@@ -38,8 +38,13 @@ function watch(r) {
 
 async function register(version) {
   if (registered === version) return;
-  registered = version;
-  watch(await navigator.serviceWorker.register(swUrl(version), { updateViaCache: 'none' }));
+  registered = version; // sofort merken: kein zweiter Aufruf, solange dieser läuft
+  try {
+    watch(await navigator.serviceWorker.register(swUrl(version), { updateViaCache: 'none' }));
+  } catch (e) {
+    if (registered === version) registered = null; // fehlgeschlagen: beim nächsten check() erneut versuchen
+    throw e;
+  }
 }
 
 /** Beim Start: wartet schon eine neue Version, sie übernehmen; sonst sw.js für diese Version registrieren */
@@ -59,24 +64,31 @@ async function check() {
   lastCheck = Date.now();
   try {
     const { APP_VERSION: latest } = await import(`./config/sources.js?probe=${lastCheck}`);
-    if (latest && latest !== APP_VERSION) await register(latest); // nichts, wenn sie schon geladen wird oder wartet
+    // neue Version laden; ist die Registrierung dieser Version beim Start gescheitert, sie nachholen.
+    // Nichts, wenn die Version schon geladen wird oder wartet
+    if (latest && latest !== APP_VERSION) await register(latest);
+    else if (!registered) await register(APP_VERSION);
   } catch {
-    /* offline oder Server nicht erreichbar: beim nächsten Mal */
+    /* offline, Server nicht erreichbar oder Registrierung gescheitert: beim nächsten Mal */
   }
 }
 
 export function initAppUpdate() {
   const sw = navigator.serviceWorker;
   if (!sw) return;
-  // Erste Installation übernimmt die Seite ohne Neuladen (sie kam schon vom Server); später heißt ein neuer
-  // Worker: neue Version – einmal neu laden
-  const hadController = !!sw.controller;
-  sw.addEventListener('controllerchange', () => { if (hadController) location.reload(); });
+  // Die erste Installation übernimmt die Seite ohne Neuladen (sie kam schon vom Server). Jeder weitere Wechsel
+  // heißt: neue Version – einmal neu laden. Auch in der ersten Sitzung, wenn die neue Version erscheint,
+  // nachdem die erste Installation die Seite übernommen hat
+  let controlled = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    if (controlled) location.reload();
+    controlled = true;
+  });
   const markUsed = () => { used = true; };
   for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, markUsed, { capture: true, passive: true, once: true });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') activate();
     else if (Date.now() - lastCheck > TTL_MIN.appUpdate * MIN_MS) check();
   });
-  start().then(check, () => {});
+  start().catch(() => {}).then(check);
 }
