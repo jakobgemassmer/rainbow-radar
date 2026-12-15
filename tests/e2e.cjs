@@ -22,10 +22,13 @@ const notFound = [];
 const hits = {};
 // Veröffentlichung einer neuen App-Version nachstellen: der Server liefert js/config/sources.js mit dieser APP_VERSION
 let serverVersion = null;
+// Registrierung einer neuen Version scheitern lassen: sw.js antwortet mit einem Serverfehler
+let swFail = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
+  if (swFail && u.pathname === PREFIX + 'sw.js') { res.writeHead(503); return res.end('unavailable'); }
   let p = path.join(ROOT, decodeURIComponent(u.pathname.slice(PREFIX.length)));
   if (p.endsWith(path.sep) || p === ROOT) p = path.join(p, 'index.html');
   fs.readFile(p, (err, buf) => {
@@ -399,6 +402,16 @@ function watch(page, errors) {
       check('Pollen: abgewählt -> andere wieder wählbar; Beifuß gewählt und gespeichert, bleibt offen',
         s1.on === 'grass,birch' && !s1.off && s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.sum === 'Gräser, Birke, Beifuß' && s0.open === 'true', JSON.stringify([s1, s0]));
       check('Pollen: Fokus bleibt nach dem Wählen erhalten', await page.evaluate(() => document.activeElement?.value === 'mugwort'));
+      {
+        // Design per Tastatur wechseln: die Einstellungen werden neu gezeichnet, der Fokus bleibt auf der Wahl
+        const was = await page.$eval('input[name="theme"]:checked', (i) => i.value);
+        const other = was === 'dark' ? 'light' : 'dark';
+        await page.focus(`input[name="theme"][value="${was}"]`);
+        await page.keyboard.press(other === 'dark' ? 'ArrowRight' : 'ArrowLeft');
+        const f = await page.evaluate(() => ({ name: document.activeElement?.name, value: document.activeElement?.value, checked: document.querySelector('input[name="theme"]:checked').value }));
+        check('Design per Tastatur: Fokus bleibt auf der gewählten Option', f.name === 'theme' && f.value === f.checked && f.value !== was, JSON.stringify(f));
+        await page.click(`label:has(input[name="theme"][value="${was}"])`);
+      }
       await page.locator('#theme').screenshot({ path: path.join(OUT, '04d-einstellungen-pollen.png') });
       await page.click('.tabbar a[data-view="heute"]');
       await page.waitForSelector('#pollen-tile');
@@ -713,6 +726,52 @@ function watch(page, errors) {
         st && !st.alt && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify(st));
       serverVersion = null;
     }
+    await ctx.close();
+  }
+  {
+    // Erste Sitzung: Die Seite kam vom Server, der Service Worker übernimmt sie ohne Neuladen. Erscheint danach
+    // – noch in derselben Sitzung – eine neue Version, startet die App einmal neu (nicht alte Seite mit neuem Worker)
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      if (!localStorage.getItem('rr:v1:selection'))
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => { window.__erste = true; });
+    check('Erste Sitzung: Service Worker übernimmt ohne Neuladen', await page.evaluate(() => !!navigator.serviceWorker.controller && window.__erste));
+    serverVersion = '9.9.9-erste';
+    // Rückkehr in die App nach mehr als TTL_MIN.appUpdate: Versions-Abfrage. Beim ersten Mal scheitert die
+    // Registrierung (Server-Fehler), beim nächsten Mal muss sie erneut versucht werden
+    const comeBack = (h) => page.evaluate((h) => {
+      window.__realNow ||= Date.now;
+      Date.now = () => window.__realNow() + h * 60 * 60 * 1000;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, h);
+    swFail = true;
+    const swHits = hits[PREFIX + 'sw.js'] || 0;
+    await comeBack(2);
+    for (let t = 0; t < 20 && (hits[PREFIX + 'sw.js'] || 0) === swHits; t++) await page.waitForTimeout(100);
+    await page.waitForTimeout(300);
+    check('Erste Sitzung: Registrierung der neuen Version scheitert ohne Neustart',
+      await page.evaluate(() => window.__erste && !navigator.serviceWorker.controller.scriptURL.includes('9.9.9')) && (hits[PREFIX + 'sw.js'] || 0) > swHits);
+    swFail = false;
+    await comeBack(4);
+    let st = null;
+    for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-erste') && !st.alt); t++) {
+      await page.waitForTimeout(250);
+      st = await page.evaluate(() => ({ alt: !!window.__erste, ctrl: navigator.serviceWorker.controller?.scriptURL || '' })).catch(() => null);
+    }
+    await page.waitForSelector('.hero-temp');
+    const version = await page.evaluate(async () => (await import('./js/config/sources.js')).APP_VERSION).catch(() => null);
+    check('Erste Sitzung, dann neue Version: erneut versucht, einmal neu gestartet mit der neuen Version',
+      st && !st.alt && st.ctrl.includes('v=9.9.9-erste') && version === '9.9.9-erste', JSON.stringify({ ...st, version }));
+    serverVersion = null;
+    allErrors.push(...errors.filter((e) => !/sw\.js|ServiceWorker|503/.test(e)).map((e) => 'Erste Sitzung: ' + e));
     await ctx.close();
   }
 

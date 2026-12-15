@@ -88,7 +88,7 @@ function render() {
   const rain = fc ? rainFor(ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
-  // nächsten 90 Minuten, ab MEDIAN_FROM_DAY Median der Modelle
+  // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
   const vd = fc ? viewData(fc.data, rain, spread) : null;
   st.warnings = fc ? mergeWarnings(officialWarn.get(fc, S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
@@ -182,6 +182,25 @@ const spreadFor = (fc, place) => spreadSlot.get(fc, S.placeKey(place), place);
 // Wer schnell weiterwechselt, lädt das Klima der übersprungenen Orte nicht (die Klima-Ansicht lädt es sofort).
 const CLIMATE_PRELOAD = STORE.climatePreload;
 let selectedAt = Date.now(); // seit wann der gewählte Ort gewählt ist (beim Start: seit dem Laden)
+let climateTimer = 0;
+async function climateStep(p) {
+  const key = S.placeKey(p);
+  const selected = () => S.currentPlace() && S.placeKey(S.currentPlace()) === key;
+  if (!S.getFavorites().slice(0, CLIMATE_PRELOAD).some((f) => S.placeKey(f) === key)) {
+    if (!selected()) return null;
+    const left = selectedAt + PRELOAD_MS.climateDwell - Date.now();
+    if (left > 0) {
+      // Nicht hier warten – das hielte das Vorladen aller übrigen Orte auf. Stattdessen nach Ablauf nur diesen
+      // Schritt erneut anmelden, falls der Ort dann noch gewählt ist
+      clearTimeout(climateTimer);
+      climateTimer = setTimeout(() => {
+        if (selected()) preload([p], { first: true, key: S.placeKey, from: PRELOAD_STEPS.indexOf(climateStep) });
+      }, left);
+      return null;
+    }
+  }
+  return climateComplete(p) ? null : getClimate(p);
+}
 const PRELOAD_STEPS = [
   async (p) => {                                           // Heute, Vorschau
     const res = await getForecast(p);
@@ -197,17 +216,7 @@ const PRELOAD_STEPS = [
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
     saveRain(key, await rainSoon(p));
   },
-  async (p) => {                                           // Klima (oberste Favoriten, gewählter Ort)
-    const key = S.placeKey(p);
-    const selected = () => S.currentPlace() && S.placeKey(S.currentPlace()) === key;
-    if (!S.getFavorites().slice(0, CLIMATE_PRELOAD).some((f) => S.placeKey(f) === key)) {
-      if (!selected()) return null;
-      const left = selectedAt + PRELOAD_MS.climateDwell - Date.now();
-      if (left > 0) await new Promise((res) => setTimeout(res, left));
-      if (!selected()) return null; // inzwischen weitergewechselt
-    }
-    return climateComplete(p) ? null : getClimate(p);
-  },
+  climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
 ];
 
 /** Gewählter Ort zuerst, dann alle Favoriten */
@@ -440,7 +449,7 @@ function init() {
   S.on('selection', () => {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
-    if (key !== selKey) { selKey = key; selectedAt = Date.now(); view.scroll = {}; }
+    if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); view.scroll = {}; }
     load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
     if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
   });
