@@ -245,10 +245,15 @@ export function nowCode(cur, p, near = 0) {
  * radarHours. Alle späteren Stunden bleiben Modell. Die Stunde „Jetzt“ trägt die Augenblickswerte (nowColumn).
  * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
  */
-export function withRadar(model, rain, now = Date.now() / 1000) {
+/** „Jetzt“ mit Radar: Spalte „jetzt“ des Modells, Hochrechnung am Ort (p) und das Symbol von jetzt */
+function radarNow(model, rain, now) {
   const data = nowColumn(model);
   const p = rain ? timeline(rain, now, modelAt(data.hourly)) : null;
-  const code = nowCode(data.current, p, rain?.near);
+  return { data, p, code: nowCode(data.current, p, rain?.near) };
+}
+
+export function withRadar(model, rain, now = Date.now() / 1000) {
+  const { data, p, code } = radarNow(model, rain, now);
   let hourly = radarHours(data.hourly, data.hourIndex, p, now);
   // Die Stunde „Jetzt“ trägt immer das Symbol von jetzt – so zeigen Hero, Stundenleiste und Vorschau dasselbe
   const same = code === data.current.code && code === data.hourly.code[data.hourIndex];
@@ -262,8 +267,9 @@ export function withRadar(model, rain, now = Date.now() / 1000) {
   return { data: out, p };
 }
 
-/** Wetter-Code für „jetzt“ wie im Hero von „Heute“ (derselbe Rechenweg) – für die Favoritenliste in „Orte“ */
-export const heroCode = (data, rain, now = Date.now() / 1000) => withRadar(data, rain, now).data.current.code;
+/** Wetter-Code für „jetzt“ wie im Hero von „Heute“ (derselbe Rechenweg, ohne Stunden und Tage neu zu bilden) –
+ *  für die Favoritenliste in „Orte“ */
+export const heroCode = (data, rain, now = Date.now() / 1000) => radarNow(data, rain, now).code;
 
 /**
  * Dasselbe ohne Vorhersage, nur aus den Werten „jetzt“ ({ code, cloud }, Sammelabfrage der Favoriten): Für

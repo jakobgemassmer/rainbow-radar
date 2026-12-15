@@ -87,6 +87,14 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   cachePut('fc:' + placeKey(place), { raw: mock.forecast(48.1, 11.6, 'normal', Math.floor(t0 / 1000)), fetchedAt: t0 + 1 });
   const c = peekForecast(place);
   check('Gespeicherte Vorhersage: zweites Zeichnen ohne neues Aufbereiten, neuer Abruf wird neu aufbereitet', a.data === b.data && c.data !== a.data && c.fetchedAt === t0 + 1);
+  // Unveränderter Speicher wird nicht erneut gelesen (Abrufzeit im Index), zu alte Einträge gar nicht
+  let reads = 0;
+  const get = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => { if (k.includes(':c:fc:')) reads++; return get(k); };
+  const d1 = peekForecast(place), d2 = peekForecast(place);
+  const none = peekForecast(place, { maxAgeMs: -1 });
+  check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
+    reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
   delete globalThis.localStorage;
 }
 
@@ -249,10 +257,10 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const patchy = { ...rain, steps: rain.steps.map((x) => ({ ...x, cover: 0.45 })) };
   const cases = [[rain, 40], [patchy, 40], [null, 40], [rain, 5]].map(([r, c]) => {
     const dd = { ...d, current: { ...d.current, cloud: c } };
-    return [only(c, r), heroCode(dd, r, nowTs)];
+    return [only(c, r), heroCode(dd, r, nowTs), withRadar(dd, r, nowTs).data.current.code];
   });
   check('Favorit nur aus der Sammelabfrage: dasselbe Symbol wie der Hero (nass, lückenhaft, ohne Radar, Störecho)',
-    cases.every(([a, b]) => a === b), JSON.stringify(cases));
+    cases.every(([a, b, h]) => a === b && b === h), JSON.stringify(cases));
 }
 
 // ---------- Einheitliche Fachregeln ----------
