@@ -87,6 +87,14 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   cachePut('fc:' + placeKey(place), { raw: mock.forecast(48.1, 11.6, 'normal', Math.floor(t0 / 1000)), fetchedAt: t0 + 1 });
   const c = peekForecast(place);
   check('Gespeicherte Vorhersage: zweites Zeichnen ohne neues Aufbereiten, neuer Abruf wird neu aufbereitet', a.data === b.data && c.data !== a.data && c.fetchedAt === t0 + 1);
+  // Unveränderter Speicher wird nicht erneut gelesen (Abrufzeit im Index), zu alte Einträge gar nicht
+  let reads = 0;
+  const get = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => { if (k.includes(':c:fc:')) reads++; return get(k); };
+  const d1 = peekForecast(place), d2 = peekForecast(place);
+  const none = peekForecast(place, { maxAgeMs: -1 });
+  check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
+    reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
   delete globalThis.localStorage;
 }
 
@@ -249,10 +257,10 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const patchy = { ...rain, steps: rain.steps.map((x) => ({ ...x, cover: 0.45 })) };
   const cases = [[rain, 40], [patchy, 40], [null, 40], [rain, 5]].map(([r, c]) => {
     const dd = { ...d, current: { ...d.current, cloud: c } };
-    return [only(c, r), heroCode(dd, r, nowTs)];
+    return [only(c, r), heroCode(dd, r, nowTs), withRadar(dd, r, nowTs).data.current.code];
   });
   check('Favorit nur aus der Sammelabfrage: dasselbe Symbol wie der Hero (nass, lückenhaft, ohne Radar, Störecho)',
-    cases.every(([a, b]) => a === b), JSON.stringify(cases));
+    cases.every(([a, b, h]) => a === b && b === h), JSON.stringify(cases));
 }
 
 // ---------- Einheitliche Fachregeln ----------
@@ -417,11 +425,14 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
-  // Version und Zeitlimit stehen nur in js/config/ – die App gibt sie sw.js beim Registrieren mit
-  const appJs = readFileSync(join(ROOT, 'js/app.js'), 'utf8');
-  check('Service Worker bekommt Version und Zeitlimit von der App (keine Kopie in sw.js)',
-    appJs.includes('sw.js?v=${encodeURIComponent(APP_VERSION)}&t=${TIMEOUT_MS.swNetwork}')
-    && !/rr-shell-v\d/.test(sw) && !/NET_TIMEOUT = \d/.test(sw) && /searchParams/.test(sw));
+  // Version steht nur in js/config/ – die App gibt sie sw.js beim Registrieren mit; ihre Versions-Abfrage (?probe)
+  // reicht sw.js am Speicher vorbei durch, sonst sähe die App nie eine neue Version
+  const upd = readFileSync(join(ROOT, 'js/app-update.js'), 'utf8');
+  check('Service Worker bekommt die Version von der App (keine Kopie in sw.js), Versions-Abfrage geht ans Netz',
+    upd.includes('sw.js?v=${encodeURIComponent(v)}') && upd.includes("import(`./config/sources.js?probe=")
+    && !/rr-shell-v\d/.test(sw) && /searchParams/.test(sw) && sw.includes("url.searchParams.has('probe')) return;"));
+  check('Service Worker: neue Version wartet, bis die App sie übernehmen lässt',
+    !sw.includes('skipWaiting();\n  e.waitUntil') && sw.includes("if (e.data === 'activate') self.skipWaiting();") && upd.includes("postMessage('activate')"));
 }
 
 // ---------- Tagessymbol folgt den Abschnitten ----------

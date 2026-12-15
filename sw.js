@@ -1,7 +1,9 @@
-// Service Worker: Netz zuerst – beim Start wird immer die neueste Version geladen.
-// Der Cache dient nur als Rückfall (offline oder Netz langsamer als NET_TIMEOUT).
-// Version und Zeitlimit kommen von der App beim Registrieren (sw.js?v=APP_VERSION&t=TIMEOUT_MS.swNetwork, js/app.js),
-// damit sie nur in js/config/ stehen. Neue Version → neue Adresse → der Browser installiert diesen Worker neu.
+// Service Worker: Speicher zuerst – die App startet ohne Rückfragen beim Server, auch offline.
+// Der Speicher gehört zu einer App-Version (rr-shell-v<Version>). Die Version kommt von der App beim Registrieren
+// (sw.js?v=APP_VERSION, js/app-update.js), damit sie nur in js/config/ steht. Ob es eine neue gibt, fragt die
+// App selbst nach (eine Anfrage mit ?probe, die hier durchgereicht wird); dann registriert sie sw.js?v=<neu>,
+// dieser Worker lädt alle Dateien der neuen Version und wartet, bis die App ihn übernehmen lässt
+// (Nachricht 'activate'), damit nie alte und neue Dateien gemischt laufen.
 // Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
 const PARAMS = new URL(self.location.href).searchParams;
 const VERSION = `rr-shell-v${PARAMS.get('v') || 'dev'}`;
@@ -26,7 +28,7 @@ const SHELL = [
   './js/ptr.js',
   './js/swipe.js',
   './js/wx.js', './js/sun.js',
-  './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js', './js/view-data.js', './js/stats.js', './js/radar-source.js',
+  './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js', './js/view-data.js', './js/stats.js', './js/morph.js', './js/app-update.js', './js/radar-source.js',
   './js/radar-frames.js', './js/radar-timeline.js', './js/radar-model.js',
   './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
   './js/fit.js', './js/preload.js', './js/css-vars.js',
@@ -58,12 +60,13 @@ const SHELL = [
   './icons/og-image.jpg',
 ];
 
-/** ms – so lange aufs Netz warten, dann aus dem Cache; ohne Angabe nur bei Netzfehler aus dem Cache */
-const NET_TIMEOUT = Number(PARAMS.get('t')) || 0;
-
 self.addEventListener('install', (e) => {
-  self.skipWaiting(); // neue Version sofort aktivieren, nicht fragen
+  // Läuft schon eine Version, wartet dieser Worker auf 'activate' (js/app-update.js); beim ersten Mal übernimmt er sofort
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'activate') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
@@ -78,29 +81,15 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // APIs & Kacheln: direkt ans Netz
-  const isNav = req.mode === 'navigate';
-  const cacheKey = isNav ? './index.html' : req;
-
+  // APIs & Kacheln, Versions-Abfrage der App: direkt ans Netz
+  if (url.origin !== self.location.origin || url.searchParams.has('probe')) return;
+  const key = req.mode === 'navigate' ? './index.html' : req;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    // am HTTP-Cache vorbei revalidieren (GitHub Pages liefert max-age=600)
-    const net = fetch(isNav ? new Request(url.href, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' }))
-      .then((res) => {
-        if (res.ok && res.type === 'basic') cache.put(cacheKey, res.clone());
-        return res;
-      });
-    net.catch(() => {}); // Ablehnung wird unten behandelt
-    const fallback = () => caches.match(cacheKey, { ignoreSearch: true });
-    let timer;
-    const slow = NET_TIMEOUT ? new Promise((resolve) => { timer = setTimeout(async () => resolve(await fallback()), NET_TIMEOUT); }) : new Promise(() => {});
-    try {
-      const res = await Promise.race([net, slow.then((r) => r || net)]);
-      clearTimeout(timer);
-      return res;
-    } catch {
-      clearTimeout(timer);
-      return (await fallback()) || Response.error();
-    }
+    const hit = await cache.match(key, { ignoreSearch: true });
+    if (hit) return hit;
+    const res = await fetch(req);
+    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+    return res;
   })());
 });

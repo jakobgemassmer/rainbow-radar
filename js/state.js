@@ -135,6 +135,8 @@ const cacheMax = () => STORE.perPlace * Math.max(STORE.minPlaces, favorites.leng
 export function cacheGet(key) {
   return read('c:' + key, null);
 }
+/** Abrufzeit (fetchedAt) eines gespeicherten Eintrags, ohne den Eintrag selbst zu lesen; undefined, wenn unbekannt */
+export const cacheStamp = (key) => read('cacheAt', {})[key];
 export function cachePut(key, value) {
   const idx = read('cacheIndex', []).filter((k) => k !== key);
   idx.unshift(key);
@@ -145,7 +147,11 @@ export function cachePut(key, value) {
     write('c:' + idx.pop(), undefined);
     ok = write('c:' + key, value);
   }
-  write('cacheIndex', ok ? idx : idx.slice(1));
+  const kept = ok ? idx : idx.slice(1);
+  write('cacheIndex', kept);
+  const at = read('cacheAt', {});
+  if (ok) at[key] = value.fetchedAt;
+  write('cacheAt', Object.fromEntries(kept.filter((k) => at[k] != null).map((k) => [k, at[k]])));
 }
 
 export const storage = { read, write };

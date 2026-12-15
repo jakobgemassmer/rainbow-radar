@@ -24,6 +24,7 @@ export const TTL_MIN = frozen({
   model: 30,          // Modell-Raster der Radarkarte
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage
   climateYear: 24 * 60, // Klima: unvollständiges Vorjahr (ERA5 kommt einige Tage verzögert) höchstens so oft nachladen
+  appUpdate: 60,      // neue App-Version: beim Zurückkehren in die App höchstens so oft nachfragen (beim Start immer)
 });
 /** s – ältere (gespeicherte) „jetzt“-Werte von Open-Meteo verwerfen, dann gelten die Stundenwerte */
 export const LIVE_MAX_AGE_S = 3600;
@@ -39,7 +40,6 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
-  swNetwork: 4000,     // Service Worker: so lange aufs Netz warten, dann aus dem Cache (js/app.js gibt es sw.js mit)
   search: 8000,        // Ortssuche
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
@@ -80,6 +80,7 @@ export const PRELOAD_MS = frozen({
   idle: 2000,         // höchstens so lange warten, bis der Browser Leerlauf meldet
   idleFallback: 50,   // Browser ohne Leerlauf-Meldung (requestIdleCallback): kurze Pause
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
+  climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
 });
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

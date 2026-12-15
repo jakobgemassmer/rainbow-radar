@@ -20,6 +20,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 const notFound = [];
 const hits = {};
+// Veröffentlichung einer neuen App-Version nachstellen: der Server liefert js/config/sources.js mit dieser APP_VERSION
+let serverVersion = null;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
@@ -29,12 +31,20 @@ const server = http.createServer((req, res) => {
   fs.readFile(p, (err, buf) => {
     if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    if (serverVersion && u.pathname.endsWith('/js/config/sources.js')) buf = String(buf).replace(/APP_VERSION = '[^']+'/, `APP_VERSION = '${serverVersion}'`);
     res.end(buf);
   });
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false };
+const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+// Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
+// eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
+function releaseAir(keepLat = null) {
+  const keep = (h) => keepLat != null && Math.abs(h.lat - keepLat) < 0.01;
+  for (const h of api.airHeld.filter((x) => !keep(x))) h.release();
+  api.airHeld = api.airHeld.filter(keep);
+}
 // 1×1 transparentes PNG für Kartenkacheln
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
@@ -63,15 +73,18 @@ async function routeApis(ctx) {
     const u = new URL(route.request().url());
     const q = (k) => u.searchParams.get(k);
     const isArchive = u.hostname.startsWith('archive');
-    if (isArchive) api.climate++;
+    if (isArchive) { api.climate++; api.climateLog.push({ lat: +q('latitude'), t: Date.now() }); }
     if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}' });
     const body = (isArchive ? mock.archive : mock.marine)(+q('latitude'), +q('longitude'), q('start_date'), q('end_date'));
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
-  await ctx.route('https://air-quality-api.open-meteo.com/**', (route) => {
+  await ctx.route('https://air-quality-api.open-meteo.com/**', async (route) => {
     const u = new URL(route.request().url());
+    const lat = +u.searchParams.get('latitude');
     api.air++;
-    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.airQuality(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'))) });
+    if (api.airHold) await new Promise((release) => api.airHeld.push({ lat, release }));
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.airQuality(lat, +u.searchParams.get('longitude'))) })
+      .catch(() => {}); // Anfrage inzwischen abgebrochen (anderer Ort)
   });
   await ctx.route('https://geocoding-api.open-meteo.com/**', (route) => {
     const u = new URL(route.request().url());
@@ -240,6 +253,30 @@ function watch(page, errors) {
     }));
     await page.click('.hr-btn >> nth=3');
     check('Erneutes Antippen schließt Details', await page.isHidden('#hour-detail'));
+    {
+      // Neuzeichnen gleicht ab statt zu ersetzen (js/morph.js): Fokus bleibt, offene Details werden nicht neu vorgelesen
+      await page.focus('.hr-btn >> nth=5');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#hour-detail:not([hidden])');
+      const before = await page.evaluate(() => {
+        window.__hero = document.querySelector('#view-heute .hero');
+        window.__muts = 0;
+        new MutationObserver((m) => { window.__muts += m.length; }).observe(document.querySelector('#hour-detail'), { childList: true, subtree: true, characterData: true });
+        return document.activeElement?.dataset.hour;
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.waitForTimeout(200);
+      const after = await page.evaluate(() => ({
+        hour: document.activeElement?.dataset.hour,
+        heroKept: window.__hero === document.querySelector('#view-heute .hero'),
+        open: !document.querySelector('#hour-detail').hidden,
+        muts: window.__muts,
+      }));
+      check('Neuzeichnen: Fokus bleibt auf der Stunde', before != null && after.hour === before, `${before} -> ${after.hour}`);
+      check('Neuzeichnen: Elemente bleiben erhalten, offene Details unverändert', after.heroKept && after.open && after.muts === 0, JSON.stringify(after));
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => document.activeElement?.blur());
+    }
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
       // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)
@@ -384,8 +421,11 @@ function watch(page, errors) {
       check('Orte: immer oben', y1 === 0 && y2 === 0, `${y1}, ${y2}`);
     }
 
-    // Weitere Orte in anderen Zeitzonen
+    // Weitere Orte in anderen Zeitzonen. Tokio und Los Angeles gelten als übersprungen: ihr Vorladen hängt bei der
+    // Luft, bis der nächste Ort gewählt ist – so kommt es nie mit dem Ort noch gewählt beim Klima an
     const topY = [];
+    let sydneyPicked = 0;
+    api.airHold = true;
     for (const [q, name, tz] of [['Tok', 'Tokio', 'Asia/Tokyo'], ['Los', 'Los Angeles', 'America/Los_Angeles'], ['Syd', 'Sydney', 'Australia/Sydney']]) {
       // Heute und Vorschau unten verlassen: beim neuen Ort beginnen sie wieder oben
       await page.click('.tabbar a[data-view="vorschau"]');
@@ -395,8 +435,12 @@ function watch(page, errors) {
       await page.click('.tabbar a[data-view="orte"]');
       await page.fill('#q', q);
       await page.waitForSelector(`#search-results .row-main:has-text("${name}")`);
+      const pickedAt = Date.now();
       await page.click(`#search-results .row-main:has-text("${name}")`);
       await page.waitForFunction((n) => document.querySelector('#today-title')?.textContent === n && document.querySelector('.hero-temp'), name);
+      if (name === 'Sydney') sydneyPicked = pickedAt;
+      if (name === 'Sydney') { api.airHold = false; releaseAir(); } // bleibt gewählt: Klima nach PRELOAD_MS.climateDwell
+      else releaseAir(await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place.lat));
       // vor und nach dem Ablesen: springt dazwischen die Stunde um, gilt beides
       const hourAt = () => new Intl.DateTimeFormat('de-DE', { timeZone: tz, hour: '2-digit' }).format(new Date(Date.now() + 3600e3)).replace(/\D/g, '');
       const expA = hourAt();
@@ -431,8 +475,12 @@ function watch(page, errors) {
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
     // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
     check('Vorladen: gewählter Ort (Sydney, gesucht) mit Klima, ohne die Klima-Ansicht zu öffnen', (await stored(sydney)).klima);
+    {
+      const first = api.climateLog.find((c) => Math.abs(c.lat - sydney.lat) < 0.01);
+      check('Vorladen: Klima des gewählten Orts erst nach 3 s (PRELOAD_MS.climateDwell)', first && first.t - sydneyPicked >= 3000, first ? `${first.t - sydneyPicked} ms` : 'kein Abruf');
+    }
     const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
-    check('Vorladen: kein Klima für schnell übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
+    check('Vorladen: kein Klima für übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
     // Favoriten: Liste, Wechsel, Entfernen
     await page.click('.tabbar a[data-view="orte"]');
@@ -622,10 +670,13 @@ function watch(page, errors) {
     await page.reload(); // jetzt vom SW kontrolliert
     await page.waitForSelector('.hero-temp');
     check('Service Worker kontrolliert Seite', await page.evaluate(() => !!navigator.serviceWorker.controller));
-    const before = hits[PREFIX + 'js/app.js'] || 0;
+    const before = { app: hits[PREFIX + 'js/app.js'] || 0, html: hits[PREFIX] || 0 };
     await page.reload();
     await page.waitForSelector('.hero-temp');
-    check('Neueste Version: Start lädt Dateien vom Server (Netz zuerst)', (hits[PREFIX + 'js/app.js'] || 0) > before);
+    await page.waitForTimeout(300); // Versions-Abfrage
+    check('Start aus dem Speicher: keine Rückfrage für App-Dateien, nur die Versions-Abfrage',
+      (hits[PREFIX + 'js/app.js'] || 0) === before.app && (hits[PREFIX] || 0) === before.html && hits[PREFIX + 'js/config/sources.js'] > 0,
+      JSON.stringify({ before, app: hits[PREFIX + 'js/app.js'], html: hits[PREFIX] }));
     // Cache als veraltet markieren, dann offline
     await page.evaluate(() => {
       for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) {
@@ -640,6 +691,28 @@ function watch(page, errors) {
     await page.screenshot({ path: path.join(OUT, '30-offline.png') });
     await ctx.setOffline(false);
     allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::/.test(e)).map((e) => 'Offline: ' + e));
+    {
+      // Neue Version veröffentlicht: Start noch aus dem Speicher, dann erkennt die App die neue Version, lädt sie im
+      // Hintergrund und – solange nichts angetippt wurde – startet einmal neu mit der neuen Version
+      serverVersion = '9.9.9-test';
+      await page.reload();
+      await page.waitForSelector('.hero-temp');
+      await page.evaluate(() => { window.__alt = true; });
+      let st = null;
+      for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-test') && !st.alt); t++) {
+        await page.waitForTimeout(250);
+        st = await page.evaluate(async () => ({
+          alt: !!window.__alt,
+          ctrl: navigator.serviceWorker.controller?.scriptURL || '',
+          caches: (await caches.keys()).filter((k) => k.startsWith('rr-shell-')),
+          version: (await import('./js/config/sources.js')).APP_VERSION,
+        })).catch(() => null); // Seite lädt gerade neu
+      }
+      await page.waitForSelector('.hero-temp');
+      check('Neue Version: erkannt, im Hintergrund geladen, einmal neu gestartet, alter Speicher gelöscht',
+        st && !st.alt && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify(st));
+      serverVersion = null;
+    }
     await ctx.close();
   }
 

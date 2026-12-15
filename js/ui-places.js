@@ -228,9 +228,10 @@ function renderFavs() {
     list.innerHTML = `<li class="row row-static"><span class="row-text"><span class="row-sub">Noch keine Favoriten. Suche einen Ort und tippe auf den Stern.</span></span></li>`;
     return;
   }
+  const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
   list.innerHTML = favs.map((p, i) => {
     const k = S.placeKey(p);
-    const cur = favNow(p, favCurrent[k]);
+    const cur = favNow(p, favCurrent[k], rain[k] || null);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
@@ -258,9 +259,8 @@ function renderFavs() {
  * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
-function favNow(p, cur) {
-  const rain = S.storage.read('rain', {})[S.placeKey(p)] || null;
-  const fc = peekForecast(p);
+function favNow(p, cur, rain) {
+  const fc = peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur && { ...cur, code: currentCode(cur, rain) };
   const c = fc.data.current;
   return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };

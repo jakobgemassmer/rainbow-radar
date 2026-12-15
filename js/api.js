@@ -1,6 +1,6 @@
 // Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
 // Antworten werden in localStorage zwischengespeichert (Dauer: js/config/timing.js).
-import { cacheGet, cachePut, placeKey, storage } from './state.js';
+import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
@@ -319,14 +319,19 @@ export function atNow(d, nowMs = Date.now()) {
   return p.hourIndex === d.hourIndex && p.liveUsed === d.liveUsed ? d : { ...d, ...p };
 }
 
-// Zuletzt aufbereitete Vorhersage je Ort: gespeicherte Daten nur einmal je Abruf aufbereiten (Favoritenliste
-// zeichnet oft neu), danach nur die Stunde „jetzt“ nachführen
+// Zuletzt aufbereitete Vorhersage je Ort: gespeicherte Daten nur einmal je Abruf lesen und aufbereiten
+// (Favoritenliste und Vorladen fragen oft), danach nur die Stunde „jetzt“ nachführen. Ob der Speicher noch
+// denselben Abruf hält, zeigt seine Abrufzeit (js/state.js: cacheStamp) – ohne die ganze Vorhersage zu lesen.
 const prepared = new Map(); // 'fc:<Ort>' -> { fetchedAt, data }
-function fromCache(key, cached) {
+function stored(key) {
   let m = prepared.get(key);
-  if (m?.fetchedAt !== cached.fetchedAt) prepared.set(key, (m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }));
-  else m.data = atNow(m.data);
-  return m.data;
+  if (!m || m.fetchedAt !== cacheStamp(key)) {
+    const cached = cacheGet(key);
+    if (!cached) return null;
+    if (m?.fetchedAt !== cached.fetchedAt) prepared.set(key, (m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }));
+  }
+  m.data = atNow(m.data);
+  return m;
 }
 
 /**
@@ -335,11 +340,9 @@ function fromCache(key, cached) {
  */
 export async function getForecast(place, { force = false, signal } = {}) {
   const key = 'fc:' + placeKey(place);
-  const cached = cacheGet(key);
-  const fresh = cached && Date.now() - cached.fetchedAt < FORECAST_TTL;
-  if (cached && fresh && !force) {
-    return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
-  }
+  const at = cacheStamp(key) ?? cacheGet(key)?.fetchedAt; // ältere Speicherstände ohne Abrufzeit: einmal lesen
+  const cached = !force && at != null && Date.now() - at < FORECAST_TTL ? stored(key) : null;
+  if (cached) return { data: cached.data, fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
   try {
     const raw = await fetchJSON(forecastUrl(place.lat, place.lon), { signal });
     const data = normalizeForecast(raw);
@@ -349,21 +352,21 @@ export async function getForecast(place, { force = false, signal } = {}) {
     return { data, fetchedAt, fromCache: false, stale: false };
   } catch (err) {
     if (err.kind === 'aborted') throw err;
-    if (cached) {
-      return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true, stale: true, error: err };
-    }
+    const old = stored(key);
+    if (old) return { data: old.data, fetchedAt: old.fetchedAt, fromCache: true, stale: true, error: err };
     throw err;
   }
 }
 
-/** Gecachte Vorhersage sofort (ohne Netz), oder null */
-export function peekForecast(place) {
+/**
+ * Gecachte Vorhersage sofort (ohne Netz), oder null. maxAgeMs: ältere gar nicht erst lesen (Favoritenliste).
+ */
+export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   const key = 'fc:' + placeKey(place);
-  const cached = cacheGet(key);
-  if (!cached) return null;
+  if (Date.now() - (cacheStamp(key) ?? Date.now()) > maxAgeMs) return null;
   try {
-    return { data: fromCache(key, cached), fetchedAt: cached.fetchedAt, fromCache: true,
-      stale: Date.now() - cached.fetchedAt >= FORECAST_TTL };
+    const m = stored(key);
+    return m && { data: m.data, fetchedAt: m.fetchedAt, fromCache: true, stale: Date.now() - m.fetchedAt >= FORECAST_TTL };
   } catch {
     return null;
   }
