@@ -856,10 +856,12 @@ function watch(page, errors) {
     {
       // Modellzeile: Regen ab 0,1 mm mit Spanne der Mengen; ab übermorgen Hinweis auf den Median der Temperatur
       const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
-        return c ? { text: c.textContent.trim(), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
+        return c ? { text: c.textContent.trim(), shown: c.querySelector('[aria-hidden="true"]:not(svg)').textContent, title: c.title,
+          row: c.parentElement.classList.contains('unc-head') && !!c.parentElement.querySelector('.conf'), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
       const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Regen in)/.test(t)) || '';
-      check(`${label}: Morgen ohne Median-Hinweis, übermorgen „Temperatur: Median aus … Wettermodellen“ mit Thermometer`,
-        !/Median/.test(note) && chip && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.text) && chip.icon, JSON.stringify(chip));
+      check(`${label}: Morgen ohne Median-Hinweis, übermorgen neben der Einigkeit Thermometer „als Median“ (vorgelesen: „Temperatur: Median aus … Wettermodellen“)`,
+        !/Median/.test(note) && chip && chip.shown === 'als Median' && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.title)
+        && chip.text === 'als Median' + chip.title && chip.row && chip.icon, JSON.stringify(chip));
       check(`${label}: Modellzeile Regen mit Spanne der Mengen`,
         /^(in keinem Modell Regen|Regen in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm)$/.test(rainLine), rainLine);
     }

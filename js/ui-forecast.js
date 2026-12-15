@@ -208,7 +208,9 @@ function modelRain(ds) {
 /** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
 function medianChip(i, ds) {
   if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
-  return `<span class="median-chip">${uiIcon('thermo', 'ui-ic thermo-ic')}Temperatur: Median aus ${ds.nT} Wettermodellen</span>`;
+  const full = `Temperatur: Median aus ${ds.nT} Wettermodellen`;
+  // sichtbar kurz (Thermometer „als Median“), vorgelesen und beim Darüberfahren vollständig
+  return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
 }
 
 function renderDayBody(body, d, i, sp = null, ds = null) {
@@ -220,7 +222,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const spreadNote = ds ? `<p class="unc-note">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}${medianChip(i, ds)}</p>` : '';
+  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}${medianChip(i, ds)}</span><span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}</p>` : '';
   const tile = (title, value, foot = '') => `<section class="tile"><h3 class="tile-title">${title}</h3><p class="tile-big">${value}</p>${foot ? `<p class="tile-foot">${foot}</p>` : ''}</section>`;
   const sunshine = dl.sunshine[i];
 

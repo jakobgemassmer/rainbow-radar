@@ -860,7 +860,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .conf i b.on { opacity: 1; }
 .unc-note { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 4px 10px; font-size: 0.8125rem; color: var(--label2); }
 .unc-note .conf { margin-left: 0; font-size: 0.8125rem; }
-.median-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 2px 9px 2px 7px; border-radius: 999px;
+.unc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.median-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: 999px;
   background: var(--fill2); color: var(--label2); font-size: 0.75rem; font-weight: 600; }
 .median-chip .thermo-ic { width: 1.35em; height: 1.35em; color: var(--thermo); }
 .sc-range { display: block; font-size: 0.75rem; color: var(--label2); font-variant-numeric: tabular-nums; white-space: nowrap; }
