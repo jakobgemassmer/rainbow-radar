@@ -275,11 +275,14 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
 function nowParts(d, nowMs) {
   const { hourly, live } = d;
   const realNow = Math.floor(nowMs / 1000);
-  const c = live && realNow - live.time < LIVE_MAX_AGE_S ? live : {};
+  // Index der aktuellen Stunde (letzter Zeitpunkt <= jetzt) – immer nach der Uhr, nicht nach dem Zeitpunkt der
+  // Werte „jetzt“: die stammen aus dem 15-min-Raster und lägen nach dem Stundenwechsel noch in der alten Stunde
+  let idx = hourly.time.findIndex((t) => t > realNow) - 1;
+  if (idx < 0) idx = realNow < hourly.time[0] ? 0 : hourly.time.length - 1;
+  // Werte „jetzt“ nur, solange sie höchstens LIVE_MAX_AGE_S alt sind und in diese Stunde fallen
+  const end = hourly.time[idx + 1] ?? Infinity;
+  const c = live && realNow - live.time < LIVE_MAX_AGE_S && live.time >= hourly.time[idx] && live.time < end ? live : {};
   const now = c.time || realNow;
-  // Index der aktuellen Stunde (letzter Zeitpunkt <= jetzt)
-  let idx = hourly.time.findIndex((t) => t > now) - 1;
-  if (idx < 0) idx = now < hourly.time[0] ? 0 : hourly.time.length - 1;
   const h = (k) => hourly[k][idx];
   const pick = (v, k) => (v == null ? h(k) : v);
   return {

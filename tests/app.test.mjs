@@ -25,7 +25,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
 
 // ---------- Zeitbasis: App bleibt offen ----------
 {
-  const t0 = Date.now();
+  const t0 = Math.floor(Date.now() / 3600e3) * 3600e3 + 20 * 60e3; // xx:20 – „30 s später“ bleibt in der Stunde
   const raw = mock.forecast(52.52, 13.41, 'normal', Math.floor(t0 / 1000));
   const d = normalizeForecast(raw, t0);
   const same = atNow(d, t0 + 30 * 1000);
@@ -38,6 +38,16 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const fc = { data: d, fetchedAt: t0, stale: false };
   check('Vorhersage gilt FORECAST_TTL lang als aktuell', isFresh(fc, t0 + FORECAST_TTL - 1) && !isFresh(fc, t0 + FORECAST_TTL + 1));
   check('Nicht aktualisierbare Vorhersage gilt nicht als aktuell', !isFresh({ ...fc, stale: true }, t0));
+  // Abruf xx:50 (Werte „jetzt“ von xx:45), angezeigt nach dem Stundenwechsel: „Jetzt“ ist die neue Stunde
+  const f = t0 + 30 * 60e3;
+  const d2 = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', Math.floor(f / 1000)), f);
+  const next = atNow(d2, f + 14 * 60e3);
+  const hourOf = (x) => x.hourly.time[x.hourIndex];
+  check('Nach dem Stundenwechsel: „Jetzt“ ist die neue Stunde, nicht die der Werte „jetzt“ (xx:45)',
+    d2.liveUsed && next.hourIndex === d2.hourIndex + 1 && hourOf(next) <= (f + 14 * 60e3) / 1000 && !next.liveUsed,
+    `${d2.hourIndex} -> ${next.hourIndex}, live ${next.liveUsed}`);
+  check('Nach dem Stundenwechsel: Werte der neuen Stunde, Zeit von jetzt',
+    next.current.temp === d2.hourly.temp[next.hourIndex] && next.current.time === Math.floor((f + 14 * 60e3) / 1000));
 }
 
 // ---------- Speicher voll: nur die ältesten Vorhersagen weichen ----------
@@ -153,6 +163,36 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Vorschau-Abschnitt von jetzt: Regen (Symbol und Menge) wie in der Heute-Ansicht (vorher trocken)',
     !WET_CODES.has(segModel.agg.code) && mm >= SHOW_PRECIP && isPrecipCode(seg.agg.code) && seg.agg.code === r.daily.code[today]
     && seg.agg.precip > 0 && segModel.agg.precip === 0, `${segModel.agg.code} -> ${seg.agg.code}, ${mm.toFixed(1)} mm`);
+}
+
+// ---------- „Vereinzelt …“ von jetzt verdrängt keinen späteren Regen im selben Abschnitt ----------
+{
+  const mid = new Date(); mid.setUTCHours(12, 10, 0, 0); // 13:10 bzw. 14:10 Uhr in Berlin: Abschnitt Nachmittag
+  const nowTs = Math.floor(mid.getTime() / 1000);
+  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+  const H = raw.hourly;
+  H.time.forEach((_, k) => { H.precipitation[k] = 0; H.weather_code[k] = 3; H.cloud_cover[k] = 90; H.precipitation_probability[k] = 10; H.snowfall[k] = 0; });
+  const late = (h) => H.time.findIndex((t) => t === raw.daily.time[0] + h * 3600);
+  raw.current = { ...raw.current, weather_code: 3, precipitation: 0, cloud_cover: 90, time: nowTs - (nowTs % 900) };
+  const t0 = nowTs - (nowTs % 300);
+  // Radar: lückenhaft am Ort für 30 min, danach trocken -> „Vereinzelt Regen“ jetzt
+  const rain = { t0, near: 0.3, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: k < 6 ? 0.45 : 0, rate: k < 6 ? 0.8 : 0, peak: 1, snow: false })) };
+  const dayOf = (r) => dayHours(r).findIndex((x) => x.hours.some((h) => h.i === r.hourIndex));
+  {
+    // Modell: 17–19 Uhr Starkregen (Open-Meteo stempelt das Ende der Stunde)
+    for (const h of [18, 19]) { H.precipitation[late(h)] = 6; H.weather_code[late(h)] = 65; }
+    const r = withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data;
+    const di = dayOf(r), seg = daySegments(r, di).find((x) => x.idx.includes(r.hourIndex));
+    check('Jetzt vereinzelt, später Starkregen: Tag und Abschnitt zeigen den Starkregen (passend zu den Tropfen)',
+      r.current.code === 161 && r.daily.code[di] === 65 && seg.agg.code === 65 && dayDrops(r.daily, di) >= 2,
+      `jetzt ${r.current.code}, Tag ${r.daily.code[di]}, Abschnitt ${seg.agg.code}, Tropfen ${dayDrops(r.daily, di)}`);
+    for (const h of [18, 19]) { H.precipitation[late(h)] = 0; H.weather_code[late(h)] = 3; }
+  }
+  {
+    const r = withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data;
+    const di = dayOf(r);
+    check('Sonst kein Regen im Abschnitt: „Vereinzelt Regen“ bleibt Tagessymbol', r.daily.code[di] === 161, String(r.daily.code[di]));
+  }
 }
 
 // ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
