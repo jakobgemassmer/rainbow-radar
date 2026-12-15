@@ -67,7 +67,10 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.play.innerHTML = uiIcon('play');
   }
 
-  els.tl.addEventListener('input', () => { stop(); select(nearestFrame(frames, frames[0].t + +els.tl.value * unit)); });
+  els.tl.addEventListener('input', () => {
+    if (!frames.length) return; // noch keine Radarbilder
+    stop(); select(nearestFrame(frames, frames[0].t + +els.tl.value * unit));
+  });
 
   return {
     get frames() { return frames; },

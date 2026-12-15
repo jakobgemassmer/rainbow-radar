@@ -20,10 +20,11 @@ import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight, withRadar } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
-import { getSettings } from './state.js';
+import { getSettings, placeKey } from './state.js';
 
-// Aktualisieren-Knopf nur ohne Touch: auf Handy/Tablet geht das per Nach-unten-Ziehen (js/ptr.js)
-const hasTouch = 'ontouchstart' in window;
+// Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
+// aktualisieren per Herunterziehen (ptr.js)
+const finePointer = () => matchMedia('(any-pointer: fine)').matches;
 
 let stopResize = null;
 // Scrollstand der Stundenleiste: Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu gezeichnet,
@@ -64,7 +65,7 @@ export function renderToday(root, ctx) {
         ${canInstall() ? `<button type="button" class="install-pill" data-action="install" aria-label="App installieren">${uiIcon('install', 'ui-ic')}<span aria-hidden="true">Installieren</span></button>` : ''}
         ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${isFav}" aria-label="${isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(isFav ? 'star-fill' : 'star')}</button>` : ''}
         ${standalone() ? `<button type="button" class="icon-btn" data-action="share" aria-label="App teilen">${uiIcon(shareIconKey())}</button>` : ''}
-        ${hasTouch ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
+        ${!finePointer() ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
       </div>
     </header>
     <div id="warn-slot"></div>`;
@@ -123,7 +124,7 @@ export function renderToday(root, ctx) {
     ${windTile(c)}
     <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>`;
 
-  const stripKey = place ? `${place.lat},${place.lon}` : '';
+  const stripKey = place ? placeKey(place) : '';
   if (stripPos.place !== stripKey) Object.assign(stripPos, { place: stripKey, left: 0 });
   else if (stripPos.left) root.querySelector('.hourly').scrollLeft = stripPos.left;
 
@@ -356,13 +357,14 @@ function tiles(d, ti, air) {
 
   // Niederschlag
   let sum24 = 0;
-  let snow24 = 0;
-  for (let i = s; i < Math.min(h.time.length, s + PRECIP_SUM_H); i++) { sum24 += h.precip[i] || 0; snow24 += h.snow?.[i] || 0; }
+  for (let i = s; i < Math.min(h.time.length, s + PRECIP_SUM_H); i++) sum24 += h.precip[i] || 0;
   // Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
   const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
-  const shownPrecip = parseFloat(U.precip(hourPrecip, false).replace(',', '.')) || 0;
-  const snowy = SNOW_CODES.has(c.code) || (snow24 > 0 && snowToMm(snow24) >= sum24 * SNOW_SHARE);
+  const shownPrecip = U.precipShown(hourPrecip);
+  // Regen oder Schnee wie der angezeigte Wert: jetzt bzw. die laufende Stunde (nicht die nächsten 24 h)
+  const hourSnow = h.snow?.[s] || 0;
+  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && snowToMm(hourSnow) >= hourPrecip * SNOW_SHARE);
 
   // Druck-Tendenz (PRESSURE_TREND.hours)
   const dh = PRESSURE_TREND.hours;

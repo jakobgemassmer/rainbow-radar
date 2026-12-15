@@ -82,12 +82,22 @@ export function pressure(hpa) {
 }
 
 export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
-export function precip(mm, withUnit = true) {
-  if (!valid(mm)) return '–';
+/** Niederschlag in der eingestellten Einheit mit den angezeigten Nachkommastellen */
+function precipParts(mm) {
   const inch = getSettings().precip === 'in';
   const v = inch ? mmToIn(mm) : mm;
-  const d = inch ? 2 : v > 0 && v < 10 ? 1 : 0;
+  return { v, d: inch ? 2 : v > 0 && v < 10 ? 1 : 0, inch };
+}
+export function precip(mm, withUnit = true) {
+  if (!valid(mm)) return '–';
+  const { v, d, inch } = precipParts(mm);
   return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
+}
+/** Zahlenwert, wie precip ihn zeigt (gerundet, eingestellte Einheit): z. B. „zeigt die Anzeige mehr als 0?“ */
+export function precipShown(mm) {
+  if (!valid(mm)) return 0;
+  const { v, d } = precipParts(mm);
+  return Number(v.toFixed(d));
 }
 
 export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');

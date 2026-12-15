@@ -290,7 +290,7 @@ function watch(page, errors) {
         first: document.querySelector('#rain-soon .nc-bars i')?.className, txt: document.querySelector('#hour-detail')?.textContent.replace(/\s+/g, ' ') }));
       const mm = parseFloat((jd.txt.match(/Menge\s*([\d,]+)/) || [])[1]?.replace(',', '.'));
       check('Jetzt-Detail mit Radar abgeglichen: nass -> Menge > 0', jd.first === 'dry' || mm > 0, JSON.stringify({ ...jd, mm }));
-      check('Ohne Touch (Computer): Aktualisieren-Knopf vorhanden', await p2.isVisible('#view-heute [data-action="refresh"]'));
+      check('Mit Maus (Computer): Aktualisieren-Knopf vorhanden', await p2.isVisible('#view-heute [data-action="refresh"]'));
       await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
       await p2.reload({ waitUntil: 'commit' });
       await p2.waitForSelector('.hero-temp');
@@ -468,7 +468,7 @@ function watch(page, errors) {
     // Ratenlimit mit vorhandenem Cache
     api.fail = '429';
     await page.click('.tabbar a[data-view="heute"]');
-    check('Touch: kein Aktualisieren-Knopf (Nach-unten-Ziehen)', (await page.$('#view-heute [data-action="refresh"]')) == null);
+    check('Nur Touch: kein Aktualisieren-Knopf (Nach-unten-Ziehen)', (await page.$('#view-heute [data-action="refresh"]')) == null);
     await pullToRefresh(page);
     await page.waitForSelector('.badge-offline');
     const rlMsg = await page.textContent('.status-msg');
