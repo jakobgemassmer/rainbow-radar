@@ -44,7 +44,9 @@ function computeDayHours(d) {
 const sumPrecip = (h, idx) => idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
 
 // Repräsentativer Wettercode einer Stundengruppe: Gewitter vor „Vereinzelt …“ vor Niederschlag (ab
-// SHOW_PRECIP in Summe, häufigster nasser Code) vor trockenem Mittel
+// SHOW_PRECIP in Summe, häufigster nasser Code) vor trockenem Mittel. „Vereinzelt …“ (nur jetzt, aus dem
+// Radarabgleich) gilt nur, solange die übrigen Stunden der Gruppe keinen nennenswerten Niederschlag bringen –
+// sonst stünde es über einem späteren Starkregen und passte nicht zu Menge und Tropfen.
 function repCode(d, idx) {
   const h = d.hourly;
   const codes = idx.map((i) => h.code[i]).filter((c) => c != null);
@@ -52,7 +54,7 @@ function repCode(d, idx) {
   const storm = codes.filter(isThunder);
   if (storm.length) return Math.max(...storm);
   const few = codes.filter((c) => FEW_CODES.has(c)); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
-  if (few.length) return Math.max(...few);
+  if (few.length && sumPrecip(h, idx.filter((i) => !FEW_CODES.has(h.code[i]))) < SHOW_PRECIP) return Math.max(...few);
   const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && WET_CODES.has(h.code[i]));
   if (wet.length && sumPrecip(h, idx) >= SHOW_PRECIP) {
     const cnt = new Map();
