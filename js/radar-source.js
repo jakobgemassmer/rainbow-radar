@@ -3,7 +3,8 @@
 // mehrerer Orte), laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
 import { fetchJSON } from './api.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS } from './config/sources.js';
-import { TTL_MIN, RV_POLL, TIMEOUT_MS, MIN_MS } from './config/timing.js';
+import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 
 // Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
 export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;

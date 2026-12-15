@@ -8,11 +8,11 @@ import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
 import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
-import { TIMEOUT_MS, TTL_MIN, MIN_MS } from './config/timing.js';
+import { TIMEOUT_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { coord } from './util.js';
 import { mean } from './stats.js';
-import { localParts } from './time.js';
+import { localParts, MIN_MS } from './time.js';
 import { frozen } from './config/freeze.js';
 
 /** Grad – Neigung der Erdachse; Sonnendeklination = TILT · sin(2π/365 · (Tag − SPRING_DAY)) */

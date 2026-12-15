@@ -4,7 +4,8 @@ import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
 import { SUN_STATION_KM } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
-import { TTL_MIN, TIMEOUT_MS, MIN_MS } from './config/timing.js';
+import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { coord } from './util.js';
 
 const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus

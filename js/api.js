@@ -8,7 +8,8 @@ import { coord } from './util.js';
 import { max, min } from './stats.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS, MIN_MS } from './config/timing.js';
+import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
 /** ° – gültige geografische Breite (±) */

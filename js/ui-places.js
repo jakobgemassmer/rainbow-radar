@@ -9,10 +9,10 @@ import { POLLEN, pollenSelection } from './air.js';
 import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
 import { heroCode, currentCode } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
-import { fmtTime } from './time.js';
+import { fmtTime, MIN_MS } from './time.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { APP_VERSION } from './config/sources.js';
-import { TTL_MIN, MIN_MS } from './config/timing.js';
+import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
 
 let root;

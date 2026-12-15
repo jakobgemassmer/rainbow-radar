@@ -4,7 +4,8 @@ import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_S
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
-import { TTL_MIN, TIMEOUT_MS, MIN_MS } from './config/timing.js';
+import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { coord } from './util.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };

@@ -1,8 +1,10 @@
 // Datums-/Zeit-Helfer. Alle Zeitstempel sind Unix-Sekunden (UTC); angezeigt wird
 // immer in der Zeitzone des Ortes (IANA-Name aus Open-Meteo, timezone=auto).
 
-import { MIN_MS } from './config/timing.js';
 import { LOCALE } from './config/display.js';
+
+/** ms je Minute – zum Umrechnen der Angaben in Minuten (TTL_MIN, RATE_RETRY_MIN …) */
+export const MIN_MS = 60 * 1000;
 
 const cache = new Map();
 function fmt(tz, opts) {

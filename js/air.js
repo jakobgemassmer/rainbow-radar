@@ -7,10 +7,10 @@
 // Birke und Erle eingestuft (andere Anbieter fassen diese drei ebenfalls zusammen).
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
-import { dayKey } from './time.js';
+import { dayKey, MIN_MS } from './time.js';
 import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
 import { AIR_URL, SHORT_DAYS } from './config/sources.js';
-import { TTL_MIN, MIN_MS } from './config/timing.js';
+import { TTL_MIN } from './config/timing.js';
 import { coord } from './util.js';
 import { mean } from './stats.js';
 import { DEFAULT_SETTINGS, POLLEN_MAX } from './config/display.js';
