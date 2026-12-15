@@ -8,7 +8,7 @@ import { placeKey, distKm, storage } from './state.js';
 import { snowToMm } from './wx.js';
 import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
-import { TIMEOUT_MS } from './config/timing.js';
+import { TIMEOUT_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { coord } from './util.js';
 import { localParts } from './time.js';
@@ -112,6 +112,22 @@ export function seaFromDaily(daily) {
 /** Jahr, dessen Werte neben dem Mittel gezeigt werden: das letzte vollständige Kalenderjahr */
 export const lastYear = (now = new Date()) => now.getFullYear() - 1;
 
+/** Reichen die Tagesdaten bis zum 31.12. des Jahres? (ERA5 kommt einige Tage verzögert: Anfang Januar fehlt
+ *  noch das Ende des Dezembers) */
+export function yearComplete(daily, yr) {
+  const t = daily?.time || [], v = daily?.temperature_2m_max || [];
+  for (let i = t.length - 1; i >= 0; i--) if (num(v[i]) != null) return t[i] >= `${yr}-12-31`;
+  return false;
+}
+
+const YEAR_RETRY_MS = TTL_MIN.climateYear * 60 * 1000;
+/** Gespeichertes Vorjahr weiter nutzen? Vollständig (ältere Einträge ohne Angabe gelten als vollständig) oder
+ *  unvollständig, aber erst vor Kurzem geladen (dann nicht bei jedem Start erneut abrufen) */
+export function yearUsable(entry, yr, nowMs) {
+  if (!entry?.year || entry.yearNo !== yr) return false;
+  return entry.yearFull !== false || nowMs - (entry.yearAt || 0) < YEAR_RETRY_MS;
+}
+
 // ---------- Laden und Speichern ----------
 
 const KEY = 'climate';
@@ -174,7 +190,7 @@ export function getClimate(place, { signal, now = new Date() } = {}) {
 export function climateComplete(place, now = new Date()) {
   const c = saved(place);
   const yr = lastYear(now);
-  return !!(c?.normal && c.yearNo === yr && c.year && (c.sea === null || c.sea?.yearNo === yr));
+  return !!(c?.normal && c.yearNo === yr && c.year && c.yearFull !== false && (c.sea === null || c.sea?.yearNo === yr));
 }
 
 async function fetchClimate(place, { signal, now }) {
@@ -183,7 +199,9 @@ async function fetchClimate(place, { signal, now }) {
   if (entry) place = keyPos(key);
   const yr = lastYear(now);
   const have = entry || {};
-  const out = { normal: have.normal || null, year: have.yearNo === yr ? have.year : null, yearNo: yr, sea: have.sea ?? undefined };
+  const keepYear = yearUsable(have, yr, now.getTime());
+  const out = { normal: have.normal || null, year: keepYear ? have.year : null, yearNo: yr, sea: have.sea ?? undefined,
+    yearFull: keepYear ? have.yearFull : undefined, yearAt: keepYear ? have.yearAt : undefined };
   const jobs = [];
   if (!out.normal) {
     jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(NORMAL_FROM, 1, 1), iso(NORMAL_TO, 12, 31)), { signal, timeout: TIMEOUT_MS.climateNormal })
@@ -191,7 +209,7 @@ async function fetchClimate(place, { signal, now }) {
   }
   if (!out.year) {
     jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(yr, 1, 1), iso(yr, 12, 31)), { signal, timeout: TIMEOUT_MS.climateYear })
-      .then((raw) => { out.year = monthlyFromDaily(raw.daily); }));
+      .then((raw) => { out.year = monthlyFromDaily(raw.daily); out.yearFull = yearComplete(raw.daily, yr); out.yearAt = now.getTime(); }));
   }
   if (out.sea === undefined || (out.sea && out.sea.yearNo !== yr)) {
     jobs.push(fetchJSON(marineUrl(place.lat, place.lon, iso(SEA_FROM, 1, 1), iso(yr, 12, 31)), { signal, timeout: TIMEOUT_MS.climateYear })
@@ -206,9 +224,12 @@ async function fetchClimate(place, { signal, now }) {
   }
   const res = await Promise.allSettled(jobs);
   const fail = res.find((r) => r.status === 'rejected');
-  if (out.normal) save(key, { normal: out.normal, year: out.year, yearNo: out.year ? yr : have.yearNo, sea: out.sea ?? null });
+  // Vorjahr nicht neu geladen (Fehler): das bisher gespeicherte behalten
+  const year = out.year ? { year: out.year, yearNo: yr, yearFull: out.yearFull, yearAt: out.yearAt }
+    : { year: have.year ?? null, yearNo: have.yearNo, yearFull: have.yearFull, yearAt: have.yearAt };
+  if (out.normal) save(key, { normal: out.normal, ...year, sea: out.sea ?? null });
   if (fail && (!out.normal || fail.reason?.kind === 'aborted')) throw fail.reason;
-  return { ...out, sea: out.sea ?? null };
+  return { ...out, year: out.year ?? (have.yearNo === yr ? have.year ?? null : null), sea: out.sea ?? null };
 }
 
 // ---------- Auswertung für die Ansicht ----------

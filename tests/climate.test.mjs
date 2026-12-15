@@ -2,8 +2,9 @@
 // Aufruf: node tests/climate.test.mjs
 import {
   monthlyFromDaily, seaFromDaily, hasSnow, yearAnomaly, normalOnDay, forecastAnomaly, monthIcon,
-  archiveUrl, marineUrl, lastYear, storedFor,
+  archiveUrl, marineUrl, lastYear, storedFor, yearComplete, yearUsable, getClimate, climateComplete,
 } from '../js/climate.js';
+import { TTL_MIN } from '../js/config/timing.js';
 import { WET_DAY_MM, CLIMATE_SAME_KM } from '../js/config/thresholds.js';
 
 let fail = 0;
@@ -101,6 +102,47 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
   check(`Weiter als ${CLIMATE_SAME_KM} km: nichts gespeichert, eigener Schlüssel`, far.entry === null && far.key === '50.250,8.950');
   const old = storedFor({ lat: 50.2, lon: 8.7 }, { '50.200,8.700': { v: 0, normal: ['alt'] } });
   check('Einträge alter Version zählen nicht', old.entry === null);
+}
+
+// ---------- Vorjahr Anfang Januar: ERA5 reicht noch nicht bis zum 31.12. ----------
+{
+  // 28.–31.12. kräftiger Regen: fehlen diese Tage, ist die Dezember-Summe hochgerechnet (31 statt 67 mm)
+  const full = days(2026, 2026, (iso) => ({ hi: 5, lo: 0, p: iso > '2026-12-27' ? 10 : 1 }));
+  // ERA5 liefert die fehlenden Tage mit null-Werten
+  const part = Object.fromEntries(Object.entries(full).map(([k, a]) => [k, k === 'time' ? a : a.map((v, i) => (full.time[i] > '2026-12-27' ? null : v))]));
+  check('Vorjahr vollständig erst mit dem 31.12.', yearComplete(full, 2026) && !yearComplete(part, 2026) && !yearComplete({ time: [] }, 2026));
+  const day = TTL_MIN.climateYear * 60e3, t = Date.UTC(2027, 0, 3);
+  check('Unvollständiges Vorjahr: höchstens einmal je TTL_MIN.climateYear nachladen',
+    yearUsable({ year: [1], yearNo: 2026, yearFull: false, yearAt: t }, 2026, t + day - 1)
+    && !yearUsable({ year: [1], yearNo: 2026, yearFull: false, yearAt: t }, 2026, t + day + 1));
+  check('Vollständiges (oder älteres, ohne Angabe gespeichertes) Vorjahr bleibt',
+    yearUsable({ year: [1], yearNo: 2026, yearFull: true }, 2026, t) && yearUsable({ year: [1], yearNo: 2026 }, 2026, t)
+    && !yearUsable({ year: [1], yearNo: 2025 }, 2026, t));
+
+  // Ablauf: Archiv und Speicher nachgebildet. 3. Januar: Dezember fehlt noch zum Teil, 10. Januar: vollständig
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let archive = part, yearCalls = 0;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    let body = { daily: days(1991, 1991, () => ({ hi: 4, lo: -1, p: 2 })) }; // Mittelwerte (ein Jahr genügt)
+    if (u.host.startsWith('marine')) body = { daily: { time: [], sea_surface_temperature_mean: [] } };
+    else if (u.searchParams.get('start_date') === '2026-01-01') { yearCalls++; body = { daily: archive }; }
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const place = { lat: 50.11, lon: 8.68 };
+  const at = (d) => ({ now: new Date(Date.UTC(2027, 0, d, 12)) });
+  const a = await getClimate(place, at(3));
+  check('3. Januar: Vorjahr 2026 da, Dezember aus 27 Tagen hochgerechnet, als unvollständig gemerkt',
+    a.yearNo === 2026 && near(a.year[11].precip, 31) && !climateComplete(place, at(3).now), String(a.year[11].precip));
+  await getClimate(place, { now: new Date(Date.UTC(2027, 0, 3, 18)) });
+  check('Am selben Tag kein erneuter Abruf', yearCalls === 1, String(yearCalls));
+  archive = full;
+  const b = await getClimate(place, at(10));
+  check('Einen Tag später: nachgeladen, Dezember vollständig, danach nichts mehr nötig',
+    yearCalls === 2 && near(b.year[11].precip, 67) && climateComplete(place, at(10).now), `${yearCalls} Abrufe, ${b.year[11].precip} mm`);
+  await getClimate(place, at(20));
+  check('Vollständiges Vorjahr wird nicht mehr geladen', yearCalls === 2, String(yearCalls));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Klima bestanden');
