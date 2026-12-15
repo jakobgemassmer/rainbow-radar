@@ -23,7 +23,7 @@ import { STORE } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
+export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)

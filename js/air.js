@@ -30,7 +30,7 @@ const AQI_PARTS = [
   ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'Stickstoffdioxid'],
 ];
 
-const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];
+export const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];
 
 export function airUrl(lat, lon) {
   const q = new URLSearchParams({

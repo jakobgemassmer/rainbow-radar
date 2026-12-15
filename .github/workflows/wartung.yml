@@ -1,11 +1,16 @@
-# Wöchentlicher Wartungs-Check: neue Leaflet-Version oder Sicherheitslücke,
+# Wöchentlicher Wartungs-Check (sonntags 03:00 Uhr deutscher Zeit): neue Leaflet-Version oder Sicherheitslücke,
 # geänderte DWD-/Open-Meteo-/RainViewer-Schnittstellen. Befunde landen als Issue
 # (Label "wartung"); GitHub benachrichtigt dich darüber per Mail/App.
 name: Wartungs-Check
 
 on:
+  # Jede Nacht von Samstag auf Sonntag um 03:00 Uhr deutscher Zeit. GitHub rechnet in UTC: 03:00 ist im
+  # Winter 02:00 UTC, im Sommer 01:00 UTC. Beide Zeiten sind eingetragen, der Job „zeit“ lässt nur die
+  # passende laufen – entschieden nach dem auslösenden Eintrag, nicht nach der Uhr, damit ein verspäteter
+  # Start (GitHub verzögert Zeitpläne oft) trotzdem läuft.
   schedule:
-    - cron: '17 5 * * 1'   # montags 05:17 UTC
+    - cron: '0 1 * * 0'    # Sonntag 03:00 Sommerzeit (MESZ)
+    - cron: '0 2 * * 0'    # Sonntag 03:00 Winterzeit (MEZ)
   workflow_dispatch:       # manuell: Actions → Wartungs-Check → Run workflow
     inputs:
       leaflet_version:
@@ -21,7 +26,28 @@ permissions:
   issues: write
 
 jobs:
+  # Welcher der beiden Zeitplan-Einträge ist gerade 03:00 Uhr in Deutschland? Manuell gestartet: immer laufen.
+  zeit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.z.outputs.run }}
+    steps:
+      - id: z
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Abstand zu UTC jetzt: +0100 (Winter) oder +0200 (Sommer) -> 03:00 Uhr ist 02 bzw. 01 UTC
+          offset=$(TZ=Europe/Berlin date +%z)
+          want="0 $((3 - 10#${offset:1:2})) * * 0"
+          echo "Auslöser: '$CRON', 03:00 Uhr in Deutschland: '$want'"
+          [ "$CRON" = "$want" ] && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: zeit
+    if: needs.zeit.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,6 +63,8 @@ jobs:
   # Neue Leaflet-Version: aktualisieren, alle App-Tests laufen lassen und als Pull Request
   # zur Freigabe vorlegen. Es wird nichts automatisch übernommen.
   leaflet:
+    needs: zeit
+    if: needs.zeit.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
