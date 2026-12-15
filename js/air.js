@@ -7,11 +7,12 @@
 // Birke und Erle eingestuft (andere Anbieter fassen diese drei ebenfalls zusammen).
 import { fetchJSON } from './api.js';
 import { cacheGet, cachePut, placeKey } from './state.js';
-import { dayKey } from './time.js';
+import { dayKey, MIN_MS } from './time.js';
 import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
 import { AIR_URL, SHORT_DAYS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
 import { coord } from './util.js';
+import { mean } from './stats.js';
 import { DEFAULT_SETTINGS, POLLEN_MAX } from './config/display.js';
 
 /** Pollenarten in der Reihenfolge der Auswahl; lv = Untergrenzen für gering, mittel, stark (js/config/thresholds.js) */
@@ -41,7 +42,6 @@ export function airUrl(lat, lon) {
   return `${AIR_URL}?${q}`;
 }
 
-const MIN_MS = 60 * 1000;
 const AIR_TTL = TTL_MIN.air * MIN_MS;
 /** Rohdaten; Fehler -> null (die Kacheln sind optional) */
 export async function getAirRaw(place, { force = false, signal } = {}) {
@@ -117,8 +117,8 @@ function dayPollen(raw, keys, key) {
     for (const p of POLLEN) {
       const vals = (h[p.v] || []).map(num).filter((x, i) => x != null && keys[i] === key);
       if (!vals.length) continue;
-      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      (pollen ||= {})[p.id] = { value: mean, level: pollenLevel(p, mean) };
+      const avg = mean(vals);
+      (pollen ||= {})[p.id] = { value: avg, level: pollenLevel(p, avg) };
     }
   }
   if (inPollenDomain(raw.latitude, raw.longitude)) {

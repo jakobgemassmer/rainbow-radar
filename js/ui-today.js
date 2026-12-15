@@ -17,7 +17,7 @@ import { snowToMm, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
 import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
-import { rainText, barHeight, withRadar } from './rain-soon.js';
+import { rainText, barHeight } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
 import { getSettings, placeKey } from './state.js';
@@ -81,8 +81,8 @@ export function renderToday(root, ctx) {
 
   const nowSec = Math.floor(Date.now() / 1000);
   // Radar-Hochrechnung am Ort, abgeglichen mit dem Modell: „jetzt“ (wie in der Favoritenliste), „Jetzt“ und die
-  // nächste Stunde (Menge, Regenrisiko, Symbol) – dieselben Daten zeigt die Vorschau (app.js: today)
-  const { data: d, p: rainP } = ctx.today || withRadar(fc.data, ctx.rain, nowSec);
+  // nächste Stunde (Menge, Regenrisiko, Symbol) – dieselben Daten zeigt die Vorschau (js/view-data.js)
+  const { data: d, p: rainP } = ctx.today;
   const c = d.current;
   const tz = d.tz;
   const iconKey = wxIconKey(c.code, c.isDay);

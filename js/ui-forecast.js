@@ -12,14 +12,14 @@ import { errorText } from './api.js';
 import { precipKind } from './wx.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
-import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand, blendForecast } from './spread.js';
+import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null;
 let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
 let openDay = null;
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, today = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -37,9 +37,9 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, t
       : `<section class="card"><div class="sk sk-chart sk-day-chart"></div></section><section class="card">${`<div class="sk sk-text" style="display:block;height:${SKELETON.dayRowPx}px;margin:${SKELETON.dayRowGapPx}px 0"></div>`.repeat(SKELETON.dayRows)}</section>`);
     return;
   }
-  // „Heute“ mit Radarabgleich wie in der Heute-Ansicht (nur die nächsten 90 Minuten, js/rain-soon.js: withRadar),
-  // ab Tag 3 Median der Modelle statt eines einzelnen Modells (js/spread.js)
-  const d = blendForecast(today?.data || fc.data, spread);
+  // Dieselben Daten wie Heute und die berechneten Hinweise (js/view-data.js): „Heute“ mit Radarabgleich,
+  // ab Tag 3 Median der Modelle statt eines einzelnen Modells
+  const d = shown;
   const days = daySpreads(d.daily, spread);
   current = { d, sp: spread, days };
   const n = d.daily.time.length;

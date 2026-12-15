@@ -1,0 +1,30 @@
+// Eine Datenbasis für alle Aussagen: einmal abgleichen, überall lesen. Heute, Vorschau, Klima und die
+// berechneten Hinweise sehen so dieselben Stunden – mit Radar für die nächsten 90 Minuten und ab
+// MEDIAN_FROM_DAY dem Median der Modelle.
+import { withRadar } from './rain-soon.js';
+import { blendForecast } from './spread.js';
+import { computeWarnings } from './warnings.js';
+
+const MIN_S = 60;
+let last = null; // { data, rain, spread, minute, out } – Neuzeichnen ohne neue Daten rechnet nicht neu
+
+/**
+ * Abgeglichene Daten zu einer Vorhersage.
+ * @param data    normalisierte Vorhersage (fc.data, auf die Uhrzeit gebracht: atNow)
+ * @param rain    Radar-Hochrechnung am Ort oder null
+ * @param spread  Modellvergleich (computeSpread) oder null
+ * @returns { today, shown, calc }
+ *   today: withRadar(data, rain) – { data, p }: Heute (Hero, Stundenleiste, Kacheln), Favorit
+ *   shown: today.data mit dem Median der Modelle ab MEDIAN_FROM_DAY – Vorschau, Klima-Abweichung
+ *   calc:  berechnete Hinweise aus shown – passen zu dem, was die Ansichten zeigen
+ */
+export function viewData(data, rain, spread, now = Date.now() / 1000) {
+  // Der Radarabgleich hängt von der Uhrzeit ab (Hochrechnung ab jetzt): je Minute neu
+  const minute = Math.floor(now / MIN_S);
+  if (last && last.data === data && last.rain === rain && last.spread === spread && last.minute === minute) return last.out;
+  const today = withRadar(data, rain, now);
+  const shown = blendForecast(today.data, spread);
+  const out = { today, shown, calc: computeWarnings(shown) };
+  last = { data, rain, spread, minute, out };
+  return out;
+}

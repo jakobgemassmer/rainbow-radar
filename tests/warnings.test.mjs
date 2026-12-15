@@ -14,12 +14,12 @@ const check = (name, cond, info = '') => {
 const run = (scenario, lat = 52.52, lon = 13.41) => computeWarnings(normalizeForecast(mock.forecast(lat, lon, scenario)));
 const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', ');
 
-// Berechnet aus den Stundenwerten des Modells (so steht es in der Info): „Jetzt“ und Radar zählen nicht
+// Berechnet aus den Stundenwerten („Jetzt“ zählt nicht); Radar und Median kommen über js/view-data.js hinein
 {
   const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
   const before = kinds(computeWarnings(d));
   const now = { ...d, current: { ...d.current, gust: 150, wind: 90, temp: -20, code: 95 } };
-  check('Berechnet: nur Stundenwerte des Modells („Jetzt“ ändert nichts)', kinds(computeWarnings(now)) === before, kinds(computeWarnings(now)));
+  check('Berechnet: nur Stundenwerte („Jetzt“ ändert nichts)', kinds(computeWarnings(now)) === before, kinds(computeWarnings(now)));
 }
 
 // Normalwetter (Mitteleuropa, ~5–15 °C, mäßiger Wind): keine markanten Hinweise
@@ -128,6 +128,27 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
   check('Starkregen erkannt (20 mm/h)', r && r.level === 2, kinds(ws));
 }
 
+// Summen-Hinweise decken genau die Stunden ab, in denen es fällt (nicht erst ab erreichter Summe, nicht kürzer)
+{
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
+  const h = d.hourly, a = d.hourIndex + 4;
+  for (const k of ['precip', 'snow']) h[k] = h[k].map(() => 0);
+  h.code = h.code.map(() => 3);
+  for (let k = a; k < a + 6; k++) { h.precip[k] = 4; h.code[k] = 63; } // 6 × 4 mm = 24 mm in 6 h
+  const rain = computeWarnings(d).filter((w) => w.kind === 'rain');
+  check('Starkregen (24 mm in 6 h): genau die 6 Regenstunden', rain.length === 1 && rain[0].start === h.time[a] && rain[0].end === h.time[a + 5] + 3600
+    && rain[0].peak.sum6 === 24, JSON.stringify(rain.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600, w.peak])));
+  for (let k = a; k < a + 6; k++) { h.precip[k] = 2; h.snow[k] = 2; h.code[k] = 73; } // 6 × 2 cm = 12 cm in 6 h
+  const snow = computeWarnings(d).filter((w) => w.kind === 'snow');
+  check('Schneefall (12 cm in 6 h): genau die 6 Schneestunden', snow.length === 1 && snow[0].start === h.time[a] && snow[0].end === h.time[a + 5] + 3600
+    && snow[0].peak.value === 12, JSON.stringify(snow.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600, w.peak])));
+  for (let k = a; k < a + 6; k++) { h.precip[k] = 0; h.snow[k] = 0; h.code[k] = 3; }
+  h.precip[a] = 12; h.precip[a + 2] = 12; h.code[a] = 63; h.code[a + 2] = 63; // zwei Güsse, eine trockene Stunde dazwischen
+  const two = computeWarnings(d).filter((w) => w.kind === 'rain');
+  check('Zwei Güsse mit kurzer Pause: ein Hinweis von Beginn des ersten bis Ende des zweiten', two.length === 1
+    && two[0].start === h.time[a] && two[0].end === h.time[a + 2] + 3600, JSON.stringify(two.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600])));
+}
+
 // Gefrierender Regen => Glatteis (Stufe 3)
 {
   const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
@@ -156,6 +177,16 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Amtlich zuerst', merged[0].source === 'dwd');
   check('Berechnete Glätte entfällt bei amtlicher', !merged.some((w) => w.source === 'calc' && w.kind === 'ice'));
   check('Andere berechnete Hinweise bleiben', merged.some((w) => w.source === 'calc' && w.kind === 'frost'));
+  // Zeitraum zählt: amtlich Frost heute Nacht, berechnet Frost heute Nacht und morgen Nacht
+  const H = 3600, frost = (start) => ({ source: 'calc', kind: 'frost', level: 2, title: 'Frost', start, end: start + 8 * H });
+  const night1 = frost(20 * H), night2 = frost(44 * H);
+  const dwd = { source: 'dwd', kind: 'frost', level: 2, title: 'Frost', start: 18 * H, end: 32 * H };
+  const m2 = mergeWarnings([dwd], [night1, night2]);
+  check('Amtliche Warnung ersetzt nur den berechneten Hinweis, den sie zeitlich überschneidet', !m2.includes(night1) && m2.includes(night2));
+  const hail = { source: 'dwd', kind: 'thunderstorm;hail', level: 3, title: 'Unwetter', start: 18 * H, end: 32 * H };
+  const storm = { source: 'calc', kind: 'thunder', level: 2, title: 'Starkes Gewitter', start: 20 * H, end: 22 * H };
+  check('Mehrere DWD-Gruppen („thunderstorm;hail“) werden erkannt', !mergeWarnings([hail], [storm]).includes(storm)
+    && !mergeWarnings([{ ...hail, kind: 'hail' }], [storm]).includes(storm));
 }
 
 // Amtlich: Stufe "gering" (Minor) entfällt, doppelte Meldungen zusammengefasst

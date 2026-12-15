@@ -8,7 +8,8 @@ import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
 import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
 import { radarDue } from './radar-source.js';
-import { computeWarnings, fetchDwdWarnings, mergeWarnings } from './warnings.js';
+import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
+import { viewData } from './view-data.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
@@ -18,7 +19,7 @@ import { initInstall } from './install.js';
 import { openShare } from './share.js';
 import { $, $$, toast, asyncSlot } from './util.js';
 import { initTheme } from './theme.js';
-import { rainSoon, withRadar } from './rain-soon.js';
+import { rainSoon } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
@@ -79,14 +80,16 @@ function render() {
   let fc = st.fcKey === key ? st.fc : null;
   // „jetzt“ und aktuelle Stunde nachführen, auch wenn die App über Stunden offen bleibt
   if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data }; }
-  st.warnings = fc ? warningsFor(fc, ctx.place) : [];
   const spread = fc ? spreadFor(fc, ctx.place) : null;
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
-  // Radarabgleich der nächsten 90 Minuten – gemeinsam für Heute und Vorschau
-  const today = fc ? withRadar(fc.data, rain) : null;
-  lastData = { ...ctx, fc, today, loading: st.loading || st.gpsBusy, error: st.error, warnings: st.warnings, spread, sunObs, rain, air };
+  // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
+  // nächsten 90 Minuten, ab MEDIAN_FROM_DAY Median der Modelle
+  const vd = fc ? viewData(fc.data, rain, spread) : null;
+  st.warnings = fc ? mergeWarnings(officialWarn.get(fc, S.placeKey(ctx.place), ctx.place), vd.calc) : [];
+  lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
+    warnings: st.warnings, spread, sunObs, rain, air };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
   if (fc) setRadarTz(fc.data.tz);
@@ -98,7 +101,6 @@ const offline = () => navigator.onLine === false;
 
 // Warnungen: berechnet (sofort) + amtlich vom DWD (asynchron, nur Deutschland)
 let warnForce = false; // manuelles Aktualisieren umgeht den DWD-Zwischenspeicher
-let calcWarn = { fc: null, list: [] };
 const officialWarn = asyncSlot({
   initial: () => [],
   load(slot, place) {
@@ -110,10 +112,6 @@ const officialWarn = asyncSlot({
   },
   onUpdate: () => render(),
 });
-function warningsFor(fc, place) {
-  if (calcWarn.fc !== fc) calcWarn = { fc, list: computeWarnings(fc.data) };
-  return mergeWarnings(officialWarn.get(fc, S.placeKey(place), place), calcWarn.list);
-}
 
 // Gemessener Sonnenschein (nur Deutschland) für die vergangenen Stunden von heute
 const sunObsSlot = asyncSlot({

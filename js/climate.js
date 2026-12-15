@@ -11,7 +11,8 @@ import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './con
 import { TIMEOUT_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { coord } from './util.js';
-import { localParts } from './time.js';
+import { mean } from './stats.js';
+import { localParts, MIN_MS } from './time.js';
 import { frozen } from './config/freeze.js';
 
 /** Grad – Neigung der Erdachse; Sonnendeklination = TILT · sin(2π/365 · (Tag − SPRING_DAY)) */
@@ -46,7 +47,6 @@ export function marineUrl(lat, lon, from, to) {
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
 /**
  * Tageswerte → zwölf Monatswerte, gemittelt über alle Jahre im Zeitraum.
@@ -120,7 +120,7 @@ export function yearComplete(daily, yr) {
   return false;
 }
 
-const YEAR_RETRY_MS = TTL_MIN.climateYear * 60 * 1000;
+const YEAR_RETRY_MS = TTL_MIN.climateYear * MIN_MS;
 /** Gespeichertes Vorjahr weiter nutzen? Vollständig (ältere Einträge ohne Angabe gelten als vollständig) oder
  *  unvollständig, aber erst vor Kurzem geladen (dann nicht bei jedem Start erneut abrufen) */
 export function yearUsable(entry, yr, nowMs) {

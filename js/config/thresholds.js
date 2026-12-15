@@ -330,3 +330,9 @@ export const WARN_CONFIG = frozen({
     { sum12: 15, level: 3, title: 'Starker Schneefall' },
   ],
 });
+/** Welche amtliche DWD-Gruppe (EC_GROUP, klein geschrieben; mehrere durch „;“ getrennt) welche berechnete Art
+ *  ersetzt: Überschneiden sich die Zeiträume, entfällt der berechnete Hinweis. */
+export const WARN_DWD_COVERS = frozen({
+  wind: ['gust'], frost: ['frost'], slipperiness: ['ice'], rain: ['rain'], heat: ['heat'],
+  thunderstorm: ['thunder'], hail: ['thunder'], snowfall: ['snow'],
+});

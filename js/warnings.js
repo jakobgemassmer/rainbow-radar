@@ -1,10 +1,11 @@
 // Warnungen: amtlich (DWD, nur Deutschland) + selbst berechnete Hinweise aus der Vorhersage.
 // computeWarnings() ist rein (ohne DOM) und lässt sich isoliert testen.
-import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H } from './config/thresholds.js';
+import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H, WARN_DWD_COVERS } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { coord } from './util.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
@@ -21,6 +22,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   const e = Math.min(h.time.length, s + hours);
   const val = (arr, i) => (arr?.[i] == null ? null : arr[i]);
   const out = [];
+
+  // Starkregen (Summe über WARN_RAIN_SUM_H) und Schneefall (über WARN_SNOW_SUM_H): Stunden, die dazu beitragen
+  const rainSum = sumHits(h.precip, s, e, WARN_RAIN_SUM_H, cfg.rain, 'sum6');
+  const snowSum = sumHits(h.snow, s, e, WARN_SNOW_SUM_H, cfg.snow, 'sum12');
 
   // Für jede Art: pro Stunde {level, title, peak}; danach zu Zeiträumen zusammenfassen
   const kinds = {
@@ -48,11 +53,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     },
     rain(i) {
       const p = val(h.precip, i) || 0;
-      let sum6 = 0;
-      for (let k = Math.max(s, i - (WARN_RAIN_SUM_H - 1)); k <= i; k++) sum6 += h.precip[k] || 0;
-      let hit = null;
-      for (const c of cfg.rain) if (p >= c.hour || sum6 >= c.sum6) hit = { level: c.level, title: c.title };
-      return hit && { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6 } };
+      const w = rainSum[i];
+      let hit = w ? { level: w.level, title: w.title } : null;
+      for (const c of cfg.rain) if (p >= c.hour && (!hit || c.level > hit.level)) hit = { level: c.level, title: c.title };
+      return hit && { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6: w?.sum ?? 0 } };
     },
     heat(i) {
       const a = val(h.feels, i);
@@ -71,12 +75,8 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       return hit && { ...hit, peak: { type: 'wind', value: g } };
     },
     snow(i) {
-      let sum12 = 0;
-      for (let k = i; k < Math.min(e, i + WARN_SNOW_SUM_H); k++) sum12 += h.snow[k] || 0;
-      if ((h.snow[i] || 0) <= 0) return null;
-      let hit = null;
-      for (const c of cfg.snow) if (sum12 >= c.sum12) hit = { level: c.level, title: c.title, peak: { type: 'snow', value: sum12 } };
-      return hit;
+      const w = snowSum[i];
+      return w ? { level: w.level, title: w.title, peak: { type: 'snow', value: w.sum } } : null;
     },
   };
 
@@ -114,6 +114,36 @@ function pickMin(list, v, peak) {
   return hit;
 }
 
+/**
+ * Summen-Hinweis über ein gleitendes Fenster von n Stunden: Erreicht ein Fenster eine Stufe (levels[].key,
+ * aufsteigend), bekommt jede Stunde darin mit Niederschlag diese Stufe – die höchste aller Fenster, zu denen sie
+ * gehört, dazu die größte Summe. So beginnt der Hinweis mit der ersten Stunde, die zur Summe beiträgt, und endet
+ * mit der letzten, statt erst bei erreichter Summe zu beginnen oder vor dem Ende aufzuhören.
+ * @returns je Stunde { level, title, sum } oder undefined
+ */
+function sumHits(arr, s, e, n, levels, key) {
+  const hits = [];
+  if (!arr) return hits;
+  for (let a = s; a < e; a++) {
+    const b = Math.min(e, a + n);
+    let sum = 0;
+    for (let k = a; k < b; k++) sum += arr[k] || 0;
+    let lv = null;
+    for (const c of levels) if (sum >= c[key]) lv = c;
+    if (!lv) continue;
+    for (let k = a; k < b; k++) {
+      if (!((arr[k] || 0) > 0)) continue;
+      const x = hits[k];
+      if (!x) hits[k] = { level: lv.level, title: lv.title, sum };
+      else {
+        if (lv.level > x.level) Object.assign(x, { level: lv.level, title: lv.title });
+        x.sum = Math.max(x.sum, sum);
+      }
+    }
+  }
+  return hits;
+}
+
 function mergePeak(a, b) {
   if (!a) return b;
   if (!b) return a;
@@ -149,7 +179,7 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
   if (!inGermany(lat, lon)) return [];
   const key = `${(+lat).toFixed(KEY_DECIMALS.warnings)},${(+lon).toFixed(KEY_DECIMALS.warnings)}`;
   const c = dwdCache.get(key);
-  if (c && !force && Date.now() - c.at < TTL_MIN.warnings * 60 * 1000) return c.list;
+  if (c && !force && Date.now() - c.at < TTL_MIN.warnings * MIN_MS) return c.list;
   const res = await fetchJSON(dwdUrl(lat, lon), { signal, timeout: TIMEOUT_MS.warnings });
   const now = Date.now() / 1000;
   const seen = new Set();
@@ -184,10 +214,14 @@ export function eventTitle(ev) {
   return ev.toLowerCase().split(/\s+/).map((w, i) => (i > 0 && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 }
 
-/** Amtliche zuerst; berechnete Hinweise derselben Art entfallen, wenn es eine amtliche Warnung gibt */
+/**
+ * Amtliche zuerst; ein berechneter Hinweis entfällt, wenn eine amtliche Warnung derselben Art (WARN_DWD_COVERS)
+ * seinen Zeitraum überschneidet – eine Frostwarnung für heute Nacht ersetzt nicht den Hinweis für morgen Nacht.
+ * Amtliche Warnungen ohne Beginn oder Ende gelten von jeher bzw. bis auf Weiteres.
+ */
+const DWD_COVERS = new Map(Object.entries(WARN_DWD_COVERS)); // Schlüssel sind DWD-Gruppen (Daten der Quelle)
 export function mergeWarnings(official, calc) {
-  const groups = { wind: ['gust'], frost: ['frost'], slipperiness: ['ice'], rain: ['rain'], heat: ['heat'],
-    thunderstorm: ['thunder'], snowfall: ['snow'] };
-  const covered = new Set(official.flatMap((w) => (w.kind || '').split(/[;,\s]+/).flatMap((k) => groups[k] || [])));
-  return [...official, ...calc.filter((w) => !covered.has(w.kind))];
+  const covers = (o, w) => (o.start ?? -Infinity) < w.end && w.start < (o.end ?? Infinity)
+    && (o.kind || '').split(/[;,\s]+/).some((k) => DWD_COVERS.get(k)?.includes(w.kind));
+  return [...official, ...calc.filter((w) => !official.some((o) => covers(o, w)))];
 }

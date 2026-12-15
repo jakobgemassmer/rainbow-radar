@@ -3,6 +3,9 @@
 
 import { LOCALE } from './config/display.js';
 
+/** ms je Minute – zum Umrechnen der Angaben in Minuten (TTL_MIN, RATE_RETRY_MIN …) */
+export const MIN_MS = 60 * 1000;
+
 const cache = new Map();
 function fmt(tz, opts) {
   const key = tz + JSON.stringify(opts);
@@ -49,7 +52,7 @@ export function dayKey(ts, tz) {
 
 /** Relative Angabe für "Stand": "vor 3 Min." / "um 14:05" (Gerätezeit) */
 export function fmtAgo(ms0) {
-  const diff = (Date.now() - ms0) / (60 * 1000); // Minuten
+  const diff = (Date.now() - ms0) / MIN_MS; // Minuten
   if (diff < 1) return 'gerade eben';
   if (diff < 60) return `vor ${Math.round(diff)} Min.`;
   const d = new Date(ms0);

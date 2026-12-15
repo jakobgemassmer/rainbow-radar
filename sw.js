@@ -26,7 +26,7 @@ const SHELL = [
   './js/ptr.js',
   './js/swipe.js',
   './js/wx.js', './js/sun.js',
-  './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js', './js/radar-source.js',
+  './js/nowcast.js', './js/nowcast-worker.js', './js/rain-soon.js', './js/view-data.js', './js/stats.js', './js/radar-source.js',
   './js/radar-frames.js', './js/radar-timeline.js', './js/radar-model.js',
   './js/air.js', './js/radar-tiles.js', './js/snowfall.js', './js/model-render.js', './js/spread.js',
   './js/fit.js', './js/preload.js', './js/css-vars.js',

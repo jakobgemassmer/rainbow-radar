@@ -5,15 +5,16 @@ import { spreadUrl } from './spread.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
 import { coord } from './util.js';
+import { max, min } from './stats.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
 /** ° – gültige geografische Breite (±) */
 const MAX_LAT = 90;
 
-const MIN_MS = 60 * 1000;
 /** So lange gilt eine Vorhersage als aktuell (danach lädt die App neu, auch wenn sie offen bleibt) */
 export const FORECAST_TTL = TTL_MIN.forecast * MIN_MS;
 /** Vorhersage (Ergebnis von getForecast/peekForecast) jünger als FORECAST_TTL? */
@@ -175,8 +176,7 @@ function remap(block, map) {
 // (js/days.js) für alle Tage aus den Stunden.
 function fillDaily(daily, hourly) {
   const n = daily.time.length;
-  const vals = (arr, a, b) => { const o = []; for (let i = a; i < b; i++) if (arr[i] != null) o.push(arr[i]); return o; };
-  const max = (a) => (a.length ? Math.max(...a) : null), min = (a) => (a.length ? Math.min(...a) : null);
+  const vals = (arr, a, b) => arr.slice(a, b).filter((v) => v != null);
   let j = 0;
   for (let d = 0; d < n; d++) {
     if (daily.tmax[d] != null && daily.tmin[d] != null) continue;
@@ -394,7 +394,7 @@ export async function getCurrentMany(places, { signal } = {}) {
       // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
       const { current: c } = nowParts({ hourly: toHourStart(remap(r.hourly, H_MAP)), live: r.current }, Date.now());
       map[placeKey(places[i])] = {
-        temp: c.temp, code: c.code, isDay: c.isDay,
+        temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
       };
     });
