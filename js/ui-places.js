@@ -12,7 +12,7 @@ import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { fmtTime } from './time.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { APP_VERSION } from './config/sources.js';
-import { TTL_MIN } from './config/timing.js';
+import { TTL_MIN, MIN_MS } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
 
 let root;
@@ -257,7 +257,7 @@ function renderFavs() {
  * TTL_MIN.favForecast alt), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
  * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
  */
-const FAV_FC_MAX_AGE = TTL_MIN.favForecast * 60 * 1000;
+const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 function favNow(p, cur) {
   const rain = S.storage.read('rain', {})[S.placeKey(p)] || null;
   const fc = peekForecast(p);

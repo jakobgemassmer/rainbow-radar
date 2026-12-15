@@ -12,6 +12,8 @@ import { frozen } from './freeze.js';
 // ---------------- Zwischenspeicher: so lange gelten Daten als aktuell ----------------
 
 /** min – so lange gilt ein gespeicherter Abruf als aktuell (danach wird neu geladen) */
+/** ms je Minute – zum Umrechnen der Angaben in Minuten (TTL_MIN, RATE_RETRY_MIN …) */
+export const MIN_MS = 60 * 1000;
 export const TTL_MIN = frozen({
   forecast: 15,       // Vorhersage (danach lädt die App neu, auch wenn sie offen bleibt); auch Favoritenliste
   spread: 60,         // Modellvergleich

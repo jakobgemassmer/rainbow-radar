@@ -1,6 +1,7 @@
 // Tageseinteilung aus Stundenwerten: Tage (Ortszeit) und Tagesabschnitte
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey } from './time.js';
+import { max, min, mean, sum, pick as vals } from './stats.js';
 import { isPrecipCode, dryCode } from './wx.js';
 import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
@@ -107,10 +108,6 @@ function meanDir(dirs, weights) {
   return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
 }
 
-const max = (a) => (a.length ? Math.max(...a) : null);
-const min = (a) => (a.length ? Math.min(...a) : null);
-const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
-const vals = (arr, idx) => idx.map((i) => arr[i]).filter((v) => v != null);
 
 /** Kennzahlen für eine Liste von Stundenindizes */
 export function aggregate(d, idx) {
@@ -144,8 +141,8 @@ const round = (x, f) => Math.round(x * f) / f;
 const PRECIP_DIGITS = 10, SNOW_DIGITS = 100;
 /** Tageswert aus den Stunden: [Tageswert, Stundenwert, Zusammenfassung] */
 const DAY_FROM_HOURS = [
-  ['precip', 'precip', (v) => round(v.reduce((s, x) => s + x, 0), PRECIP_DIGITS)],
-  ['snow', 'snow', (v) => round(v.reduce((s, x) => s + x, 0), SNOW_DIGITS)],
+  ['precip', 'precip', (v) => round(sum(v), PRECIP_DIGITS)],
+  ['snow', 'snow', (v) => round(sum(v), SNOW_DIGITS)],
   ['precipHours', 'precip', (v) => v.filter((x) => x >= MIN_PRECIP).length],
   ['popMax', 'pop', (v) => Math.max(...v)],
   ['gustMax', 'gust', (v) => Math.max(...v)],

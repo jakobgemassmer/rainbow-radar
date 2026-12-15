@@ -1,6 +1,7 @@
 // Datums-/Zeit-Helfer. Alle Zeitstempel sind Unix-Sekunden (UTC); angezeigt wird
 // immer in der Zeitzone des Ortes (IANA-Name aus Open-Meteo, timezone=auto).
 
+import { MIN_MS } from './config/timing.js';
 import { LOCALE } from './config/display.js';
 
 const cache = new Map();
@@ -49,7 +50,7 @@ export function dayKey(ts, tz) {
 
 /** Relative Angabe für "Stand": "vor 3 Min." / "um 14:05" (Gerätezeit) */
 export function fmtAgo(ms0) {
-  const diff = (Date.now() - ms0) / (60 * 1000); // Minuten
+  const diff = (Date.now() - ms0) / MIN_MS; // Minuten
   if (diff < 1) return 'gerade eben';
   if (diff < 60) return `vor ${Math.round(diff)} Min.`;
   const d = new Date(ms0);

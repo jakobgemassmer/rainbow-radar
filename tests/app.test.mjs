@@ -11,6 +11,7 @@ import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
 import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
 import { viewData } from '../js/view-data.js';
+import * as ST from '../js/stats.js';
 import { blendForecast } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
@@ -196,6 +197,11 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
     check('Sonst kein Regen im Abschnitt: „Vereinzelt Regen“ bleibt Tagessymbol', r.daily.code[di] === 161, String(r.daily.code[di]));
   }
 }
+
+// ---------- Statistik-Helfer (js/stats.js): leere Liste ergibt null ----------
+check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3]) === 1 && ST.mean([1, 3]) === 2 && ST.sum([1, 3]) === 4
+  && ST.max([]) === null && ST.min([]) === null && ST.mean([]) === null && ST.sum([]) === 0
+  && ST.pick([5, null, 7, undefined], [0, 1, 2, 3]).join() === '5,7');
 
 // ---------- Eine Datenbasis: Hinweise sehen dasselbe wie Heute und Vorschau ----------
 {

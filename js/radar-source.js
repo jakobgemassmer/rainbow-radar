@@ -3,7 +3,7 @@
 // mehrerer Orte), laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
 import { fetchJSON } from './api.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS } from './config/sources.js';
-import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
+import { TTL_MIN, RV_POLL, TIMEOUT_MS, MIN_MS } from './config/timing.js';
 
 // Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
 export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
@@ -12,7 +12,7 @@ export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
 const { scheme, smooth, snow } = RV_TILE;
 export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/${TILE_PX}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
 
-export const RV_TTL = TTL_MIN.radarList * 60 * 1000; // Radarliste höchstens so alt
+export const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
 // RainViewer liefert alle RV_STEP s ein Bild, meist schon unter einer Minute nach seiner Uhrzeit (js/config/timing.js: RV_POLL)
 const { grace: RV_GRACE, retryMs: RV_RETRY, late: RV_LATE } = RV_POLL;
 

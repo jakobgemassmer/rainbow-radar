@@ -5,13 +5,13 @@ import { fetchJSON } from './api.js';
 import { snowMask } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { FORECAST_URL, MODEL_PAST_H, MODEL_AHEAD_H, MODEL_M15_AHEAD, M15_S } from './config/sources.js';
-import { TTL_MIN, MODEL_MIN_INTERVAL_MS, TIMEOUT_MS } from './config/timing.js';
+import { TTL_MIN, MODEL_MIN_INTERVAL_MS, TIMEOUT_MS, MIN_MS } from './config/timing.js';
 import { MODEL_ZOOM, MODEL_GRID, MODEL_CLOUDS, STORE } from './config/tuning.js';
 import { paintSmooth } from './radar-tiles.js';
 import { modelImage, modelLattice, pointEntry, assembleModel, cloudImage } from './model-render.js';
 import { rgbaToBlobUrl, revokeLater } from './util.js';
 
-export const MODEL_TTL = TTL_MIN.model * 60 * 1000;
+export const MODEL_TTL = TTL_MIN.model * MIN_MS;
 const MODEL_MIN_INTERVAL = MODEL_MIN_INTERVAL_MS;
 const MAX_CACHED_POINTS = STORE.modelPoints;
 const PER_REQUEST = MODEL_GRID.perRequest;
