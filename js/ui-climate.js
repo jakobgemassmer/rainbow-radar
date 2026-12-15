@@ -5,7 +5,6 @@ import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
-import { blendForecast } from './spread.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
@@ -95,7 +94,7 @@ const IC = {
 
 // ---------- Ansicht ----------
 
-export function renderClimate(root, { place, fc, today, spread, isGps }) {
+export function renderClimate(root, { place, fc, shown, isGps }) {
   stopResize?.();
   stopResize = null;
   const name = place?.name || (isGps ? 'Aktueller Standort' : '');
@@ -133,7 +132,7 @@ export function renderClimate(root, { place, fc, today, spread, isGps }) {
       <label class="seg-opt"><input type="radio" name="klima-mode" value="year" ${is25 ? 'checked' : ''} ${d.year ? '' : 'disabled'}><span>${yr}</span></label>
     </div>`;
 
-  root.innerHTML = head + seg + hero(ms, d, { is25, yr, cur, sea, snowy, lat: place.lat, fc, today, spread, tz })
+  root.innerHTML = head + seg + hero(ms, d, { is25, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
     + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${is25 ? ' · ' + yr : ''}</h2>
         <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
     + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from });
@@ -196,7 +195,7 @@ function tile(label, icon, value, sub) {
     <div class="clim-tile-v">${value}</div><div class="clim-tile-s">${sub}</div></div>`;
 }
 
-function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, today, spread, tz }) {
+function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const c = ms[cur];
   const tiles = [];
   tiles.push(tile('Regen', IC.drop(CC.icon.tile), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
@@ -207,7 +206,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, today, spread, tz }) 
 
   let line = '';
   // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag 3 Median der Modelle)
-  const fd = fc && blendForecast(today?.data || fc.data, spread);
+  const fd = fc && shown;
   const anomaly = is25 ? yearAnomaly(d.year, d.normal) : forecastAnomaly(fd?.daily, d.normal, tz);
   if (anomaly != null) {
     const v = diffValue(anomaly), r = is25 ? Math.round(Math.abs(v) * 10) / 10 : Math.round(Math.abs(v));

@@ -9,7 +9,9 @@ import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
-import { withRadar, heroCode, nowCode, STEP } from '../js/rain-soon.js';
+import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
+import { viewData } from '../js/view-data.js';
+import { blendForecast } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
 import { SHOW_PRECIP, GPS_SAME_M } from '../js/config/thresholds.js';
@@ -195,6 +197,29 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   }
 }
 
+// ---------- Eine Datenbasis: Hinweise sehen dasselbe wie Heute und Vorschau ----------
+{
+  const nowTs = Math.floor(Date.now() / 3600e3) * 3600 + 10 * 60; // xx:10
+  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+  const H = raw.hourly;
+  H.time.forEach((_, k) => { H.precipitation[k] = 0; H.weather_code[k] = 3; H.cloud_cover[k] = 90; H.snowfall[k] = 0; });
+  raw.current = { ...raw.current, weather_code: 3, precipitation: 0, cloud_cover: 90, time: nowTs - (nowTs % 900) };
+  const d0 = normalizeForecast(raw, nowTs * 1000);
+  // Modell: kräftiger Schauer in der laufenden Stunde (Starkregen ab 15 mm/h), Radar: verlässlich trocken
+  const s = d0.hourIndex;
+  const d = { ...d0, hourly: { ...d0.hourly, precip: d0.hourly.precip.map((v, k) => (k === s ? 16 : v)), code: d0.hourly.code.map((c, k) => (k === s ? 82 : c)) } };
+  const dry = { t0: nowTs - (nowTs % 300), near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0, rate: 0, peak: 0, snow: false })) };
+  const v = viewData(d, dry, null, nowTs);
+  check('Eine Datenbasis: Heute = Radarabgleich, Vorschau = dessen Median-Fassung, Hinweise daraus',
+    JSON.stringify(v.today.data) === JSON.stringify(withRadar(d, dry, nowTs).data)
+    && JSON.stringify(v.shown) === JSON.stringify(blendForecast(v.today.data, null))
+    && JSON.stringify(v.calc) === JSON.stringify(computeWarnings(v.shown)));
+  check('Modell Starkregen jetzt, Radar trocken: kein Starkregen-Hinweis (Heute zeigt keinen Regen)',
+    computeWarnings(d).some((w) => w.kind === 'rain') && !v.calc.some((w) => w.kind === 'rain') && !WET_CODES.has(v.today.data.current.code),
+    `${v.today.data.hourly.precip[s]} mm`);
+  check('Gleiche Eingaben in derselben Minute: nicht neu gerechnet', viewData(d, dry, null, nowTs + 20) === v && viewData(d, dry, null, nowTs + 60) !== v);
+}
+
 // ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
 {
   const nowTs = Math.floor(Date.now() / 1000);
@@ -209,10 +234,19 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const rain = { t0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 1, peak: 1, snow: false })) };
   const warnBefore = JSON.stringify(computeWarnings(d)), codes = d.hourly.code.join();
   const hero = withRadar(d, rain, nowTs).data.current.code, fav = heroCode(d, rain, nowTs);
-  check('Berechnete Hinweise ohne Radar: der Radarabgleich ändert die Modellwerte nicht',
+  check('Der Radarabgleich arbeitet auf einer Kopie: Modellwerte (und Hinweise daraus) unverändert',
     JSON.stringify(computeWarnings(d)) === warnBefore && d.hourly.code.join() === codes);
   check('Favorit zeigt dasselbe Symbol wie der Hero (Bewölkung jetzt 40 %, Stunden 5 %, Radar nass)',
     fav === hero && WET_CODES.has(hero), `${fav} / ${hero}`);
+  // Favorit ohne geladene Vorhersage (nur Sammelabfrage: code, cloud): dieselbe Regel
+  const only = (c, r) => currentCode({ code: d.current.code, cloud: c }, r, nowTs);
+  const patchy = { ...rain, steps: rain.steps.map((x) => ({ ...x, cover: 0.45 })) };
+  const cases = [[rain, 40], [patchy, 40], [null, 40], [rain, 5]].map(([r, c]) => {
+    const dd = { ...d, current: { ...d.current, cloud: c } };
+    return [only(c, r), heroCode(dd, r, nowTs)];
+  });
+  check('Favorit nur aus der Sammelabfrage: dasselbe Symbol wie der Hero (nass, lückenhaft, ohne Radar, Störecho)',
+    cases.every(([a, b]) => a === b), JSON.stringify(cases));
 }
 
 // ---------- Einheitliche Fachregeln ----------

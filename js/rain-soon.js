@@ -266,6 +266,16 @@ export function withRadar(model, rain, now = Date.now() / 1000) {
 export const heroCode = (data, rain, now = Date.now() / 1000) => withRadar(data, rain, now).data.current.code;
 
 /**
+ * Dasselbe ohne Vorhersage, nur aus den Werten „jetzt“ ({ code, cloud }, Sammelabfrage der Favoriten): Für
+ * „jetzt“ zählt nur der erste Punkt der Hochrechnung, und ob ein Echo dort Störecho ist, entscheidet die
+ * Bewölkung von jetzt.
+ */
+export function currentCode(cur, rain, now = Date.now() / 1000) {
+  const p = rain ? timeline(rain, now, () => ({ cloud: cur.cloud })) : null;
+  return nowCode(cur, p, rain?.near);
+}
+
+/**
  * Tageswerte der Tage mit abgeglichenen Stunden („Jetzt“ und die nächste) neu aus den Stunden bilden: Menge,
  * Schnee, Stunden mit Niederschlag, höchstes Risiko (dailyFromHours), Symbol aus den Abschnitten (dayCode) –
  * so zeigt die Vorschau „Heute“ dasselbe wie die Heute-Ansicht. Böen bleiben Modell (das Radar kennt keine).

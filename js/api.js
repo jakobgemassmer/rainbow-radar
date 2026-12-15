@@ -394,7 +394,7 @@ export async function getCurrentMany(places, { signal } = {}) {
       // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
       const { current: c } = nowParts({ hourly: toHourStart(remap(r.hourly, H_MAP)), live: r.current }, Date.now());
       map[placeKey(places[i])] = {
-        temp: c.temp, code: c.code, isDay: c.isDay,
+        temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
       };
     });
