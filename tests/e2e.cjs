@@ -20,6 +20,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 const notFound = [];
 const hits = {};
+// Veröffentlichung einer neuen App-Version nachstellen: der Server liefert js/config/sources.js mit dieser APP_VERSION
+let serverVersion = null;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
@@ -29,6 +31,7 @@ const server = http.createServer((req, res) => {
   fs.readFile(p, (err, buf) => {
     if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    if (serverVersion && u.pathname.endsWith('/js/config/sources.js')) buf = String(buf).replace(/APP_VERSION = '[^']+'/, `APP_VERSION = '${serverVersion}'`);
     res.end(buf);
   });
 });
@@ -646,10 +649,13 @@ function watch(page, errors) {
     await page.reload(); // jetzt vom SW kontrolliert
     await page.waitForSelector('.hero-temp');
     check('Service Worker kontrolliert Seite', await page.evaluate(() => !!navigator.serviceWorker.controller));
-    const before = hits[PREFIX + 'js/app.js'] || 0;
+    const before = { app: hits[PREFIX + 'js/app.js'] || 0, html: hits[PREFIX] || 0 };
     await page.reload();
     await page.waitForSelector('.hero-temp');
-    check('Neueste Version: Start lädt Dateien vom Server (Netz zuerst)', (hits[PREFIX + 'js/app.js'] || 0) > before);
+    await page.waitForTimeout(300); // Versions-Abfrage
+    check('Start aus dem Speicher: keine Rückfrage für App-Dateien, nur die Versions-Abfrage',
+      (hits[PREFIX + 'js/app.js'] || 0) === before.app && (hits[PREFIX] || 0) === before.html && hits[PREFIX + 'js/config/sources.js'] > 0,
+      JSON.stringify({ before, app: hits[PREFIX + 'js/app.js'], html: hits[PREFIX] }));
     // Cache als veraltet markieren, dann offline
     await page.evaluate(() => {
       for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) {
@@ -664,6 +670,28 @@ function watch(page, errors) {
     await page.screenshot({ path: path.join(OUT, '30-offline.png') });
     await ctx.setOffline(false);
     allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::/.test(e)).map((e) => 'Offline: ' + e));
+    {
+      // Neue Version veröffentlicht: Start noch aus dem Speicher, dann erkennt die App die neue Version, lädt sie im
+      // Hintergrund und – solange nichts angetippt wurde – startet einmal neu mit der neuen Version
+      serverVersion = '9.9.9-test';
+      await page.reload();
+      await page.waitForSelector('.hero-temp');
+      await page.evaluate(() => { window.__alt = true; });
+      let st = null;
+      for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-test') && !st.alt); t++) {
+        await page.waitForTimeout(250);
+        st = await page.evaluate(async () => ({
+          alt: !!window.__alt,
+          ctrl: navigator.serviceWorker.controller?.scriptURL || '',
+          caches: (await caches.keys()).filter((k) => k.startsWith('rr-shell-')),
+          version: (await import('./js/config/sources.js')).APP_VERSION,
+        })).catch(() => null); // Seite lädt gerade neu
+      }
+      await page.waitForSelector('.hero-temp');
+      check('Neue Version: erkannt, im Hintergrund geladen, einmal neu gestartet, alter Speicher gelöscht',
+        st && !st.alt && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify(st));
+      serverVersion = null;
+    }
     await ctx.close();
   }
 

@@ -42,6 +42,10 @@ Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben i
 | `tests/` | Tests mit simulierten Daten |
 | `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links |
 
+## Neue Version veröffentlichen
+
+Die App startet aus dem Offline-Speicher des Service Workers, ohne beim Server nachzufragen. Eine Änderung kommt bei den Nutzern deshalb nur an, wenn `APP_VERSION` in `js/config/sources.js` erhöht wird: Die App fragt beim Start nach der Version, lädt eine neue im Hintergrund und startet einmal neu, sobald sie gerade nicht bedient wird (`js/app-update.js`). Beim Entwickeln im Browser hilft in den Entwicklertools „Update on reload“ bzw. „Bypass for network“ (Application → Service Workers).
+
 ## Wartung
 
 Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft wöchentlich, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
