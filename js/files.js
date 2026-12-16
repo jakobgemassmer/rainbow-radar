@@ -8,7 +8,7 @@ self.RR_FILES = {
   start: [
     'js/app.js', 'js/icons.js', 'js/state.js', 'js/api.js', 'js/spread.js', 'js/wx.js', 'js/ui-today.js', 'js/fit.js',
     'js/weathercodes.js', 'js/units.js', 'js/install.js', 'js/sheet.js', 'js/util.js', 'js/share.js', 'js/logo-mark.js',
-    'js/fx.js', 'js/time.js', 'js/charts.js', 'js/days.js', 'js/ui-warnings.js', 'js/warnings.js', 'js/rain-soon.js',
+    'js/fx.js', 'js/time.js', 'js/charts.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js',
     'js/view-data.js', 'js/stats.js', 'js/morph.js', 'js/app-update.js', 'js/radar-tiles.js', 'js/nowcast.js',
     'js/radar-source.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
     'js/radar.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js',

@@ -3,14 +3,14 @@ import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtDateLong, fmtTime, fmtHM, dayKey, DAY_S } from './time.js';
+import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
 import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText } from './api.js';
 import { precipKind } from './wx.js';
 import { daySunshine } from './sun.js';
+import { tile as partTile, errorCard, pickPlaceCard, relDay } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
@@ -28,13 +28,12 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
       <div><h1 id="vorschau-title">${FORECAST_DAYS}-Tage-Vorschau</h1><p class="lt-sub">${esc(title)}${place && !isGps && placeSubtitle(place) ? ', ' + esc(placeSubtitle(place)) : ''}</p></div>
     </header>`;
   if (!place && !isGps) {
-    root.innerHTML = head + `<div class="card placeholder-card"><p>Wähle zuerst einen Ort.</p>
-      <p><button type="button" class="btn btn-primary" data-action="goto-places">Ort suchen</button></p></div>`;
+    root.innerHTML = head + pickPlaceCard();
     return;
   }
   if (!fc) {
     root.innerHTML = head + (error
-      ? `<section class="card error-card" role="alert"><p>${esc(errorText(error))}</p><button type="button" class="btn btn-primary" data-action="refresh">Erneut versuchen</button></section>`
+      ? errorCard(error)
       : `<section class="card"><div class="sk sk-chart sk-day-chart"></div></section><section class="card">${`<div class="sk sk-text" style="display:block;height:${SKELETON.dayRowPx}px;margin:${SKELETON.dayRowGapPx}px 0"></div>`.repeat(SKELETON.dayRows)}</section>`);
     return;
   }
@@ -73,9 +72,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
 /** „Heute“ / „Morgen“ nach dem Datum in Ortszeit (auch wenn die App über Mitternacht offen bleibt), sonst Wochentag */
 function dayName(d, i) {
   const t = d.daily.time[i] + DAY_MID;
-  const now = Math.floor(Date.now() / 1000);
-  const k = dayKey(t, d.tz);
-  return k === dayKey(now, d.tz) ? 'Heute' : k === dayKey(now + DAY_S, d.tz) ? 'Morgen' : fmtWeekday(t, d.tz);
+  return relDay(t, d.tz, fmtWeekday);
 }
 
 /** Einigkeit der Modelle als drei Punkte (●●● sicher … ●○○ unsicher) */
@@ -234,7 +231,7 @@ function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
   const segs = daySegments(d, i);
   const code = dl.code[i];
   const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}${medianChip(i, ds)}</span><span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}</p>` : '';
-  const tile = (title, value, foot = '') => `<section class="tile"><h3 class="tile-title">${title}</h3><p class="tile-big">${value}</p>${foot ? `<p class="tile-foot">${foot}</p>` : ''}</section>`;
+  const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
   // wie die Sonnenkachel in „Heute“: vergangene Stunden von heute gemessen (DWD), sonst Vorhersage
   const sunshine = daySunshine(d, i, sunObs);
 

@@ -13,6 +13,7 @@ import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
+import { tile, errorCard } from './ui-parts.js';
 import { errorText } from './api.js';
 import { isSnowy, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
@@ -228,15 +229,6 @@ function skeleton() {
     <section class="card"><div class="sk sk-chart"></div></section>`;
 }
 
-function errorCard(err) {
-  return `
-    <section class="card error-card" role="alert">
-      ${uiIcon(err.kind === 'offline' ? 'offline' : 'info', 'ui-ic ui-ic-xl')}
-      <p>${esc(errorText(err))}</p>
-      <button type="button" class="btn btn-primary" data-action="refresh">Erneut versuchen</button>
-    </section>`;
-}
-
 /** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
 // Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (RADAR_SPAN_MIN; bei 90 min und 3 Marken: +30 / +60 / +90 min)
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
@@ -392,7 +384,7 @@ function tiles(d, ti, air) {
     </section>
     ${aqiTile(air?.aqi)}
     ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, snowy) })}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 
@@ -429,12 +421,4 @@ function pollenTile(pollen, label = 'Heute') {
     </section>`;
 }
 
-function tile(title, value, foot, fx = '') {
-  const id = 't-' + title.toLowerCase().replace(/[^a-zäöü]/g, '');
-  return `<section class="tile${fx ? ' has-fx' : ''}" aria-labelledby="${id}">${fx}
-    <h3 class="tile-title" id="${id}">${esc(title)}</h3>
-    <p class="tile-big">${value}</p>
-    <p class="tile-foot">${esc(foot)}</p>
-  </section>`;
-}
 

@@ -1,11 +1,12 @@
 // Warn-Banner in "Heute" und Detail-Sheet.
 import { uiIcon } from './icons.js';
 import * as U from './units.js';
-import { fmtTime, fmtWeekdayShort, dayKey, DAY_S } from './time.js';
+import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
 import { openSheet } from './sheet.js';
 import { LEVEL_NAMES } from './warnings.js';
 import { WARN_SNOW_SUM_H, WARN_RAIN_SUM_H } from './config/thresholds.js';
 import { esc } from './util.js';
+import { relDay } from './ui-parts.js';
 
 /** Warnstufe nur als Zahl 1–4 in Klassennamen/Texte übernehmen */
 const MAX_LEVEL = Math.max(...Object.keys(LEVEL_NAMES).map(Number));
@@ -13,10 +14,7 @@ const lvl = (l) => Math.min(MAX_LEVEL, Math.max(1, Math.round(+l) || 1));
 
 function when(ts, tz) {
   if (!ts) return '';
-  const now = Math.floor(Date.now() / 1000);
-  const k = dayKey(ts, tz);
-  const d = k === dayKey(now, tz) ? 'Heute' : k === dayKey(now + DAY_S, tz) ? 'Morgen' : fmtWeekdayShort(ts, tz);
-  return `${d} ${fmtTime(ts, tz)}`;
+  return `${relDay(ts, tz, fmtWeekdayShort)} ${fmtTime(ts, tz)}`;
 }
 
 function fmtRange(w, tz) {

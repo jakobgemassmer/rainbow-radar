@@ -4,7 +4,7 @@ import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText } from './api.js';
+import { errorCard, pickPlaceCard } from './ui-parts.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
@@ -103,8 +103,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
       <div><h1 id="klima-title">Klima</h1>${name ? `<p class="lt-sub">${esc(name)}${sub}</p>` : ''}</div>
     </header>`;
   if (!place) {
-    root.innerHTML = head + `<div class="card placeholder-card"><p>Wähle zuerst einen Ort.</p>
-      <p><button type="button" class="btn btn-primary" data-action="goto-places">Ort suchen</button></p></div>`;
+    root.innerHTML = head + pickPlaceCard();
     return;
   }
   load(place);
@@ -112,8 +111,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const d = st.data;
   if (!d?.normal) {
     root.innerHTML = head + (st.error && !st.busy
-      ? `<section class="card error-card" role="alert"><p>${esc(errorText(st.error))}</p>
-          <button type="button" class="btn btn-primary" data-climate="retry">Erneut versuchen</button></section>`
+      ? errorCard(st.error, 'data-climate="retry"')
       : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
          <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;

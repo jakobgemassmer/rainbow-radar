@@ -135,7 +135,7 @@ export function aggregate(d, idx) {
     tmin: min(vals(h.temp, idx)),
     tmean: mean(vals(h.temp, idx)),
     pop: max(vals(h.pop, idx)),
-    precip: idx.reduce((s, i) => s + (h.precip[i] || 0), 0),
+    precip: sumPrecip(h, idx),
     snow: idx.reduce((s, i) => s + (h.snow[i] || 0), 0),
     wind: max(vals(h.wind, idx)),
     gust: max(vals(h.gust, idx)),
