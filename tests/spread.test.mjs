@@ -57,8 +57,8 @@ check('Leere Antwort: kein Fehler', computeSpread(null).daily.size === 0);
   check('Alle Regen -> „Regen“; uneins -> „Regen/Schnee“; Schneeanteil unter der Hälfte zählt als Regen',
     typ([[2, 0], [4, 0.5]]) === 'rain null' && typ([[2, 1.4], [4, 0]]) === 'mix null' && typ([[2, 0.6], [4, 0.2]]) === 'rain null',
     [typ([[2, 0], [4, 0.5]]), typ([[2, 1.4], [4, 0]]), typ([[2, 0.6], [4, 0.2]])].join(' | '));
-  check('Modelle ohne Schneeangabe zählen bei Regen oder Schnee nicht mit; ganz ohne: „Regen“ (wie bisher)',
-    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow [0.7,1.4]' && typ([[2, null]]) === 'rain null');
+  check('Modelle ohne Schneeangabe zählen bei Regen oder Schnee nicht mit; ganz ohne: unbekannt (Anzeige „Niederschlag“)',
+    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow [0.7,1.4]' && typ([[2, null]]) === 'null null');
   check('Ohne Regen in den Modellen: keine Spanne', d0.wetN === 0 && d0.wetMm === null && d1.wetN === 1 && JSON.stringify(d1.wetMm) === '[2,2]');
 }
 check('Median', median([13, 0.5, 4.9, 2.9, 8.7]) === 4.9 && median([2, 4]) === 3 && median([]) === null);

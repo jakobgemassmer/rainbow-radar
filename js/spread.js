@@ -74,7 +74,7 @@ function wetType(block, i) {
     kinds.push(snow);
     if (snow) cms.push(cm);
   }
-  const wetKind = !kinds.length || kinds.every((s) => !s) ? 'rain' : kinds.every(Boolean) ? 'snow' : 'mix';
+  const wetKind = !kinds.length ? null : kinds.every((s) => !s) ? 'rain' : kinds.every(Boolean) ? 'snow' : 'mix';
   return { wetKind, wetCm: wetKind === 'snow' ? [Math.min(...cms), Math.max(...cms)] : null };
 }
 
@@ -82,8 +82,9 @@ function wetType(block, i) {
  * Rohantwort -> { daily: Map(Tageszeit -> {tmax:[lo,hi], tmin:[lo,hi], mid:{tmax,tmin}, nT, rainN, wetN, wetMm, n, level}),
  *   nT: Modelle mit Temperatur (Median); n: Modelle mit Niederschlag; rainN: davon ab SPREAD_RAIN_MM (Einstufung);
  *   wetN: davon ab MIN_PRECIP (Anzeige), wetMm: [kleinste, größte] Menge dieser Modelle oder null,
- *   wetKind: 'rain' | 'snow' | 'mix' – fällt bei allen diesen Modellen überwiegend Regen bzw. Schnee (SNOW_SHARE)
- *   oder uneins; Modelle ohne Schneeangabe zählen nicht mit. wetCm: [kleinste, größte] Schneemenge (cm) bei 'snow'
+ *   wetKind: 'rain' | 'snow' | 'mix' | null – fällt bei allen diesen Modellen überwiegend Regen bzw. Schnee
+ *   (SNOW_SHARE) oder uneins; Modelle ohne Schneeangabe zählen nicht mit, ohne jede Schneeangabe null (unbekannt).
+ *   wetCm: [kleinste, größte] Schneemenge (cm) bei 'snow'
  *                 hourly: Map(Zeit -> [lo,hi]), hourlyMid: Map(Zeit -> Median) }
  */
 export function computeSpread(raw) {
@@ -194,7 +195,7 @@ export function daySpreads(daily, sp) {
       out = { ...s, carried: false };
       last = { dxl: vx - s.tmax[0], dxh: s.tmax[1] - vx, dnl: vn - s.tmin[0], dnh: s.tmin[1] - vn, level: s.level };
     } else if (last) {
-      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, wetKind: 'rain', wetCm: null, n: 0, carried: true };
+      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, wetKind: null, wetCm: null, n: 0, carried: true };
     } else return null;
     out.tmax = [Math.min(out.tmax[0], vx), Math.max(out.tmax[1], vx)];
     out.tmin = [Math.min(out.tmin[0], vn), Math.max(out.tmin[1], vn)];
