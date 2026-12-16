@@ -57,7 +57,7 @@
   --snow-rgb: 167 123 220;  /* Schnee (Balken, Radar-Legende, Klima) */
   --snow: rgb(var(--snow-rgb));
   --water: #00a8b5;         /* Meerestemperatur (Klima) */
-  --thermo: #e0402d;        /* Thermometer-Symbol (Klima) */
+  --thermo: #e0402d;        /* Thermometer-Symbol (Klima, Median-Hinweis im Tagesdetail) */
   /* Stufen niedrig … extrem (UV, Pollen) */
   --lv-low: #34c759; --lv-mod: #ffcc00; --lv-high: #ff9500; --lv-vhigh: #ff3b30; --lv-ext: #af52de;
   /* Sonniger Himmel (Wetterkopf, Sonnenkachel am Tag) */

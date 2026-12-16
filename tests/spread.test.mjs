@@ -1,13 +1,14 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
 import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
-import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand } from '../js/spread.js';
+import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
 import { SPREAD_MODELS } from '../js/config/sources.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
 
 check('Spanne ohne Ausreißer ab 5 Modellen', JSON.stringify(range([10, 12, 13, 14, 25])) === '[12,14]');
+check('Modellvergleich fragt die Schneemenge je Modell ab', new URL(spreadUrl('https://x/v1/forecast', 50, 8, 14)).searchParams.get('daily').split(',').includes('snowfall_sum'));
 check('Spanne mit 2 Modellen', JSON.stringify(range([10, 13])) === '[10,13]');
 check('Ein Modell: keine Spanne', range([10]) === null);
 check('Einig: sicher', level([12, 14], [2, 3], 0, 6) === 'hi');
@@ -29,6 +30,38 @@ check('Tag mit allen Modellen', d0 && d0.n === 7 && d0.level === 'hi' && Math.ab
 check('Tag nur mit 2 Modellen', d1 && d1.n === 2 && d1.rainN === 1 && d1.level === 'mid', JSON.stringify(d1));
 check('Stunden: Spanne bzw. keine Werte', JSON.stringify(s.hourly.get(100)) === '[6,10]' && !s.hourly.has(103600));
 check('Leere Antwort: kein Fehler', computeSpread(null).daily.size === 0);
+{
+  // Regen in der Anzeige ab MIN_PRECIP mit Spanne, für die Einstufung erst ab SPREAD_RAIN_MM
+  const r2 = { daily: { time: [300] }, hourly: { time: [] } };
+  const mm = [0, 0.05, 0.1, 0.4, 2.5, 12, null];
+  SPREAD_MODELS.forEach((m, k) => {
+    r2.daily[`temperature_2m_max_${m}`] = [10 + k * 0.1];
+    r2.daily[`temperature_2m_min_${m}`] = [2];
+    r2.daily[`precipitation_sum_${m}`] = [mm[k]];
+  });
+  const t = computeSpread(r2).daily.get(300);
+  check('Modelle mit Regen ab 0,1 mm, Spanne der Mengen ohne Ausreißer wegzulassen; Einstufung ab 1 mm',
+    t.n === 6 && t.nT === 7 && t.wetN === 4 && JSON.stringify(t.wetMm) === '[0.1,12]' && t.rainN === 2, JSON.stringify(t));
+  // Regen oder Schnee je Modell nach dem Schneeanteil (SNOW_SHARE), angezeigt wird die Mehrheit (Banff, 18.12.2026: 5 Schnee, 2 Regen)
+  const typ = (pairs) => {
+    const r3 = { daily: { time: [400] }, hourly: { time: [] } };
+    SPREAD_MODELS.forEach((m, k) => {
+      const [mm, cm] = pairs[k] ?? [0, 0];
+      Object.assign(r3.daily, { [`temperature_2m_max_${m}`]: [1], [`temperature_2m_min_${m}`]: [-3], [`precipitation_sum_${m}`]: [mm], [`snowfall_sum_${m}`]: [cm] });
+    });
+    const x = computeSpread(r3).daily.get(400);
+    return `${x.wetKind} ${x.kindN} ${JSON.stringify(x.kindRange)}`;
+  };
+  check('Mehrheit Schnee -> „Schnee“ mit Spanne in cm der Schnee-Modelle (Modelle ohne Niederschlag zählen nicht)',
+    typ([[2, 1.4], [4, 2.8], [0.5, 0.35], [0, 0]]) === 'snow 3 [0.35,2.8]' && typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]) === 'snow 2 [0.84,1.61]',
+    typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]));
+  check('Mehrheit Regen -> „Regen“ mit Spanne in mm der Regen-Modelle; Gleichstand -> „Regen/Schnee“; Schneeanteil unter der Hälfte zählt als Regen',
+    typ([[2, 0], [4, 0.5], [3, 2.1]]) === 'rain 2 [2,4]' && typ([[2, 1.4], [4, 0]]) === 'mix 0 null' && typ([[2, 0.6], [4, 0.2]]) === 'rain 2 [2,4]',
+    [typ([[2, 0], [4, 0.5], [3, 2.1]]), typ([[2, 1.4], [4, 0]]), typ([[2, 0.6], [4, 0.2]])].join(' | '));
+  check('Modelle ohne Schneeangabe zählen bei Regen oder Schnee nicht mit; ganz ohne: unbekannt (Anzeige „Niederschlag“)',
+    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow 2 [0.7,1.4]' && typ([[2, null]]) === 'null 0 null');
+  check('Ohne Regen in den Modellen: keine Spanne', d0.wetN === 0 && d0.wetMm === null && d1.wetN === 1 && JSON.stringify(d1.wetMm) === '[2,2]');
+}
 check('Median', median([13, 0.5, 4.9, 2.9, 8.7]) === 4.9 && median([2, 4]) === 3 && median([]) === null);
 check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.tmax === 17.5 && s.hourlyMid.get(100) === 8);
 

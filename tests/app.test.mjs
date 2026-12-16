@@ -597,6 +597,24 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Vorladen: wartender Ort behält alle Schritte, nachgeholter Schritt läuft allein', log.join() === 'X0,X1,A0,A1,B1', log.join());
 }
 
+// ---------- Modellvergleich: Gespeichertes aus einer älteren Abfrage wird neu geladen ----------
+{
+  const realFetch = globalThis.fetch;
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const place = { lat: 51.18, lon: -115.57 };
+  let calls = 0;
+  globalThis.fetch = async (u) => { calls++; return new Response(JSON.stringify(mock.spread(place.lat, place.lon, 'normal')), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  // frisch gespeichert, aber ohne Schneemenge (Abfrage einer älteren Version, ohne url)
+  cachePut('sp:' + placeKey(place), { raw: { daily: { time: [1] } }, fetchedAt: Date.now() });
+  const raw = await getSpreadRaw(place);
+  const again = await getSpreadRaw(place);
+  check('Modellvergleich: Gespeichertes aus älterer Abfrage (ohne Schneemenge) wird neu geladen, danach aus dem Speicher',
+    calls === 1 && Object.keys(raw.daily).some((k) => k.startsWith('snowfall_sum_')) && JSON.stringify(again) === JSON.stringify(raw), `${calls} Abrufe`);
+  globalThis.fetch = realFetch;
+  delete globalThis.localStorage;
+}
+
 // ---------- Ratenlimit auch aus optionalen Abrufen: Vorladen ruht ----------
 {
   const realFetch = globalThis.fetch;

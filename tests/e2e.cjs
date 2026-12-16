@@ -912,6 +912,18 @@ function watch(page, errors) {
     await page.waitForTimeout(150);
     const t2 = await page.textContent('.sheet-title');
     check(`${label}: Nächster Tag im Sheet`, t2 !== t1, `${t1} → ${t2}`);
+    {
+      // Modellzeile: Regen ab 0,1 mm mit Spanne der Mengen; ab übermorgen Hinweis auf den Median der Temperatur
+      const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
+        return c ? { text: c.textContent.trim(), shown: c.querySelector('[aria-hidden="true"]:not(svg)').textContent, title: c.title,
+          row: c.parentElement.classList.contains('unc-head') && !!c.parentElement.querySelector('.conf'), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
+      const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Regen in|Regen\/Schnee in|Schnee in)/.test(t)) || '';
+      check(`${label}: Morgen ohne Median-Hinweis, übermorgen neben der Einigkeit Thermometer „als Median“ (vorgelesen: „Temperatur: Median aus … Wettermodellen“)`,
+        !/Median/.test(note) && chip && chip.shown === 'als Median' && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.title)
+        && chip.text === 'als Median' + chip.title && chip.row && chip.icon, JSON.stringify(chip));
+      check(`${label}: Modellzeile Regen mit Spanne der Mengen`,
+        /^(in keinem Modell Regen|(Regen|Regen\/Schnee) in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm|Schnee in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? cm)$/.test(rainLine), rainLine);
+    }
     // seitlich wischen blättert zwischen den Tagen
     const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);
     await swipe(page, 320, 80, sy);
@@ -927,6 +939,23 @@ function watch(page, errors) {
     await page.click('.dc-hit >> nth=9');
     await page.waitForSelector('.sheet.show');
     check(`${label}: Modellvergleich auch an Tag 10`, /Modelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
+    {
+      // letzter Tag (Testdaten: ein Abschnitt ohne Regenrisiko): Menge, Wind und Böen stehen in allen Abschnitten auf einer Höhe
+      for (let k = 0; k < 4; k++) { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(100); }
+      const rows = await page.evaluate(() => {
+        const cells = [...document.querySelectorAll('.sheet .seg-cell')];
+        const top = (c, sel) => Math.round(c.querySelector(sel).getBoundingClientRect().top);
+        return { empty: cells.filter((c) => !c.querySelector('.sc-rain').textContent.trim()).length,
+          tops: ['.sc-mm', '.sc-wind', '.sc-gust'].map((sel) => [...new Set(cells.map((c) => top(c, sel)))].length) };
+      });
+      check(`${label}: Abschnitte ohne Regenrisiko: Zeilen auf einer Höhe mit den Nachbarn`, rows.empty > 0 && rows.tops.every((n) => n === 1), JSON.stringify(rows));
+    }
+    {
+      // Tag 5 (Testdaten): zwei Modelle rechnen Schnee, eins Regen -> Mehrheit „Schnee“ mit Spanne in cm
+      for (let k = 0; k < 9; k++) { await page.click('.sheet [data-nav="-1"]'); await page.waitForTimeout(80); }
+      const line = await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim()).find((t) => /Modell/.test(t) && /mm|cm/.test(t)) || '');
+      check(`${label}: Modelle uneins zwischen Regen und Schnee: die Mehrheit („Schnee in 2 von …“, Spanne in cm)`, /^Schnee in 2 von \d Modellen · [\d,]+ bis [\d,]+ cm$/.test(line), line);
+    }
     await page.goBack();
     await page.waitForTimeout(500);
     check(`${label}: Zurück schließt Sheet, bleibt in Vorschau`, !(await page.$('.sheet.show')) && await page.isVisible('#view-vorschau'));

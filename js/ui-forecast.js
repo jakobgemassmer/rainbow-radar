@@ -11,7 +11,7 @@ import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
+import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
@@ -195,6 +195,34 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
+const SNOW_MIN_CM = 0.1; // kleinste gezeigte Schneemenge (eine Nachkommastelle: nie „0,0 cm“)
+
+/**
+ * Niederschlag in den Modellen (ab MIN_PRECIP) nach der Mehrheit, mit der Spanne ihrer Mengen: „Schnee in 5 von 7
+ * Modellen · 0,6 bis 1,9 cm“, „Regen in 4 von 7 Modellen · 0,3 bis 12 mm“. Bei Gleichstand „Regen/Schnee“, ohne
+ * Schneeangaben der Modelle „Niederschlag“ – dann mit allen Modellen mit Niederschlag. Ob am Tag beides fällt,
+ * zeigen Abschnitte und Stundenverlauf darunter.
+ */
+function modelRain(ds) {
+  if (!ds?.n) return '';
+  if (!ds.wetN) return '<span>in keinem Modell Regen</span>';
+  const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
+  const span = ([lo, hi], f) => (f(lo, false) === f(hi, false) ? f(hi) : `${f(lo, false)} bis ${f(hi)}`);
+  const cm = (v, unit = true) => U.fmtNum(Math.max(SNOW_MIN_CM, v), 1) + (unit ? ' cm' : '');
+  if (ds.wetKind === 'snow') return `<span>Schnee ${who(ds.kindN)} · ${span(ds.kindRange, cm)}</span>`;
+  if (ds.wetKind === 'rain') return `<span>Regen ${who(ds.kindN)} · ${span(ds.kindRange, U.precip)}</span>`;
+  // Gleichstand oder ohne Schneeangabe der Modelle (älterer gespeicherter Vergleich): nicht „Regen“ behaupten
+  return `<span>${ds.wetKind === 'mix' ? 'Regen/Schnee' : 'Niederschlag'} ${who(ds.wetN)} · ${span(ds.wetMm, U.precip)}</span>`;
+}
+
+/** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
+function medianChip(i, ds) {
+  if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
+  const full = `Temperatur: Median aus ${ds.nT} Wettermodellen`;
+  // sichtbar kurz (Thermometer „als Median“), vorgelesen und beim Darüberfahren vollständig
+  return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
+}
+
 function renderDayBody(body, d, i, sp = null, ds = null) {
   stopSheetResize?.();
   const dl = d.daily;
@@ -204,8 +232,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const rain = ds && ds.n ? (ds.rainN === 0 ? 'in keinem Modell Regen' : ds.rainN === ds.n ? `Regen in allen ${ds.n} Modellen` : `Regen in ${ds.rainN} von ${ds.n} Modellen`) : '';
-  const spreadNote = ds ? `<p class="unc-note">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${rain ? `<span>${rain}</span>` : ''}</p>` : '';
+  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}${medianChip(i, ds)}</span><span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}</p>` : '';
   const tile = (title, value, foot = '') => `<section class="tile"><h3 class="tile-title">${title}</h3><p class="tile-big">${value}</p>${foot ? `<p class="tile-foot">${foot}</p>` : ''}</section>`;
   const sunshine = dl.sunshine[i];
 

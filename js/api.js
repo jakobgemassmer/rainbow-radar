@@ -464,15 +464,18 @@ const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
 /** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
 export async function getSpreadRaw(place, { force = false, signal } = {}) {
   const key = 'sp:' + placeKey(place);
+  const url = spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS);
   const cached = cacheGet(key);
-  if (cached && !force && Date.now() - cached.fetchedAt < SPREAD_TTL) return cached.raw;
+  // gespeichert mit derselben Abfrage? Sonst fehlen z. B. nach einem Update neu abgefragte Werte (Schneemenge)
+  const same = cached?.url === url;
+  if (same && !force && Date.now() - cached.fetchedAt < SPREAD_TTL) return cached.raw;
   try {
-    const raw = await fetchJSON(spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { signal });
+    const raw = await fetchJSON(url, { signal });
     if (!validForecast(raw)) throw new ApiError('empty', 'invalid spread data');
-    cachePut(key, { raw, fetchedAt: Date.now() });
+    cachePut(key, { raw, fetchedAt: Date.now(), url });
     return raw;
   } catch (err) {
     if (err.kind === 'aborted') throw err;
-    return cached ? cached.raw : null;
+    return cached ? cached.raw : null; // lieber ältere Werte als keine (ohne Schneemenge: „Niederschlag“)
   }
 }

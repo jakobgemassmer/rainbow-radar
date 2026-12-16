@@ -1,6 +1,6 @@
 // Ansicht „Klima“: typisches Wetter im aktuellen Monat, Klimadiagramm und Klimatabelle für den gewählten Ort.
 // Umschalter zwischen dem Mittel 1991–2020 und dem letzten vollen Jahr. Daten: js/climate.js.
-import { wxIcon } from './icons.js';
+import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
@@ -81,7 +81,7 @@ const P_SUN = '<circle cx="32" cy="32" r="12" fill="currentColor"/><path d="M32 
 const P_MOON = '<path d="M38 10.6A22 22 0 1 0 53.4 42 17 17 0 0 1 38 10.6Z" fill="currentColor"/>';
 const P_WAVE = '<path d="M6 24c6.5-7 13-7 19.5 0s13 7 19.5 0 13-7 13 0M6 42c6.5-7 13-7 19.5 0s13 7 19.5 0 13-7 13 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>';
 const P_FLAKE = '<path d="M32 6v52M9.5 19l45 26M9.5 45l45-26" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path d="M24 10l8 7 8-7M24 54l8-7 8 7M7 29l10 3-3 10M57 35l-10-3 3-10M14 22l3 10M50 42l-3-10" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>';
-const P_THERMO = '<path d="M25 37V13a7 7 0 0 1 14 0v24a12 12 0 1 1-14 0Z" fill="none" stroke="var(--label2)" stroke-width="5" stroke-linejoin="round"/><path d="M32 46V24" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="46" r="7" fill="currentColor"/>';
+const P_THERMO = THERMO;
 const IC = {
   drop: (s) => ico(P_DROP, 'var(--chart-rain)', s),
   sun: (s) => ico(P_SUN, 'var(--ic-sun)', s),
