@@ -10,16 +10,17 @@ import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js'
 import { esc, placeSubtitle } from './util.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
+import { daySunshine } from './sun.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, sunObs: gemessener Sonnenschein }
 let openDay = null;
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null, sunObs = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -41,7 +42,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag 3 Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days };
+  current = { d, sp: spread, days, sunObs };
   const n = d.daily.time.length;
 
   root.innerHTML = head + `
@@ -108,7 +109,7 @@ function segCell(s, full = false, range = null) {
   const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
   return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
     ${full ? `<span class="sc-label">${s.label}</span>` : ''}
-    ${wxIcon(wxIconKey(a.code, s.key === 'night' || s.key === 'evening' ? false : a.isDay), 'wx sc-icon')}
+    ${wxIcon(wxIconKey(a.code, s.key === 'night' ? false : a.isDay), 'wx sc-icon')}
     <span class="sc-temp">${U.temp(temp)}</span>
     ${range ? `<span class="sc-range">${U.tempRange(range[0], range[1])}</span>` : ''}
     <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
@@ -153,7 +154,7 @@ function showDay(i, refresh = false) {
   const extra = `
     <button type="button" class="icon-btn" data-nav="-1" aria-label="Vorheriger Tag" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron', 'ui-ic rot180')}</button>
     <button type="button" class="icon-btn" data-nav="1" aria-label="Nächster Tag" ${i === n - 1 ? 'disabled' : ''}>${uiIcon('chevron')}</button>`;
-  const render = (body) => renderDayBody(body, d, i, current.sp, current.days?.[i] || null);
+  const render = (body) => renderDayBody(body, d, i, current.sp, current.days?.[i] || null, current.sunObs);
   if (wasDay || (refresh && isSheetOpen())) {
     updateSheetTitle(title, extra);
     const body = sheetBody();
@@ -223,7 +224,7 @@ function medianChip(i, ds) {
   return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
 }
 
-function renderDayBody(body, d, i, sp = null, ds = null) {
+function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
   stopSheetResize?.();
   const dl = d.daily;
   const tz = d.tz;
@@ -234,7 +235,8 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const code = dl.code[i];
   const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}${medianChip(i, ds)}</span><span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}</p>` : '';
   const tile = (title, value, foot = '') => `<section class="tile"><h3 class="tile-title">${title}</h3><p class="tile-big">${value}</p>${foot ? `<p class="tile-foot">${foot}</p>` : ''}</section>`;
-  const sunshine = dl.sunshine[i];
+  // wie die Sonnenkachel in „Heute“: vergangene Stunden von heute gemessen (DWD), sonst Vorhersage
+  const sunshine = daySunshine(d, i, sunObs);
 
   body.innerHTML = `
     <div class="day-hero ${skyClass(code, true)}">

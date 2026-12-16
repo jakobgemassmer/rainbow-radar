@@ -2,10 +2,10 @@
 // Größenänderung (gedrosselt) neu gezeichnet.
 import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
 import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
-import { wxIconKey } from './weathercodes.js';
+import { wxIconKey, SNOW_CODES } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
-import { LEGEND_MM, SNOW_SHARE } from './config/thresholds.js';
+import { LEGEND_MM } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
@@ -380,8 +380,8 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + TX.min).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - TX.icon}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dayDrops(daily, i);
-    // überwiegend Schnee: Flocken statt Tropfen (wie die lila Balken)
-    const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] > (daily.precip[i] || 0) * SNOW_SHARE;
+    // Flocken statt Tropfen, wenn das Tagessymbol Schnee zeigt (dieselbe Grundlage wie das Symbol darüber)
+    const snowy = SNOW_CODES.has(daily.code[i]);
     const gap = snowy ? C.dropGap.snow : C.dropGap.rain;
     for (let k = 0; k < dc; k++) {
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;

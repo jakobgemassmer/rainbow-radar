@@ -2,7 +2,7 @@
 // als kurzer Satz und Balken für die nächsten RADAR_SPAN_MIN Minuten. Bis RADAR_SURE_MIN (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
@@ -15,7 +15,7 @@ import { getRadarList, rvTileUrl } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
-  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
+  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN,
 } from './config/thresholds.js';
 import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
 import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
@@ -161,7 +161,7 @@ export function rainText(p, tz, now = null) {
   const wets = p.filter((x) => x.wet);
   if (!wets.length) return null;
   // Regen oder Schnee nach der Mehrheit der nassen Punkte eines Abschnitts
-  const snowy = (pts) => { const w = pts.filter((x) => x.wet); return w.filter((x) => x.snow).length >= w.length * SNOW_SHARE; };
+  const snowy = (pts) => { const w = pts.filter((x) => x.wet); return snowMajority(w.filter((x) => x.snow).length, w.length); };
   const phaseOf = (a) => { const b = dryFrom(p, a + 1); return p.slice(a, b < 0 ? undefined : b); };
   // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
   // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
@@ -363,7 +363,7 @@ function hourCode(code, cloud, pts, mm, cm) {
   if (sure.length < SURE_MIN) return typeCode(dryCode(code, mm, cloud), mm, cm);
   const wet = sure.filter((x) => x.wet);
   const radarWet = wet.length * 2 >= sure.length;
-  const snow = wet.length ? wet.filter((x) => x.snow).length >= wet.length * SNOW_SHARE : SNOW_CODES.has(code);
+  const snow = wet.length ? snowMajority(wet.filter((x) => x.snow).length, wet.length) : SNOW_CODES.has(code);
   if (WET_CODES.has(code)) {
     if (radarWet) return withRate(precipType(code, snow), mm, snow);
     return DRIZZLE_CODES.has(code) ? FEW.drizzle : snow ? FEW.snow : FEW.rain;

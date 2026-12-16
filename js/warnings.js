@@ -161,6 +161,8 @@ const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? S
 /** Text aus der DWD-Antwort: nur Strings, Länge begrenzt */
 const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
 const short = (v) => txt(v, LIMITS.warnShort);
+/** Zeitangabe (ISO) in Sekunden; fehlt sie oder ist sie ungültig: null */
+const seconds = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t / 1000 : null; };
 
 const dwdCache = new Map();
 
@@ -188,9 +190,9 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
     const q = f.properties || {};
     if (q.STATUS && q.STATUS !== 'Actual') continue;
     if (q.MSGTYPE === 'Cancel') continue;
-    const start = Date.parse(q.ONSET) / 1000;
-    const end = q.EXPIRES ? Date.parse(q.EXPIRES) / 1000 : null;
-    if (end && end < now) continue;
+    // fehlende oder ungültige Zeit: null (gilt von jeher bzw. bis auf Weiteres, s. mergeWarnings) – nie NaN
+    const start = seconds(q.ONSET), end = seconds(q.EXPIRES);
+    if (end != null && end < now) continue;
     const k = `${q.EVENT}|${q.ONSET}|${q.EXPIRES}`;
     if (severity(q.SEVERITY) < MIN_LEVEL) continue; // "gering" (Minor) wie bei den berechneten weglassen
     if (seen.has(k)) continue;
@@ -202,7 +204,7 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
       description: txt(q.DESCRIPTION), instruction: txt(q.INSTRUCTION), sender: short(q.SENDERNAME) || 'Deutscher Wetterdienst',
     });
   }
-  list.sort((a, b) => b.level - a.level || a.start - b.start);
+  list.sort((a, b) => b.level - a.level || (a.start ?? -Infinity) - (b.start ?? -Infinity) || 0);
   dwdCache.set(key, { at: Date.now(), list });
   return list;
 }

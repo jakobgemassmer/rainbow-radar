@@ -116,3 +116,11 @@ export function lcg(seed) {
 
 /** Grober Rahmen um Deutschland – außerhalb wird der DWD nicht abgefragt */
 export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.lat[1] && lon > DWD_AREA.lon[0] && lon < DWD_AREA.lon[1];
+
+// ---------------- Feuchte ----------------
+
+/** Relative Feuchte (%) aus Temperatur und Taupunkt (°C) – Magnus-Formel über Wasser (Koeffizienten nach Sonntag) */
+export function relHumidity(t, dew) {
+  const e = (x) => Math.exp((17.62 * x) / (243.12 + x));
+  return Math.min(100, Math.max(0, (100 * e(dew)) / e(t)));
+}

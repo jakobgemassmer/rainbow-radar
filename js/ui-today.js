@@ -14,13 +14,13 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
 import { errorText } from './api.js';
-import { snowToMm, precipKind } from './wx.js';
+import { isSnowy, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
-import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
+import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
+import { sunDay, sunRuns, daySunshine, obsSteps } from './sun.js';
 import { getSettings, placeKey } from './state.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
@@ -330,7 +330,7 @@ function sunTile(d, ti, now, obs) {
   const rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
   const phase = skyPhase(now, rise, set, d.current.isDay);
   const meas = sunObsUsed(d, ti, now, obs);
-  const sh = sunTotal(d, day.i, meas);
+  const sh = daySunshine(d, day.i, obs); // dieselbe Zahl wie im Tagesdetail der Vorschau
   const sunTxt = sh != null ? `${fmtHM(sh)} Sonnenstunden` : '';
   // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
   const arc = rise && set && set > rise
@@ -373,7 +373,8 @@ function tiles(d, ti, air) {
   const shownPrecip = U.precipShown(hourPrecip);
   // Regen oder Schnee wie der angezeigte Wert: jetzt bzw. die laufende Stunde (nicht die nächsten 24 h)
   const hourSnow = h.snow?.[s] || 0;
-  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && snowToMm(hourSnow) >= hourPrecip * SNOW_SHARE);
+  // Schnee ohne Menge (gerundet 0 mm) zählt als Schnee
+  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && (hourPrecip <= 0 || isSnowy(hourPrecip, hourSnow)));
 
   // Druck-Tendenz (PRESSURE_TREND.hours)
   const dh = PRESSURE_TREND.hours;

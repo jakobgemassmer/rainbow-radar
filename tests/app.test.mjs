@@ -8,7 +8,7 @@ import { join, dirname, posix } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
-import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
+import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
 import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
 import { viewData } from '../js/view-data.js';
 import * as ST from '../js/stats.js';
@@ -25,6 +25,18 @@ const mock = createRequire(import.meta.url)('./mock.cjs');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
+
+// ---------- Nach Mitternacht ohne neuen Abruf: Vorschau beginnt mit heute ----------
+{
+  const t0 = Math.floor(Date.now() / 1000);
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', t0), t0 * 1000);
+  const later = t0 + 86400;
+  const f = fromToday(d, later);
+  check('Gleicher Tag: fromToday unverändert', fromToday(d, t0) === d && todayIndex(d, t0) === 0);
+  check('Nächster Tag: gestern fällt aus den Tageswerten, Stunden bleiben', todayIndex(d, later) === 1 && f.daily.time[0] === d.daily.time[1]
+    && f.daily.tmax.length === d.daily.tmax.length - 1 && f.hourly === d.hourly && d.daily.time.length === f.daily.time.length + 1);
+  check('Nächster Tag: viewData zeigt ab heute', viewData(d, null, null, later).shown.daily.time[0] === d.daily.time[1]);
+}
 
 // ---------- Zeitbasis: App bleibt offen ----------
 {

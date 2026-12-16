@@ -10,8 +10,8 @@
 //  - Schnee aus dem Schneefall-Anteil des Modells (wie beim Radar in eigener Farbe).
 // Reine Array-Funktionen, ohne Browser testbar (tests/nowcast.test.mjs).
 import { enc, rateToDbz } from './radar-tiles.js';
-import { snowToMm } from './wx.js';
-import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM, SNOW_SHARE } from './config/thresholds.js';
+import { snowToMm, snowMostly } from './wx.js';
+import { MODEL_MAP_RATE, MODEL_MAP_MIN_MM } from './config/thresholds.js';
 import { MODEL_ZOOM, MODEL_IMG, MODEL_CLOUDS, MODEL_GRID } from './config/tuning.js';
 import { CLOUDS } from './config/palette.js';
 import { M15_S } from './config/sources.js';
@@ -129,7 +129,7 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
       const rr = r * textureFactor(n, c) * smoothstep(edge);
       if (rr <= MODEL_MAP_RATE) continue;
       const sn = Sn ? (Sn[k] * (1 - tx) + Sn[k + 1] * tx) * (1 - ty) + (Sn[k + cw] * (1 - tx) + Sn[k + cw + 1] * tx) * ty : 0;
-      out[y * W + x] = enc(rateToDbz(rr), sn >= SNOW_SHARE);
+      out[y * W + x] = enc(rateToDbz(rr), snowMostly(sn));
     }
   }
   return out;

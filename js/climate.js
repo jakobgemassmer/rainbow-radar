@@ -5,8 +5,8 @@
 // nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
 import { fetchJSON } from './api.js';
 import { placeKey, distKm, storage } from './state.js';
-import { snowToMm } from './wx.js';
-import { WET_DAY_MM, SNOW_DAYS_MIN, SNOW_SHARE, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
+import { isSnowy } from './wx.js';
+import { WET_DAY_MM, SNOW_DAYS_MIN, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { TIMEOUT_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
@@ -73,7 +73,7 @@ export function monthlyFromDaily(daily) {
     ym.days++;
     ym.precip += p;
     if (p >= WET_DAY_MM) {
-      if (snowToMm(s) >= p * SNOW_SHARE) { ym.snowDays++; ym.snowCm += s; }
+      if (isSnowy(p, s)) { ym.snowDays++; ym.snowCm += s; }
       else { ym.rainDays++; ym.rainMm += p; }
     }
   }

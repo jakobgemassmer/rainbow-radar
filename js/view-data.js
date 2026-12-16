@@ -4,6 +4,7 @@
 import { withRadar } from './rain-soon.js';
 import { blendForecast } from './spread.js';
 import { computeWarnings } from './warnings.js';
+import { fromToday } from './days.js';
 
 const MIN_S = 60;
 let last = null; // { data, rain, spread, minute, out } – Neuzeichnen ohne neue Daten rechnet nicht neu
@@ -22,7 +23,8 @@ export function viewData(data, rain, spread, now = Date.now() / 1000) {
   // Der Radarabgleich hängt von der Uhrzeit ab (Hochrechnung ab jetzt): je Minute neu
   const minute = Math.floor(now / MIN_S);
   if (last && last.data === data && last.rain === rain && last.spread === spread && last.minute === minute) return last.out;
-  const today = withRadar(data, rain, now);
+  // ab heute: nach Mitternacht steht „gestern“ nicht mehr in der Vorschau, auch wenn noch nicht neu geladen ist
+  const today = withRadar(fromToday(data, now), rain, now);
   const shown = blendForecast(today.data, spread);
   const out = { today, shown, calc: computeWarnings(shown) };
   last = { data, rain, spread, minute, out };

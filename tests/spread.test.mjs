@@ -1,6 +1,7 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
 import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
+import { relHumidity } from '../js/math.js';
 import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
 import { SPREAD_MODELS } from '../js/config/sources.js';
 
@@ -112,6 +113,11 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   check('Ab Tag 3: Tageszeile (Nachmittag) zeigt das Tageshoch', aft && Math.abs(aft.tmax - b.daily.tmax[2]) < 1e-9, String(aft?.tmax));
   check('Ab Tag 3: gefühlt mitverschoben', Math.abs(b.hourly.feels[2 * 24 + 15] - (b.hourly.temp[2 * 24 + 15] - 2)) < 1e-9);
   check('Tag 1–2: Stunden unverändert', b.hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
+  {
+    const k = 2 * 24 + 15; // Taupunkt 0 °C bleibt: wärmer -> trockener, und genau nach der Magnus-Formel
+    check('Ab Tag 3: Luftfeuchte passt zur neuen Temperatur (Taupunkt bleibt)', b.hourly.rh[k] === Math.round(relHumidity(b.hourly.temp[k], 0)) && b.hourly.rh[k] < 80
+      && b.hourly.rh.slice(0, 48).every((v) => v === 80), String(b.hourly.rh[k]));
+  }
   // 16 Uhr: Modell +2,9 °C, Median +7,9 °C – beide über der Regengrenze: bleibt, wie das Modell es sagt
   check('Regen/Schnee: beide Temperaturen über der Regengrenze, Modell entscheidet', b.hourly.snow[R] === d.hourly.snow[R] && b.hourly.code[R] === 73);
   // 8 Uhr: Modell −0,8 °C (ganz Schnee), Median +3,0 °C (ganz Regen): Regen

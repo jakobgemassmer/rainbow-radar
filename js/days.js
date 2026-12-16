@@ -18,6 +18,20 @@ export const DAY_MID = DAY_MID_H * 3600;
 // gemerkt an den Zeitachsen: Kopien (atNow, withRadar, blendForecast …) teilen dieselben Arrays
 const memo = new WeakMap(); // hourly.time -> WeakMap(daily.time -> Map(tz -> Ergebnis))
 
+/** Erster Tag (Index in daily.time) ab heute (Ortszeit); 0, wenn die Vorhersage mit heute beginnt */
+export function todayIndex(d, now = Date.now() / 1000) {
+  const today = dayKey(now, d.tz);
+  const i = d.daily.time.findIndex((t) => dayKey(t + DAY_MID, d.tz) >= today);
+  return Math.max(0, i);
+}
+
+/** Vorhersage ab heute: Tage vor heute (App über Mitternacht offen, noch nicht neu geladen) fallen weg */
+export function fromToday(d, now) {
+  const first = todayIndex(d, now);
+  if (!first) return d;
+  return { ...d, daily: Object.fromEntries(Object.entries(d.daily).map(([k, v]) => [k, Array.isArray(v) ? v.slice(first) : v])) };
+}
+
 /** Stundenindizes je Tag: [{ key, hours:[{i,h}] }] passend zu daily.time */
 export function dayHours(d) {
   let byDaily = memo.get(d.hourly.time);

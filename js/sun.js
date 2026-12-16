@@ -99,6 +99,13 @@ export function sunRuns(d, rise, set, obs = null) {
  * Sonnenstunden des Tages; mit Messwerten: gemessen (vergangene Stunden) + Vorhersage (Rest).
  * Die Vorhersage für den Rest stammt aus denselben Stundenwerten wie der Tageswert.
  */
+/** Sonnenstunden des Tages i: vergangene Stunden gemessen (obs gilt nur für seinen eigenen Tag), sonst Vorhersage –
+ *  dieselbe Zahl in „Heute“ und im Tagesdetail der Vorschau */
+export function daySunshine(d, i, obs) {
+  const rise = d.daily.sunrise[i], set = d.daily.sunset[i];
+  return sunTotal(d, i, obs && rise && set > rise ? obsSteps(obs, rise, set) : []);
+}
+
 export function sunTotal(d, i, meas) {
   const sh = d.daily.sunshine[i];
   if (sh == null || !meas.length) return sh;
