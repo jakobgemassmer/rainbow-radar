@@ -42,7 +42,7 @@ check('Leere Antwort: kein Fehler', computeSpread(null).daily.size === 0);
   const t = computeSpread(r2).daily.get(300);
   check('Modelle mit Regen ab 0,1 mm, Spanne der Mengen ohne Ausreißer wegzulassen; Einstufung ab 1 mm',
     t.n === 6 && t.nT === 7 && t.wetN === 4 && JSON.stringify(t.wetMm) === '[0.1,12]' && t.rainN === 2, JSON.stringify(t));
-  // Regen oder Schnee je Modell nach dem Schneeanteil (SNOW_SHARE); Tage, an denen die Modelle uneins sind: „Regen/Schnee“
+  // Regen oder Schnee je Modell nach dem Schneeanteil (SNOW_SHARE), angezeigt wird die Mehrheit (Banff, 18.12.2026: 5 Schnee, 2 Regen)
   const typ = (pairs) => {
     const r3 = { daily: { time: [400] }, hourly: { time: [] } };
     SPREAD_MODELS.forEach((m, k) => {
@@ -50,15 +50,16 @@ check('Leere Antwort: kein Fehler', computeSpread(null).daily.size === 0);
       Object.assign(r3.daily, { [`temperature_2m_max_${m}`]: [1], [`temperature_2m_min_${m}`]: [-3], [`precipitation_sum_${m}`]: [mm], [`snowfall_sum_${m}`]: [cm] });
     });
     const x = computeSpread(r3).daily.get(400);
-    return `${x.wetKind} ${JSON.stringify(x.wetCm)}`;
+    return `${x.wetKind} ${x.kindN} ${JSON.stringify(x.kindRange)}`;
   };
-  check('Alle Modelle mit Niederschlag: Schnee -> „Schnee“ mit Spanne in cm (Modelle ohne Niederschlag zählen nicht)',
-    typ([[2, 1.4], [4, 2.8], [0.5, 0.35], [0, 0]]) === 'snow [0.35,2.8]', typ([[2, 1.4], [4, 2.8], [0.5, 0.35], [0, 0]]));
-  check('Alle Regen -> „Regen“; uneins -> „Regen/Schnee“; Schneeanteil unter der Hälfte zählt als Regen',
-    typ([[2, 0], [4, 0.5]]) === 'rain null' && typ([[2, 1.4], [4, 0]]) === 'mix null' && typ([[2, 0.6], [4, 0.2]]) === 'rain null',
-    [typ([[2, 0], [4, 0.5]]), typ([[2, 1.4], [4, 0]]), typ([[2, 0.6], [4, 0.2]])].join(' | '));
+  check('Mehrheit Schnee -> „Schnee“ mit Spanne in cm der Schnee-Modelle (Modelle ohne Niederschlag zählen nicht)',
+    typ([[2, 1.4], [4, 2.8], [0.5, 0.35], [0, 0]]) === 'snow 3 [0.35,2.8]' && typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]) === 'snow 2 [0.84,1.61]',
+    typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]));
+  check('Mehrheit Regen -> „Regen“ mit Spanne in mm der Regen-Modelle; Gleichstand -> „Regen/Schnee“; Schneeanteil unter der Hälfte zählt als Regen',
+    typ([[2, 0], [4, 0.5], [3, 2.1]]) === 'rain 2 [2,4]' && typ([[2, 1.4], [4, 0]]) === 'mix 0 null' && typ([[2, 0.6], [4, 0.2]]) === 'rain 2 [2,4]',
+    [typ([[2, 0], [4, 0.5], [3, 2.1]]), typ([[2, 1.4], [4, 0]]), typ([[2, 0.6], [4, 0.2]])].join(' | '));
   check('Modelle ohne Schneeangabe zählen bei Regen oder Schnee nicht mit; ganz ohne: unbekannt (Anzeige „Niederschlag“)',
-    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow [0.7,1.4]' && typ([[2, null]]) === 'null null');
+    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow 2 [0.7,1.4]' && typ([[2, null]]) === 'null 0 null');
   check('Ohne Regen in den Modellen: keine Spanne', d0.wetN === 0 && d0.wetMm === null && d1.wetN === 1 && JSON.stringify(d1.wetMm) === '[2,2]');
 }
 check('Median', median([13, 0.5, 4.9, 2.9, 8.7]) === 4.9 && median([2, 4]) === 3 && median([]) === null);

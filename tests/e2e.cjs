@@ -951,10 +951,10 @@ function watch(page, errors) {
       check(`${label}: Abschnitte ohne Regenrisiko: Zeilen auf einer Höhe mit den Nachbarn`, rows.empty > 0 && rows.tops.every((n) => n === 1), JSON.stringify(rows));
     }
     {
-      // Tag 5 (Testdaten): ein Modell rechnet Schnee, zwei Regen -> „Regen/Schnee“ mit Spanne in mm
+      // Tag 5 (Testdaten): zwei Modelle rechnen Schnee, eins Regen -> Mehrheit „Schnee“ mit Spanne in cm
       for (let k = 0; k < 9; k++) { await page.click('.sheet [data-nav="-1"]'); await page.waitForTimeout(80); }
       const line = await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim()).find((t) => /Modell/.test(t) && /mm|cm/.test(t)) || '');
-      check(`${label}: Modelle uneins zwischen Regen und Schnee: „Regen/Schnee“`, /^Regen\/Schnee in 3 von \d Modellen · [\d,]+ bis [\d,]+ mm$/.test(line), line);
+      check(`${label}: Modelle uneins zwischen Regen und Schnee: die Mehrheit („Schnee in 2 von …“, Spanne in cm)`, /^Schnee in 2 von \d Modellen · [\d,]+ bis [\d,]+ cm$/.test(line), line);
     }
     await page.goBack();
     await page.waitForTimeout(500);

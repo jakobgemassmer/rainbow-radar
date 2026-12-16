@@ -64,27 +64,30 @@ export function level(tmaxR, tminR, rainN, n) {
   return 'mid';
 }
 
-/** Regen oder Schnee bei den Modellen mit Niederschlag (ab MIN_PRECIP) an Position i: { wetKind, wetCm } */
+/**
+ * Regen oder Schnee bei den Modellen mit Niederschlag (ab MIN_PRECIP) an Position i – nach der Mehrheit: Je Modell
+ * zählt, was überwiegend fällt (SNOW_SHARE); Modelle ohne Schneeangabe zählen nicht mit.
+ * @returns { wetKind: 'snow' | 'rain' | 'mix' (Gleichstand) | null (keine Schneeangaben),
+ *            kindN: Modelle der Mehrheit, kindRange: [kleinste, größte] Menge dieser Modelle (Schnee in cm, Regen in mm) }
+ */
 function wetType(block, i) {
-  const kinds = [], cms = [];
+  const snow = [], rain = [];
   for (const m of SPREAD_MODELS) {
     const mm = block?.[`precipitation_sum_${m}`]?.[i], cm = block?.[`snowfall_sum_${m}`]?.[i];
     if (!(mm >= MIN_PRECIP) || cm == null || !Number.isFinite(cm)) continue;
-    const snow = snowShare(mm, cm) >= SNOW_SHARE;
-    kinds.push(snow);
-    if (snow) cms.push(cm);
+    if (snowShare(mm, cm) >= SNOW_SHARE) snow.push(cm); else rain.push(mm);
   }
-  const wetKind = !kinds.length ? null : kinds.every((s) => !s) ? 'rain' : kinds.every(Boolean) ? 'snow' : 'mix';
-  return { wetKind, wetCm: wetKind === 'snow' ? [Math.min(...cms), Math.max(...cms)] : null };
+  if (!snow.length && !rain.length) return { wetKind: null, kindN: 0, kindRange: null };
+  if (snow.length === rain.length) return { wetKind: 'mix', kindN: 0, kindRange: null };
+  const [wetKind, v] = snow.length > rain.length ? ['snow', snow] : ['rain', rain];
+  return { wetKind, kindN: v.length, kindRange: [Math.min(...v), Math.max(...v)] };
 }
 
 /**
  * Rohantwort -> { daily: Map(Tageszeit -> {tmax:[lo,hi], tmin:[lo,hi], mid:{tmax,tmin}, nT, rainN, wetN, wetMm, n, level}),
  *   nT: Modelle mit Temperatur (Median); n: Modelle mit Niederschlag; rainN: davon ab SPREAD_RAIN_MM (Einstufung);
  *   wetN: davon ab MIN_PRECIP (Anzeige), wetMm: [kleinste, größte] Menge dieser Modelle oder null,
- *   wetKind: 'rain' | 'snow' | 'mix' | null – fällt bei allen diesen Modellen überwiegend Regen bzw. Schnee
- *   (SNOW_SHARE) oder uneins; Modelle ohne Schneeangabe zählen nicht mit, ohne jede Schneeangabe null (unbekannt).
- *   wetCm: [kleinste, größte] Schneemenge (cm) bei 'snow'
+ *   wetKind, kindN, kindRange: Regen oder Schnee nach der Mehrheit dieser Modelle (wetType)
  *                 hourly: Map(Zeit -> [lo,hi]), hourlyMid: Map(Zeit -> Median) }
  */
 export function computeSpread(raw) {
@@ -195,7 +198,7 @@ export function daySpreads(daily, sp) {
       out = { ...s, carried: false };
       last = { dxl: vx - s.tmax[0], dxh: s.tmax[1] - vx, dnl: vn - s.tmin[0], dnh: s.tmin[1] - vn, level: s.level };
     } else if (last) {
-      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, wetKind: null, wetCm: null, n: 0, carried: true };
+      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, wetKind: null, kindN: 0, kindRange: null, n: 0, carried: true };
     } else return null;
     out.tmax = [Math.min(out.tmax[0], vx), Math.max(out.tmax[1], vx)];
     out.tmin = [Math.min(out.tmin[0], vn), Math.max(out.tmin[1], vn)];

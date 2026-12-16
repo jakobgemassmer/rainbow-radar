@@ -198,21 +198,21 @@ function segRange(d, sp, ds, seg) {
 const SNOW_MIN_CM = 0.1; // kleinste gezeigte Schneemenge (eine Nachkommastelle: nie „0,0 cm“)
 
 /**
- * Niederschlag in den Modellen (ab MIN_PRECIP) mit der Spanne der Mengen: „Regen in 5 von 7 Modellen · 0,3 bis 12 mm“,
- * „Schnee in 4 von 7 Modellen · 1 bis 6 cm“, wenn die Modelle uneins sind „Regen/Schnee in … · … mm“, ohne
- * Schneeangaben der Modelle „Niederschlag in … · … mm“
+ * Niederschlag in den Modellen (ab MIN_PRECIP) nach der Mehrheit, mit der Spanne ihrer Mengen: „Schnee in 5 von 7
+ * Modellen · 0,6 bis 1,9 cm“, „Regen in 4 von 7 Modellen · 0,3 bis 12 mm“. Bei Gleichstand „Regen/Schnee“, ohne
+ * Schneeangaben der Modelle „Niederschlag“ – dann mit allen Modellen mit Niederschlag. Ob am Tag beides fällt,
+ * zeigen Abschnitte und Stundenverlauf darunter.
  */
 function modelRain(ds) {
   if (!ds?.n) return '';
   if (!ds.wetN) return '<span>in keinem Modell Regen</span>';
-  const who = ds.wetN === ds.n ? `in allen ${ds.n} Modellen` : `in ${ds.wetN} von ${ds.n} Modellen`;
-  const span = (lo, hi, f) => (f(lo) === f(hi) ? f(hi) : `${f(lo)} bis ${f(hi)}`);
-  if (ds.wetKind === 'snow') return `<span>Schnee ${who} · ${span(ds.wetCm[0], ds.wetCm[1], (v) => U.fmtNum(Math.max(SNOW_MIN_CM, v), 1))} cm</span>`;
-  const [lo, hi] = ds.wetMm;
-  const mm = U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`;
-  // ohne Schneeangabe der Modelle (älterer gespeicherter Vergleich) nicht „Regen“ behaupten
-  const word = { rain: 'Regen', mix: 'Regen/Schnee' }[ds.wetKind] ?? 'Niederschlag';
-  return `<span>${word} ${who} · ${mm}</span>`;
+  const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
+  const span = ([lo, hi], f) => (f(lo, false) === f(hi, false) ? f(hi) : `${f(lo, false)} bis ${f(hi)}`);
+  const cm = (v, unit = true) => U.fmtNum(Math.max(SNOW_MIN_CM, v), 1) + (unit ? ' cm' : '');
+  if (ds.wetKind === 'snow') return `<span>Schnee ${who(ds.kindN)} · ${span(ds.kindRange, cm)}</span>`;
+  if (ds.wetKind === 'rain') return `<span>Regen ${who(ds.kindN)} · ${span(ds.kindRange, U.precip)}</span>`;
+  // Gleichstand oder ohne Schneeangabe der Modelle (älterer gespeicherter Vergleich): nicht „Regen“ behaupten
+  return `<span>${ds.wetKind === 'mix' ? 'Regen/Schnee' : 'Niederschlag'} ${who(ds.wetN)} · ${span(ds.wetMm, U.precip)}</span>`;
 }
 
 /** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
