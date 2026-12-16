@@ -4,7 +4,7 @@
 // App selbst nach (eine Anfrage mit ?probe, die hier durchgereicht wird); dann registriert sie sw.js?v=<neu>,
 // dieser Worker lädt alle Dateien der neuen Version und wartet, bis die App ihn übernehmen lässt
 // (Nachricht 'activate'), damit nie alte und neue Dateien gemischt laufen.
-// Wetterdaten werden NICHT hier gecacht, sondern von der App in localStorage.
+// Wetterdaten werden NICHT hier gecacht, sondern von der App (IndexedDB, js/state.js).
 const PARAMS = new URL(self.location.href).searchParams;
 const VERSION = `rr-shell-v${PARAMS.get('v') || 'dev'}`;
 // Die Dateien stehen nur in js/files.js (auch für das Vorladen in index.html)

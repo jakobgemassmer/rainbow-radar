@@ -1,8 +1,13 @@
-// Persistenter App-Zustand in localStorage + einfacher Pub/Sub.
+// Persistenter App-Zustand + einfacher Pub/Sub.
+// Einstellungen, Orte und Favoriten liegen in localStorage (klein, sofort lesbar, auch für js/theme-boot.js).
+// Große Daten (Vorhersagen, Hochrechnungen, Klima) liegen in IndexedDB: kein 5-MB-Limit, Schreiben blockiert
+// die Oberfläche nicht. Ein Spiegel im Arbeitsspeicher hält das Lesen synchron; die App startet erst, wenn
+// storeReady ihn gefüllt hat. Ohne IndexedDB (alter Browser, gesperrt, Tests in Node) bleibt alles in localStorage.
 import { GPS_SAME_M } from './config/thresholds.js';
 import { KEY_DECIMALS } from './config/sources.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
 import { STORE, STORAGE_NS } from './config/tuning.js';
+import { TIMEOUT_MS } from './config/timing.js';
 import { coordKey } from './util.js';
 
 /** km – mittlerer Erdradius (Abstand zweier Orte) */
@@ -10,9 +15,17 @@ const EARTH_RADIUS_KM = 6371;
 
 const NS = STORAGE_NS;
 
+/** Große Einträge: Datencache je Ort (c:…) mit Verzeichnis, Hochrechnungen, Klima, Favoriten-Wetter */
+const BIG = new Set(['cacheIndex', 'cacheAt', 'rain', 'climate', 'favcur']);
+const isBig = (key) => key.startsWith('c:') || BIG.has(key);
+let db = null;              // offene IndexedDB, sonst null (dann localStorage)
+const mirror = new Map();   // Schlüssel -> JSON-Text (wie in localStorage: jedes Lesen gibt eine frische Kopie)
+const dirty = new Map();    // noch nicht geschriebene Änderungen (undefined = löschen)
+let flushing = null, written = Promise.resolve();
+
 function read(key, def) {
   try {
-    const raw = localStorage.getItem(NS + key);
+    const raw = db && isBig(key) ? mirror.get(key) : localStorage.getItem(NS + key);
     return raw == null ? def : JSON.parse(raw);
   } catch {
     return def;
@@ -20,13 +33,84 @@ function read(key, def) {
 }
 function write(key, val) {
   try {
-    if (val === undefined) localStorage.removeItem(NS + key);
+    if (db && isBig(key)) {
+      if (val === undefined) mirror.delete(key);
+      else mirror.set(key, JSON.stringify(val));
+      dirty.set(key, mirror.get(key));
+      flushing ??= Promise.resolve().then(flush);
+    } else if (val === undefined) localStorage.removeItem(NS + key);
     else localStorage.setItem(NS + key, JSON.stringify(val));
     return true;
   } catch {
     return false; // Speicher voll / privat – App läuft trotzdem weiter
   }
 }
+
+/** Gesammelte Änderungen in einem Rutsch nach IndexedDB schreiben */
+function flush() {
+  const batch = [...dirty];
+  dirty.clear();
+  flushing = null;
+  written = written.then(() => new Promise((done) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite'), os = tx.objectStore(STORE_NAME);
+      for (const [k, v] of batch) if (v === undefined) os.delete(k); else os.put(v, k);
+      tx.oncomplete = tx.onerror = tx.onabort = () => done();
+    } catch { done(); }
+  }));
+  return written;
+}
+/** Wartet, bis alle Änderungen in IndexedDB stehen (vor dem Neuladen, in Tests) */
+export const storeFlush = () => (flushing || Promise.resolve()).then(() => written);
+
+const STORE_NAME = 'kv';
+/** Öffnet IndexedDB, füllt den Spiegel und übernimmt einmalig die großen Einträge aus localStorage */
+function openStore() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    setTimeout(finish, TIMEOUT_MS.store); // hängt IndexedDB, startet die App mit localStorage
+    let req;
+    try { req = indexedDB.open(NS + 'daten', 1); } catch { finish(); return; }
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
+    req.onerror = req.onblocked = finish;
+    req.onsuccess = () => {
+      const idb = req.result;
+      if (done) { idb.close(); return; }
+      let all;
+      try {
+        all = idb.transaction(STORE_NAME).objectStore(STORE_NAME).openCursor();
+      } catch { idb.close(); finish(); return; }
+      all.onerror = () => { idb.close(); finish(); };
+      all.onsuccess = () => {
+        const cur = all.result;
+        if (cur) { if (typeof cur.value === 'string') mirror.set(cur.key, cur.value); cur.continue(); return; }
+        if (done) { mirror.clear(); idb.close(); return; }
+        db = idb;
+        migrate();
+        finish();
+      };
+    };
+  });
+}
+/** Große Einträge aus localStorage übernehmen (frühere Versionen) und dort löschen, sobald sie in IndexedDB stehen */
+function migrate() {
+  const moved = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const full = localStorage.key(i);
+      if (!full?.startsWith(NS) || !isBig(full.slice(NS.length))) continue;
+      const key = full.slice(NS.length);
+      if (!mirror.has(key)) { mirror.set(key, localStorage.getItem(full)); dirty.set(key, mirror.get(key)); }
+      moved.push(full);
+    }
+  } catch { return; }
+  if (!moved.length) return;
+  flush().then(() => { try { for (const k of moved) localStorage.removeItem(k); } catch { /* gesperrt */ } });
+}
+/** Erfüllt, sobald der Datenspeicher bereit ist (nie abgelehnt: notfalls bleibt es bei localStorage) */
+export const storeReady = openStore();
 
 const listeners = new Map();
 export function on(evt, fn) {

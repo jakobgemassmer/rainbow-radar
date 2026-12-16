@@ -283,7 +283,7 @@ function watch(page, errors) {
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
       // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)
-      const computed = await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:rain') || '{}')).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
+      const computed = await page.waitForFunction(async () => Object.keys((await import('./js/state.js')).storage.read('rain', {})).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
       await page.waitForTimeout(300);
       check('Regen in X Minuten: trocken -> keine Zeile', computed && !(await page.$('#rain-soon')));
       await page.waitForSelector('#pollen-tile');
@@ -306,6 +306,34 @@ function watch(page, errors) {
       await page.waitForSelector('.hero-temp');
       const inst = await page.evaluate(() => ({ rain: !!document.querySelector('#rain-soon'), aqi: !!document.querySelector('#aqi-tile'), pollen: !!document.querySelector('#pollen-tile') }));
       check('Neustart: Luftkacheln sofort da', inst.aqi && inst.pollen, JSON.stringify(inst));
+    }
+    // Datenspeicher: große Einträge früherer Versionen (localStorage) wandern einmalig nach IndexedDB
+    {
+      const ctx3 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx3);
+      await ctx3.addInitScript(() => {
+        if (sessionStorage.getItem('seeded')) return;
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+        localStorage.setItem('rr:v1:c:test:alt', JSON.stringify({ fetchedAt: 1, raw: { alt: true } }));
+      });
+      const p3 = await ctx3.newPage();
+      watch(p3, errors);
+      await p3.goto(BASE);
+      await p3.waitForSelector('.hero-temp');
+      const probe = () => p3.evaluate(async () => {
+        const { storage, storeFlush } = await import('./js/state.js');
+        await storeFlush();
+        return { moved: storage.read('c:test:alt', null)?.raw?.alt === true, lsBig: Object.keys(localStorage).filter((k) => /^rr:v1:(c:|cacheIndex|cacheAt|rain|climate|favcur)/.test(k)),
+          small: !!localStorage.getItem('rr:v1:selection') };
+      });
+      const m1 = await probe();
+      await p3.reload();
+      await p3.waitForSelector('.hero-temp');
+      const m2 = await probe();
+      check('Datenspeicher: alte Einträge nach IndexedDB übernommen, aus localStorage entfernt, Auswahl bleibt dort',
+        m1.moved && m2.moved && !m1.lsBig.length && !m2.lsBig.length && m1.small, JSON.stringify({ m1, m2 }));
+      await ctx3.close();
     }
     // Regen in X Minuten an einem Ort mit Regen (Testdaten: Regenband bei 10,34° O)
     {
@@ -474,9 +502,10 @@ function watch(page, errors) {
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
 
     // Vorladen im Hintergrund: beim Start alle Reiter für den Favoriten (Berlin), ohne ihn zu öffnen
-    const stored = (k) => page.evaluate((k) => {
+    const stored = (k) => page.evaluate(async (k) => {
       const key = `${(+k.lat).toFixed(3)},${(+k.lon).toFixed(3)}`;
-      const get = (n) => JSON.parse(localStorage.getItem('rr:v1:' + n) || 'null');
+      const { storage } = await import('./js/state.js');
+      const get = (n) => storage.read(n, null);
       return { fc: !!get('c:fc:' + key), sp: !!get('c:sp:' + key), aq: !!get('c:aq:' + key),
         rain: key in (get('rain') || {}), klima: !!get('climate')?.[key]?.year };
     }, k);
@@ -492,7 +521,7 @@ function watch(page, errors) {
       const first = api.climateLog.find((c) => Math.abs(c.lat - sydney.lat) < 0.01);
       check('Vorladen: Klima des gewählten Orts erst nach 3 s (PRELOAD_MS.climateDwell)', first && first.t - sydneyPicked >= 3000, first ? `${first.t - sydneyPicked} ms` : 'kein Abruf');
     }
-    const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
+    const skipped = await page.evaluate(async () => Object.keys((await import('./js/state.js')).storage.read('climate', {})).length);
     check('Vorladen: kein Klima für übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
     // Favoriten: Liste, Wechsel, Entfernen
@@ -538,7 +567,11 @@ function watch(page, errors) {
     api.fail = null;
 
     // Ratenlimit ohne Cache
-    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) localStorage.removeItem(k); });
+    await page.evaluate(async () => {
+      const { storage, storeFlush } = await import('./js/state.js');
+      for (const k of storage.read('cacheIndex', [])) if (k.startsWith('fc:')) storage.write('c:' + k, undefined);
+      await storeFlush();
+    });
     api.fail = '429';
     await page.reload();
     await page.waitForSelector('.error-card');
@@ -691,10 +724,12 @@ function watch(page, errors) {
       (hits[PREFIX + 'js/app.js'] || 0) === before.app && (hits[PREFIX] || 0) === before.html && hits[PREFIX + 'js/config/sources.js'] > 0,
       JSON.stringify({ before, app: hits[PREFIX + 'js/app.js'], html: hits[PREFIX] }));
     // Cache als veraltet markieren, dann offline
-    await page.evaluate(() => {
-      for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) {
-        const v = JSON.parse(localStorage.getItem(k)); v.fetchedAt -= 60 * 60 * 1000; localStorage.setItem(k, JSON.stringify(v));
+    await page.evaluate(async () => {
+      const { storage, storeFlush } = await import('./js/state.js');
+      for (const k of storage.read('cacheIndex', [])) if (k.startsWith('fc:')) {
+        const v = storage.read('c:' + k, null); if (v) { v.fetchedAt -= 60 * 60 * 1000; storage.write('c:' + k, v); }
       }
+      await storeFlush();
     });
     await ctx.setOffline(true);
     await page.reload();

@@ -515,5 +515,5 @@ if (framedByOtherSite()) {
   document.body.replaceChildren(a);
   document.documentElement.classList.add('ready');
 } else {
-  init();
+  S.storeReady.then(init);
 }

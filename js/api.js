@@ -1,5 +1,5 @@
 // Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
-// Antworten werden in localStorage zwischengespeichert (Dauer: js/config/timing.js).
+// Antworten werden im Datenspeicher der App zwischengespeichert (js/state.js; Dauer: js/config/timing.js).
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
