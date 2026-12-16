@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.4.14';
+export const APP_VERSION = '1.5.0';
 
 /** HTTP-Status „zu viele Anfragen“ (Abruflimit) */
 export const HTTP_TOO_MANY = 429;

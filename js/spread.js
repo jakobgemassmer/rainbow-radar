@@ -6,12 +6,12 @@
 // nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Beispiel: ICON 13°, die übrigen
 // Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:
 //  - Spannbreite von Höchst-/Tiefstwert je Tag und Temperatur je Stunde,
-//  - wie viele Modelle an einem Tag Regen erwarten: angezeigt ab MIN_PRECIP mit der Spanne der Mengen,
+//  - wie viele Modelle an einem Tag Regen oder Schnee erwarten: angezeigt ab MIN_PRECIP mit der Spanne der Mengen,
 //    für die Einstufung erst ab SPREAD_RAIN_MM (ein Hauch Niesel in einzelnen Modellen macht keinen Tag unsicher),
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, SNOW_SHARE } from './config/thresholds.js';
 import { typeCode, snowShare } from './wx.js';
 import { dayHours, dayCode, dailyFromHours } from './days.js';
 import { SPREAD_MODELS } from './config/sources.js';
@@ -21,7 +21,7 @@ export function spreadUrl(base, lat, lon, days) {
   const p = new URLSearchParams({
     latitude: coord(lat), longitude: coord(lon),
     hourly: 'temperature_2m',
-    daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum',
+    daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum',
     models: SPREAD_MODELS.join(','),
     timezone: 'auto', timeformat: 'unixtime', forecast_days: String(days),
   });
@@ -64,10 +64,26 @@ export function level(tmaxR, tminR, rainN, n) {
   return 'mid';
 }
 
+/** Regen oder Schnee bei den Modellen mit Niederschlag (ab MIN_PRECIP) an Position i: { wetKind, wetCm } */
+function wetType(block, i) {
+  const kinds = [], cms = [];
+  for (const m of SPREAD_MODELS) {
+    const mm = block?.[`precipitation_sum_${m}`]?.[i], cm = block?.[`snowfall_sum_${m}`]?.[i];
+    if (!(mm >= MIN_PRECIP) || cm == null || !Number.isFinite(cm)) continue;
+    const snow = snowShare(mm, cm) >= SNOW_SHARE;
+    kinds.push(snow);
+    if (snow) cms.push(cm);
+  }
+  const wetKind = !kinds.length || kinds.every((s) => !s) ? 'rain' : kinds.every(Boolean) ? 'snow' : 'mix';
+  return { wetKind, wetCm: wetKind === 'snow' ? [Math.min(...cms), Math.max(...cms)] : null };
+}
+
 /**
  * Rohantwort -> { daily: Map(Tageszeit -> {tmax:[lo,hi], tmin:[lo,hi], mid:{tmax,tmin}, nT, rainN, wetN, wetMm, n, level}),
  *   nT: Modelle mit Temperatur (Median); n: Modelle mit Niederschlag; rainN: davon ab SPREAD_RAIN_MM (Einstufung);
- *   wetN: davon ab MIN_PRECIP (Anzeige), wetMm: [kleinste, größte] Menge dieser Modelle oder null
+ *   wetN: davon ab MIN_PRECIP (Anzeige), wetMm: [kleinste, größte] Menge dieser Modelle oder null,
+ *   wetKind: 'rain' | 'snow' | 'mix' – fällt bei allen diesen Modellen überwiegend Regen bzw. Schnee (SNOW_SHARE)
+ *   oder uneins; Modelle ohne Schneeangabe zählen nicht mit. wetCm: [kleinste, größte] Schneemenge (cm) bei 'snow'
  *                 hourly: Map(Zeit -> [lo,hi]), hourlyMid: Map(Zeit -> Median) }
  */
 export function computeSpread(raw) {
@@ -82,7 +98,7 @@ export function computeSpread(raw) {
     // Mengen der Modelle mit Niederschlag: ganze Spanne, ohne Ausreißer wegzulassen (ein Modell mit viel Regen zählt)
     const wet = pr.filter((v) => v >= MIN_PRECIP);
     daily.set(t, { tmax, tmin, mid: { tmax: median(tx), tmin: median(tn) }, nT: n, rainN, wetN: wet.length,
-      wetMm: wet.length ? [Math.min(...wet), Math.max(...wet)] : null, n: pr.length, level: level(tmax, tmin, rainN, pr.length) });
+      wetMm: wet.length ? [Math.min(...wet), Math.max(...wet)] : null, ...wetType(d, i), n: pr.length, level: level(tmax, tmin, rainN, pr.length) });
   });
   (h?.time || []).forEach((t, i) => {
     const v = values(h, 'temperature_2m', i), r = range(v);
@@ -178,7 +194,7 @@ export function daySpreads(daily, sp) {
       out = { ...s, carried: false };
       last = { dxl: vx - s.tmax[0], dxh: s.tmax[1] - vx, dnl: vn - s.tmin[0], dnh: s.tmin[1] - vn, level: s.level };
     } else if (last) {
-      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, n: 0, carried: true };
+      out = { tmax: [vx - last.dxl, vx + last.dxh], tmin: [vn - last.dnl, vn + last.dnh], level: last.level, rainN: 0, wetN: 0, wetMm: null, wetKind: 'rain', wetCm: null, n: 0, carried: true };
     } else return null;
     out.tmax = [Math.min(out.tmax[0], vx), Math.max(out.tmax[1], vx)];
     out.tmin = [Math.min(out.tmin[0], vn), Math.max(out.tmin[1], vn)];

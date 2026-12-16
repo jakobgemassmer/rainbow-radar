@@ -195,14 +195,21 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
-/** Regen in den Modellen (ab MIN_PRECIP) mit der Spanne der Mengen: „Regen in 5 von 7 Modellen · 0,3 bis 12 mm“ */
+const SNOW_MIN_CM = 0.1; // kleinste gezeigte Schneemenge (eine Nachkommastelle: nie „0,0 cm“)
+
+/**
+ * Niederschlag in den Modellen (ab MIN_PRECIP) mit der Spanne der Mengen: „Regen in 5 von 7 Modellen · 0,3 bis 12 mm“,
+ * „Schnee in 4 von 7 Modellen · 1 bis 6 cm“ oder, wenn die Modelle uneins sind, „Regen/Schnee in … · … mm“
+ */
 function modelRain(ds) {
   if (!ds?.n) return '';
   if (!ds.wetN) return '<span>in keinem Modell Regen</span>';
   const who = ds.wetN === ds.n ? `in allen ${ds.n} Modellen` : `in ${ds.wetN} von ${ds.n} Modellen`;
+  const span = (lo, hi, f) => (f(lo) === f(hi) ? f(hi) : `${f(lo)} bis ${f(hi)}`);
+  if (ds.wetKind === 'snow') return `<span>Schnee ${who} · ${span(ds.wetCm[0], ds.wetCm[1], (v) => U.fmtNum(Math.max(SNOW_MIN_CM, v), 1))} cm</span>`;
   const [lo, hi] = ds.wetMm;
   const mm = U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`;
-  return `<span>Regen ${who} · ${mm}</span>`;
+  return `<span>${ds.wetKind === 'mix' ? 'Regen/Schnee' : 'Regen'} ${who} · ${mm}</span>`;
 }
 
 /** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
