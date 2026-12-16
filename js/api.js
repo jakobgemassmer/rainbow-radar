@@ -9,7 +9,7 @@ import { max, min } from './stats.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
-import { STORE } from './config/tuning.js';
+import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
@@ -38,6 +38,7 @@ export function errorText(err) {
       if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
       if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
       if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
+      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
       if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
       return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
     }
@@ -62,14 +63,67 @@ export function retryAt(err, now = Date.now()) {
     case 'hour': d.setMinutes(60, 0, 0); return d.getTime(); // nächste volle Stunde
     case 'day': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); // Mitternacht UTC
     case 'month': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    case 'brake': case 'paused': return err.until;
     default: return now + RATE_RETRY_MIN.unknown * MIN_MS;
   }
+}
+
+// ---------- Kontingent-Bremse ----------
+// Gewichtete Open-Meteo-Abrufe je Minute (Minutenindex -> Gewicht), nur die letzte Stunde; überlebt Neustarts.
+const QUOTA_HOST = /(^|\.)open-meteo\.com$/;
+const MIN_PER_HOUR = HOUR_S / 60;
+let quota = storage.read('quota', {});
+
+/** Gewicht eines Abrufs wie bei Open-Meteo: Orte × Anteil Werte (je Modell) × Anteil Zeitraum; andere Dienste 0 */
+export function callWeight(url) {
+  let u;
+  try { u = new URL(url); } catch { return 0; }
+  if (!QUOTA_HOST.test(u.hostname)) return 0;
+  const q = u.searchParams;
+  const places = (q.get('latitude') || '').split(',').length;
+  const models = (q.get('models') || '').split(',').length; // jedes Modell liefert alle Werte
+  const vars = models * ['current', 'minutely_15', 'hourly', 'daily'].reduce((n, k) => n + (q.get(k) ? q.get(k).split(',').length : 0), 0);
+  const from = Date.parse(q.get('start_date')), to = Date.parse(q.get('end_date'));
+  const days = Number.isFinite(from) && Number.isFinite(to) ? (to - from) / (DAY_S * 1000) + 1
+    : (+q.get('forecast_days') || +q.get('forecast_hours') / 24 || 0) + (+q.get('past_days') || +q.get('past_hours') / 24 || 0);
+  return places * Math.max(1, vars / QUOTA.perCallVars) * Math.max(1, days / QUOTA.perCallDays);
+}
+function countCall(url, now) {
+  const w = callWeight(url);
+  if (!w) return;
+  const m = Math.floor(now / MIN_MS);
+  quota = Object.fromEntries(Object.entries(quota).filter(([k]) => +k > m - MIN_PER_HOUR));
+  quota[m] = (quota[m] || 0) + w;
+  storage.write('quota', quota);
+}
+/** Gewichtete Abrufe der letzten Stunde */
+export function quotaUsed(now = Date.now()) {
+  const m = Math.floor(now / MIN_MS);
+  return Object.entries(quota).reduce((s, [k, w]) => s + (+k > m - MIN_PER_HOUR ? w : 0), 0);
+}
+const BRAKE = QUOTA.hour * QUOTA.brake;
+/** Ab wann (ms) die Bremse wieder löst: wenn genug Abrufe aus der letzten Stunde herausgefallen sind */
+function quotaFreeAt(now) {
+  let used = quotaUsed(now);
+  const m = Math.floor(now / MIN_MS);
+  for (const k of Object.keys(quota).map(Number).filter((k) => k > m - MIN_PER_HOUR).sort((a, b) => a - b)) {
+    if (used < BRAKE) break;
+    used -= quota[k];
+    if (used < BRAKE) return (k + MIN_PER_HOUR) * MIN_MS;
+  }
+  return now;
+}
+/** Hintergrund-Abrufe (Vorladen, Modellraster) ruhen: nach einem Ratenlimit oder ab der Kontingent-Bremse */
+export const backgroundPaused = (now = Date.now()) => now < limitUntil || quotaUsed(now) >= BRAKE;
+/** Fehler für einen Hintergrund-Abruf, der wegen der Bremse ausfällt */
+export function quotaError(now = Date.now()) {
+  if (now < limitUntil) return Object.assign(new ApiError('ratelimit', 'paused'), { scope: 'paused', until: limitUntil });
+  return Object.assign(new ApiError('ratelimit', 'brake'), { scope: 'brake', until: quotaFreeAt(now) });
 }
 
 // Bis wann (ms) nach einem Ratenlimit nichts im Hintergrund abgerufen wird – gemeldet von jedem Abruf, auch
 // von denen, die ihre Fehler selbst abfangen (Modellvergleich, Luft); js/preload.js richtet sich danach
 let limitUntil = 0;
-export const limitedUntil = () => limitUntil;
 
 function rateLimit(reason, status) {
   const e = new ApiError('ratelimit', reason || 'rate limit', status);
@@ -80,6 +134,7 @@ function rateLimit(reason, status) {
 
 export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}) {
   if (isOffline()) throw new ApiError('offline', 'offline');
+  countCall(url, Date.now());
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
   const onAbort = () => ctrl.abort('aborted');

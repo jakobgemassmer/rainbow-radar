@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { LEAFLET_DIR } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -643,13 +643,32 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ error: true, reason: 'Hourly API request limit exceeded. Please try again in the next hour.' }), { status: 429 }); };
   const t0 = Date.now();
   const raw = await getSpreadRaw({ lat: 50, lon: 8 });
-  const until = limitedUntil();
+  const until = quotaError().until;
   check('Modellvergleich im Stundenlimit: keine Daten, kein Fehler, Limit bis zur nächsten vollen Stunde vermerkt',
-    raw === null && until > t0 && new Date(until).getMinutes() === 0 && until - t0 <= 3600e3);
+    raw === null && backgroundPaused() && until > t0 && new Date(until).getMinutes() === 0 && until - t0 <= 3600e3);
   initPreload({ steps: [(p) => getSpreadRaw(p), () => { later++; }] });
   preload([{ lat: 51, lon: 9 }, { lat: 52, lon: 10 }]);
   await new Promise((r) => setTimeout(r, 800));
   check('Vorladen ruht nach dem Limit: kein weiterer Abruf, kein weiterer Schritt', calls === 1 && later === 0, `${calls} Abrufe, ${later} Schritte`);
+  globalThis.fetch = realFetch;
+}
+
+// ---------- Kontingent-Bremse: gewichtete Open-Meteo-Abrufe der letzten Stunde ----------
+{
+  const archive = 'https://archive-api.open-meteo.com/v1/archive?latitude=52.5&longitude=13.4&start_date=1991-01-01&end_date=2020-12-31&daily=temperature_2m_max,temperature_2m_min';
+  check('Gewicht: Vorhersage zählt nach Zahl der Werte, mehrere Orte je Ort, andere Dienste nicht',
+    callWeight(forecastUrl(52.5, 13.4)) > 1 && callWeight('https://api.open-meteo.com/v1/forecast?latitude=1,2,3&longitude=1,2,3&hourly=precipitation') === 3
+    && callWeight('https://api.rainviewer.com/public/weather-maps.json') === 0, String(callWeight(forecastUrl(52.5, 13.4))));
+  check('Gewicht: 30 Jahre Tageswerte zählen wie rund 780 Abrufe', Math.round(callWeight(archive)) === 783, String(callWeight(archive)));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 200 });
+  const before = quotaUsed();
+  for (let i = 0; i < 4; i++) await fetchJSON(archive);
+  check('Bremse: vier Klima-Abrufe zählen, Hintergrund ruht', quotaUsed() - before > 3000 && backgroundPaused());
+  const e = quotaError();
+  check('Bremse: Hinweis nennt die Pause, Ende in der nächsten Stunde', e.kind === 'ratelimit' && /Pause bis/.test(errorText(e)) && e.until > Date.now() && e.until <= Date.now() + 3600e3,
+    errorText(e));
+  check('Bremse: nach einer Stunde wieder frei', quotaUsed(Date.now() + 3600e3) === 0 && !backgroundPaused(Date.now() + 3600e3 + 1));
   globalThis.fetch = realFetch;
 }
 

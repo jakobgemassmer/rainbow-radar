@@ -21,7 +21,7 @@ export const TTL_MIN = frozen({
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
   rainPreload: 15,    // Vorladen: eine gespeicherte Hochrechnung so lange nicht neu rechnen
-  model: 30,          // Modell-Raster der Radarkarte
+  model: 60,          // Modell-Raster der Radarkarte (Modelle rechnen stündlich neu; schont das Kontingent)
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage
   climateYear: 24 * 60, // Klima: unvollständiges Vorjahr (ERA5 kommt einige Tage verzögert) höchstens so oft nachladen
   appUpdate: 60,      // neue App-Version: beim Zurückkehren in die App höchstens so oft nachfragen (beim Start immer)

@@ -1,7 +1,7 @@
 // Modell-Raster der Radarkarte (Open-Meteo, ein Aufruf mit Mehrfachkoordinaten): Punktdaten mit
 // Zwischenspeicher (nur fehlende Gitterpunkte werden abgefragt) und die Bilder daraus – Niederschlag im
 // Radar-Look (Modus „Morgen“ und Rückfall ohne Hochrechnung) und Wolken (Ebene „Wolken“).
-import { fetchJSON } from './api.js';
+import { fetchJSON, backgroundPaused, quotaError } from './api.js';
 import { snowMask } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { FORECAST_URL, MODEL_PAST_H, MODEL_AHEAD_H, MODEL_M15_AHEAD, M15_S } from './config/sources.js';
@@ -53,6 +53,7 @@ export async function modelFor(bb, maxPoints, zoom) {
   const lat = modelLattice(bb, maxPoints);
   const missing = lat.points.filter((p) => !cachedPoint(p.key));
   if (missing.length) {
+    if (backgroundPaused()) throw quotaError(); // Kontingent schonen: Vorhersage und Radar gehen vor
     const wait = lastFetch + MODEL_MIN_INTERVAL - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     lastFetch = Date.now();

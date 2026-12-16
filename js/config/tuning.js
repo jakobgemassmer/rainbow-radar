@@ -91,6 +91,15 @@ export const DBZ_CODE = frozen({ scale: 1.5, snowBit: 128 });
  *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist */
 export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
 
+// ---------------- Kontingent (Open-Meteo, frei: 5000 Abrufe je Stunde) ----------------
+
+/**
+ * Kontingent-Bremse (js/api.js): Abrufe der letzten Stunde, gewichtet wie bei Open-Meteo (je Ort ein Abruf;
+ * mehr als perCallVars Werte oder perCallDays Tage zählen anteilig mehr). Ab brake × hour ruhen Vorladen und
+ * Modellraster, damit Vorhersage, Radar und Klima für den gewählten Ort weiter laden.
+ */
+export const QUOTA = frozen({ hour: 5000, brake: 0.6, perCallVars: 10, perCallDays: 14 });
+
 // ---------------- Speicher ----------------
 
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */

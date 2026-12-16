@@ -10,6 +10,7 @@ import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js'
 import { esc, placeSubtitle } from './util.js';
 import { precipKind } from './wx.js';
 import { daySunshine } from './sun.js';
+import { morph } from './morph.js';
 import { tile as partTile, errorCard, pickPlaceCard, relDay } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
@@ -28,13 +29,13 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
       <div><h1 id="vorschau-title">${FORECAST_DAYS}-Tage-Vorschau</h1><p class="lt-sub">${esc(title)}${place && !isGps && placeSubtitle(place) ? ', ' + esc(placeSubtitle(place)) : ''}</p></div>
     </header>`;
   if (!place && !isGps) {
-    root.innerHTML = head + pickPlaceCard();
+    morph(root, head + pickPlaceCard());
     return;
   }
   if (!fc) {
-    root.innerHTML = head + (error
+    morph(root, head + (error
       ? errorCard(error)
-      : `<section class="card"><div class="sk sk-chart sk-day-chart"></div></section><section class="card">${`<div class="sk sk-text" style="display:block;height:${SKELETON.dayRowPx}px;margin:${SKELETON.dayRowGapPx}px 0"></div>`.repeat(SKELETON.dayRows)}</section>`);
+      : `<section class="card"><div class="sk sk-chart sk-day-chart"></div></section><section class="card">${`<div class="sk sk-text" style="display:block;height:${SKELETON.dayRowPx}px;margin:${SKELETON.dayRowGapPx}px 0"></div>`.repeat(SKELETON.dayRows)}</section>`));
     return;
   }
   // Dieselben Daten wie Heute und die berechneten Hinweise (js/view-data.js): „Heute“ mit Radarabgleich,
@@ -44,14 +45,15 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   current = { d, sp: spread, days, sunObs };
   const n = d.daily.time.length;
 
-  root.innerHTML = head + `
+  // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
+  morph(root, head + `
     <section class="card daychart-card" aria-label="Temperatur und Niederschlag der nächsten ${n} Tage">
-      <div class="daychart" id="daychart"></div>
+      <div class="daychart" id="daychart" data-own="chart"></div>
     </section>
     <section class="card daylist-card" aria-label="Tage im Überblick">
       <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
       <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i])).join('')}</ol>
-    </section>`;
+    </section>`);
 
   const chartEl = root.querySelector('#daychart');
   const draw = () => dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n });
