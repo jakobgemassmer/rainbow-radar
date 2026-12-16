@@ -7,7 +7,8 @@ import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
-import { fmtTime } from './time.js';
+import { fmtTime, HOUR_S } from './time.js';
+import { lru } from './util.js';
 import { fmtNumShort } from './units.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
@@ -33,18 +34,13 @@ const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, 
 
 // ---------------- Daten (Browser) ----------------
 
-const covCache = new Map();
+const covCache = lru(STORE.coverage); // Kachel-URL -> Promise<Pixel|null>
 /** Hat RainViewer am Ort Radar? Unbekannt (Fehler) zählt als ja */
 async function covered(host, lat, lon) {
   const z = RV_COVERAGE_ZOOM, px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
   const url = coverageUrl(host, z, tx, ty);
-  let p = covCache.get(url);
-  if (!p) {
-    p = tilePixels(url).catch(() => null);
-    covCache.set(url, p);
-    if (covCache.size > STORE.coverage) covCache.delete(covCache.keys().next().value);
-  }
+  const p = covCache.get(url) ?? covCache.set(url, tilePixels(url).catch(() => null));
   const d = await p;
   if (!d) return true;
   const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4; // RGBA
@@ -329,7 +325,7 @@ export function radarHours(hourly, start, p, now) {
   for (const i of [start, start + 1]) {
     const T = hourly.time[i];
     if (T == null) continue;
-    const to = hourly.time[i + 1] ?? T + 3600, from = i === start ? Math.max(T, now) : T;
+    const to = hourly.time[i + 1] ?? T + HOUR_S, from = i === start ? Math.max(T, now) : T;
     const pts = p.filter((x) => x.t < to && (i === start || x.t >= T));
     if (!pts.length || to <= from) continue;
     const covered = Math.min(1, (pts.length * STEP * 60) / (to - from));

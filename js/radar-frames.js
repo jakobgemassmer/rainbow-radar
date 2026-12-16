@@ -1,7 +1,7 @@
 // Bilderfolge der Radarkarte (ohne DOM, testbar): welche Bilder die Zeitleiste zeigt und wie der Regler
 // auf der Zeitachse liegt. Modus „Radar“: Messungen der letzten RADAR_PAST_MIN, dazwischen je ein Zwischenbild, danach
 // die Hochrechnung bis +RADAR_SPAN_MIN (ohne Hochrechnung: Modell). Modus „Morgen“: stündlich bis Ende des nächsten Tages.
-import { dayKey } from './time.js';
+import { dayKey, HOUR_S, DAY_S } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_PAST_MIN } from './config/thresholds.js';
 import { RV_STEP_S, M15_S } from './config/sources.js';
 import { NOWCAST_STEP_MIN as STEP } from './config/timing.js';
@@ -43,8 +43,8 @@ export function radarFrames(past, { now, ncFailed = false }) {
 /** Modus „Morgen“: stündlich bis zum Ende des nächsten Tages (Ortszeit tz), höchstens RADAR_TOMORROW_MAX_H Bilder */
 export function tomorrowFrames(now, tz) {
   const frames = [];
-  const today = dayKey(now, tz), tomorrow = dayKey(now + 86400, tz);
-  for (let t = Math.ceil(now / 3600) * 3600; frames.length < RADAR_TOMORROW_MAX_H; t += 3600) {
+  const today = dayKey(now, tz), tomorrow = dayKey(now + DAY_S, tz);
+  for (let t = Math.ceil(now / HOUR_S) * HOUR_S; frames.length < RADAR_TOMORROW_MAX_H; t += HOUR_S) {
     const k = dayKey(t, tz);
     if (k !== today && k !== tomorrow) break;
     frames.push({ t, kind: 'model', series: 'hourly' });

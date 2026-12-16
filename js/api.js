@@ -4,12 +4,13 @@ import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
-import { coord } from './util.js';
+import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
-import { MIN_MS } from './time.js';
+import { STORE } from './config/tuning.js';
+import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 
 /** ° – gültige geografische Breite (±) */
@@ -78,7 +79,7 @@ function rateLimit(reason, status) {
 }
 
 export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}) {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError('offline', 'offline');
+  if (isOffline()) throw new ApiError('offline', 'offline');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
   const onAbort = () => ctrl.abort('aborted');
@@ -180,7 +181,7 @@ function fillDaily(daily, hourly) {
   let j = 0;
   for (let d = 0; d < n; d++) {
     if (daily.tmax[d] != null && daily.tmin[d] != null) continue;
-    const t0 = daily.time[d], t1 = d + 1 < n ? daily.time[d + 1] : t0 + 86400;
+    const t0 = daily.time[d], t1 = d + 1 < n ? daily.time[d + 1] : t0 + DAY_S;
     while (j < hourly.time.length && hourly.time[j] < t0) j++;
     let e = j;
     while (e < hourly.time.length && hourly.time[e] < t1) e++;
@@ -212,10 +213,7 @@ function quarters(m) {
   return { time, sunshine: sun };
 }
 /** Nur gültige IANA-Zeitzonen übernehmen (ungültige würden Intl werfen lassen) */
-function validTz(tz) {
-  if (typeof tz !== 'string' || !tz || tz.length > LIMITS.tz) return 'UTC';
-  try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
-}
+const validTz = (tz) => (typeof tz === 'string' && tz.length <= LIMITS.tz && isZone(tz) ? tz : 'UTC');
 
 // Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
 // Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
@@ -227,7 +225,7 @@ const PRECEDING = ['precip', 'snow', 'pop', 'gust'];
 /** Stundenwerte auf „Stunde ab Zeitpunkt“ umstellen (normalisierte Stunden, siehe H_MAP) */
 export function toHourStart(hourly) {
   const t = hourly.time, n = t.length;
-  const nx = (i) => i + 1 < n && t[i + 1] - t[i] === 3600;
+  const nx = (i) => i + 1 < n && t[i + 1] - t[i] === HOUR_S;
   const out = { ...hourly };
   for (const k of PRECEDING) out[k] = hourly[k].map((_, i) => (nx(i) ? hourly[k][i + 1] : null));
   out.code = hourly.code.map((c, i) => {
@@ -322,7 +320,7 @@ export function atNow(d, nowMs = Date.now()) {
 // Zuletzt aufbereitete Vorhersage je Ort: gespeicherte Daten nur einmal je Abruf lesen und aufbereiten
 // (Favoritenliste und Vorladen fragen oft), danach nur die Stunde „jetzt“ nachführen. Ob der Speicher noch
 // denselben Abruf hält, zeigt seine Abrufzeit (js/state.js: cacheStamp) – ohne die ganze Vorhersage zu lesen.
-const prepared = new Map(); // 'fc:<Ort>' -> { fetchedAt, data }
+const prepared = lru(STORE.memPlaces); // 'fc:<Ort>' -> { fetchedAt, data }
 function stored(key) {
   let m = prepared.get(key);
   if (!m || m.fetchedAt !== cacheStamp(key)) {
@@ -420,7 +418,7 @@ export async function searchPlaces(query, { signal } = {}) {
   const q = query.trim();
   if (q.length < SEARCH_MIN_CHARS) return [];
   const res = await fetchJSON(geoUrl(q), { signal, timeout: TIMEOUT_MS.search });
-  const s = (v, max = LIMITS.name) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const s = (v, max = LIMITS.name) => clampText(v, max);
   const results = Array.isArray(res.results) ? res.results : [];
   return results
     .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
@@ -449,7 +447,7 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
   try {
     const r = await fetchJSON(reverseUrl(lat, lon), { signal, timeout: TIMEOUT_MS.reverse });
     const a = r.address || {};
-    const s = (v, max = LIMITS.name) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const s = (v, max = LIMITS.name) => clampText(v, max);
     const name = s(a.city || a.town || a.village || a.municipality || a.suburb || a.county || r.name);
     if (!name) return null;
     return { name, admin: s(a.state), country: s(a.country), cc: s(a.country_code, LIMITS.country).toUpperCase() };
@@ -458,24 +456,30 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
   }
 }
 
+// ---------- Zusatzdaten mit Zwischenspeicher ----------
+
+/**
+ * Rohdaten einer optionalen Zusatzabfrage (Modellvergleich, Luft): gespeicherte nehmen, solange jünger als ttl,
+ * sonst abrufen und prüfen (valid). Fehler -> lieber ältere Werte als keine, ohne gespeicherte null.
+ * sameUrl: nur Gespeichertes derselben Abfrage gilt (sonst fehlen z. B. nach einem Update neu abgefragte Werte).
+ */
+export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal } = {}) {
+  const cached = cacheGet(key);
+  if (cached && (!sameUrl || cached.url === url) && !force && Date.now() - cached.fetchedAt < ttl) return cached.raw;
+  try {
+    const raw = await fetchJSON(url, { signal });
+    if (!valid(raw)) throw new ApiError('empty', 'invalid data');
+    cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}) });
+    return raw;
+  } catch (err) {
+    if (err.kind === 'aborted') throw err;
+    return cached ? cached.raw : null;
+  }
+}
+
 // ---------- Unsicherheit (mehrere Modelle) ----------
 
 const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
 /** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
-export async function getSpreadRaw(place, { force = false, signal } = {}) {
-  const key = 'sp:' + placeKey(place);
-  const url = spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS);
-  const cached = cacheGet(key);
-  // gespeichert mit derselben Abfrage? Sonst fehlen z. B. nach einem Update neu abgefragte Werte (Schneemenge)
-  const same = cached?.url === url;
-  if (same && !force && Date.now() - cached.fetchedAt < SPREAD_TTL) return cached.raw;
-  try {
-    const raw = await fetchJSON(url, { signal });
-    if (!validForecast(raw)) throw new ApiError('empty', 'invalid spread data');
-    cachePut(key, { raw, fetchedAt: Date.now(), url });
-    return raw;
-  } catch (err) {
-    if (err.kind === 'aborted') throw err;
-    return cached ? cached.raw : null; // lieber ältere Werte als keine (ohne Schneemenge: „Niederschlag“)
-  }
-}
+export const getSpreadRaw = (place, { force = false, signal } = {}) => cachedRaw('sp:' + placeKey(place),
+  spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { ttl: SPREAD_TTL, valid: validForecast, sameUrl: true, force, signal });

@@ -17,6 +17,7 @@ import { CLOUDS } from './config/palette.js';
 import { M15_S } from './config/sources.js';
 import { cellNoise } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, wrapLon, catmullRom as cr, smoothstep } from './math.js';
+import { HOUR_S } from './time.js';
 
 /** Grad – Modell-Raster nur bis hierhin (oberhalb ist das Raster zu verzerrt) */
 const MODEL_MAX_LAT = 80;
@@ -140,7 +141,7 @@ export function modelImage({ rate, conv = null, snow = null, nx, ny, W, H, wx0 =
 /** Bedeckung (0…1) zum Zeitpunkt t: linear zwischen den Stunden; null, wenn t außerhalb liegt */
 export function cloudAt(hourly, t) {
   const ts = hourly?.t || [], c = hourly?.cloud;
-  const half = 3600 / 2; // eine halbe Stunde über die erste und letzte hinaus
+  const half = HOUR_S / 2; // eine halbe Stunde über die erste und letzte hinaus
   if (!c || !ts.length || t < ts[0] - half || t > ts[ts.length - 1] + half) return null;
   let k = ts.findIndex((x) => x >= t);
   if (k <= 0) return { cover: c[Math.max(0, k)].map((v) => v / 100), off: hourly.off?.[Math.max(0, k)] || { ox: 0, oy: 0 } };
@@ -265,16 +266,16 @@ export function pointEntry(loc, at) {
 export function assembleModel(lattice, entries) {
   const { nx, ny, bounds } = lattice;
   const ref = entries.reduce((a, b) => (b.at > a.at ? b : a));
-  const ht = ref.hv.map((_, k) => ref.ht0 + k * 3600), mt = ref.mv.map((_, k) => ref.mt0 + k * M15_S);
+  const ht = ref.hv.map((_, k) => ref.ht0 + k * HOUR_S), mt = ref.mv.map((_, k) => ref.mt0 + k * M15_S);
   const val = (arr, t0, step, t) => { const i = Math.round((t - t0) / step); return i >= 0 && i < arr.length ? (arr[i] ?? 0) : 0; };
-  const hv = ht.map((t) => entries.map((e) => val(e.hv, e.ht0, 3600, t)));
-  const hs = ht.map((t) => entries.map((e) => val(e.hs, e.ht0, 3600, t)));
+  const hv = ht.map((t) => entries.map((e) => val(e.hv, e.ht0, HOUR_S, t)));
+  const hs = ht.map((t) => entries.map((e) => val(e.hs, e.ht0, HOUR_S, t)));
   const conv = hv.map((row, k) => row.map((p, i) => (p > MODEL_MAP_MIN_MM ? Math.min(1, (hs[k][i] || 0) / p) : MODEL_IMG.convUnknown)));
-  const snow = ht.map((t, k) => gridSnowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, 3600, t)), nx, ny));
-  const wind = ht.map((t) => meanWind(entries.map((e) => val(e.ws, e.ht0, 3600, t)), entries.map((e) => val(e.wd, e.ht0, 3600, t))));
+  const snow = ht.map((t, k) => gridSnowShare(hv[k], entries.map((e) => val(e.sf || [], e.ht0, HOUR_S, t)), nx, ny));
+  const wind = ht.map((t) => meanWind(entries.map((e) => val(e.ws, e.ht0, HOUR_S, t)), entries.map((e) => val(e.wd, e.ht0, HOUR_S, t))));
   return {
     at: entries.reduce((a, e) => Math.min(a, e.at), Infinity), bounds, nx, ny,
     minutely: { t: mt, v: mt.map((t) => entries.map((e) => val(e.mv, e.mt0, M15_S, t))) },
-    hourly: { t: ht, v: hv, conv, snow, off: windOffsets(wind, (bounds.s + bounds.n) / 2, 1), cloud: ht.map((t) => entries.map((e) => val(e.cc, e.ht0, 3600, t))) },
+    hourly: { t: ht, v: hv, conv, snow, off: windOffsets(wind, (bounds.s + bounds.n) / 2, 1), cloud: ht.map((t) => entries.map((e) => val(e.cc, e.ht0, HOUR_S, t))) },
   };
 }

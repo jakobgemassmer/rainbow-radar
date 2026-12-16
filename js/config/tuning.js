@@ -101,6 +101,7 @@ export const STORE = frozen({
   colors: 20000,        // gemerkte Farbe → dBZ
   images: 80,           // gerechnete Modell- und Wolkenbilder
   coverage: 16,         // Abdeckungskarten
+  memPlaces: 30,        // Orte im Arbeitsspeicher (amtliche Warnungen, gemessener Sonnenschein, aufbereitete Vorhersage)
   modelPoints: 6000,    // Punkte des Modell-Rasters
   rain: 16,             // gespeicherte „Regen in X Minuten“: alle Favoriten (vorgeladen) und zuletzt gesuchte Orte
   climate: 40,          // Orte mit Klimadaten (alle Favoriten werden vorgeladen)

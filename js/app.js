@@ -11,7 +11,7 @@ import { radarDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
-import { dayKey } from './time.js';
+import { dayKey, HOUR_S } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
@@ -19,7 +19,7 @@ import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
 import { openShare } from './share.js';
-import { $, $$, toast, asyncSlot } from './util.js';
+import { $, $$, toast, asyncSlot, isOffline } from './util.js';
 import { initTheme } from './theme.js';
 import { rainSoon } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
@@ -104,7 +104,7 @@ function render() {
 
 // Asynchron nachgeladene Zusatzdaten (optional): bis zur Antwort gilt der bisherige Wert desselben Ortes,
 // eine neue Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot)
-const offline = () => navigator.onLine === false;
+const offline = isOffline;
 /** Stempel einer Vorhersage für die Slots: der Abruf selbst, auch nach dem Nachführen von „jetzt“ (render) */
 const stampOf = (fc) => fc.stamp ?? fc;
 
@@ -130,7 +130,7 @@ const sunObsSlot = asyncSlot({
     // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+SUN_OBS_AFTER_SET_MIN) noch nicht vorbei
     const i = sunrise.findLastIndex((r) => r != null && r <= now);
     if (i < 0 || !sunset[i] || now > sunset[i] + SUN_OBS_AFTER_SET_MIN * 60 || offline()) return null;
-    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % 3600)).then((obs) => obs || undefined);
+    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % HOUR_S)).then((obs) => obs || undefined);
   },
   onUpdate: () => render(),
 });
@@ -485,7 +485,7 @@ function init() {
   // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
-    if (navigator.onLine !== false && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
+    if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
     if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 

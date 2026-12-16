@@ -13,6 +13,9 @@ import { frozen } from './freeze.js';
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
 export const APP_VERSION = '1.5.0';
 
+/** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
+export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
+
 /** HTTP-Status „zu viele Anfragen“ (Abruflimit) */
 export const HTTP_TOO_MANY = 429;
 /** Fehlercodes der Standortabfrage (W3C Geolocation: GeolocationPositionError.code) */

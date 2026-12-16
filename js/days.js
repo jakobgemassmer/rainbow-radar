@@ -1,6 +1,6 @@
 // Tageseinteilung aus Stundenwerten: Tage (Ortszeit) und Tagesabschnitte
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
-import { localParts, dayKey } from './time.js';
+import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
 import { isPrecipCode, dryCode } from './wx.js';
 import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
@@ -13,7 +13,7 @@ export const SEGMENTS = DAY_SEGMENTS;
 
 /** Zeitstempel eines Tages (daily.time, Mitternacht Ortszeit) + DAY_MID liegt sicher in diesem Tag, auch bei
  *  Zeitumstellung und ungenauen Mitternachts-Zeitstempeln */
-export const DAY_MID = DAY_MID_H * 3600;
+export const DAY_MID = DAY_MID_H * HOUR_S;
 
 // gemerkt an den Zeitachsen: Kopien (atNow, withRadar, blendForecast …) teilen dieselben Arrays
 const memo = new WeakMap(); // hourly.time -> WeakMap(daily.time -> Map(tz -> Ergebnis))
@@ -191,7 +191,7 @@ export function daySegments(d, di) {
   return SEGMENTS.map((seg) => {
     const idx = day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i);
     const agg = aggregate(d, idx);
-    const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + 3600 : 0;
+    const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + HOUR_S : 0;
     return { ...seg, idx, agg, past: lastT <= nowTs };
   });
 }

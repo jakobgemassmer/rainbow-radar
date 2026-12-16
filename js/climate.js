@@ -10,9 +10,9 @@ import { WET_DAY_MM, SNOW_DAYS_MIN, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MO
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { TIMEOUT_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
-import { coord } from './util.js';
+import { coord, finite as num } from './util.js';
 import { mean } from './stats.js';
-import { localParts, MIN_MS } from './time.js';
+import { localParts, MIN_MS, HOUR_S, DAY_S } from './time.js';
 import { frozen } from './config/freeze.js';
 
 /** Grad – Neigung der Erdachse; Sonnendeklination = TILT · sin(2π/365 · (Tag − SPRING_DAY)) */
@@ -46,7 +46,6 @@ export function marineUrl(lat, lon, from, to) {
   return `${MARINE_URL}?${q}`;
 }
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /**
  * Tageswerte → zwölf Monatswerte, gemittelt über alle Jahre im Zeitraum.
@@ -66,7 +65,7 @@ export function monthlyFromDaily(daily) {
     const p = num(daily.precipitation_sum?.[i]), s = num(daily.snowfall_sum?.[i]) ?? 0, sun = num(daily.sunshine_duration?.[i]);
     if (hi != null) a.tmax.push(hi);
     if (lo != null) a.tmin.push(lo);
-    if (sun != null) a.sun.push(sun / 3600);
+    if (sun != null) a.sun.push(sun / HOUR_S);
     if (p == null) continue;
     let ym = a.years.get(y);
     if (!ym) a.years.set(y, (ym = { len: new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), days: 0, precip: 0, rainDays: 0, snowDays: 0, rainMm: 0, snowCm: 0 }));
@@ -270,8 +269,8 @@ export function forecastAnomaly(daily, normal, tz, days = CLIMATE_ANOMALY.days) 
   for (let i = 0; i < Math.min(days, daily.time.length); i++) {
     const hi = num(daily.tmax[i]), lo = num(daily.tmin[i]);
     if (hi == null || lo == null) continue;
-    const { y, m, d } = localParts(daily.time[i] + 12 * 3600, tz || 'UTC');
-    const doy = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / (86400 * 1000));
+    const { y, m, d } = localParts(daily.time[i] + 12 * HOUR_S, tz || 'UTC');
+    const doy = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / (DAY_S * 1000));
     const n = normalOnDay(normal, Math.min(YEAR_DAYS - 1, doy));
     diffs.push((hi + lo) / 2 - (n.tmax + n.tmin) / 2);
   }

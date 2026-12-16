@@ -5,8 +5,8 @@ import { withRadar } from './rain-soon.js';
 import { blendForecast } from './spread.js';
 import { computeWarnings } from './warnings.js';
 import { fromToday } from './days.js';
+import { MIN_S } from './time.js';
 
-const MIN_S = 60;
 let last = null; // { data, rain, spread, minute, out } – Neuzeichnen ohne neue Daten rechnet nicht neu
 
 /**

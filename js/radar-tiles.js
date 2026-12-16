@@ -14,7 +14,8 @@
 // 0 = kein Niederschlag (js/config/tuning.js).
 import { MIN_ALPHA, rgbaKey, ubToDbz, snowToDbz } from './rv-palette.js';
 import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
-import { DBZ_CODE, RADAR_PAINT, STORE } from './config/tuning.js';
+import { DBZ_CODE, RADAR_PAINT, STORE, NOWCAST } from './config/tuning.js';
+import { lru, smallDevice } from './util.js';
 import { TILE_PX } from './config/sources.js';
 import { frozen } from './config/freeze.js';
 
@@ -157,8 +158,9 @@ export const dbzToRate = (dbz) => (10 ** (dbz / 10) / ZR.a) ** (1 / ZR.b);
 
 // ---------------- Laden (Browser) ----------------
 
-const cache = new Map(); // url -> Promise<Uint8Array|null>
-const MAX_TILES = STORE.tiles;
+// Auf schwächeren Geräten (wie bei der Hochrechnung: NOWCAST.tiles.smallDevice) halb so viele Kacheln im Speicher
+const MAX_TILES = smallDevice(NOWCAST.tiles.smallDevice) ? STORE.tiles / 2 : STORE.tiles;
+const cache = lru(MAX_TILES); // url -> Promise<Uint8Array|null>
 let cv = null, ctx = null;
 
 /** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); Fehler werden geworfen */
@@ -179,20 +181,18 @@ export async function tilePixels(url) {
 /** Kachel laden und dekodieren; gemeinsam genutzt von Karte und Hochrechnung (jede Kachel nur einmal laden) */
 export function loadDbzTile(url) {
   let p = cache.get(url);
-  if (p) { cache.delete(url); cache.set(url, p); return p; } // LRU
+  if (p) return p;
   p = tilePixels(url)
     .then(decodeRGBA)
-    .catch(() => { cache.delete(url); return null; });
+    .catch(() => { if (cache.peek(url) === p) cache.delete(url); return null; });
   p.then((v) => { p.value = v; });
-  cache.set(url, p);
-  if (cache.size > MAX_TILES) cache.delete(cache.keys().next().value);
-  return p;
+  return cache.set(url, p);
 }
 
 /** Bereits angefragte Kachel (ohne neue Anfrage) oder null */
-const peekDbzTile = (url) => cache.get(url) || null;
+const peekDbzTile = (url) => cache.peek(url) || null;
 /** Bereits geladene, dekodierte Kachel (synchron) oder null */
-export const peekTileVals = (url) => cache.get(url)?.value || null;
+export const peekTileVals = (url) => cache.peek(url)?.value || null;
 
 /**
  * Kachel mit Rand aus den Nachbarkacheln (für die Glättung). Nachbarn werden nur genommen, wenn sie

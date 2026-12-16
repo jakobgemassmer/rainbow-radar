@@ -6,11 +6,12 @@ import { SUN_STATION_KM } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
-import { coord } from './util.js';
+import { coord, coordKey, lru } from './util.js';
+import { STORE } from './config/tuning.js';
 
 const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
 const TTL = TTL_MIN.sunObs * MIN_MS;
-const cache = new Map();
+const cache = lru(STORE.memPlaces); // Ort und Beginn -> { at, obs }
 
 export function sunObsUrl(lat, lon, from, to) {
   const p = new URLSearchParams({
@@ -46,7 +47,7 @@ export async function fetchSunObs(lat, lon, from, { force = false } = {}) {
   if (!inGermany(lat, lon)) return null;
   const now = Math.floor(Date.now() / 1000);
   if (from >= now) return null;
-  const key = `${(+lat).toFixed(KEY_DECIMALS.place)},${(+lon).toFixed(KEY_DECIMALS.place)},${from}`;
+  const key = `${coordKey(lat, lon, KEY_DECIMALS.place)},${from}`;
   const c = cache.get(key);
   if (c && !force && Date.now() - c.at < TTL) return c.obs;
   try {

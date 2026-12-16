@@ -4,6 +4,7 @@
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
 import { limitedUntil } from './api.js';
+import { isOffline } from './util.js';
 import { PRELOAD_MS } from './config/timing.js';
 
 const GAP = PRELOAD_MS.gap; // ms Pause zwischen zwei Abrufen
@@ -24,7 +25,7 @@ export function initPreload({ steps: s, isReady }) {
   if (isReady) ready = isReady;
 }
 
-const offline = () => navigator.onLine === false;
+const offline = isOffline;
 const saveData = () => navigator.connection?.saveData === true;
 
 const idle = () => new Promise((res) => {

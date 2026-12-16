@@ -5,13 +5,13 @@
 // folgen den Belastungsklassen von MeteoSchweiz (Tagesmittel, Pollen/m³), deren Stufen „stark“ und
 // „sehr stark“ hier zusammengefasst sind. Für die Olive hat MeteoSchweiz keine Klassen; sie wird wie
 // Birke und Erle eingestuft (andere Anbieter fassen diese drei ebenfalls zusammen).
-import { fetchJSON } from './api.js';
-import { cacheGet, cachePut, placeKey } from './state.js';
-import { dayKey, MIN_MS } from './time.js';
+import { cachedRaw } from './api.js';
+import { cacheGet, placeKey } from './state.js';
+import { dayKey, MIN_MS, isZone, DAY_S } from './time.js';
 import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
 import { AIR_URL, SHORT_DAYS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
-import { coord } from './util.js';
+import { coord, finite as num } from './util.js';
 import { mean } from './stats.js';
 import { DEFAULT_SETTINGS, POLLEN_MAX } from './config/display.js';
 
@@ -44,20 +44,8 @@ export function airUrl(lat, lon) {
 
 const AIR_TTL = TTL_MIN.air * MIN_MS;
 /** Rohdaten; Fehler -> null (die Kacheln sind optional) */
-export async function getAirRaw(place, { force = false, signal } = {}) {
-  const key = 'aq:' + placeKey(place);
-  const cached = cacheGet(key);
-  if (cached && !force && Date.now() - cached.fetchedAt < AIR_TTL) return cached.raw;
-  try {
-    const raw = await fetchJSON(airUrl(place.lat, place.lon), { signal });
-    if (!raw || typeof raw !== 'object' || (!raw.current && !raw.hourly)) throw new Error('leer');
-    cachePut(key, { raw, fetchedAt: Date.now() });
-    return raw;
-  } catch (err) {
-    if (err.kind === 'aborted') throw err;
-    return cached ? cached.raw : null;
-  }
-}
+export const getAirRaw = (place, { force = false, signal } = {}) => cachedRaw('aq:' + placeKey(place), airUrl(place.lat, place.lon),
+  { ttl: AIR_TTL, valid: (raw) => !!raw && typeof raw === 'object' && !!(raw.current || raw.hourly), force, signal });
 
 /** Gespeicherte Rohdaten sofort (ohne Netz, höchstens TTL_MIN.airShow alt), oder null */
 export function peekAir(place) {
@@ -65,7 +53,6 @@ export function peekAir(place) {
   return c && Date.now() - c.fetchedAt < TTL_MIN.airShow * MIN_MS ? c.raw : null;
 }
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Gebiet des europäischen Pollenmodells (CAMS Europa, etwa 30–72° N, 25° W–45° O) */
 const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null
@@ -102,11 +89,9 @@ export function computeAir(raw, now = Date.now() / 1000) {
 /** Tag eines Zeitpunkts in Ortszeit (vergleichbar): nach Zeitzone, ohne gültige Zone nach dem Versatz */
 function dayFn(raw) {
   const tz = raw.timezone;
-  try {
-    if (typeof tz === 'string' && tz) { new Intl.DateTimeFormat('de', { timeZone: tz }); return (t) => dayKey(t, tz); }
-  } catch { /* ungültige Zone */ }
+  if (isZone(tz)) return (t) => dayKey(t, tz);
   const off = num(raw.utc_offset_seconds) || 0;
-  return (t) => Math.floor((t + off) / 86400);
+  return (t) => Math.floor((t + off) / DAY_S);
 }
 
 /** Tagesmittel je Art für den Tag key (Ortszeit); in Europa ohne Werte (außerhalb der Saison) Stufe 0 */

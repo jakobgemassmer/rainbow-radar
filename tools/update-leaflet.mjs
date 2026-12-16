@@ -6,7 +6,7 @@
 //
 // Ablauf: Paket von npm laden → Prüfsumme (sha512) gegen die Registry prüfen → dist/leaflet.js,
 // dist/leaflet.css und LICENSE nach vendor/leaflet-<neu>/ → alten Ordner entfernen →
-// Verweise in js/radar.js und sw.js umstellen → App-Version (Patch) erhöhen.
+// Verweise in js/config/sources.js (LEAFLET_DIR) und js/files.js umstellen → App-Version (Patch) erhöhen.
 // In GitHub Actions werden old/new/major nach $GITHUB_OUTPUT geschrieben.
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync, rmSync, appendFileSync, mkdtempSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -65,11 +65,10 @@ rmSync(join(ROOT, 'vendor', oldDir), { recursive: true, force: true });
 rmSync(tmp, { recursive: true, force: true });
 
 // Verweise umstellen
-for (const f of ['js/radar.js', 'sw.js']) edit(f, (s) => s.replaceAll(`${oldDir}/`, `${newDir}/`));
-// App-Version (Patch) erhöhen, damit der Service Worker die neue Datei lädt
+for (const f of ['js/config/sources.js', 'js/files.js']) edit(f, (s) => s.replaceAll(`${oldDir}/`, `${newDir}/`));
+// App-Version (Patch) erhöhen, damit der Service Worker die neue Datei lädt (der Speicher heißt nach der Version)
 let appV;
-edit('js/ui-places.js', (s) => s.replace(/APP_VERSION = '(\d+)\.(\d+)\.(\d+)'/, (_, a, b, c) => { appV = `${a}.${b}.${+c + 1}`; return `APP_VERSION = '${appV}'`; }));
-edit('sw.js', (s) => s.replace(/rr-shell-v\d+\.\d+\.\d+/, `rr-shell-v${appV}`));
+edit('js/config/sources.js', (s) => s.replace(/APP_VERSION = '(\d+)\.(\d+)\.(\d+)'/, (_, a, b, c) => { appV = `${a}.${b}.${+c + 1}`; return `APP_VERSION = '${appV}'`; }));
 
 const major = oldV.split('.')[0] !== newV.split('.')[0];
 console.log(`✔ Leaflet ${oldV} → ${newV}${downgrade ? ' (Rückstufung)' : ''}${major ? ' (NEUE HAUPTVERSION)' : ''}, App-Version ${appV}`);

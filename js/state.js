@@ -3,6 +3,7 @@ import { GPS_SAME_M } from './config/thresholds.js';
 import { KEY_DECIMALS } from './config/sources.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
 import { STORE, STORAGE_NS } from './config/tuning.js';
+import { coordKey } from './util.js';
 
 /** km – mittlerer Erdradius (Abstand zweier Orte) */
 const EARTH_RADIUS_KM = 6371;
@@ -50,7 +51,7 @@ export function setSetting(key, value) {
 // Ort: { id, name, admin, country, cc, lat, lon, tz }
 // Auswahl: { type: 'place', place } | { type: 'gps', place|null }
 
-export const placeKey = (p) => `${(+p.lat).toFixed(KEY_DECIMALS.place)},${(+p.lon).toFixed(KEY_DECIMALS.place)}`;
+export const placeKey = (p) => coordKey(p.lat, p.lon, KEY_DECIMALS.place);
 
 /** Abstand zweier Orte ({ lat, lon }) in km (Großkreis) */
 export function distKm(a, b) {

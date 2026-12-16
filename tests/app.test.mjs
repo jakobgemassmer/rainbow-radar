@@ -2,7 +2,9 @@
 // Tagesabschnitten, Radarabgleich nur für die nächsten RADAR_SPAN_MIN Minuten (gleich in Heute und Vorschau),
 // einheitliche Fachregeln, Ratenlimit und Zwischenspeicher, App-Gerüst (Offline-Liste, Version). Aufruf: node tests/app.test.mjs
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { LEAFLET_DIR } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
@@ -488,7 +490,15 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
 // ---------- App-Gerüst ----------
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
-  const shell = new Set([...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]));
+  // eine Dateiliste (js/files.js) für Offline-Speicher und Vorladen
+  const ctx = { self: {} };
+  runInNewContext(readFileSync(join(ROOT, 'js/files.js'), 'utf8'), ctx);
+  const { start, more } = ctx.self.RR_FILES;
+  const shell = new Set([...start, ...more]);
+  check('Dateiliste: keine Datei doppelt (sonst scheitert cache.addAll)', shell.size === start.length + more.length);
+  check('Dateiliste: jede Datei existiert', [...shell].every((f) => !f || existsSync(join(ROOT, f))), [...shell].filter((f) => f && !existsSync(join(ROOT, f))).join(', '));
+  check('Service Worker und Seite lesen die Dateiliste', sw.includes("importScripts('./js/files.js')") && readFileSync(join(ROOT, 'index.html'), 'utf8').includes('<script src="js/files.js"></script>'));
+  check('Dateiliste: Leaflet-Ordner wie LEAFLET_DIR', more.filter((f) => f.startsWith('vendor/')).every((f) => f.startsWith(LEAFLET_DIR)));
   const files = (d) => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : [`${d}/${e.name}`]));
   const need = [...files('js'), ...files('css')];
   const missing = need.filter((f) => !shell.has(f));
@@ -500,8 +510,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     seen.add(f);
     for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'(\.\.?\/[^']+)'/gm)) walk(posix.join(posix.dirname(f), m[1]));
   })('js/app.js');
-  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-  const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
+  const pre = new Set(start);
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
   // Version steht nur in js/config/ – die App gibt sie sw.js beim Registrieren mit; ihre Versions-Abfrage (?probe)

@@ -14,8 +14,8 @@
 // Abspielen in js/radar-timeline.js, Modell-Raster und seine Bilder in js/radar-model.js.
 import { uiIcon } from './icons.js';
 import { errorText } from './api.js';
-import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
-import { esc, reducedMotion } from './util.js';
+import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
+import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
@@ -28,12 +28,11 @@ import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
-import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S } from './config/sources.js';
+import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
 import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
-const LEAFLET = 'vendor/leaflet-1.9.4/';
 const RADAR_OPACITY = RM.opacity;
 const MAX_GRID_POINTS = MODEL_GRID.maxPoints;  // Rasterpunkte pro Modellabfrage für die Karte (ein Aufruf)
 const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
@@ -282,7 +281,7 @@ function toggleLayer(name, chip) {
  */
 async function refresh({ auto = false } = {}) {
   if (!map) return;
-  if (navigator.onLine === false) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
+  if (isOffline()) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
   if (mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at))) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
   if (mode === 'tomorrow') loadModel().catch(() => {});
   buildFrames(auto);
@@ -435,7 +434,7 @@ function showModelFrame(f) {
     if (!model) return;
   }
   const m = model, series = m[f.series];
-  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? 3600 : M15_S) / 2);
+  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? HOUR_S : M15_S) / 2);
   if (k < 0) { if (map.hasLayer(overlay)) overlay.remove(); return; }
   imgs.get(`${m.at}|${f.series}|${k}`, () => renderModel(m, f.series, k)).then((img) => {
     if (tl.current !== f || model !== m || !img?.url) return;

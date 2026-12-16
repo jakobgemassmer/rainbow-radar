@@ -16,7 +16,7 @@
 // Der Rechenkern arbeitet auf reinen Arrays und ist ohne Browser testbar (tests/nowcast.test.mjs);
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
 import { TILE, dec, SNOW, DBZ_BITS, dbzToRate, paintSmooth } from './radar-tiles.js';
-import { rgbaToBlobUrl, revokeLater } from './util.js';
+import { rgbaToBlobUrl, revokeLater, smallDevice } from './util.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, lcg, smoothstep, parabolaMin, substeps, lastCell } from './math.js';
 import { WET_DBZ } from './config/thresholds.js';
 import { snowMostly, snowMajority } from './wx.js';
@@ -591,11 +591,7 @@ async function createEngine(job, signal) {
 // ---------------- Browser: Kacheln laden und Hochrechnung bauen ----------------
 
 /** Weniger Kacheln auf schwächeren Geräten (Speicher, Rechenzeit) */
-const maxNowcastTiles = () => {
-  const n = globalThis.navigator;
-  const { small, large, smallDevice } = NOWCAST.tiles;
-  return (n?.deviceMemory && n.deviceMemory <= smallDevice) || (n?.hardwareConcurrency && n.hardwareConcurrency <= smallDevice) ? small : large;
-};
+const maxNowcastTiles = () => (smallDevice(NOWCAST.tiles.smallDevice) ? NOWCAST.tiles.small : NOWCAST.tiles.large);
 
 /** Zoom, in dem die Hochrechnung rechnet: Kartenzoom, begrenzt auf die Radarkacheln */
 export const nowcastZoom = (zoom) => Math.max(NOWCAST.minZoom, Math.min(RV_TILE.maxZoom, Math.round(zoom)));

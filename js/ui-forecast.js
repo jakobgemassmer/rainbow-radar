@@ -3,7 +3,7 @@ import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtDateLong, fmtTime, fmtHM, dayKey } from './time.js';
+import { fmtWeekday, fmtDateLong, fmtTime, fmtHM, dayKey, DAY_S } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
 import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
@@ -75,7 +75,7 @@ function dayName(d, i) {
   const t = d.daily.time[i] + DAY_MID;
   const now = Math.floor(Date.now() / 1000);
   const k = dayKey(t, d.tz);
-  return k === dayKey(now, d.tz) ? 'Heute' : k === dayKey(now + 86400, d.tz) ? 'Morgen' : fmtWeekday(t, d.tz);
+  return k === dayKey(now, d.tz) ? 'Heute' : k === dayKey(now + DAY_S, d.tz) ? 'Morgen' : fmtWeekday(t, d.tz);
 }
 
 /** Einigkeit der Modelle als drei Punkte (●●● sicher … ●○○ unsicher) */
