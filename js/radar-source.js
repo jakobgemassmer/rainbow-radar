@@ -1,8 +1,19 @@
 // Gemeinsame Radarquelle für die Radar-Ansicht (js/radar.js) und „Regen in X Minuten“ (js/rain-soon.js):
-// die Liste der RainViewer-Radarbilder wird einmal geladen und von allen genutzt (auch beim Vorladen
-// mehrerer Orte), laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
+// die Liste der Radarbilder wird einmal geladen und von allen genutzt (auch beim Vorladen mehrerer Orte),
+// laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
+//
+// Schnittstelle RadarSource – alles, was die App über einen Radardienst wissen muss. Weitere Quellen (etwa
+// DWD-Komposit oder OPERA) liefern dieselben Felder; die App nutzt nur RADAR.
+//   id, name       Kennung und Quellenangabe
+//   stepS          Takt der Bilder (s)
+//   maxZoom        höchste Kachelstufe, die der Dienst liefert
+//   frames()       Promise<{ host, past: [{ time, path }], at }> – Bildliste (geteilt, siehe getRadarList)
+//   tileUrl(list, path, z, x, y)  Kachel eines Bildes
+//   decode(rgba)   Kachelpixel -> kodierte dBZ (js/radar-tiles.js: enc), Schnee im obersten Bit
+//   coverageZoom, coverageUrl(list, z, x, y)  Abdeckungskarte: durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
-import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS } from './config/sources.js';
+import { decodeRGBA } from './radar-tiles.js';
+import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM } from './config/sources.js';
 import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
 
@@ -41,7 +52,7 @@ const radarListDue = () => !list || radarDue(list.past.at(-1)?.time, list.at);
  * Radarliste { host, past, at } – aus dem Speicher, solange laut radarDue kein neues Bild fällig ist,
  * sonst neu geladen. past enthält nur gültige Einträge (kann leer sein). Fehler werden geworfen.
  */
-export function getRadarList() {
+function getRadarList() {
   if (!radarListDue()) return Promise.resolve(list);
   return (pending ||= fetchJSON(RV_URL, { timeout: TIMEOUT_MS.radarList })
     .then((j) => {
@@ -52,3 +63,19 @@ export function getRadarList() {
     })
     .finally(() => { pending = null; }));
 }
+
+/** RainViewer-Abdeckung: Kachel, die außerhalb der Radarreichweite schwarz ist */
+export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
+
+/** @type RadarSource – RainViewer (weltweit, Farbschema RV_TILE, js/rv-palette.js) */
+const rainViewer = Object.freeze({
+  id: 'rainviewer', name: 'RainViewer', stepS: RV_STEP, maxZoom: RV_TILE.maxZoom,
+  frames: getRadarList,
+  tileUrl: (list, path, z, x, y) => rvTileUrl(list.host, path, z, x, y),
+  decode: decodeRGBA,
+  coverageZoom: RV_COVERAGE_ZOOM,
+  coverageUrl: (list, z, x, y) => coverageUrl(list.host, z, x, y),
+});
+
+/** Die Radarquelle der App */
+export const RADAR = rainViewer;

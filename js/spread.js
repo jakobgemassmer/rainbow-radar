@@ -1,7 +1,8 @@
 // Unsicherheit der Vorhersage aus mehreren Wettermodellen (Open-Meteo, ein Aufruf mit "models").
 //
 // Angezeigt werden die ersten beiden Tage die Werte der automatischen Modellwahl von Open-Meteo
-// (kurzfristig fein aufgelöste Modelle). Ab Tag 3 zeigt die Vorschau die Temperatur als Median
+// (kurzfristig fein aufgelöste Modelle). Ab Tag MEDIAN_FROM_DAY (Index ab heute = 0, js/config/thresholds.js)
+// zeigt die Vorschau die Temperatur als Median
 // aller Modelle: Die automatische Wahl hängt dort an einem einzelnen Modell (für Deutschland ICON,
 // nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Beispiel: ICON 13°, die übrigen
 // Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:

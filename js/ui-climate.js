@@ -203,7 +203,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const cols = tiles.length === 4 ? 2 : tiles.length;
 
   let line = '';
-  // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag 3 Median der Modelle)
+  // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag MEDIAN_FROM_DAY Median der Modelle)
   const fd = fc && shown;
   const anomaly = is25 ? yearAnomaly(d.year, d.normal) : forecastAnomaly(fd?.daily, d.normal, tz);
   if (anomaly != null) {

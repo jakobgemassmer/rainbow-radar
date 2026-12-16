@@ -178,12 +178,15 @@ export async function tilePixels(url) {
   return ctx.getImageData(0, 0, TILE, TILE).data;
 }
 
-/** Kachel laden und dekodieren; gemeinsam genutzt von Karte und Hochrechnung (jede Kachel nur einmal laden) */
-export function loadDbzTile(url) {
+/**
+ * Kachel laden und dekodieren; gemeinsam genutzt von Karte und Hochrechnung (jede Kachel nur einmal laden).
+ * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js)
+ */
+export function loadDbzTile(url, decode = decodeRGBA) {
   let p = cache.get(url);
   if (p) return p;
   p = tilePixels(url)
-    .then(decodeRGBA)
+    .then((px) => decode(px))
     .catch(() => { if (cache.peek(url) === p) cache.delete(url); return null; });
   p.then((v) => { p.value = v; });
   return cache.set(url, p);
@@ -228,7 +231,7 @@ export function radarGridLayer(L, urlFor, opts) {
     createTile(c, done) {
       const tile = document.createElement('canvas');
       tile.width = tile.height = TILE;
-      loadDbzTile(urlFor(c.z, c.x, c.y)).then(async (vals) => {
+      loadDbzTile(urlFor(c.z, c.x, c.y), opts.decode).then(async (vals) => {
         if (!vals) return done(new Error('Radarkachel nicht ladbar'), tile);
         const S = TILE + 2 * SMOOTH_PAD;
         const big = await paddedTile(urlFor, c.z, c.x, c.y, vals);

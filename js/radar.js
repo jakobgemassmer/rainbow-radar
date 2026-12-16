@@ -1,9 +1,9 @@
 // Radar-Karte (Leaflet, lokal eingebunden).
-// Modus "Radar":  RainViewer-Radar der letzten 1,5 h (gemessen, selbst eingefärbt: js/radar-tiles.js),
-//                 alle 10 min; dazwischen je ein Zwischenbild aus beiden Messungen entlang der Zugbahn
-//                 (js/nowcast.js, interpolateFrame), damit die Zeitachse durchgehend in 5-min-Schritten läuft
-//                 + eigene Radar-Hochrechnung bis +1,5 h in 5-min-Schritten (js/nowcast.js: Zugbahn,
-//                 gerechnet im Web Worker). Bis +50 min „Hochrechnung“, danach „Prognose · unsicher“.
+// Modus "Radar":  Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle:
+//                 js/radar-source.js), im Takt RV_STEP_S; dazwischen Zwischenbilder aus beiden Messungen entlang
+//                 der Zugbahn (js/nowcast.js, interpolateFrame), damit die Zeitachse in NOWCAST_STEP_MIN-Schritten
+//                 läuft + eigene Radar-Hochrechnung bis +RADAR_SPAN_MIN (js/nowcast.js: Zugbahn, gerechnet im
+//                 Web Worker). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
 // Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
@@ -18,7 +18,7 @@ import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
-import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
+import { RADAR, radarDue, RV_TTL } from './radar-source.js';
 import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
@@ -28,7 +28,7 @@ import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
-import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
+import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
 import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
@@ -290,7 +290,7 @@ async function refresh({ auto = false } = {}) {
 async function loadRadarList() {
   busy(+1);
   try {
-    const list = await getRadarList();
+    const list = await RADAR.frames();
     if (!list.past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
     if (rv?.past.at(-1)?.time !== list.past.at(-1).time) ncFailed = false; // neues Radarbild: Hochrechnung erneut versuchen
     rv = list;
@@ -366,7 +366,7 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     l = radarGridLayer(L, (z, x, y) => radarTileUrl(path, z, x, y), {
-      pane: 'wx', opacity: 0, maxNativeZoom: RV_TILE.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
+      pane: 'wx', opacity: 0, decode: RADAR.decode, maxNativeZoom: RADAR.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
@@ -469,7 +469,7 @@ function showClouds(f) {
 
 // ---------------- Radar-Hochrechnung ----------------
 
-const radarTileUrl = (path, z, x, y) => rvTileUrl(rv.host, path, z, x, y);
+const radarTileUrl = (path, z, x, y) => RADAR.tileUrl(rv, path, z, x, y);
 
 function nowcastCovers() {
   if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time) return false;
@@ -489,7 +489,7 @@ function loadNowcast() {
   const b = map.getBounds();
   busy(+1);
   ncPromise = buildNowcast({
-    loadTile: (path, z, x, y) => loadDbzTile(radarTileUrl(path, z, x, y)), past: rv.past, zoom: map.getZoom(), leads: NC_LEADS, signal: ncAbort.signal,
+    loadTile: (path, z, x, y) => loadDbzTile(radarTileUrl(path, z, x, y), RADAR.decode), past: rv.past, zoom: map.getZoom(), leads: NC_LEADS, signal: ncAbort.signal,
     view: { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() },
   }).then((nc) => {
     nowcast?.dispose();

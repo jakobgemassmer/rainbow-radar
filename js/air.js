@@ -26,9 +26,10 @@ export const POLLEN = [
 ];
 export const POLLEN_LEVELS = ['keine', 'gering', 'mittel', 'stark'];
 
+/** Teilindizes: [Feld, Name in der Kachel] – lange Namen gleich als Kürzel, damit die Fußzeile passt */
 const AQI_PARTS = [
   ['european_aqi_pm2_5', 'Feinstaub'], ['european_aqi_pm10', 'Feinstaub'],
-  ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'Stickstoffdioxid'],
+  ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'NO₂'],
 ];
 
 export const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];

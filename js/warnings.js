@@ -12,7 +12,7 @@ import { STORE } from './config/tuning.js';
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
 
 /**
- * Berechnete Hinweise für die nächsten 48 h.
+ * Berechnete Hinweise für die nächsten WARN_HOURS Stunden (js/config/thresholds.js).
  * @param d  normalisierte Vorhersage (api.normalizeForecast)
  * @returns  [{ id, source:'calc', kind, title, level, start, end, peak:{type,value} }]
  */

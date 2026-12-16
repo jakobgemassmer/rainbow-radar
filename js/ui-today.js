@@ -389,11 +389,10 @@ function tiles(d, ti, air) {
 }
 
 // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
-const AQI_POLLUTANT = { Stickstoffdioxid: 'NO₂' };
 function aqiTile(aqi) {
   if (!aqi) return '';
   const pos = Math.min(100, Math.max(0, aqi.value));
-  const foot = aqi.main ? `Vor allem ${AQI_POLLUTANT[aqi.main] || aqi.main}` : 'Saubere Luft';
+  const foot = aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft';
   return `<section class="tile" id="aqi-tile" aria-labelledby="t-aqi">
       <h3 class="tile-title" id="t-aqi">Luftqualität</h3>
       <div class="aq-row"><p class="tile-big">${aqi.value}</p><span class="aq-word">${esc(aqi.label)}</span></div>

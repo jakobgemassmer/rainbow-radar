@@ -39,7 +39,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     return;
   }
   // Dieselben Daten wie Heute und die berechneten Hinweise (js/view-data.js): „Heute“ mit Radarabgleich,
-  // ab Tag 3 Median der Modelle statt eines einzelnen Modells
+  // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
   current = { d, sp: spread, days, sunObs };
