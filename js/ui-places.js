@@ -357,7 +357,7 @@ function privacyText(a) {
       <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten von dir.</p>
       <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten liegen im Speicher deines Browsers, bis du sie löschst. Das ist für die Funktionen der App technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
       <div class="wipe">
-        <button type="button" class="btn wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
+        <button type="button" class="btn btn-danger wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
         <div class="wipe-confirm" hidden>
           <p>Favoriten, Einstellungen und gespeicherte Wetterdaten werden gelöscht. Die App startet danach neu.</p>
           <div class="wipe-btns">

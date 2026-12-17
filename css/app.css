@@ -422,7 +422,7 @@ button.row:active { background: var(--fill); }
 .info-text .method li { padding-left: 1em; text-indent: -1em; }
 .info-text .method li::before { content: '– '; }
 .info-text .wipe { margin-top: 4px; }
-.info-text .wipe-ask { width: 100%; margin-top: 6px; background: var(--fill2); color: var(--danger); }
+.info-text .wipe-ask { width: 100%; margin-top: 6px; }
 .info-text .wipe-confirm p { color: var(--label); }
 .info-text .wipe-btns { display: flex; gap: 10px; margin-top: 10px; }
 .info-text .wipe-btns .btn { flex: 1; }
