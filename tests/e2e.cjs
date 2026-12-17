@@ -1330,6 +1330,27 @@ function watch(page, errors) {
     api.scenario = 'normal';
   }
 
+  // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    const broken = fs.readFileSync(path.join(ROOT, 'js/ui-forecast.js'), 'utf8')
+      .replace(/export function renderForecast\(([^)]*)\) \{/, "export function renderForecast($1) {\n  throw new Error('Absichtlich kaputt');");
+    await ctx.route(/\/js\/ui-forecast\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: broken }));
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('#view-vorschau .error-card', { timeout: 15000 });
+    const msg = await page.textContent('#view-vorschau .error-card p');
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.waitForSelector('#view-heute .hero', { timeout: 15000 });
+    check('Fehler beim Zeichnen: Fehlerkarte in der Ansicht, Heute funktioniert weiter, Fehler in der Konsole gemeldet',
+      msg.includes('nicht angezeigt') && errors.some((e) => /Absichtlich kaputt/.test(e)), msg);
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|Absichtlich kaputt/.test(e)).map((e) => 'Zeichenfehler: ' + e));
+    await ctx.close();
+  }
+
   // ---------- 5d. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });

@@ -8,7 +8,7 @@ import { KEY_DECIMALS } from './config/sources.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
 import { STORE, STORAGE_NS } from './config/tuning.js';
 import { TIMEOUT_MS } from './config/timing.js';
-import { coordKey } from './util.js';
+import { coordKey, report } from './util.js';
 
 /** km – mittlerer Erdradius (Abstand zweier Orte) */
 const EARTH_RADIUS_KM = 6371;
@@ -163,7 +163,8 @@ export function on(evt, fn) {
   return () => listeners.get(evt).delete(fn);
 }
 function emit(evt, data) {
-  listeners.get(evt)?.forEach((fn) => fn(data));
+  // ein fehlerhafter Empfänger hält die übrigen nicht auf
+  listeners.get(evt)?.forEach((fn) => { try { fn(data); } catch (e) { report(e); } });
 }
 
 // ---------- Einstellungen ----------

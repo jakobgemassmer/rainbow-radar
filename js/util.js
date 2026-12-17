@@ -65,6 +65,9 @@ export function debounce(fn, ms) {
   return d;
 }
 
+/** Fehler melden, ohne den laufenden Ablauf abzubrechen (Konsole/Fehlerereignis wie ein ungefangener Fehler) */
+export const report = (e) => (typeof reportError === 'function' ? reportError(e) : console.error(e));
+
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let toastTimer;

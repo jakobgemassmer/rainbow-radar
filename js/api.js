@@ -44,6 +44,7 @@ export function errorText(err) {
     }
     case 'timeout': return 'Der Wetterdienst antwortet gerade nicht (Zeitüberschreitung).';
     case 'empty': return 'Für diesen Ort liegen keine Wetterdaten vor.';
+    case 'render': return 'Diese Ansicht konnte nicht angezeigt werden.';
     case 'http': return `Der Wetterdienst meldet einen Fehler (${err.status}).`;
     default: return 'Die Daten konnten nicht geladen werden.';
   }

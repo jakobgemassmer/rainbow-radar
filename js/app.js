@@ -19,7 +19,8 @@ import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
 import { openShare } from './share.js';
-import { $, $$, toast, asyncSlot, isOffline } from './util.js';
+import { $, $$, toast, asyncSlot, isOffline, report } from './util.js';
+import { errorCard } from './ui-parts.js';
 import { initTheme } from './theme.js';
 import { rainSoon, validRain } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
@@ -63,7 +64,14 @@ function paint(name) {
   if (!lastData || !dirty.has(name)) return;
   dirty.delete(name);
   const root = $('#view-' + name);
-  keepFocus(root, () => RENDERERS[name](root, lastData));
+  // Ein Fehler beim Zeichnen (unerwartete Daten) darf die App nicht einfrieren: Fehlerkarte mit „Erneut versuchen“
+  // (lädt neu und zeichnet erneut), der Fehler selbst landet in der Konsole
+  try {
+    keepFocus(root, () => RENDERERS[name](root, lastData));
+  } catch (e) {
+    report(e);
+    root.innerHTML = errorCard({ kind: 'render' });
+  }
 }
 
 // Solange ein Finger auf dem Bildschirm liegt, wird nicht neu gezeichnet: Ersetzt das Neuzeichnen das

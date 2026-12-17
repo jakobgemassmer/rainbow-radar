@@ -21,7 +21,7 @@ import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
 import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage } from '../js/state.js';
+import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -143,6 +143,12 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   try { v = slot.get(1, 'a'); } catch { v = 'geworfen'; }
   await new Promise((r) => setTimeout(r, 0));
   check('asyncSlot: Fehler beim Anstoßen -> onError, das Zeichnen läuft weiter', v === null && err?.message === 'kaputt');
+  const seen = [], realErr = console.error;
+  const off1 = on('settings', () => { throw new Error('Empfänger kaputt'); }), off2 = on('settings', (x) => seen.push(x));
+  console.error = () => {};
+  try { setSetting('theme', getSettings().theme); } catch { seen.push('geworfen'); }
+  console.error = realErr; off1(); off2();
+  check('Ereignisse: ein fehlerhafter Empfänger hält die übrigen nicht auf', seen.length === 1 && seen[0] !== 'geworfen');
 }
 
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------
