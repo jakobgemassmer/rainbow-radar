@@ -12,6 +12,7 @@ import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/ti
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
+import { needsVariants, typoVariants, rankTypos } from './typo.js';
 
 /** ° – gültige geografische Breite (±) */
 const MAX_LAT = 90;
@@ -485,12 +486,24 @@ export function geoUrl(q) {
 export async function searchPlaces(query, { signal } = {}) {
   const q = query.trim();
   if (q.length < SEARCH_MIN_CHARS) return [];
-  const res = await fetchJSON(geoUrl(q), { signal, timeout: TIMEOUT_MS.search });
   const s = (v, max = LIMITS.name) => clampText(v, max);
-  const results = Array.isArray(res?.results) ? res.results : [];
+  const valid = (r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
+    && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180;
+  const find = async (name, timeout = TIMEOUT_MS.search) => {
+    const res = await fetchJSON(geoUrl(name), { signal, timeout });
+    return (Array.isArray(res?.results) ? res.results : []).filter(valid);
+  };
+  let results = await find(q);
+  // Tippfehler (js/typo.js): einige Varianten nachfragen (scheitert eine, zählen die übrigen) und die
+  // naheliegendsten Orte nach vorn; sonst bleibt alles wie von der Ortssuche geliefert
+  if (needsVariants(q, results)) {
+    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
+    const key = (r) => r.id ?? `${r.latitude},${r.longitude}`;
+    const seen = new Set(results.map(key));
+    const extra = more.flat().filter((r) => !seen.has(key(r)) && seen.add(key(r)));
+    results = rankTypos(q, results, extra).slice(0, GEO_RESULTS);
+  }
   return results
-    .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
-      && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180)
     .map((r) => ({
       id: r.id,
       name: s(r.name),

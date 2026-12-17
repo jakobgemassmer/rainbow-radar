@@ -84,6 +84,19 @@ export const POLLEN_MAX = 3;
 export const SEARCH_MS = frozen({ debounce: 280, focus: 50 });
 /** Ortssuche erst ab so vielen Zeichen */
 export const SEARCH_MIN_CHARS = 2;
+/**
+ * Ortssuche mit Tippfehlern (js/typo.js). Varianten fragt die App erst ab minLength Zeichen nach und nur, wenn
+ * kein Ort exakt so heißt und keiner mit mindestens bigTown Einwohnern mit der Eingabe beginnt.
+ *  Varianten: Wortanfänge mit cuts Zeichen weniger und shortPrefix Zeichen (nie unter minPrefix), ohne doppelt
+ *  getippten Buchstaben, Tausch der ersten swaps Nachbarbuchstaben; höchstens maxVariants Abrufe.
+ *  Abstand: Buchstabe fehlt, zu viel, falsch oder mit dem Nachbarn vertauscht je 1, nur der Akzent anders (o/ö) accent;
+ *  passt nur der Anfang des Namens, kommt prefixCost dazu. Treffer bleiben bis maxShare × Länge der Eingabe
+ *  und höchstens slack über dem besten; Rang = Abstand − popWeight × log10(Einwohner).
+ */
+export const SEARCH_TYPO = frozen({
+  minLength: 4, minPrefix: 3, shortPrefix: 4, cuts: 2, swaps: 4, maxVariants: 6, bigTown: 50000,
+  accent: 0.5, prefixCost: 0.5, maxShare: 0.2, slack: 0.5, popWeight: 0.2,
+});
 /** Sprache und Region für Datum, Uhrzeit und Zahlen */
 export const LOCALE = 'de-DE';
 /** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */

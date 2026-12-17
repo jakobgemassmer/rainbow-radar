@@ -13,7 +13,7 @@ self.RR_FILES = {
     'js/radar-source.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
     'js/radar.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js',
     'js/radar-model.js', 'js/theme.js', 'js/sunobs.js', 'js/ui-places.js', 'js/ptr.js', 'js/swipe.js', 'js/preload.js',
-    'js/math.js', 'js/rv-palette.js', 'js/dials.js', 'js/css-vars.js',
+    'js/math.js', 'js/rv-palette.js', 'js/dials.js', 'js/css-vars.js', 'js/typo.js',
     'js/config/thresholds.js', 'js/config/sources.js', 'js/config/timing.js', 'js/config/freeze.js',
     'js/config/tuning.js', 'js/config/palette.js', 'js/config/display.js',
   ],

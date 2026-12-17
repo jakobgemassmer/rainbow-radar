@@ -41,6 +41,7 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
   search: 8000,        // Ortssuche
+  searchVariant: 4000, // Ortssuche: Varianten bei Tippfehlern (eine hängende hält die Liste nicht lange auf)
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
   sunObs: 10000,       // gemessener Sonnenschein

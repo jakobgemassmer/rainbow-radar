@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { LEAFLET_DIR } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -149,6 +149,37 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   try { setSetting('theme', getSettings().theme); } catch { seen.push('geworfen'); }
   console.error = realErr; off1(); off2();
   check('Ereignisse: ein fehlerhafter Empfänger hält die übrigen nicht auf', seen.length === 1 && seen[0] !== 'geworfen');
+}
+
+// ---------- Ortssuche mit Tippfehlern ----------
+{
+  // Ortssuche wie bei Open-Meteo: findet Wortanfänge (ohne Akzente), größere Orte zuerst, keine Tippfehler
+  const P = [['Berlin', 'DE', 3426354], ['Berlin', 'US', 2100], ['Bern', 'CH', 133883], ['Brelingen', 'DE', 5000], ['Hamburg', 'DE', 1845229],
+    ['Dresden', 'DE', 556227], ['Leipzig', 'DE', 587857], ['Köln', 'DE', 1084795], ['Kolm', 'CZ', 0], ['München', 'DE', 1505005],
+    ['Münchnerau', 'DE', 0], ['Dortmund', 'DE', 588462], ['Stuttgart', 'DE', 630305], ['Frankfurt am Main', 'DE', 650000]]
+    .map(([name, country_code, population], id) => ({ id, name, country_code, population, latitude: 50 + id / 10, longitude: 10 }));
+  const fold = (x) => x.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    const q = fold(new URL(url).searchParams.get('name'));
+    const results = P.filter((p) => fold(p.name).startsWith(q)).sort((a, b) => b.population - a.population).slice(0, 10);
+    return new Response(JSON.stringify(results.length ? { results } : {}), { status: 200 });
+  };
+  const cases = { Berlni: 'Berlin', Berln: 'Berlin', Brelin: 'Berlin', Bberlin: 'Berlin', Hamburk: 'Hamburg', Drseden: 'Dresden', Lepizig: 'Leipzig',
+    Kölm: 'Köln', Münchne: 'München', Dortmnud: 'Dortmund', Stuttgrat: 'Stuttgart', Frankfrut: 'Frankfurt am Main' };
+  const wrong = [];
+  for (const [typo, want] of Object.entries(cases)) {
+    const top = (await searchPlaces(typo))[0];
+    if (top?.name !== want || top.cc !== 'DE') wrong.push(`${typo} → ${top ? `${top.name} (${top.cc})` : 'nichts'}`);
+  }
+  calls = 0;
+  const exact = await searchPlaces('Berlin');
+  if (calls !== 1 || exact.map((p) => p.cc).join() !== 'DE,US') wrong.push(`Berlin: ${calls} Abrufe, ${exact.map((p) => p.cc).join()}`);
+  globalThis.fetch = realFetch;
+  check('Ortssuche: Vertipper (vertauscht, fehlend, doppelt, falsch, Akzent) finden den naheliegendsten Ort; richtige Eingabe unverändert mit einem Abruf',
+    !wrong.length, wrong.join(' | '));
 }
 
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------
