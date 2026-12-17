@@ -1,5 +1,5 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
+import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM, BLEND } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
 import { relHumidity } from '../js/math.js';
 import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
@@ -97,6 +97,19 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   check('Ab Tag 3: Tageszeile (Nachmittag) zeigt das Tageshoch', aft && Math.abs(aft.tmax - b.daily.tmax[2]) < 1e-9, String(aft?.tmax));
   check('Ab Tag 3: gefühlt mitverschoben', Math.abs(b.hourly.feels[2 * 24 + 15] - (b.hourly.temp[2 * 24 + 15] - 2)) < 1e-9);
   check('Tag 1–2: Stunden unverändert', b.hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
+  {
+    // Übergang (Schalter BLEND.on, aus bis zur Auswertung): letzte 12 Stunden von Tag 2 gleiten zum Median
+    const sp3 = { ...sp, hourlyMid: new Map(time.map((t, k) => [t, curve(k)])) };
+    const g = blendForecast(d, sp3, { on: true, hours: 12 });
+    const t0 = 2 * 24, w = (k) => 1 - (t0 - k) / 12;
+    check('Übergang aus (Standard): Stunden vor Tag 3 unverändert', BLEND.on === false && blendForecast(d, sp3).hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
+    check('Übergang an: bis 12 Uhr Modell, danach linear zum Median', g.hourly.temp.slice(0, t0 - 12).every((v, k) => v === model[k])
+      && Math.abs(g.hourly.temp[t0 - 6] - (model[t0 - 6] + w(t0 - 6) * (curve(t0 - 6) - model[t0 - 6]))) < 1e-9
+      && Math.abs(g.hourly.temp[t0 - 1] - curve(t0 - 1)) < 4 / 12 + 1e-9, g.hourly.temp.slice(t0 - 13, t0 + 1).map((v) => v.toFixed(1)).join(' '));
+    const hrs2 = g.hourly.temp.slice(24, 48);
+    check('Übergang an: Tagesspanne von Tag 2 passt zur Kurve, gefühlt mitverschoben', g.daily.tmax[1] === Math.max(3, ...hrs2) && g.daily.tmin[1] === Math.min(-3, ...hrs2)
+      && Math.abs(g.daily.feelsMax[1] - g.daily.tmax[1] + 2) < 1e-9 && d.daily.tmax[1] === 3, `${g.daily.tmin[1]} … ${g.daily.tmax[1]}`);
+  }
   {
     const k = 2 * 24 + 15; // Taupunkt 0 °C bleibt: wärmer -> trockener, und genau nach der Magnus-Formel
     check('Ab Tag 3: Luftfeuchte passt zur neuen Temperatur (Taupunkt bleibt)', b.hourly.rh[k] === Math.round(relHumidity(b.hourly.temp[k], 0)) && b.hourly.rh[k] < 80

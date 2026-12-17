@@ -238,6 +238,13 @@ export const SPREAD_RAIN_MM = 1;
 /** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle statt der automatischen Modellwahl. */
 export const MEDIAN_FROM_DAY = 2;
 /**
+ * Übergang zur Median-Temperatur (js/spread.js: blendForecast). Ohne ihn springt die Stundenkurve um Mitternacht vor
+ * Tag MEDIAN_FROM_DAY von der automatischen Modellwahl auf den Median. Mit on: true gleitet sie in den letzten hours
+ * Stunden davor linear hinüber (Gewicht des Medians 0 → 1); Tiefst- und Höchstwert des Vortags folgen der Kurve.
+ * Aus, bis Messungen zeigen, dass der Übergang die Vorschau verbessert.
+ */
+export const BLEND = frozen({ on: false, hours: 12 });
+/**
  * Ensemble (js/ensemble.js, Schalter on: false = bisheriger Vergleich einzelner Modelle). Ab MEDIAN_FROM_DAY bestimmt
  * es in der Vorschau Temperatur (gewichteter Median), Symbol, Tropfen, Menge und Risiko:
  * - wetMm: ein Lauf zählt an einem Tag bzw. in einem Tagesabschnitt als nass ab so viel Niederschlag (WMO: 1 mm),
