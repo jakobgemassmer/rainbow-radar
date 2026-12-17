@@ -7,22 +7,26 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 ## Funktionen
 
 - **Heute:** aktuelles Wetter, Information zu Regen/Schnee in nächsten 90 Minuten, Stundenansicht für 24 Stunden, Sonnenbogen mit Sonnenschein, Wind, Detailkacheln zu Luftfeuchtigkeit, UV, Luftqualität und Pollen (nur Europa), Niederschlag und Luftdruck
-- **Vorschau:** 14 Tage mit Diagramm und Tagesabschnitten; Niederschlagsrisiko, Spannen und Einigkeit aus rund 160 Ensemble-Läufen von 5 Wetterdiensten (siehe [Methodik](#methodik-der-vorschau))
+- **Vorschau:** 14 Tage mit Diagramm und Tagesabschnitten; Niederschlagsrisiko, Spannen und Einigkeit aus rund 160 Ensemble-Läufen von 5 Wetterdiensten (siehe [Methodik](#methodik))
 - **Radar:** Niederschlag der letzten 90 Minuten, eigene Hochrechnung für die nächsten 90 Minuten, lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell
 - **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm und Klimatabelle (Temperatur, Tage mit Regen und Schnee, Sonnenstunden und Wassertemperatur) – Mittel 1991–2020 sowie das letzte volle Jahr
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
 - **Orte:** Suche, Favoriten, GPS-Standort
 - **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
 
-## Methodik der Vorschau
+## Methodik
 
-- **Heute und morgen:** das fein aufgelöste Modell, das Open-Meteo für den Ort wählt (in Deutschland meist ICON-D2 des DWD).
-- **Ab Tag 3 – Ensemble:** ECMWF, DWD (ICON-EPS), NOAA (GEFS), Kanada (GEPS) und UK Met Office (MOGREPS-G) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel, egal wie viele Läufe er hat.
-- **Temperatur:** gewichteter Median der Läufe; die Spanne umfasst die mittleren 80 % der Läufe.
-- **Niederschlag:** Risiko = gewichteter Anteil der Läufe mit mindestens 1 mm (am Tag bzw. im Tagesabschnitt). Symbol und Tropfen erst ab 40 %. Menge = Median der Läufe mit Niederschlag, Spanne wie bei der Temperatur.
-- **Einigkeit (●●● bis ●○○):** nach der Temperaturspanne und danach, ob die Läufe beim Niederschlag gespalten sind. Spanne und Risiko für heute und morgen kommen ebenfalls aus dem Ensemble.
-- **Ohne Ensemble** (Dienst nicht erreichbar): Temperatur als Median aus 7 einzelnen Wettermodellen.
-- **Kontingent:** Open-Meteo zählt jeden Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`).
+- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
+- **Vorschau:** Heute und morgen wie in der Ansicht „Heute“. Ab Tag 3 kommt die Vorschau aus Ensembles: 5 Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel.
+  - *Temperatur:* Gewichteter Median der Läufe. Die Spanne umfasst die mittleren 80 %.
+  - *Niederschlag:* Das Risiko ist der Anteil der Läufe mit mind. 1 mm. Symbol und Tropfen erscheinen erst ab 40 %. Die Menge ist der Median der Läufe mit Niederschlag.
+  - *Einigkeit (●●● bis ●○○):* hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.
+  - *Ohne Ensemble* (Dienst nicht erreichbar): Temperatur als Median aus 7 einzelnen Wettermodellen.
+- **Radar:** Die letzten 90 Minuten sind gemessene Radarbilder von RainViewer. Für die nächsten 90 Minuten schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Ab 50 Minuten heißt das „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.
+- **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
+- **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
+
+**Kontingent:** Open-Meteo zählt jeden Ensemble-Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`).
 
 ## Datenschutz
 

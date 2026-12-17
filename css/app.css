@@ -413,10 +413,13 @@ button.row:active { background: var(--fill); }
 .seg-opt input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 1px; }
 
 .info-text { display: block; padding: 14px 16px; font-size: 0.875rem; }
-.info-text p + p, .info-text .method + p { margin-top: 8px; color: var(--label2); }
-.info-text .method { margin-top: 8px; color: var(--label2); }
+.info-text p, .info-text .method { color: var(--label2); }
+.info-text p + p, .info-text .method, .info-text .method + p { margin-top: 8px; }
 .info-text .method summary { cursor: pointer; color: var(--label); font-weight: 600; padding: 4px 0; }
-.info-text .method p { margin-top: 6px; }
+.info-text .method p, .info-text .method ul { margin-top: 6px; }
+.info-text .method ul { list-style: none; padding: 0; margin-bottom: 0; }
+.info-text .method li { padding-left: 1em; text-indent: -1em; }
+.info-text .method li::before { content: '– '; }
 
 /* ---------- Tab-Leiste ---------- */
 .tabbar {
