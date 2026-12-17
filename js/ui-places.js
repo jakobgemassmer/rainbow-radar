@@ -351,19 +351,35 @@ function methodText() {
 }
 
 function privacyText(a) {
+  const repo = 'https://github.com/jakobgemassmer/rainbow-radar';
+  const pol = (href) => ` · ${a(href, 'Datenschutz')}`;
   return `<details class="method"><summary>Datenschutz</summary>
-      <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Speicher deines Browsers und lassen sich dort löschen.</p>
-      <p><strong>Was die App sendet:</strong> Dein Gerät ruft die folgenden Dienste direkt ab. Sie sehen dabei deine IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10\u00a0m gerundet) oder den Kartenausschnitt, bei der Ortssuche den Suchbegriff.</p>
+      <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten von dir.</p>
+      <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten liegen im Speicher deines Browsers, bis du sie löschst. Das ist für die Funktionen der App technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
+      <div class="wipe">
+        <button type="button" class="btn wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
+        <div class="wipe-confirm" hidden>
+          <p>Favoriten, Einstellungen und gespeicherte Wetterdaten werden gelöscht. Die App startet danach neu.</p>
+          <div class="wipe-btns">
+            <button type="button" class="btn wipe-cancel" data-action="wipe-cancel">Abbrechen</button>
+            <button type="button" class="btn btn-danger" data-action="wipe">Löschen</button>
+          </div>
+        </div>
+      </div>
+      <p><strong>Was die App sendet:</strong> Dein Gerät ruft die folgenden Dienste direkt ab. Sie sehen dabei deine IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10\u00a0m gerundet) oder den Kartenausschnitt. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich.</p>
       <ul>
-        <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche. Speichert Server-Protokolle mit Koordinaten bis zu 90 Tage.</li>
-        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts.</li>
-        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort.</li>
-        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland.</li>
-        <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus und protokolliert dabei die IP-Adresse.</li>
+        <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
+        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts${pol('https://www.rainviewer.com/privacy.html')}</li>
+        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
+        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
-      <p><strong>Standort:</strong> nur, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst. Die Koordinaten gehen dann wie oben an die Dienste.</p>
-      <p><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO – berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen. Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU. Bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
-      <p><strong>Deine Rechte:</strong> Auskunft, Berichtigung, Löschung, Einschränkung und Widerspruch (Art. 15–21 DSGVO) sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Verantwortlich: Jakob Gemassmer, Kontakt über ${a('https://github.com/jakobgemassmer/rainbow-radar/issues', 'GitHub')}.</p>
+      <p><strong>Ortssuche und Standort:</strong> Der Suchbegriff geht nur an die Ortssuche von Open-Meteo. In der App bleiben nur Orte, die du wählst. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst.</p>
+      <p><strong>Speicherdauer:</strong> auf dem Gerät, bis du die Daten löschst. Open-Meteo löscht Server-Protokolle (mit Koordinaten) nach 90 Tagen, bei den anderen Diensten gilt deren Datenschutzerklärung.</p>
+      <p><strong>Rechtsgrundlage:</strong> Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO – berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen. Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU. Bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
+      <p><strong>Deine Rechte:</strong> Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Daten auf dem Gerät löschst du mit dem Knopf oben, Protokolle der Dienste auf Anfrage beim jeweiligen Dienst.</p>
+      <p class="callout"><strong>Widerspruchsrecht (Art.\u00a021 DSGVO):</strong> Soweit die Verarbeitung auf berechtigtem Interesse beruht, kannst du ihr aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen. Eine formlose Nachricht genügt.</p>
+      <p><strong>Verantwortlich:</strong> Jakob Gemassmer. Kontakt über GitHub: öffentlich als ${a(`${repo}/issues`, 'Issue')} oder ${a(`${repo}/security/advisories/new`, 'vertraulich')}.</p>
     </details>`;
 }
 
@@ -400,6 +416,17 @@ function onClick(e) {
     case 'down': if (i < favs.length - 1) { S.moveFavorite(i, i + 1); $(`[data-action="down"][data-i="${i + 1}"]`, root)?.focus(); } break;
     case 'edit': setEdit(!editMode); break;
     case 'gps': handlers.onGps(); break;
+    case 'wipe-ask': case 'wipe-cancel': {
+      const ask = btn.dataset.action === 'wipe-ask', box = btn.closest('.wipe');
+      $('.wipe-ask', box).hidden = ask;
+      $('.wipe-confirm', box).hidden = !ask;
+      $(ask ? '.wipe-cancel' : '.wipe-ask', box).focus();
+      break;
+    }
+    case 'wipe':
+      btn.disabled = true;
+      S.wipeDevice().finally(() => location.reload());
+      break;
     case 'clear-search': clearSearch(); $('#q', root).focus(); break;
     case 'pollen-toggle':
       pollenOpen = !pollenOpen;

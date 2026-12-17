@@ -1362,6 +1362,37 @@ function watch(page, errors) {
     api.scenario = 'normal';
   }
 
+  // ---------- 5d1. Info → Datenschutz: Daten auf diesem Gerät löschen ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      if (sessionStorage.getItem('seeded')) return; // nach dem Neustart nicht wieder befüllen
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('rr:v1:favorites', JSON.stringify([{ id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' }]));
+      localStorage.setItem('rr:v1:settings', JSON.stringify({ theme: 'dark' }));
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#orte');
+    await page.waitForSelector('#info .wipe-ask', { state: 'attached' });
+    const favBefore = (await page.$$('[data-action="pick-fav"]')).length;
+    await page.click('#info details:nth-of-type(2) summary');
+    await page.click('[data-action="wipe-ask"]');
+    const asking = await page.evaluate(() => !document.querySelector('.wipe-confirm').hidden && document.querySelector('.wipe-ask').hidden);
+    await page.click('[data-action="wipe-cancel"]');
+    const back = await page.evaluate(() => document.querySelector('.wipe-confirm').hidden && !document.querySelector('.wipe-ask').hidden);
+    await page.click('[data-action="wipe-ask"]');
+    await Promise.all([page.waitForNavigation(), page.click('[data-action="wipe"]')]);
+    await page.waitForSelector('#info .wipe-ask', { state: 'attached' });
+    const after = await page.evaluate(() => ({ favs: document.querySelectorAll('[data-action="pick-fav"]').length,
+      favKey: localStorage.getItem('rr:v1:favorites'), theme: (JSON.parse(localStorage.getItem('rr:v1:settings') || '{}').theme) || 'system' }));
+    check('Datenschutz: „Daten auf diesem Gerät löschen“ fragt nach, Abbrechen geht zurück, Löschen leert Favoriten und Einstellungen',
+      favBefore === 1 && asking && back && after.favs === 0 && !after.favKey && after.theme !== 'dark', JSON.stringify({ favBefore, asking, back, ...after }));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Löschen: ' + e));
+    await ctx.close();
+  }
+
   // ---------- 5d2. Ensemble (oberster Favorit): ab Tag 3 Symbol und Tropfen erst ab 40 % der Läufe, Zeile „Niederschlag x %“ ----------
   {
     api.ensemble = true; api.ensembleCalls = 0;

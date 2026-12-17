@@ -40,7 +40,9 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 - **Deutscher Wetterdienst** und **Bright Sky** (Deutschland): Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Die vollständige Datenschutzerklärung steht in der App unter Orte → Info → Datenschutz.
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; die Speicherung im Browser ist für die Funktionen technisch erforderlich (§ 25 Abs. 2 TDDDG). Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
+
+Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz): Einstellungen, Favoriten, Datenspeicher, App-Dateien und Service Worker. Die vollständige Datenschutzerklärung mit Widerspruchsrecht steht ebenfalls dort. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
 
 ## Datenquellen
 
