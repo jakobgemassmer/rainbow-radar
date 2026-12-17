@@ -334,7 +334,7 @@ export function autoResize(el, draw) {
     raf = requestAnimationFrame(draw);
   });
   ro.observe(el);
-  return () => ro.disconnect();
+  return () => { ro.disconnect(); cancelAnimationFrame(raf); };
 }
 
 /**

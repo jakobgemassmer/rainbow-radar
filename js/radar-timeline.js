@@ -91,6 +91,7 @@ export function createTimeline(els, { show, label, onPlay }) {
         els.now.hidden = false;
         els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * cssPx('--range-thumb')}px)`;
       } else els.now.hidden = true;
+      if (frames.length < 2) stop(); // nichts mehr abzuspielen
       select(i);
     },
     select,

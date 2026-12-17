@@ -1,6 +1,6 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient, pointNowcast } from '../js/nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
 import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor } from '../js/radar-tiles.js';
@@ -302,6 +302,15 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   c.resume();
   r = await p;
   check('Worker: Zeitlimit beginnt nach dem Ruhezustand neu', r.ok, JSON.stringify(r));
+}
+
+{
+  // fehlt eine Kachel des neuesten Bildes, sagt „Regen in X Minuten“ nichts (statt scheinbar trocken)
+  const past = [{ time: 1000, path: '/a' }, { time: 1600, path: '/b' }];
+  let n = 0;
+  const loadTile = async () => (n++ === 0 ? null : new Uint8Array(256 * 256));
+  const r = await pointNowcast({ loadTile, past, lat: 52.5, lon: 13.4, leads: [0, 5] }).then(() => 'ok', (e) => e.message);
+  check('Hochrechnung am Ort: fehlende Kachel -> keine Aussage', r === 'Radarkacheln unvollständig', r);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');

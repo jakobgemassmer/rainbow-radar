@@ -249,6 +249,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);
   const temps = ms.flatMap((m, i) => [m.tmax, m.tmin, sea?.[i]]).filter((v) => v != null).map(tv);
+  if (!temps.length) temps.push(tv(0)); // ohne Temperaturen: Achse um 0° statt NaN
   const step = CC.tempStep[getSettings().temp === 'f' ? 'f' : 'c'];
   const tmin = Math.floor(Math.min(...temps, tv(0)) / step) * step, tmax = Math.ceil(Math.max(...temps) / step) * step;
   const pmax = CC.maxDays; // Tage mit Niederschlag: überall gleich skaliert

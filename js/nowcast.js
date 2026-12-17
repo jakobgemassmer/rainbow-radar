@@ -661,7 +661,7 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
     return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
-  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load };
+  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load, complete: cur.loaded === cur.total };
 }
 
 /**
@@ -676,6 +676,8 @@ export async function pointNowcast(o, retry = true) {
   const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom } = o;
   const d = P.viewDeg;
   const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles });
+  // fehlt eine Kachel des neuesten Bildes, wäre der Ort dort scheinbar trocken: lieber keine Aussage
+  if (!r.complete) { r.engine.drop(); throw new Error('Radarkacheln unvollständig'); }
   try {
     const x = lon2px(lon, r.z) - r.px0, y = lat2px(lat, r.z) - r.py0;
     const steps = await r.engine.series(x, y, leads, Math.max(P.minRadiusPx, radiusKm / r.kmPx));

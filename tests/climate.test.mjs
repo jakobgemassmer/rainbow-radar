@@ -145,5 +145,16 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
   check('Vollständiges Vorjahr wird nicht mehr geladen', yearCalls === 2, String(yearCalls));
 }
 
+{
+  // Antwort in unerwarteter Form: keine Ausnahme, nur die brauchbaren Tage zählen
+  let ok = true;
+  try {
+    const m = monthlyFromDaily({ time: [123, null, '2020-01-05', 'kaputt'], temperature_2m_max: [1, 2, 3, 4], temperature_2m_min: [0, 0, 0, 0] });
+    const s = seaFromDaily({ time: [1, 'x', '2020-02-01'], sea_surface_temperature_mean: [5, 6, 7] });
+    ok = m.length === 12 && s && s[1] === 7;
+  } catch { ok = false; }
+  check('Klima: Zeitangaben in unerwarteter Form werden übersprungen (kein Absturz)', ok);
+}
+
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Klima bestanden');
 process.exit(fail ? 1 : 0);

@@ -38,6 +38,8 @@ async function fetchPoints(pts) {
     const part = pts.slice(o, o + PER_REQUEST);
     let res = await fetchJSON(modelPointsUrl(part), { timeout: TIMEOUT_MS.model });
     if (!Array.isArray(res)) res = [res];
+    // unvollständige Antwort nicht speichern: fehlende Punkte gälten sonst MODEL_TTL lang als trocken
+    if (res.length !== part.length || !res.every((r) => Array.isArray(r?.hourly?.time) && r.hourly.time.length)) throw new Error('Modelldaten unvollständig');
     const at = Date.now();
     part.forEach((x, i) => pointCache.set(x.key, pointEntry(res[i], at)));
   }

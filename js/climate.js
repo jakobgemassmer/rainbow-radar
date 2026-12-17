@@ -58,6 +58,7 @@ export function monthlyFromDaily(daily) {
   const t = daily?.time || [];
   const acc = Array.from({ length: 12 }, () => ({ tmax: [], tmin: [], sun: [], years: new Map() }));
   for (let i = 0; i < t.length; i++) {
+    if (typeof t[i] !== 'string') continue;
     const [y, mo] = t[i].split('-').map(Number), m = mo - 1; // „JJJJ-MM-TT“
     const a = acc[m];
     if (!a) continue;
@@ -101,8 +102,9 @@ export function seaFromDaily(daily) {
   let any = false;
   for (let i = 0; i < t.length; i++) {
     const x = num(v[i]);
-    if (x == null) continue;
-    acc[+t[i].split('-')[1] - 1].push(x);
+    const a = x == null || typeof t[i] !== 'string' ? null : acc[+t[i].split('-')[1] - 1];
+    if (!a) continue;
+    a.push(x);
     any = true;
   }
   return any ? acc.map(mean) : null;
