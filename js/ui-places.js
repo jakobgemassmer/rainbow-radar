@@ -12,7 +12,7 @@ import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION } from './config/thresholds.js';
-import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
+import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, NORMAL_FROM, NORMAL_TO, SEA_FROM, DWD_RADAR, RV_STEP_S } from './config/sources.js';
 import { NOWCAST } from './config/tuning.js';
 import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
@@ -344,7 +344,12 @@ function methodText() {
         <li><em>Einigkeit (●●● bis ●○○):</em> hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.</li>
         <li><em>Ohne Ensemble</em> (Dienst nicht erreichbar): Temperatur als Median aus ${SPREAD_MODELS.length} einzelnen Wettermodellen.</li>
       </ul>
-      <p><strong>Radar:</strong> Die letzten ${RADAR_SPAN_MIN} Minuten sind gemessene Radarbilder von RainViewer. Für die nächsten ${RADAR_SPAN_MIN} Minuten schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Ab ${RADAR_SURE_MIN} Minuten heißt das „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.</p>
+      <p><strong>Radar:</strong> Gezeigt werden die letzten ${RADAR_SPAN_MIN} Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten ${RADAR_SPAN_MIN} Minuten. Ab ${RADAR_SURE_MIN} Minuten heißt sie „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.</p>
+      <ul>
+        <li><em>Deutschland und Umgebung:</em> Die Bilder kommen vom Deutschen Wetterdienst, alle ${DWD_RADAR.stepS / 60} Minuten und auf 1 km genau. Auch leichter Niesel ist zu sehen. Die Hochrechnung ist hier die Vorhersage des DWD. In einem Vergleich (Winterregen, Dezember 2026) traf sie etwas besser als die eigene. „Regen in X Minuten“ nutzt sie immer, die Karte erst beim Hineinzoomen.</li>
+        <li><em>Übrige Welt:</em> Die Bilder kommen von RainViewer, alle ${RV_STEP_S / 60} Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter.</li>
+        <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm} km ineinander über. Gemischt wird die Regenstärke, nicht die Farbe. Ob es regnet oder schneit, zeigt überall RainViewer.</li>
+      </ul>
       <p><strong>Klima:</strong> Die Mittelwerte ${NORMAL_FROM}–${NORMAL_TO} und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab ${SEA_FROM}).</p>
       <p><strong>Warnungen:</strong> Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.</p>
     </details>`;
@@ -369,10 +374,10 @@ function privacyText(a) {
       <p><strong>Was die App sendet:</strong> Dein Gerät ruft die folgenden Dienste direkt ab. Sie sehen dabei deine IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10\u00a0m gerundet) oder den Kartenausschnitt. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich.</p>
       <ul>
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
-        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts${pol('https://www.rainviewer.com/privacy.html')}</li>
+        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts bzw. der Umgebung des Ortes${pol('https://www.rainviewer.com/privacy.html')}</li>
         <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
         <li><em>Deutscher Wetterdienst</em> (Deutschland): amtliche Warnungen, nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
-        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland. Eine eigene Datenschutzerklärung hat das Projekt nicht, der Aufbau des Servers ist ${a('https://github.com/jdemaeyer/brightsky-infrastructure', 'öffentlich')}.</li>
+        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland, und Radarbilder des DWD für den Kartenausschnitt oder ein Gebiet von etwa ${DWD_RADAR.pointKm * 2} km um den Ort, in Deutschland und Umgebung. Eine eigene Datenschutzerklärung hat das Projekt nicht, der Aufbau des Servers ist ${a('https://github.com/jdemaeyer/brightsky-infrastructure', 'öffentlich')}.</li>
         <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
       <p><strong>Ortssuche und Standort:</strong> Der Suchbegriff geht nur an die Ortssuche von Open-Meteo. In der App bleiben nur Orte, die du wählst. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst.</p>
@@ -388,7 +393,7 @@ function renderInfo() {
   const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
-      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}) · Luftqualität und Pollen: Copernicus CAMS · ${a('https://www.dwd.de/', 'Deutscher Wetterdienst')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
+      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}) · Luftqualität und Pollen: Copernicus CAMS · ${a('https://www.dwd.de/', 'Deutscher Wetterdienst')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben (über Bright Sky), und ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
       <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen.</p>
       ${methodText()}
       ${privacyText(a)}

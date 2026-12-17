@@ -47,6 +47,7 @@ export const TIMEOUT_MS = frozen({
   searchVariant: 4000, // Ortssuche: Varianten bei Tippfehlern (eine hängende hält die Liste nicht lange auf)
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
+  dwdRadar: 20000,     // DWD-Radar über Bright Sky (ein Ausschnitt, alle Bilder auf einmal)
   sunObs: 10000,       // gemessener Sonnenschein
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   warnings: 10000,     // amtliche Warnungen
@@ -75,6 +76,9 @@ export const RV_POLL = frozen({
   late: 10 * 60,      // s – … fehlt es länger, nur noch alle TTL_MIN.radarList (Störung bei RainViewer)
   safety: 2,          // vor dem fälligen Bild spätestens nach safety × TTL_MIN.radarList nachsehen
 });
+/** DWD-Radar über Bright Sky (js/dwd-radar.js): ein Bild alle 5 min, rund 4–6 min nach seiner Uhrzeit abrufbar.
+ *  Wie RV_POLL; failMin: nach einem Fehler so lange RainViewer, dann neu versuchen. */
+export const DWD_POLL = frozen({ grace: 270, retryMs: 20000, late: 15 * 60, safety: 2, failMin: 10 });
 /** ms – Radarkarte, solange sie offen ist: so oft prüfen, ob ein neues Bild fällig ist (check; lädt nur
  *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Morgen“) */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });

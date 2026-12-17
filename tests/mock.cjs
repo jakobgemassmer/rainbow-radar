@@ -366,3 +366,53 @@ function marine(lat, lon, start, end) {
 }
 module.exports.archive = archive;
 module.exports.marine = marine;
+
+// ---------- DWD-Radar über Bright Sky (/radar): dieselben Regenbänder wie radarTile, auf dem DWD-Raster ----------
+// Gemessen bis zum letzten 5-min-Takt (Lauf = Uhrzeit), danach Vorhersage dieses Laufs (Bänder ziehen weiter).
+// Werte in 0,01 mm/5 min, gepackt wie bei Bright Sky (zlib, 2 Byte je Zelle, Base64). Schnee kennt der DWD nicht.
+const DWD_G = { x0: 543196.83521776402, y0: 3622588.8619310018, a: 6378137, b: 6356752.3142451802, latTs: 60, lon0: 10, cell: 1000 };
+const DWD_E = Math.sqrt(1 - (DWD_G.b / DWD_G.a) ** 2);
+const dwdTsf = (phi) => Math.tan(Math.PI / 4 - phi / 2) / ((1 - DWD_E * Math.sin(phi)) / (1 + DWD_E * Math.sin(phi))) ** (DWD_E / 2);
+const DWD_PC = DWD_G.latTs * Math.PI / 180;
+const DWD_K = (DWD_G.a * Math.cos(DWD_PC)) / Math.sqrt(1 - DWD_E ** 2 * Math.sin(DWD_PC) ** 2) / dwdTsf(DWD_PC);
+/** Zelle (Spalte, Zeile) -> [Breite, Länge] (Umkehrung von js/dwd-grid.js: toGrid) */
+function dwdLatLon(col, row) {
+  const X = col * DWD_G.cell - DWD_G.x0, Y = row * DWD_G.cell + DWD_G.y0;
+  const t = Math.hypot(X, Y) / DWD_K;
+  let phi = Math.PI / 2 - 2 * Math.atan(t);
+  for (let k = 0; k < 6; k++) phi = Math.PI / 2 - 2 * Math.atan(t * ((1 - DWD_E * Math.sin(phi)) / (1 + DWD_E * Math.sin(phi))) ** (DWD_E / 2));
+  return [phi * 180 / Math.PI, DWD_G.lon0 + Math.atan2(X, Y) * 180 / Math.PI];
+}
+const dwdPx = {}; // Ausschnitt -> Weltpixel (Zoom 7) je Zelle
+function dwdRadar(bbox, from, to, nowTs = Math.floor(Date.now() / 1000)) {
+  const [top, left, bottom, right] = bbox.split(',').map(Number);
+  const W = right - left + 1, H = bottom - top + 1, n = W * H;
+  let px = dwdPx[bbox];
+  if (!px) {
+    px = { X: new Float32Array(n), Y: new Float32Array(n), w: new Float32Array(n) };
+    const world = 256 * 2 ** 7;
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const [lat, lon] = dwdLatLon(left + c, top + r), s = Math.sin(lat * Math.PI / 180), i = r * W + c;
+      px.X[i] = (lon + 180) / 360 * world;
+      px.Y[i] = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world;
+      px.w[i] = 120 + 40 * Math.sin(px.Y[i] / 37);
+    }
+    dwdPx[bbox] = px;
+  }
+  const last10 = Math.floor(nowTs / 600) * 600, measured = Math.floor(nowTs / 300) * 300;
+  const iso = (t) => new Date(t * 1000).toISOString().replace('.000', '');
+  const radar = [];
+  for (let t = Math.ceil(from / 300) * 300; t <= to; t += 300) {
+    if (t < measured - 6 * 3600 || t > measured + 2 * 3600) continue;
+    const k = 12 - (last10 - t) / 600, v = new Uint16Array(n);
+    for (let i = 0; i < n; i++) {
+      const X = px.X[i] - k * RAIN_SPEED, u = (((X + 0.35 * px.Y[i]) % 420) + 420) % 420, w = px.w[i];
+      if (u > w) continue;
+      const q = 1 - Math.abs(u - w / 2) / (w / 2);
+      v[i] = Math.round((0.3 + 9 * q * q) / 0.12);
+    }
+    radar.push({ timestamp: iso(t), source: `RADOLAN::RV::${iso(Math.min(t, measured))}`, precipitation_5: zlib.deflateSync(Buffer.from(v.buffer)).toString('base64') });
+  }
+  return { radar, geometry: null, bbox: [top, left, bottom, right], latlon_position: null };
+}
+module.exports.dwdRadar = dwdRadar;

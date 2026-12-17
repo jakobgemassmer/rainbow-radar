@@ -15,7 +15,7 @@
 //
 // Der Rechenkern arbeitet auf reinen Arrays und ist ohne Browser testbar (tests/nowcast.test.mjs);
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
-import { TILE, dec, SNOW, DBZ_BITS, dbzToRate, paintSmooth } from './radar-tiles.js';
+import { TILE, dec, enc, SNOW, DBZ_BITS, dbzToRate, rateToDbz, rateOf, paintSmooth } from './radar-tiles.js';
 import { rgbaToBlobUrl, revokeLater, smallDevice } from './util.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, lcg, smoothstep, parabolaMin, substeps, lastCell } from './math.js';
 import { WET_DBZ } from './config/thresholds.js';
@@ -378,9 +378,26 @@ function displacementAt(p, lead) {
   return a;
 }
 
-/** Ein Bild der Hochrechnung für eine Vorlaufzeit (Minuten), kodierte dBZ-Werte */
-export function nowcastFrame(p, lead) {
-  return forecastFrame({ vals: p.cur, W: p.W, H: p.H, gw: p.gw, gh: p.gh, disp: displacementAt(p, lead), snow: p.snow });
+/**
+ * Fremde Vorhersage einmischen (DWD, js/dwd-radar.js): Gewicht w8 (0–255), gemischt wird die Regenstärke.
+ * Regen oder Schnee: ortsfestes Schnee-Raster an der Stelle, sonst wie der eigene Wert.
+ */
+export function mixCoded(ours, theirs, w8, snowQ) {
+  if (!w8) return ours;
+  const w = w8 / 255, r = w * rateOf(theirs) + (1 - w) * rateOf(ours);
+  const v = r > 0 ? enc(rateToDbz(r)) : 0;
+  return v && (v | ((snowQ >= 0 ? snowMostly(snowQ) : ours >= SNOW) ? SNOW : 0));
+}
+const snowQAt = (snow, x, y) => (snow ? snow.f[((y / SNOW_CELL) | 0) * snow.sw + ((x / SNOW_CELL) | 0)] : -1);
+
+/**
+ * Ein Bild der Hochrechnung für eine Vorlaufzeit (Minuten), kodierte dBZ-Werte.
+ * ext: { vals, w } fremde Vorhersage für denselben Ausschnitt (W×H) oder null
+ */
+export function nowcastFrame(p, lead, ext = null) {
+  const out = forecastFrame({ vals: p.cur, W: p.W, H: p.H, gw: p.gw, gh: p.gh, disp: displacementAt(p, lead), snow: p.snow });
+  if (ext) for (let i = 0; i < out.length; i++) if (ext.w[i]) out[i] = mixCoded(out[i], ext.vals[i], ext.w[i], snowQAt(p.snow, i % p.W, (i / p.W) | 0));
+  return out;
 }
 
 // ---------------- Zwischenbilder (5 min) zwischen zwei Messungen ----------------
@@ -427,19 +444,20 @@ export function renderInterFrame(p, a, b) {
  * ob es überwiegend Schnee ist. Gleiche Verschiebung und Schnee-Zuordnung wie nowcastFrame.
  * @returns [{ lead, cover:0…1, rate, peak, snow }]
  */
-export function pointSeries(p, x, y, leads, r) {
+export function pointSeries(p, x, y, leads, r, ext = null) {
   const { W, H, cur, gw, gh, snow } = p;
   const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(W - 1, Math.ceil(x + r));
   const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(H - 1, Math.ceil(y + r));
-  return leads.map((lead) => {
-    const disp = lead > 0 ? displacementAt(p, lead) : null;
+  return leads.map((lead, li) => {
+    const disp = lead > 0 ? displacementAt(p, lead) : null, e = ext?.frames[li];
     let n = 0, wet = 0, sum = 0, peak = 0, sn = 0;
     for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
       if ((xx - x) ** 2 + (yy - y) ** 2 > r * r) continue;
       n++;
       let sx = xx, sy = yy;
       if (disp) { dispAt(disp, gw, gh, CELL, xx, yy); sx = Math.round(xx - DX * CELL); sy = Math.round(yy - DY * CELL); }
-      const v = sx >= 0 && sy >= 0 && sx < W && sy < H ? cur[sy * W + sx] : 0;
+      let v = sx >= 0 && sy >= 0 && sx < W && sy < H ? cur[sy * W + sx] : 0;
+      if (e) { const k = (yy - ext.y) * ext.W + (xx - ext.x); v = mixCoded(v, e.vals[k], e.w[k], snowQAt(snow, xx, yy)); }
       const dbz = dec(v);
       if (!v || dbz < WET_DBZ) continue;
       const rate = dbzToRate(dbz);
@@ -452,8 +470,8 @@ export function pointSeries(p, x, y, leads, r) {
 }
 
 /** Wie nowcastFrame, aber fertig eingefärbt (RGBA) und mit grober Schnee-Maske */
-export function renderNowcastFrame(p, lead) {
-  const vals = nowcastFrame(p, lead);
+export function renderNowcastFrame(p, lead, ext = null) {
+  const vals = nowcastFrame(p, lead, ext);
   return { rgba: paintSmooth(vals, p.W, p.H), mask: snowMask(vals, p.W, p.H) };
 }
 
@@ -534,8 +552,27 @@ if (globalThis.document) {
 const ask = client.ask;
 let seq = 0;
 
+/**
+ * Fremde Vorhersage (DWD) für die Anfragen ans Rechenwerk: je Bild der ganze Ausschnitt, je Ortsverlauf nur das
+ * Quadrat um den Kreis. ext(lead, { z, px0, py0, W, H }) -> Promise<{ vals, w }|null>; geo: { z, px0, py0 } des Ausschnitts.
+ */
+function extFor(ext, geo, W, H) {
+  if (!ext) return { frame: async () => null, series: async () => null };
+  return {
+    frame: (lead) => ext(lead, { ...geo, W, H }).catch(() => null),
+    async series(x, y, leads, r) {
+      const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(W - 1, Math.ceil(x + r));
+      const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(H - 1, Math.ceil(y + r));
+      const rect = { z: geo.z, px0: geo.px0 + x0, py0: geo.py0 + y0, W: x1 - x0 + 1, H: y1 - y0 + 1 };
+      const frames = await Promise.all(leads.map((l) => (l > 0 ? ext(l, rect).catch(() => null) : null)));
+      return frames.some(Boolean) ? { x: x0, y: y0, W: rect.W, frames } : null;
+    },
+  };
+}
+const extBuffers = (e) => (e?.frames ? e.frames.filter(Boolean).flatMap((f) => [f.vals.buffer, f.w.buffer]) : e ? [e.vals.buffer, e.w.buffer] : []);
+
 /** Rechenwerk: Worker, sonst Hauptthread. frame(lead) -> { url, mask } */
-async function createEngine(job, signal) {
+async function createEngine(job, signal, extSrc = extFor(null)) {
   const transfer = [job.cur.buffer, ...job.olds.map((o) => o.vals.buffer)];
   const id = ++seq;
   try {
@@ -547,7 +584,8 @@ async function createEngine(job, signal) {
         field,
         async frame(lead) {
           if (gone) return null;
-          const f = await ask({ type: 'frame', id, lead }, [], ASK_TIMEOUT);
+          const ext = await extSrc.frame(lead);
+          const f = await ask({ type: 'frame', id, lead, ext }, extBuffers(ext), ASK_TIMEOUT);
           if (!f) throw workerFailure();
           return { url: f.blob ? URL.createObjectURL(f.blob) : await rgbaToBlobUrl(f.rgba, job.W, job.H), mask: f.mask };
         },
@@ -559,7 +597,8 @@ async function createEngine(job, signal) {
         },
         async series(x, y, leads, r) {
           if (gone) return null;
-          const s = await ask({ type: 'series', id, x, y, leads, r }, [], ASK_TIMEOUT);
+          const ext = await extSrc.series(x, y, leads, r);
+          const s = await ask({ type: 'series', id, x, y, leads, r, ext }, extBuffers(ext), ASK_TIMEOUT);
           if (!s) throw workerFailure();
           return s.series;
         },
@@ -576,14 +615,14 @@ async function createEngine(job, signal) {
   return {
     field: p.field,
     async frame(lead) {
-      const r = renderNowcastFrame(p, lead);
+      const r = renderNowcastFrame(p, lead, await extSrc.frame(lead));
       return { url: await rgbaToBlobUrl(r.rgba, job.W, job.H), mask: r.mask };
     },
     async inter(a, b) {
       const r = renderInterFrame(p, a, b);
       return { url: await rgbaToBlobUrl(r.rgba, job.W, job.H), mask: r.mask };
     },
-    async series(x, y, leads, r) { return pointSeries(p, x, y, leads, r); },
+    async series(x, y, leads, r) { return pointSeries(p, x, y, leads, r, await extSrc.series(x, y, leads, r)); },
     drop() {},
   };
 }
@@ -611,7 +650,8 @@ export function tileSpan(p0, p1, max, limit = Infinity) {
 /** Ältere Bilder für die Bewegungsschätzung: die (bis zu) NOWCAST.pairs.count vorigen im Abstand von minMin–maxMin */
 export function pickPairs(past) {
   const last = past.at(-1), { minMin, maxMin, count } = NOWCAST.pairs;
-  return past.slice(0, -1).filter((p) => last.time - p.time >= minMin * 60 && last.time - p.time <= maxMin * 60).slice(-count)
+  // nur Abstände im Takt des Bewegungsfelds (10, 20, 30 min – so ist sie nachgeprüft), auch bei 5-min-Bildern (DWD)
+  return past.slice(0, -1).filter((p) => { const a = last.time - p.time; return a >= minMin * 60 && a <= maxMin * 60 && !(a % (FIELD_MIN * 60)); }).slice(-count)
     .map((p) => ({ ...p, ago: (last.time - p.time) / 60 }));
 }
 
@@ -637,7 +677,7 @@ async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal) {
 }
 
 /** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, NOWCAST.margin) laden und das Rechenwerk vorbereiten */
-async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
+async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext = null }) {
   const last = past.at(-1);
   if (!last) throw new Error('keine Radarbilder');
   const pairs = pickPairs(past);
@@ -655,10 +695,10 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
   const job = { cur: cur.vals, olds: olds.flatMap((o, i) => (o.loaded ? [{ vals: o.vals, ago: pairs[i].ago }] : [])), W, H, kmPx };
   let engine;
   try {
-    engine = await createEngine(job, signal);
+    engine = await createEngine(job, signal, extFor(ext, { z, px0: tx0 * TILE, py0: ty0 * TILE }, W, H));
   } catch (e) {
     if (!e.retry) throw e;
-    return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
+    return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
   return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load, complete: cur.loaded === cur.total };
@@ -669,13 +709,14 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
  * @param o.leads    Vorlaufzeiten in Minuten ab dem neuesten Radarbild (0 = das Bild selbst)
  * @param o.radiusKm Kreis um den Ort, über den gemittelt wird
  * @param o.nearKm   Umkreis für „Regen in der Nähe“ (nur im neuesten Bild)
+ * @param o.ext      fremde Vorhersage (DWD, js/dwd-radar.js: ext) oder null
  * @returns { t0, steps: pointSeries(…), near: 0…1 nasser Anteil im Umkreis }
  */
 export async function pointNowcast(o, retry = true) {
   const P = NOWCAST.point;
-  const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom } = o;
+  const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom, ext = null } = o;
   const d = P.viewDeg;
-  const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles });
+  const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles, ext });
   // fehlt eine Kachel des neuesten Bildes, wäre der Ort dort scheinbar trocken: lieber keine Aussage
   if (!r.complete) { r.engine.drop(); throw new Error('Radarkacheln unvollständig'); }
   try {
@@ -700,9 +741,10 @@ export async function pointNowcast(o, retry = true) {
  * @param o.zoom     Kartenzoom
  * @param o.leads    Vorlaufzeiten in Minuten (aufsteigend)
  * @param o.maxTiles Kacheln je Richtung höchstens
+ * @param o.ext      fremde Vorhersage (DWD, js/dwd-radar.js: ext) oder null: im DWD-Gebiet gilt sie
  */
-export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, maxTiles = maxNowcastTiles() }) {
-  const { engine, z, last, W, H, px0, py0, load } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
+export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, maxTiles = maxNowcastTiles(), ext = null }) {
+  const { engine, z, last, W, H, px0, py0, load } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
   const bounds = [[px2lat(py0 + H, z), px2lon(px0, z)], [px2lat(py0, z), px2lon(px0 + W, z)]];
   const urls = new Map(), masks = new Map(); // Schlüssel: Vorlaufzeit (Minuten) oder 'i:<Pfad a>' (Zwischenbild)
   return {

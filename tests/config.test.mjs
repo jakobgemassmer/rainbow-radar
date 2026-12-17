@@ -121,6 +121,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     'weathercodes.js',                      // WMO-Tabelle und Code-Gruppen
     'math.js',                              // Formeln (Mercator, OKLCH, Interpolation)
     'rv-palette.js',                        // Farbtabelle von RainViewer (Daten der Quelle)
+    'dwd-coverage.js',                      // erzeugte Abdeckungskarte des DWD (tools/dwd-coverage.py)
   ]);
   const found = [];
   for (const f of readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js') && !EXEMPT.has(n))) {

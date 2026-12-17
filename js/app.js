@@ -8,7 +8,7 @@ import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
 import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
-import { radarDue } from './radar-source.js';
+import { sourceDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
@@ -192,7 +192,7 @@ const rainSlot = asyncSlot({
 });
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
-  if (cur?.key === key && !cur.busy && radarDue(cur.value?.t0, cur.at)) rainSlot.renew();
+  if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
   return rainSlot.get(key, key, place);
 }
 
@@ -454,7 +454,7 @@ function show(name, { focusSearch = false } = {}) {
   if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
   document.documentElement.classList.toggle('map-mode', name === 'radar');
   if (name === 'orte') onShowPlaces({ focusSearch });
-  if (name === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
+  if (name === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   else hideRadar();
 }
 
@@ -519,7 +519,7 @@ function init() {
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
     if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); clearTimeout(ensembleTimer); view.scroll = {}; }
     load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
-    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
+    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   });
   S.on('settings', render);
   S.on('favorites', () => { render(); preloadAll(); });

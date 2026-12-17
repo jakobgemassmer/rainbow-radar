@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -113,6 +113,15 @@ async function routeApis(ctx) {
   // Bright Sky: jede vergangene Stunde voll sonnig gemessen; ein Wert aus der Vorhersage und eine ferne Station werden ignoriert
   await ctx.route('https://api.brightsky.dev/**', (route) => {
     const u = new URL(route.request().url());
+    // DWD-Radar: nur wenn ein Test es einschaltet (api.dwdRadar)
+    if (u.pathname === '/radar') {
+        // aus: keine Bilder (die App nimmt RainViewer); 'fail': Serverfehler
+      if (api.dwdRadar === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' });
+      if (!api.dwdRadar) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '{"radar":[]}' });
+      api.dwdRadarCalls++;
+      const q = (k) => Date.parse(u.searchParams.get(k)) / 1000;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwdRadar(u.searchParams.get('bbox'), q('date'), q('last_date'), (api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) });
+    }
     // aktueller Messwert (Messwert-Anpassung): nur wenn ein Test ihn setzt (api.station), sonst keine Station
     if (u.pathname.endsWith('/current_weather')) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(api.station ? api.station() : {}) });
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
@@ -1307,6 +1316,73 @@ function watch(page, errors) {
     }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5b1. DWD-Radar über Bright Sky (Deutschland): Karte im 5-min-Takt, Quellenangabe, Hochrechnung, Rückfall ----------
+  {
+    api.dwdRadar = true; api.dwdRadarCalls = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    // Ort mit Regenband (Testdaten: Band bei 10,34° O), mitten im DWD-Gebiet
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 10.34, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    const rain = await page.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => page.evaluate(async () => ({
+      title: document.querySelector('#rain-soon strong')?.textContent || '',
+      src: Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src })), () => null);
+    check('DWD: „Regen in X Minuten“ aus dem DWD-Radar', rain && /Regen|Schauer/.test(rain.title) && rain.src === 'dwd' && api.dwdRadarCalls > 0, JSON.stringify(rain));
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    const attr = () => page.evaluate(() => document.querySelector('.leaflet-control-attribution')?.textContent || '');
+    await page.waitForFunction(() => /Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    const a1 = await attr();
+    check('DWD: Quellenvermerk „Datenbasis: Deutscher Wetterdienst“ und Bright Sky', /Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben/.test(a1) && /Bright Sky/.test(a1) && /RainViewer/.test(a1), a1);
+    const frames = await page.evaluate(async () => {
+      const r = document.querySelector('.tl'), out = [];
+      for (let v = 0; v <= +r.max; v++) {
+        r.value = v; r.dispatchEvent(new Event('input', { bubbles: true }));
+        out.push({ time: document.querySelector('.tl-time').textContent, kind: document.querySelector('.tl-kind').textContent });
+      }
+      return out;
+    });
+    const newest = frames.findIndex((f) => f.kind === 'Radar · neuestes Bild');
+    const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const gap = newest > 0 ? (mins(frames[newest].time) - mins(frames[newest - 1].time) + 1440) % 1440 : -1;
+    check('DWD: gemessene Bilder alle 5 min, ohne Zwischenbilder', gap === 5 && frames.slice(0, newest).every((f) => f.kind === 'Radar · gemessen'), `${gap} min, ${newest} Bilder`);
+    await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, newest);
+    await page.waitForFunction(() => [...document.querySelectorAll('.radar-tiles canvas.leaflet-tile')].some((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
+      return false;
+    }), null, { timeout: 15000 }).then(() => true, () => false).then((ok) => check('DWD: Radarkacheln mit Regen gezeichnet', ok));
+    await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, newest + 3);
+    const nc = await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 }).then(() => true, () => false);
+    const ncInfo = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, img: document.querySelector('.nowcast-overlay')?.src.slice(0, 10), status: document.querySelector('.map-status')?.textContent }));
+    check('DWD: Hochrechnung (mit DWD-Vorhersage) sichtbar', nc && ncInfo.kind === 'Hochrechnung' && api.dwdRadarCalls >= 2, JSON.stringify({ ...ncInfo, calls: api.dwdRadarCalls }));
+    // herauszoomen (unter DWD_RADAR.minZoom): RainViewer, Quellenangabe wechselt
+    await page.click('[data-map="out"]');
+    await page.waitForFunction(() => !/Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    const a2 = await attr();
+    check('DWD: herausgezoomt RainViewer', /RainViewer/.test(a2) && !/Deutscher Wetterdienst/.test(a2), a2);
+    allErrors.push(...errors.map((e) => 'DWD-Radar: ' + e));
+    await ctx.close();
+  }
+  // DWD-Radar fällt aus: RainViewer, ohne Fehlermeldung
+  {
+    api.dwdRadar = 'fail'; api.dwdRadarCalls = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 10.34, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 }).catch(() => {});
+    const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
+    check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
+    allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'DWD-Ausfall: ' + e));
+    api.dwdRadar = false;
     await ctx.close();
   }
 

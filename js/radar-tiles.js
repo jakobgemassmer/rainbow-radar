@@ -157,6 +157,9 @@ export const SNOW_SCALE_CSS = gradient(RADAR_LEGEND.snow, true);
 export const rateToDbz = (r) => (r <= 0 ? -Infinity : 10 * Math.log10(ZR.a * Math.pow(r, ZR.b)));
 /** dBZ -> Regenrate (mm/h), Umkehrung von rateToDbz */
 export const dbzToRate = (dbz) => (10 ** (dbz / 10) / ZR.a) ** (1 / ZR.b);
+/** Regenstärke (mm/h) eines kodierten Wertes (0 = trocken), über eine Tabelle */
+const RATE = Float32Array.from({ length: DBZ_BITS + 1 }, (_, v) => (v ? dbzToRate(dec(v)) : 0));
+export const rateOf = (v) => RATE[v & DBZ_BITS];
 
 // ---------------- Laden (Browser) ----------------
 
@@ -214,31 +217,38 @@ export async function tilePixels(url) {
  * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js)
  */
 export function loadDbzTile(url, decode = decodeRGBA) {
-  let p = cache.get(url);
+  return cachedVals(url, () => tilePixels(url).then((px) => decode(px)));
+}
+
+/**
+ * Kodierte Kachel unter einem Schlüssel (URL oder selbst gerechnet, js/dwd-radar.js) einmal erzeugen und merken.
+ * Fehler oder null werden nicht gemerkt (beim nächsten Mal neu).
+ */
+export function cachedVals(key, make) {
+  let p = cache.get(key);
   if (p) return p;
-  p = tilePixels(url)
-    .then((px) => decode(px))
-    .catch(() => { if (cache.peek(url) === p) cache.delete(url); return null; });
+  p = Promise.resolve().then(make).catch(() => null)
+    .then((v) => { if (!v && cache.peek(key) === p) cache.delete(key); return v; });
   p.then((v) => { p.value = v; });
-  return cache.set(url, p);
+  return cache.set(key, p);
 }
 
 /** Bereits angefragte Kachel (ohne neue Anfrage) oder null */
-const peekDbzTile = (url) => cache.peek(url) || null;
+const peekDbzTile = (key) => cache.peek(key) || null;
 /** Bereits geladene, dekodierte Kachel (synchron) oder null */
-export const peekTileVals = (url) => cache.peek(url)?.value || null;
+export const peekTileVals = (key) => cache.peek(key)?.value || null;
 
 /**
  * Kachel mit Rand aus den Nachbarkacheln (für die Glättung). Nachbarn werden nur genommen, wenn sie
  * ohnehin geladen werden (sichtbar); sonst wird der Rand der Kachel fortgesetzt.
  */
-async function paddedTile(urlFor, z, x, y, vals) {
+async function paddedTile(keyFor, z, x, y, vals) {
   const P = SMOOTH_PAD, S = TILE + 2 * P, n = 2 ** z;
   const nb = await Promise.all([-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => {
     if (!dx && !dy) return vals;
     const ty = y + dy;
     if (ty < 0 || ty >= n) return null;
-    return peekDbzTile(urlFor(z, (((x + dx) % n) + n) % n, ty));
+    return peekDbzTile(keyFor(z, (((x + dx) % n) + n) % n, ty));
   })));
   const out = new Uint8Array(S * S);
   for (let py = 0; py < S; py++) {
@@ -255,17 +265,17 @@ async function paddedTile(urlFor, z, x, y, vals) {
 /**
  * Leaflet-Ebene, die Radarkacheln selbst einfärbt (geglättet, mit Rand aus Nachbarkacheln).
  * @param L        Leaflet
- * @param urlFor   (z, x, y) => URL
+ * @param tiles    { key(z, x, y), load(z, x, y) } – Schlüssel im Zwischenspeicher und kodierte Kachel (js/radar-source.js)
  */
-export function radarGridLayer(L, urlFor, opts) {
+export function radarGridLayer(L, tiles, opts) {
   const Layer = L.GridLayer.extend({
     createTile(c, done) {
       const tile = document.createElement('canvas');
       tile.width = tile.height = TILE;
-      loadDbzTile(urlFor(c.z, c.x, c.y), opts.decode).then(async (vals) => {
+      tiles.load(c.z, c.x, c.y).then(async (vals) => {
         if (!vals) return done(new Error('Radarkachel nicht ladbar'), tile);
         const S = TILE + 2 * SMOOTH_PAD;
-        const big = await paddedTile(urlFor, c.z, c.x, c.y, vals);
+        const big = await paddedTile(tiles.key, c.z, c.x, c.y, vals);
         const img = new ImageData(paintSmooth(big, S, S, { x: SMOOTH_PAD, y: SMOOTH_PAD, w: TILE, h: TILE }), TILE, TILE);
         tile.getContext('2d').putImageData(img, 0, 0);
         done(null, tile);

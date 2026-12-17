@@ -16,7 +16,7 @@ self.onmessage = async ({ data: m }) => {
     } else if (m.type === 'frame' || m.type === 'inter') {
       const p = jobs.get(m.id);
       if (!p) throw new Error('Hochrechnung nicht mehr vorhanden');
-      const { rgba, mask } = m.type === 'inter' ? renderInterFrame(p, m.a, m.b) : renderNowcastFrame(p, m.lead);
+      const { rgba, mask } = m.type === 'inter' ? renderInterFrame(p, m.a, m.b) : renderNowcastFrame(p, m.lead, m.ext);
       if (canEncode) {
         const cv = new OffscreenCanvas(p.W, p.H);
         cv.getContext('2d').putImageData(new ImageData(rgba, p.W, p.H), 0, 0);
@@ -29,7 +29,7 @@ self.onmessage = async ({ data: m }) => {
     } else if (m.type === 'series') {
       const p = jobs.get(m.id);
       if (!p) throw new Error('Hochrechnung nicht mehr vorhanden');
-      self.postMessage({ req: m.req, series: pointSeries(p, m.x, m.y, m.leads, m.r) });
+      self.postMessage({ req: m.req, series: pointSeries(p, m.x, m.y, m.leads, m.r, m.ext) });
     } else if (m.type === 'drop') {
       jobs.delete(m.id);
     }

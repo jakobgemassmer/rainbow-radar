@@ -112,6 +112,28 @@ export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
 /** Aktueller Messwert der nächsten DWD-Station (js/station.js), über Bright Sky */
 export const BRIGHTSKY_CURRENT_URL = 'https://api.brightsky.dev/current_weather';
 
+/** DWD-Radar (Komposit RV: 1 km, alle 5 min, mit Vorhersage bis +2 h) über Bright Sky; Datenbasis: Deutscher Wetterdienst */
+export const BRIGHTSKY_RADAR_URL = 'https://api.brightsky.dev/radar';
+/** Raster des DWD-Komposits: polar-stereographisch (WGS84, wahre Länge bei 60° N, Mittelmeridian 10° O), Zellen à cell m.
+ *  Zelle (0, 0) liegt im Nordwesten; Werte laut Bright Sky (api.brightsky.dev/openapi.json) und DWD (HDF5 „where“). */
+export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 10, x0: 543196.83521776402, y0: 3622588.8619310018, a: 6378137, b: 6356752.3142451802 });
+/** DWD-Radar in der App (js/dwd-radar.js):
+ *  minZoom: Karte erst ab diesem Zoom mit DWD (darunter ist ein Kartenpixel gröber als 1 km, RainViewer reicht);
+ *  maxZoom: so fein werden die 1-km-Werte noch selbst gezeichnet (darüber vergrößert);
+ *  bandKm: am Rand des DWD-Gebiets werden die Werte über so viele km zu RainViewer gemischt;
+ *  pad: geladener Ausschnitt rund um den sichtbaren (Anteil je Seite: 1/6 = in Breite und Höhe ein Drittel mehr);
+ *  maxCells: größere Ausschnitte (Tablet bei Zoom 7) zeigen RainViewer;
+ *  pointKm: „Regen in X Minuten“: DWD-Werte so weit um den Ort (Rest der Hochrechnung aus RainViewer);
+ *  pastMin: so weit zurück laden (Radarkarte RADAR_PAST_MIN plus Spiel, bis das neueste Bild da ist);
+ *  fcMin: Vorhersage des DWD für „Regen in X Minuten“ so weit (Bright Sky liefert bis +2 h; die Karte braucht
+ *  nur RADAR_SPAN_MIN, das spart bei großen Ausschnitten Daten);
+ *  unit: Wert 1 = 0,01 mm in 5 min = 0,12 mm/h; projStep: px zwischen genau projizierten Stützpunkten einer Kachel;
+ *  stores: Ausschnitte im Speicher (Karte und Orte); frames: entpackte Bilder im Speicher */
+export const DWD_RADAR = frozen({
+  minZoom: 7, maxZoom: 10, bandKm: 30, pad: 1 / 6, maxCells: 700000, pointKm: 60,
+  pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300,
+});
+
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 /** Höchster Zoom, den OpenStreetMap liefert */
@@ -158,4 +180,6 @@ export const LIMITS = frozen({
   warnShort: 200,        // Warnung: Kennung, Titel, Absender
   warnText: 2000,        // Warnung: Beschreibung, Handlungsempfehlung
   rvPath: 200,           // Pfad eines Radarbildes
+  dwdFrames: 120,        // Bilder einer Bright-Sky-Radarantwort
+  dwdB64: 4000000,       // Länge eines gepackten Bildes (Base64)
 });

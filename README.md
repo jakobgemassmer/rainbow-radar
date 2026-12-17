@@ -22,7 +22,11 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Niederschlag:* Das Risiko ist der Anteil der Läufe mit mind. 1 mm. Symbol und Tropfen erscheinen erst ab 40 %. Die Menge ist der Median der Läufe mit Niederschlag.
   - *Einigkeit (●●● bis ●○○):* hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.
   - *Ohne Ensemble* (Dienst nicht erreichbar): Temperatur als Median aus 7 einzelnen Wettermodellen.
-- **Radar:** Die letzten 90 Minuten sind gemessene Radarbilder von RainViewer. Für die nächsten 90 Minuten schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Ab 50 Minuten heißt das „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.
+- **Radar:** Gezeigt werden die letzten 90 Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten 90 Minuten. Ab 50 Minuten heißt sie „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.
+  - *Deutschland und Umgebung:* Die Bilder kommen vom Deutschen Wetterdienst (Radarkomposit RV über [Bright Sky](https://brightsky.dev/docs/#/operations/getRadar)), alle 5 Minuten und auf 1 km genau. Auch leichter Niesel ist zu sehen. Die Hochrechnung ist hier die Vorhersage des DWD (bis +2 h). „Regen in X Minuten“ nutzt sie immer, die Karte ab Zoomstufe 7. Geladen wird der Kartenausschnitt mit einem Sechstel Rand je Seite, sodass leichtes Verschieben und Zoomen nichts nachlädt; danach nur die neuen Bilder.
+  - *Übrige Welt:* Die Bilder kommen von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter.
+  - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Gemischt wird die Regenstärke, nicht die Farbe. Ob es regnet oder schneit, zeigt überall RainViewer. Das DWD-Gebiet (`js/dwd-coverage.js`) erzeugt `tools/dwd-coverage.py` aus 48 Stunden Radarkomposit.
+  - *Vergleich der Hochrechnungen* (17.12.2026, 54 Läufe, flächiger Winterregen, Treffer ab 0,2 mm/h als CSI): nach 10 min DWD 0,75 / eigene 0,69, nach 30 min 0,51 / 0,47, nach 60 min 0,35 / 0,35, nach 120 min 0,23 / 0,21 (Beibehalten des letzten Bildes: 0,59 / 0,39 / 0,25 / 0,08). „Regen in 60 min“ am Ort: erkannt 60 % / 55 %, Fehlalarme 36 % / 38 %. Für Schauer und Gewitter steht der Vergleich noch aus (Sommer).
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
@@ -35,10 +39,10 @@ Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einste
 Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
 
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
-- **RainViewer** (MeteoLab Inc., USA): Radarbilder
+- **RainViewer** (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts bzw. der Umgebung des Ortes
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland; ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland, und Radarbilder des DWD für den Kartenausschnitt bzw. ein Gebiet von etwa 120 km um den Ort (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; die Speicherung im Browser ist für die Funktionen technisch erforderlich (§ 25 Abs. 2 TDDDG). Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
@@ -52,13 +56,14 @@ Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen�
 | Vorhersage, Ensemble, Ortssuche, Wettermodelle, Wolken | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0); Modelldaten von ECMWF, DWD, NOAA, ECCC (Kanada) und UK Met Office |
 | Klima (1991–2020, letztes Jahr), Meerestemperatur | [Open-Meteo Historical Weather](https://open-meteo.com/en/docs/historical-weather-api) (ERA5-Reanalyse von Copernicus/ECMWF), [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) (Meerestemperatur erst ab 2023) |
 | Luftqualität, Pollen | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) (Copernicus CAMS); Pollenstufen nach den Belastungsklassen von [MeteoSchweiz](https://www.meteoschweiz.admin.ch/) |
-| Radar | [RainViewer](https://www.rainviewer.com/api.html) |
+| Radar in Deutschland und Umgebung, mit Vorhersage | Radarkomposit RV des [Deutschen Wetterdienstes](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) |
+| Radar weltweit, Regen oder Schnee | [RainViewer](https://www.rainviewer.com/api.html) |
 | Karte | [OpenStreetMap](https://www.openstreetmap.org/copyright), [Leaflet](https://leafletjs.com/) |
 | Ortsname für GPS | [Nominatim](https://nominatim.org/) |
 | Amtliche Warnungen | [Deutscher Wetterdienst](https://www.dwd.de/) |
 | Gemessener Sonnenschein, aktuelle Temperatur | DWD-Stationen über [Bright Sky](https://brightsky.dev/) |
 
-Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst). RainViewer-Daten nach den [API-Bedingungen](https://www.rainviewer.com/api.html) für persönliche und kleine, nicht-kommerzielle Projekte.
+Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV bzw. CC BY 4.0 (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“). RainViewer-Daten nach den [API-Bedingungen](https://www.rainviewer.com/api.html) für persönliche und kleine, nicht-kommerzielle Projekte.
 
 ## Struktur
 

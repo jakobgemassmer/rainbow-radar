@@ -5,7 +5,7 @@ import { TILE_PX } from './config/sources.js';
 import { DWD_AREA } from './config/thresholds.js';
 
 /** km – Erdumfang am Äquator (Kilometer je Kartenpixel) */
-const EARTH_CIRCUMFERENCE_KM = 40075;
+export const EARTH_CIRCUMFERENCE_KM = 40075;
 /** Grad – Web-Mercator reicht bis ±85,05° (darüber/darunter wird begrenzt) */
 const MERCATOR_MAX_LAT = 85;
 

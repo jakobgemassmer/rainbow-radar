@@ -1,15 +1,16 @@
 // Radar-Karte (Leaflet, lokal eingebunden).
-// Modus "Radar":  Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle:
-//                 js/radar-source.js), im Takt RV_STEP_S; dazwischen Zwischenbilder aus beiden Messungen entlang
-//                 der Zugbahn (js/nowcast.js, interpolateFrame), damit die Zeitachse in NOWCAST_STEP_MIN-Schritten
-//                 läuft + eigene Radar-Hochrechnung bis +RADAR_SPAN_MIN (js/nowcast.js: Zugbahn, gerechnet im
-//                 Web Worker). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
+// Modus "Radar":  Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle je
+//                 Ausschnitt: js/radar-source.js – am und im DWD-Gebiet ab DWD_RADAR.minZoom der DWD über Bright Sky alle
+//                 5 min, am Rand mit RainViewer gemischt, sonst RainViewer alle 10 min mit Zwischenbildern aus beiden
+//                 Messungen entlang der Zugbahn, damit die Zeitachse in NOWCAST_STEP_MIN-Schritten läuft) + eigene
+//                 Radar-Hochrechnung bis +RADAR_SPAN_MIN (js/nowcast.js: Zugbahn, gerechnet im Web Worker; im
+//                 DWD-Gebiet mit der Vorhersage des DWD). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
 // Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
 // interpoliert) lassen sich unabhängig ein- und ausschalten; die Auswahl bleibt gespeichert.
 // Hinweis: RainViewer bietet seit 2026 im freien Zugang keinen Nowcast mehr und Kacheln nur bis Zoom 7
-// (darüber wird hochskaliert).
+// (darüber wird hochskaliert); der DWD liefert 1-km-Raster (Kacheln bis DWD_RADAR.maxZoom).
 // Aufteilung: hier Karte, Ebenen und was ein Bild zeigt; Bilderfolge in js/radar-frames.js, Regler und
 // Abspielen in js/radar-timeline.js, Modell-Raster und seine Bilder in js/radar-model.js.
 import { uiIcon } from './icons.js';
@@ -18,8 +19,8 @@ import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
-import { RADAR, radarDue, RV_TTL } from './radar-source.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
+import { radarList, radarListFits, radarListKey } from './radar-source.js';
+import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
@@ -35,7 +36,7 @@ import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
 const RADAR_OPACITY = RM.opacity;
 const MAX_GRID_POINTS = MODEL_GRID.maxPoints;  // Rasterpunkte pro Modellabfrage für die Karte (ein Aufruf)
-const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
+const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut listDue ein neues Bild fällig ist)
 const AUTO_REBUILD = RADAR_REFRESH_MS.rebuild; // sonst (und im Morgen-Modus) regelmäßig auffrischen
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
@@ -43,7 +44,9 @@ let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false;
 let root = null, els = {};
 let mode = 'radar';
 let place = null, tz = 'UTC';
-let rv = null;           // { host, past:[{time,path}], at } (js/radar-source.js, gemeinsam mit „Regen in X Minuten“)
+let rv = null;           // Bildliste { src, past:[{time,path}], at, … } der Quelle des Ausschnitts (js/radar-source.js)
+let listChanged = false; // Quelle oder DWD-Ausschnitt gewechselt: Bilder neu zeigen, auch wenn die Zeiten gleich sind
+let ncKey = '';          // Bildliste, aus der die Hochrechnung gebaut ist (radarListKey)
 let rvPromise = null;
 let tl = null;           // Zeitleiste: Bilderfolge, gewähltes Bild, Abspielen (js/radar-timeline.js)
 const radarLayers = new Map();
@@ -201,7 +204,7 @@ function createMap() {
   }).addTo(map);
   base.on('tileerror', () => { if (++baseErrors >= RM.errors.base) status('Kartenkacheln konnten nicht geladen werden.', 'error'); });
   base.on('tileload', () => { if (baseErrors) baseErrors = Math.max(0, baseErrors - 1); });
-  map.attributionControl.addAttribution('Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> · Modell: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>');
+  setAttribution('rainviewer');
   map.createPane('wx');
   map.getPane('wx').style.zIndex = RM.pane.radar;
   map.getPane('wx').style.pointerEvents = 'none';
@@ -231,7 +234,7 @@ function createMap() {
   let lastAuto = 0;
   setInterval(() => {
     if (!visible || document.hidden) return;
-    const due = mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at));
+    const due = mode === 'radar' && listDue();
     if (!due && Date.now() - lastAuto < AUTO_REBUILD) return;
     lastAuto = Date.now();
     refresh({ auto: true });
@@ -243,12 +246,13 @@ function snowAtLatLng(lat, lng) {
   const f = tl.current;
   if (!f || !layers.rain || !map) return false;
   const ll = { lat, lng };
-  if (f.kind === 'radar') {
-    const z = nowcastZoom(map.getZoom()), n = 2 ** z;
+  if (f.kind === 'radar' && rv) {
+    // Kachelstufe wie die Radarebene (Leaflet rundet, höchstens maxNativeZoom)
+    const z = Math.max(RM.minZoom, Math.min(rv.src.maxZoom, Math.round(map.getZoom()))), n = 2 ** z;
     const px = Math.floor(lon2px(ll.lng, z)), py = Math.floor(lat2px(ll.lat, z));
     const ty = Math.floor(py / TILE), tx = Math.floor(px / TILE);
     if (ty < 0 || ty >= n) return false;
-    const vals = peekTileVals(radarTileUrl(f.path, z, ((tx % n) + n) % n, ty));
+    const vals = peekTileVals(rv.src.key(rv, f.path, z, ((tx % n) + n) % n, ty));
     return !!vals && isSnow(vals[(py - ty * TILE) * TILE + (px - tx * TILE)]);
   }
   if (f.kind === 'nowcast' && nowcast && nowcastCovers()) return nowcast.snowAt(f.lead, ll.lat, ll.lng);
@@ -258,6 +262,8 @@ function snowAtLatLng(lat, lng) {
 }
 
 function onMoveEnd() {
+  // anderer Ausschnitt: andere Quelle, oder der geladene DWD-Ausschnitt reicht nicht mehr
+  if (mode === 'radar' && rv && !radarListFits(rv, mapQuery())) refresh({ auto: true });
   const f = tl.current;
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => tl.select(tl.idx)).catch(() => {});
   if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) tl.select(tl.idx);
@@ -281,23 +287,60 @@ function toggleLayer(name, chip) {
 // ---------------- Daten ----------------
 
 /**
- * Radarliste laden (wenn ein neues Bild fällig ist, siehe radarDue) und Bilder neu aufbauen.
+ * Radarliste laden (wenn ein neues Bild fällig ist oder der Ausschnitt eine andere braucht, siehe listDue) und Bilder neu aufbauen.
  * @param o.auto  automatisch (Zeitgeber, Rückkehr in die App): Auswahl und Abspielen bleiben,
  *                und es wird nur neu aufgebaut, wenn sich die Bilderfolge geändert hat
  */
 async function refresh({ auto = false } = {}) {
   if (!map) return;
   if (isOffline()) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
-  if (mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at))) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
+  if (mode === 'radar' && listDue()) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
   if (mode === 'tomorrow') loadModel().catch(() => {});
   buildFrames(auto);
+}
+
+/** Kartenausschnitt (Mitte auf -180…180 gerückt) und Zoom – danach wählt js/radar-source.js die Quelle */
+function mapQuery() {
+  const b = map.getBounds(), raw = map.getCenter(), c = raw.wrap(), d = c.lng - raw.lng;
+  return { view: { s: b.getSouth(), w: b.getWest() + d, n: b.getNorth(), e: b.getEast() + d }, zoom: map.getZoom(), lat: c.lat, lon: c.lng };
+}
+
+/** Bildliste neu holen? (neues Bild fällig, oder der Ausschnitt braucht eine andere Quelle bzw. einen größeren DWD-Ausschnitt) */
+const listDue = () => !rv || rv.src.due(rv) || !radarListFits(rv, mapQuery());
+
+const ATTR_MODEL = ' · Modell: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
+const ATTR_RV = '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>';
+const ATTR = {
+  rainviewer: `Radar: ${ATTR_RV}${ATTR_MODEL}`,
+  // Quellenvermerk nach den Nutzungsbedingungen des DWD (CC BY 4.0)
+  dwd: 'Radar: Datenbasis: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, Rasterdaten bildlich wiedergegeben'
+    + ` (<a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a>), ${ATTR_RV}${ATTR_MODEL}`,
+};
+let attr = '';
+/** Quellenangabe der gezeigten Radarquelle */
+function setAttribution(id) {
+  const a = ATTR[id] || ATTR.rainviewer;
+  if (a === attr) return;
+  if (attr) map.attributionControl.removeAttribution(attr);
+  map.attributionControl.addAttribution((attr = a));
 }
 
 async function loadRadarList() {
   busy(+1);
   try {
-    const list = await RADAR.frames();
+    const list = await radarList(mapQuery());
     if (!list.past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
+    if (radarListKey(list) !== radarListKey(rv)) {
+      // andere Quelle bzw. anderer DWD-Ausschnitt: Kacheln und Hochrechnung gehören zur alten Liste
+      clearRadarLayers();
+      radarLayers.clear();
+      ncAbort?.abort();
+      nowcast?.dispose();
+      nowcast = null;
+      ncFailed = false;
+      listChanged = true;
+      setAttribution(list.src.id);
+    }
     if (rv?.past.at(-1)?.time !== list.past.at(-1).time) ncFailed = false; // neues Radarbild: Hochrechnung erneut versuchen
     rv = list;
     radarErrors = 0;
@@ -315,7 +358,7 @@ function buildFrames(keep = false) {
   const before = tl.frames, prev = tl.current, atNow = tl.idx === tl.nowIdx;
   let frames, nowIdx, idx;
   if (mode === 'radar') {
-    ({ frames, nowIdx } = radarFrames(rv?.past || [], { now, ncFailed }));
+    ({ frames, nowIdx } = radarFrames(rv?.past || [], { now, ncFailed, stepS: rv?.src.stepS }));
     idx = Math.min(nowIdx, frames.length - 1);
   } else {
     frames = tomorrowFrames(now, tz);
@@ -323,11 +366,12 @@ function buildFrames(keep = false) {
     idx = 0;
   }
   if (keep && before.length) {
-    if (sameFrames(frames, before)) return; // unverändert: gewähltes Bild und Anzeige bleiben
+    if (sameFrames(frames, before) && !listChanged) return; // unverändert: gewähltes Bild und Anzeige bleiben
     if (prev && !(atNow && nowIdx >= 0)) idx = nearestFrame(frames, prev.t);
   }
   // Radarebenen zu Bildern, die es nicht mehr gibt, freigeben
   for (const [p, l] of radarLayers) if (!rv?.past.some((x) => x.path === p)) { if (map.hasLayer(l)) l.remove(); radarLayers.delete(p); }
+  listChanged = false;
   tl.set(frames, nowIdx, idx);
 }
 
@@ -371,8 +415,9 @@ function frameLabel(f, newest) {
 function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
-    l = radarGridLayer(L, (z, x, y) => radarTileUrl(path, z, x, y), {
-      pane: 'wx', opacity: 0, decode: RADAR.decode, maxNativeZoom: RADAR.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
+    const list = rv, { src } = list;
+    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y) => src.load(list, path, z, x, y) }, {
+      pane: 'wx', opacity: 0, maxNativeZoom: src.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
@@ -429,7 +474,7 @@ function cleanupRadar() {
 function clearRadarLayers() {
   for (const l of radarLayers.values()) if (map?.hasLayer(l)) l.remove();
   if (ncOverlay && map?.hasLayer(ncOverlay)) ncOverlay.remove();
-  if (rv && Date.now() - rv.at > RV_TTL) radarLayers.clear();
+  if (rv && rv.src.due(rv)) radarLayers.clear();
 }
 
 function showModelFrame(f) {
@@ -475,10 +520,8 @@ function showClouds(f) {
 
 // ---------------- Radar-Hochrechnung ----------------
 
-const radarTileUrl = (path, z, x, y) => RADAR.tileUrl(rv, path, z, x, y);
-
 function nowcastCovers() {
-  if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time) return false;
+  if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time || ncKey !== radarListKey(rv)) return false;
   const b = map.getBounds();
   if (nowcastZoom(map.getZoom()) !== nowcast.z) return false;
   const inside = (r) => b.getSouth() >= r.s && b.getNorth() <= r.n && b.getWest() >= r.w && b.getEast() <= r.e;
@@ -494,12 +537,15 @@ function loadNowcast() {
   ncAbort = new AbortController();
   const b = map.getBounds();
   busy(+1);
+  const list = rv, { src } = list, signal = ncAbort.signal;
   ncPromise = buildNowcast({
-    loadTile: (path, z, x, y) => loadDbzTile(radarTileUrl(path, z, x, y), RADAR.decode), past: rv.past, zoom: map.getZoom(), leads: NC_LEADS, signal: ncAbort.signal,
-    view: { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() },
+    loadTile: (path, z, x, y) => src.load(list, path, z, x, y), past: list.past, zoom: map.getZoom(), leads: NC_LEADS, signal,
+    view: { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }, ext: src.ext ? src.ext(list) : null,
   }).then((nc) => {
+    if (signal.aborted) { nc.dispose(); throw new DOMException('abgebrochen', 'AbortError'); }
     nowcast?.dispose();
     nowcast = nc;
+    ncKey = radarListKey(list);
     // alle Bilder im Hintergrund vorbereiten, damit das Abspielen flüssig läuft
     const pre = (k) => { if (nowcast === nc && k < NC_LEADS.length) nc.frame(NC_LEADS[k]).then(() => setTimeout(() => pre(k + 1), 0), () => {}); };
     pre(0);

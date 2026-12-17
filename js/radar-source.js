@@ -2,18 +2,22 @@
 // die Liste der Radarbilder wird einmal geladen und von allen genutzt (auch beim Vorladen mehrerer Orte),
 // laufende Abrufe werden geteilt. Die Kacheln selbst lädt js/radar-tiles.js (mit Cache).
 //
-// Schnittstelle RadarSource – alles, was die App über einen Radardienst wissen muss. Weitere Quellen (etwa
-// DWD-Komposit oder OPERA) liefern dieselben Felder; die App nutzt nur RADAR.
+// Schnittstelle RadarSource – alles, was die App über einen Radardienst wissen muss: RainViewer (weltweit, hier)
+// und DWD über Bright Sky (js/dwd-radar.js, im DWD-Gebiet; mischt am Rand und außerhalb RainViewer bei).
+// Welche gilt, entscheidet radarList je Kartenausschnitt bzw. Ort; jede Bildliste nennt ihre Quelle (list.src).
 //   id, name       Kennung und Quellenangabe
 //   stepS          Takt der Bilder (s)
-//   maxZoom        höchste Kachelstufe, die der Dienst liefert
-//   frames()       Promise<{ host, past: [{ time, path }], at }> – Bildliste (geteilt, siehe getRadarList)
-//   tileUrl(list, path, z, x, y)  Kachel eines Bildes
-//   decode(rgba)   Kachelpixel -> kodierte dBZ (js/radar-tiles.js: enc), Schnee im obersten Bit
-//   coverageZoom, coverageUrl(list, z, x, y)  Abdeckungskarte: durchsichtig = Radar vorhanden
+//   maxZoom        höchste Kachelstufe, die die Quelle liefert
+//   due(list)      Bildliste neu laden? (im Takt der Quelle, js/radar-frames.js: frameDue)
+//   key(list, path, z, x, y)   Schlüssel einer Kachel im Zwischenspeicher (js/radar-tiles.js)
+//   load(list, path, z, x, y)  Promise<kodierte dBZ-Kachel|null> (js/radar-tiles.js: enc), Schnee im obersten Bit
+//   ext(list)      nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
+//   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
-import { decodeRGBA } from './radar-tiles.js';
-import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM } from './config/sources.js';
+import { decodeRGBA, loadDbzTile } from './radar-tiles.js';
+import { frameDue } from './radar-frames.js';
+import { dwdFrames, dwdCoverage, dwdWants, dwdFits, dwdDue } from './dwd-radar.js';
+import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM, DWD_RADAR } from './config/sources.js';
 import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
 
@@ -24,23 +28,15 @@ export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
 const { scheme, smooth, snow } = RV_TILE;
 export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/${TILE_PX}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
 
-export const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
+const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
 // RainViewer liefert alle RV_STEP s ein Bild, meist schon unter einer Minute nach seiner Uhrzeit (js/config/timing.js: RV_POLL)
-const { grace: RV_GRACE, retryMs: RV_RETRY, late: RV_LATE } = RV_POLL;
 
-/**
- * Radarliste neu laden? Richtet sich nach dem 10-min-Takt statt nach dem Alter der Liste:
- * vor dem nächsten fälligen Bild nicht (spätestens nach RV_POLL.safety × RV_TTL zur Sicherheit doch),
- * ab RV_GRACE nach der Bilduhrzeit alle RV_RETRY, bis es da ist; bleibt es lange aus, nur noch alle RV_TTL.
- * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
- */
-export function radarDue(newest, fetchedAt, now = Date.now()) {
-  const age = now - fetchedAt;
-  if (!newest) return age > RV_TTL;
-  const late = now / 1000 - (newest + RV_STEP + RV_GRACE);
-  if (late < 0) return age > RV_POLL.safety * RV_TTL;
-  return age > (late > RV_LATE ? RV_TTL : RV_RETRY);
-}
+const RV_POLL_ALL = Object.freeze({ ...RV_POLL, stepS: RV_STEP, ttl: RV_TTL });
+/** Radarliste von RainViewer neu laden? (js/radar-frames.js: frameDue, im 10-min-Takt) */
+export const radarDue = (newest, fetchedAt, now = Date.now()) => frameDue(newest, fetchedAt, now, RV_POLL_ALL);
+
+/** Neues Bild der Quelle id ('dwd' oder RainViewer) fällig? newest: neuestes Bild (s), fetchedAt: zuletzt nachgesehen (ms) */
+export const sourceDue = (id, newest, fetchedAt, now = Date.now()) => (id === 'dwd' ? dwdDue : radarDue)(newest, fetchedAt, now);
 
 let list = null;     // { host, past:[{ time, path }], at }
 let pending = null;
@@ -59,7 +55,7 @@ function getRadarList() {
       const raw = j?.radar?.past;
       // nach Uhrzeit geordnet (das neueste Bild ist überall das letzte)
       const past = (Array.isArray(raw) ? raw : []).filter((f) => RV_PATH.test(f?.path) && Number.isFinite(f.time)).sort((a, b) => a.time - b.time);
-      const res = { host: RV_HOST.test(j?.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };
+      const res = { src: rainViewer, host: RV_HOST.test(j?.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };
       if (past.length) list = res; // leere Liste nicht merken: beim nächsten Mal gleich wieder fragen
       return res;
     })
@@ -73,11 +69,43 @@ export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/
 const rainViewer = Object.freeze({
   id: 'rainviewer', name: 'RainViewer', stepS: RV_STEP, maxZoom: RV_TILE.maxZoom,
   frames: getRadarList,
-  tileUrl: (list, path, z, x, y) => rvTileUrl(list.host, path, z, x, y),
-  decode: decodeRGBA,
+  due: (l, now = Date.now()) => radarDue(l.past.at(-1)?.time, l.at, now),
+  key: (l, path, z, x, y) => rvTileUrl(l.host, path, z, x, y),
+  load: (l, path, z, x, y) => loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA),
   coverageZoom: RV_COVERAGE_ZOOM,
-  coverageUrl: (list, z, x, y) => coverageUrl(list.host, z, x, y),
+  coverageUrl: (l, z, x, y) => coverageUrl(l.host, z, x, y),
 });
 
-/** Die Radarquelle der App */
+/** Die weltweite Radarquelle (Abdeckungskarte, außerhalb des DWD-Gebiets) */
 export const RADAR = rainViewer;
+
+/** Die Quelle für einen Ort bzw. Kartenausschnitt: DWD (Karte erst ab DWD_RADAR.minZoom), sonst RainViewer */
+const dwdFor = ({ view = null, zoom = null, ...o }) => (!view || zoom >= DWD_RADAR.minZoom) && dwdWants({ view, ...o });
+
+/**
+ * Bildliste der passenden Quelle (js/dwd-radar.js: DWD über Bright Sky, wo er misst; sonst RainViewer).
+ * Karte: view { s, w, n, e } und zoom (DWD ab DWD_RADAR.minZoom, wenn der Ausschnitt das DWD-Gebiet berührt); Ort: lat/lon.
+ * Fällt der DWD aus, RainViewer. Die Liste nennt ihre Quelle (list.src: due, key, load, ext, stepS, maxZoom).
+ */
+export async function radarList(q) {
+  const rv = getRadarList().catch((e) => ({ error: e }));
+  try {
+    await dwdCoverage();
+    if (dwdFor(q)) {
+      const r = await rv;
+      return await dwdFrames({ view: q.view, lat: q.lat, lon: q.lon, rv: r.error ? null : r, rvSrc: rainViewer });
+    }
+  } catch { /* weiter mit RainViewer */ }
+  const r = await rv;
+  if (r.error) throw r.error;
+  return r;
+}
+
+/** Passt die Bildliste noch zum Kartenausschnitt (gleiche Quelle, DWD-Ausschnitt reicht)? Sonst radarList neu fragen. */
+export function radarListFits(list, q) {
+  const dwd = dwdFor(q);
+  return list.src.id === 'dwd' ? dwd && dwdFits(list, q.view) : !dwd;
+}
+
+/** Kennung der Bildliste: Quelle und (beim DWD) geladener Ausschnitt – wechselt sie, gelten Kacheln und Hochrechnung nicht mehr */
+export const radarListKey = (list) => (list ? `${list.src.id}:${list.store?.id ?? ''}` : '');
