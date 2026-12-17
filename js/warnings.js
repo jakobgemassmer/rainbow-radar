@@ -5,13 +5,14 @@ import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { MIN_MS } from './time.js';
-import { coord } from './util.js';
+import { MIN_MS, HOUR_S } from './time.js';
+import { coord, coordKey, clampText, lru } from './util.js';
+import { STORE } from './config/tuning.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
 
 /**
- * Berechnete Hinweise für die nächsten 48 h.
+ * Berechnete Hinweise für die nächsten WARN_HOURS Stunden (js/config/thresholds.js).
  * @param d  normalisierte Vorhersage (api.normalizeForecast)
  * @returns  [{ id, source:'calc', kind, title, level, start, end, peak:{type,value} }]
  */
@@ -93,9 +94,9 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
         gap = 0;
         if (!cur) {
           cur = { id: `calc-${kind}-${h.time[i]}`, source: 'calc', kind, title: r.title, level: r.level,
-            start: h.time[i], end: h.time[i] + 3600, peak: r.peak };
+            start: h.time[i], end: h.time[i] + HOUR_S, peak: r.peak };
         } else {
-          cur.end = h.time[i] + 3600;
+          cur.end = h.time[i] + HOUR_S;
           if (r.level > cur.level) { cur.level = r.level; cur.title = r.title; }
           cur.peak = mergePeak(cur.peak, r.peak);
         }
@@ -159,10 +160,12 @@ export const DWD_FIELDS = ['IDENTIFIER', 'EVENT', 'SEVERITY', 'ONSET', 'EXPIRES'
 export const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? SEVERITY[s] : 1);
 /** Text aus der DWD-Antwort: nur Strings, Länge begrenzt */
-const txt = (v, max = LIMITS.warnText) => (typeof v === 'string' ? v.slice(0, max) : '');
+const txt = (v, max = LIMITS.warnText) => clampText(v, max);
 const short = (v) => txt(v, LIMITS.warnShort);
+/** Zeitangabe (ISO) in Sekunden; fehlt sie oder ist sie ungültig: null */
+const seconds = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t / 1000 : null; };
 
-const dwdCache = new Map();
+const dwdCache = lru(STORE.memPlaces); // Ort -> { at, list }
 
 /** WFS-Abfrage der Warnungen für einen Punkt */
 export function dwdUrl(lat, lon) {
@@ -177,20 +180,21 @@ export function dwdUrl(lat, lon) {
 
 export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {}) {
   if (!inGermany(lat, lon)) return [];
-  const key = `${(+lat).toFixed(KEY_DECIMALS.warnings)},${(+lon).toFixed(KEY_DECIMALS.warnings)}`;
+  const key = coordKey(lat, lon, KEY_DECIMALS.warnings);
   const c = dwdCache.get(key);
   if (c && !force && Date.now() - c.at < TTL_MIN.warnings * MIN_MS) return c.list;
   const res = await fetchJSON(dwdUrl(lat, lon), { signal, timeout: TIMEOUT_MS.warnings });
   const now = Date.now() / 1000;
   const seen = new Set();
   const list = [];
-  for (const f of res.features || []) {
-    const q = f.properties || {};
+  for (const f of Array.isArray(res?.features) ? res.features : []) {
+    const q = f?.properties;
+    if (!q || typeof q !== 'object') continue;
     if (q.STATUS && q.STATUS !== 'Actual') continue;
     if (q.MSGTYPE === 'Cancel') continue;
-    const start = Date.parse(q.ONSET) / 1000;
-    const end = q.EXPIRES ? Date.parse(q.EXPIRES) / 1000 : null;
-    if (end && end < now) continue;
+    // fehlende oder ungültige Zeit: null (gilt von jeher bzw. bis auf Weiteres, s. mergeWarnings) – nie NaN
+    const start = seconds(q.ONSET), end = seconds(q.EXPIRES);
+    if (end != null && end < now) continue;
     const k = `${q.EVENT}|${q.ONSET}|${q.EXPIRES}`;
     if (severity(q.SEVERITY) < MIN_LEVEL) continue; // "gering" (Minor) wie bei den berechneten weglassen
     if (seen.has(k)) continue;
@@ -202,7 +206,7 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
       description: txt(q.DESCRIPTION), instruction: txt(q.INSTRUCTION), sender: short(q.SENDERNAME) || 'Deutscher Wetterdienst',
     });
   }
-  list.sort((a, b) => b.level - a.level || a.start - b.start);
+  list.sort((a, b) => b.level - a.level || (a.start ?? -Infinity) - (b.start ?? -Infinity) || 0);
   dwdCache.set(key, { at: Date.now(), list });
   return list;
 }

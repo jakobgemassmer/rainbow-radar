@@ -50,7 +50,7 @@ function localMidnight(nowTs, tz) {
   return local - (local % 86400) - off;
 }
 
-/** scenario: 'normal' | 'storm' | 'frost' | 'heat' | 'snow' | 'thunder' */
+/** scenario: 'normal' | 'storm' | 'frost' | 'heat' | 'snow' | 'thunder' | 'gaps' (lückenhafte Antwort) */
 function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1000)) {
   const tz = tzFor(lat, lon);
   const mid = localMidnight(nowTs, tz);
@@ -125,6 +125,17 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
   for (const k of Object.keys(H)) if (k !== 'time') for (let i = N - 4; i < N; i++) H[k][i] = null;
   const ci = Math.min(N - 1, Math.floor((nowTs - mid) / 3600));
   const curT = nowTs - (nowTs % 900);
+  if (scenario === 'gaps') {
+    // lückenhafte Antwort: jede zweite Temperatur, kein Sonnenschein, keine Bewölkung, kein Wind, keine UV-Werte,
+    // kein Auf-/Untergang (Polarnacht), keine Werte „jetzt“, keine Viertelstunden, nur drei Tage
+    H.temperature_2m = H.temperature_2m.map((v, i) => (i % 2 ? null : v));
+    for (const k of ['apparent_temperature', 'sunshine_duration', 'cloud_cover', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'precipitation_probability', 'dew_point_2m', 'relative_humidity_2m', 'pressure_msl'])
+      H[k] = H[k].map(() => null);
+    for (const k of Object.keys(D)) D[k] = D[k].slice(0, 3);
+    for (const k of ['sunrise', 'sunset', 'sunshine_duration', 'uv_index_max', 'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant', 'apparent_temperature_max', 'apparent_temperature_min'])
+      D[k] = D[k].map(() => null);
+    return { latitude: lat, longitude: lon, utc_offset_seconds: off, timezone: tz, hourly: H, daily: D };
+  }
   return {
     latitude: lat, longitude: lon, generationtime_ms: 1, utc_offset_seconds: off, timezone: tz,
     timezone_abbreviation: '', elevation: 40,

@@ -2,66 +2,65 @@
 // als kurzer Satz und Balken für die nächsten RADAR_SPAN_MIN Minuten. Bis RADAR_SURE_MIN (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
-import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy } from './wx.js';
+import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
 import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
-import { fmtTime } from './time.js';
+import { fmtTime, HOUR_S, MIN_S } from './time.js';
+import { lru } from './util.js';
 import { fmtNumShort } from './units.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
-import { getRadarList, rvTileUrl } from './radar-source.js';
+import { RADAR } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
-  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, SNOW_SHARE,
+  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN,
 } from './config/thresholds.js';
-import { TILE_PX, RV_COVERAGE_ZOOM } from './config/sources.js';
 import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-export const coverageUrl = (host, z, x, y) => `${host}/v2/coverage/0/${TILE_PX}/${z}/${x}/${y}/0/0_0.png`;
 
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
-const MAX_AGE = RADAR_MAX_AGE_MIN * 60; // ältere Radarbilder: keine Aussage
-// 0…120 min ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
+const MAX_AGE = RADAR_MAX_AGE_MIN * MIN_S; // ältere Radarbilder: keine Aussage
+// 0 … RADAR_SPAN_MIN + RADAR_MAX_AGE_MIN ab Radarbild: das Bild darf bis RADAR_MAX_AGE_MIN alt sein, gezeigt wird ab jetzt
 const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, k) => k * STEP);
 
 // ---------------- Daten (Browser) ----------------
 
-const covCache = new Map();
-/** Hat RainViewer am Ort Radar? Unbekannt (Fehler) zählt als ja */
-async function covered(host, lat, lon) {
-  const z = RV_COVERAGE_ZOOM, px = lon2px(lon, z), py = lat2px(lat, z);
+const covCache = lru(STORE.coverage); // Kachel-URL -> Promise<Pixel|null>
+/** Hat die Radarquelle am Ort Radar? Unbekannt (Fehler) zählt als ja */
+async function covered(list, lat, lon) {
+  const z = RADAR.coverageZoom, px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
-  const url = coverageUrl(host, z, tx, ty);
-  let p = covCache.get(url);
-  if (!p) {
-    p = tilePixels(url).catch(() => null);
-    covCache.set(url, p);
-    if (covCache.size > STORE.coverage) covCache.delete(covCache.keys().next().value);
-  }
+  const url = RADAR.coverageUrl(list, z, tx, ty);
+  const p = covCache.get(url) ?? covCache.set(url, tilePixels(url).catch(() => null));
   const d = await p;
   if (!d) return true;
   const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4; // RGBA
   return d[i + 3] < 255 / 2; // eher durchsichtig als schwarz
 }
 
+/** Gespeichertes Ergebnis von rainSoon brauchbar? (beschädigter Speicher bringt sonst Heute zum Absturz) */
+export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(r.t0) && Array.isArray(r.steps)
+  && r.steps.every((s) => s && typeof s === 'object' && Number.isFinite(s.lead));
+
 /**
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near } (siehe pointNowcast)
  */
 export async function rainSoon(place, { signal } = {}) {
-  const { host, past } = await getRadarList(); // gemeinsam mit der Radar-Ansicht und den übrigen Orten
+  const list = await RADAR.frames(); // gemeinsam mit der Radar-Ansicht und den übrigen Orten
+  const { past } = list;
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
-  if (!(await covered(host, place.lat, place.lon))) return null;
+  if (!(await covered(list, place.lat, place.lon))) return null;
   return pointNowcast({
-    loadTile: (path, z, x, y) => loadDbzTile(rvTileUrl(host, path, z, x, y)),
+    loadTile: (path, z, x, y) => loadDbzTile(RADAR.tileUrl(list, path, z, x, y), RADAR.decode),
     past, lat: place.lat, lon: place.lon, leads: LEADS, signal,
   });
 }
@@ -161,7 +160,7 @@ export function rainText(p, tz, now = null) {
   const wets = p.filter((x) => x.wet);
   if (!wets.length) return null;
   // Regen oder Schnee nach der Mehrheit der nassen Punkte eines Abschnitts
-  const snowy = (pts) => { const w = pts.filter((x) => x.wet); return w.filter((x) => x.snow).length >= w.length * SNOW_SHARE; };
+  const snowy = (pts) => { const w = pts.filter((x) => x.wet); return snowMajority(w.filter((x) => x.snow).length, w.length); };
   const phaseOf = (a) => { const b = dryFrom(p, a + 1); return p.slice(a, b < 0 ? undefined : b); };
   // Modell sieht nach dem Ende weiter Niederschlag – so steht es in der Stundenleiste: in einer späteren
   // Stunde, oder in derselben, wenn das Ende in deren erster Hälfte liegt (sonst passt „hört auf“ zur Spalte)
@@ -238,13 +237,6 @@ export function nowCode(cur, p, near = 0) {
   return codeForRate(x.rate, x.snow);
 }
 
-/**
- * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
- * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (RADAR_SPAN_MIN):
- * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
- * radarHours. Alle späteren Stunden bleiben Modell. Die Stunde „Jetzt“ trägt die Augenblickswerte (nowColumn).
- * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
- */
 /** „Jetzt“ mit Radar: Spalte „jetzt“ des Modells, Hochrechnung am Ort (p) und das Symbol von jetzt */
 function radarNow(model, rain, now) {
   const data = nowColumn(model);
@@ -255,6 +247,13 @@ function radarNow(model, rain, now) {
   return { data, p, code: nowCode(data.current, p, rain?.near) };
 }
 
+/**
+ * Vorhersage mit Radarabgleich – dieselbe Grundlage für „Heute“ (Hero, Stundenleiste, Diagramm) und die
+ * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (RADAR_SPAN_MIN):
+ * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
+ * radarHours. Alle späteren Stunden bleiben Modell. Die Stunde „Jetzt“ trägt die Augenblickswerte (nowColumn).
+ * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
+ */
 export function withRadar(model, rain, now = Date.now() / 1000) {
   const { data, p, code } = radarNow(model, rain, now);
   let hourly = radarHours(data.hourly, data.hourIndex, p, now);
@@ -329,7 +328,7 @@ export function radarHours(hourly, start, p, now) {
   for (const i of [start, start + 1]) {
     const T = hourly.time[i];
     if (T == null) continue;
-    const to = hourly.time[i + 1] ?? T + 3600, from = i === start ? Math.max(T, now) : T;
+    const to = hourly.time[i + 1] ?? T + HOUR_S, from = i === start ? Math.max(T, now) : T;
     const pts = p.filter((x) => x.t < to && (i === start || x.t >= T));
     if (!pts.length || to <= from) continue;
     const covered = Math.min(1, (pts.length * STEP * 60) / (to - from));
@@ -363,7 +362,7 @@ function hourCode(code, cloud, pts, mm, cm) {
   if (sure.length < SURE_MIN) return typeCode(dryCode(code, mm, cloud), mm, cm);
   const wet = sure.filter((x) => x.wet);
   const radarWet = wet.length * 2 >= sure.length;
-  const snow = wet.length ? wet.filter((x) => x.snow).length >= wet.length * SNOW_SHARE : SNOW_CODES.has(code);
+  const snow = wet.length ? snowMajority(wet.filter((x) => x.snow).length, wet.length) : SNOW_CODES.has(code);
   if (WET_CODES.has(code)) {
     if (radarWet) return withRate(precipType(code, snow), mm, snow);
     return DRIZZLE_CODES.has(code) ? FEW.drizzle : snow ? FEW.snow : FEW.rain;

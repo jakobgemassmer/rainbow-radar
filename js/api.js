@@ -1,16 +1,18 @@
 // Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
-// Antworten werden in localStorage zwischengespeichert (Dauer: js/config/timing.js).
+// Antworten werden im Datenspeicher der App zwischengespeichert (js/state.js; Dauer: js/config/timing.js).
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
-import { coord } from './util.js';
+import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
   FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
-import { MIN_MS } from './time.js';
+import { STORE, QUOTA } from './config/tuning.js';
+import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
+import { needsVariants, typoVariants, rankTypos } from './typo.js';
 
 /** ° – gültige geografische Breite (±) */
 const MAX_LAT = 90;
@@ -37,11 +39,13 @@ export function errorText(err) {
       if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
       if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
       if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
+      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
       if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
       return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
     }
     case 'timeout': return 'Der Wetterdienst antwortet gerade nicht (Zeitüberschreitung).';
     case 'empty': return 'Für diesen Ort liegen keine Wetterdaten vor.';
+    case 'render': return 'Diese Ansicht konnte nicht angezeigt werden.';
     case 'http': return `Der Wetterdienst meldet einen Fehler (${err.status}).`;
     default: return 'Die Daten konnten nicht geladen werden.';
   }
@@ -61,14 +65,67 @@ export function retryAt(err, now = Date.now()) {
     case 'hour': d.setMinutes(60, 0, 0); return d.getTime(); // nächste volle Stunde
     case 'day': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); // Mitternacht UTC
     case 'month': return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    case 'brake': case 'paused': return err.until;
     default: return now + RATE_RETRY_MIN.unknown * MIN_MS;
   }
+}
+
+// ---------- Kontingent-Bremse ----------
+// Gewichtete Open-Meteo-Abrufe je Minute (Minutenindex -> Gewicht), nur die letzte Stunde; überlebt Neustarts.
+const QUOTA_HOST = /(^|\.)open-meteo\.com$/;
+const MIN_PER_HOUR = HOUR_S / 60;
+let quota = Object.fromEntries(Object.entries(storage.read('quota', {})).filter(([, w]) => Number.isFinite(w)));
+
+/** Gewicht eines Abrufs wie bei Open-Meteo: Orte × Anteil Werte (je Modell) × Anteil Zeitraum; andere Dienste 0 */
+export function callWeight(url) {
+  let u;
+  try { u = new URL(url); } catch { return 0; }
+  if (!QUOTA_HOST.test(u.hostname)) return 0;
+  const q = u.searchParams;
+  const places = (q.get('latitude') || '').split(',').length;
+  const models = (q.get('models') || '').split(',').length; // jedes Modell liefert alle Werte
+  const vars = models * ['current', 'minutely_15', 'hourly', 'daily'].reduce((n, k) => n + (q.get(k) ? q.get(k).split(',').length : 0), 0);
+  const from = Date.parse(q.get('start_date')), to = Date.parse(q.get('end_date'));
+  const days = Number.isFinite(from) && Number.isFinite(to) ? (to - from) / (DAY_S * 1000) + 1
+    : (+q.get('forecast_days') || +q.get('forecast_hours') / 24 || 0) + (+q.get('past_days') || +q.get('past_hours') / 24 || 0);
+  return places * Math.max(1, vars / QUOTA.perCallVars) * Math.max(1, days / QUOTA.perCallDays);
+}
+function countCall(url, now) {
+  const w = callWeight(url);
+  if (!w) return;
+  const m = Math.floor(now / MIN_MS);
+  quota = Object.fromEntries(Object.entries(quota).filter(([k, v]) => +k > m - MIN_PER_HOUR && Number.isFinite(v)));
+  quota[m] = (quota[m] || 0) + w;
+  storage.write('quota', quota);
+}
+/** Gewichtete Abrufe der letzten Stunde */
+export function quotaUsed(now = Date.now()) {
+  const m = Math.floor(now / MIN_MS);
+  return Object.entries(quota).reduce((s, [k, w]) => s + (+k > m - MIN_PER_HOUR && Number.isFinite(w) ? w : 0), 0);
+}
+const BRAKE = QUOTA.hour * QUOTA.brake;
+/** Ab wann (ms) die Bremse wieder löst: wenn genug Abrufe aus der letzten Stunde herausgefallen sind */
+function quotaFreeAt(now) {
+  let used = quotaUsed(now);
+  const m = Math.floor(now / MIN_MS);
+  for (const k of Object.keys(quota).map(Number).filter((k) => k > m - MIN_PER_HOUR).sort((a, b) => a - b)) {
+    if (used < BRAKE) break;
+    used -= quota[k];
+    if (used < BRAKE) return (k + MIN_PER_HOUR) * MIN_MS;
+  }
+  return now;
+}
+/** Hintergrund-Abrufe (Vorladen, Modellraster) ruhen: nach einem Ratenlimit oder ab der Kontingent-Bremse */
+export const backgroundPaused = (now = Date.now()) => now < limitUntil || quotaUsed(now) >= BRAKE;
+/** Fehler für einen Hintergrund-Abruf, der wegen der Bremse ausfällt */
+export function quotaError(now = Date.now()) {
+  if (now < limitUntil) return Object.assign(new ApiError('ratelimit', 'paused'), { scope: 'paused', until: limitUntil });
+  return Object.assign(new ApiError('ratelimit', 'brake'), { scope: 'brake', until: quotaFreeAt(now) });
 }
 
 // Bis wann (ms) nach einem Ratenlimit nichts im Hintergrund abgerufen wird – gemeldet von jedem Abruf, auch
 // von denen, die ihre Fehler selbst abfangen (Modellvergleich, Luft); js/preload.js richtet sich danach
 let limitUntil = 0;
-export const limitedUntil = () => limitUntil;
 
 function rateLimit(reason, status) {
   const e = new ApiError('ratelimit', reason || 'rate limit', status);
@@ -78,28 +135,34 @@ function rateLimit(reason, status) {
 }
 
 export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}) {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError('offline', 'offline');
+  if (isOffline()) throw new ApiError('offline', 'offline');
+  countCall(url, Date.now());
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
   const onAbort = () => ctrl.abort('aborted');
   signal?.addEventListener('abort', onAbort, { once: true });
-  let res;
+  // Das Zeitlimit gilt bis die Antwort ganz gelesen ist: ein stockender Inhalt hielte sonst den Abruf (und alle,
+  // die auf ihn warten) für immer offen
+  let res, body = null;
   try {
-    res = await fetch(url, { signal: ctrl.signal });
-  } catch (e) {
-    if (signal?.aborted) throw new ApiError('aborted', 'aborted');
-    if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
-    throw new ApiError('offline', String(e));
+    try {
+      res = await fetch(url, { signal: ctrl.signal });
+    } catch (e) {
+      if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+      if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
+      throw new ApiError('offline', String(e));
+    }
+    try {
+      body = await res.json();
+    } catch {
+      if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+      if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
+      if (res.status === HTTP_TOO_MANY) throw rateLimit('', HTTP_TOO_MANY);
+      if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
+    }
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
-  }
-  let body = null;
-  try {
-    body = await res.json();
-  } catch {
-    if (res.status === HTTP_TOO_MANY) throw rateLimit('', HTTP_TOO_MANY);
-    if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
   }
   if (res.status === HTTP_TOO_MANY) throw rateLimit(body?.reason || '', HTTP_TOO_MANY);
   if (!res.ok || body?.error) {
@@ -180,7 +243,7 @@ function fillDaily(daily, hourly) {
   let j = 0;
   for (let d = 0; d < n; d++) {
     if (daily.tmax[d] != null && daily.tmin[d] != null) continue;
-    const t0 = daily.time[d], t1 = d + 1 < n ? daily.time[d + 1] : t0 + 86400;
+    const t0 = daily.time[d], t1 = d + 1 < n ? daily.time[d + 1] : t0 + DAY_S;
     while (j < hourly.time.length && hourly.time[j] < t0) j++;
     let e = j;
     while (e < hourly.time.length && hourly.time[e] < t1) e++;
@@ -212,10 +275,7 @@ function quarters(m) {
   return { time, sunshine: sun };
 }
 /** Nur gültige IANA-Zeitzonen übernehmen (ungültige würden Intl werfen lassen) */
-function validTz(tz) {
-  if (typeof tz !== 'string' || !tz || tz.length > LIMITS.tz) return 'UTC';
-  try { new Intl.DateTimeFormat('de', { timeZone: tz }); return tz; } catch { return 'UTC'; }
-}
+const validTz = (tz) => (typeof tz === 'string' && tz.length <= LIMITS.tz && isZone(tz) ? tz : 'UTC');
 
 // Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
 // Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
@@ -227,7 +287,7 @@ const PRECEDING = ['precip', 'snow', 'pop', 'gust'];
 /** Stundenwerte auf „Stunde ab Zeitpunkt“ umstellen (normalisierte Stunden, siehe H_MAP) */
 export function toHourStart(hourly) {
   const t = hourly.time, n = t.length;
-  const nx = (i) => i + 1 < n && t[i + 1] - t[i] === 3600;
+  const nx = (i) => i + 1 < n && t[i + 1] - t[i] === HOUR_S;
   const out = { ...hourly };
   for (const k of PRECEDING) out[k] = hourly[k].map((_, i) => (nx(i) ? hourly[k][i + 1] : null));
   out.code = hourly.code.map((c, i) => {
@@ -264,6 +324,8 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
     hourly,
     daily,
   };
+  // ohne einen einzigen Tag lässt sich nichts zeigen (Heute, Vorschau und Sonne brauchen Tageswerte)
+  if (!daily.time.length) throw new ApiError('empty', 'no daily data');
   // Niederschlag, Risiko und Böen je Tag aus denselben Stunden wie Stundenleiste und Diagramm (0–24 Uhr)
   d.daily = dailyFromHours(d);
   // Tagessymbol aus den Tagesabschnitten (Open-Meteo nimmt die „schlechteste“ Stunde des Tages)
@@ -322,13 +384,17 @@ export function atNow(d, nowMs = Date.now()) {
 // Zuletzt aufbereitete Vorhersage je Ort: gespeicherte Daten nur einmal je Abruf lesen und aufbereiten
 // (Favoritenliste und Vorladen fragen oft), danach nur die Stunde „jetzt“ nachführen. Ob der Speicher noch
 // denselben Abruf hält, zeigt seine Abrufzeit (js/state.js: cacheStamp) – ohne die ganze Vorhersage zu lesen.
-const prepared = new Map(); // 'fc:<Ort>' -> { fetchedAt, data }
+const prepared = lru(STORE.memPlaces); // 'fc:<Ort>' -> { fetchedAt, data }
 function stored(key) {
   let m = prepared.get(key);
   if (!m || m.fetchedAt !== cacheStamp(key)) {
     const cached = cacheGet(key);
-    if (!cached) return null;
-    if (m?.fetchedAt !== cached.fetchedAt) prepared.set(key, (m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }));
+    if (!cached || !Number.isFinite(cached.fetchedAt)) return null;
+    if (m?.fetchedAt !== cached.fetchedAt) {
+      // unbrauchbarer Speicherstand (beschädigt, ältere Form): wie nicht gespeichert – dann wird neu geladen
+      try { m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }; } catch { return null; }
+      prepared.set(key, m);
+    }
   }
   m.data = atNow(m.data);
   return m;
@@ -376,7 +442,8 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
 export async function getCurrentMany(places, { signal } = {}) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
-  const cached = storage.read('favcur', null);
+  const saved = storage.read('favcur', {});
+  const cached = saved.map && typeof saved.map === 'object' ? saved : null;
   if (cached && cached.ids === ids && Date.now() - cached.at < FORECAST_TTL) return cached.map;
   const p = new URLSearchParams({
     latitude: places.map((x) => coord(x.lat)).join(','),
@@ -419,12 +486,24 @@ export function geoUrl(q) {
 export async function searchPlaces(query, { signal } = {}) {
   const q = query.trim();
   if (q.length < SEARCH_MIN_CHARS) return [];
-  const res = await fetchJSON(geoUrl(q), { signal, timeout: TIMEOUT_MS.search });
-  const s = (v, max = LIMITS.name) => (typeof v === 'string' ? v.slice(0, max) : '');
-  const results = Array.isArray(res.results) ? res.results : [];
+  const s = (v, max = LIMITS.name) => clampText(v, max);
+  const valid = (r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
+    && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180;
+  const find = async (name, timeout = TIMEOUT_MS.search) => {
+    const res = await fetchJSON(geoUrl(name), { signal, timeout });
+    return (Array.isArray(res?.results) ? res.results : []).filter(valid);
+  };
+  let results = await find(q);
+  // Tippfehler (js/typo.js): einige Varianten nachfragen (scheitert eine, zählen die übrigen) und die
+  // naheliegendsten Orte nach vorn; sonst bleibt alles wie von der Ortssuche geliefert
+  if (needsVariants(q, results)) {
+    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
+    const key = (r) => r.id ?? `${r.latitude},${r.longitude}`;
+    const seen = new Set(results.map(key));
+    const extra = more.flat().filter((r) => !seen.has(key(r)) && seen.add(key(r)));
+    results = rankTypos(q, results, extra).slice(0, GEO_RESULTS);
+  }
   return results
-    .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
-      && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180)
     .map((r) => ({
       id: r.id,
       name: s(r.name),
@@ -449,7 +528,7 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
   try {
     const r = await fetchJSON(reverseUrl(lat, lon), { signal, timeout: TIMEOUT_MS.reverse });
     const a = r.address || {};
-    const s = (v, max = LIMITS.name) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const s = (v, max = LIMITS.name) => clampText(v, max);
     const name = s(a.city || a.town || a.village || a.municipality || a.suburb || a.county || r.name);
     if (!name) return null;
     return { name, admin: s(a.state), country: s(a.country), cc: s(a.country_code, LIMITS.country).toUpperCase() };
@@ -458,24 +537,30 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
   }
 }
 
+// ---------- Zusatzdaten mit Zwischenspeicher ----------
+
+/**
+ * Rohdaten einer optionalen Zusatzabfrage (Modellvergleich, Luft): gespeicherte nehmen, solange jünger als ttl,
+ * sonst abrufen und prüfen (valid). Fehler -> lieber ältere Werte als keine, ohne gespeicherte null.
+ * sameUrl: nur Gespeichertes derselben Abfrage gilt (sonst fehlen z. B. nach einem Update neu abgefragte Werte).
+ */
+export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal } = {}) {
+  const cached = cacheGet(key);
+  if (cached && (!sameUrl || cached.url === url) && !force && Date.now() - cached.fetchedAt < ttl) return cached.raw;
+  try {
+    const raw = await fetchJSON(url, { signal });
+    if (!valid(raw)) throw new ApiError('empty', 'invalid data');
+    cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}) });
+    return raw;
+  } catch (err) {
+    if (err.kind === 'aborted') throw err;
+    return cached ? cached.raw : null;
+  }
+}
+
 // ---------- Unsicherheit (mehrere Modelle) ----------
 
 const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
 /** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
-export async function getSpreadRaw(place, { force = false, signal } = {}) {
-  const key = 'sp:' + placeKey(place);
-  const url = spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS);
-  const cached = cacheGet(key);
-  // gespeichert mit derselben Abfrage? Sonst fehlen z. B. nach einem Update neu abgefragte Werte (Schneemenge)
-  const same = cached?.url === url;
-  if (same && !force && Date.now() - cached.fetchedAt < SPREAD_TTL) return cached.raw;
-  try {
-    const raw = await fetchJSON(url, { signal });
-    if (!validForecast(raw)) throw new ApiError('empty', 'invalid spread data');
-    cachePut(key, { raw, fetchedAt: Date.now(), url });
-    return raw;
-  } catch (err) {
-    if (err.kind === 'aborted') throw err;
-    return cached ? cached.raw : null; // lieber ältere Werte als keine (ohne Schneemenge: „Niederschlag“)
-  }
-}
+export const getSpreadRaw = (place, { force = false, signal } = {}) => cachedRaw('sp:' + placeKey(place),
+  spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { ttl: SPREAD_TTL, valid: validForecast, sameUrl: true, force, signal });

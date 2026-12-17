@@ -283,7 +283,7 @@ function watch(page, errors) {
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
       // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)
-      const computed = await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:rain') || '{}')).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
+      const computed = await page.waitForFunction(async () => Object.keys((await import('./js/state.js')).storage.read('rain', {})).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
       await page.waitForTimeout(300);
       check('Regen in X Minuten: trocken -> keine Zeile', computed && !(await page.$('#rain-soon')));
       await page.waitForSelector('#pollen-tile');
@@ -306,6 +306,39 @@ function watch(page, errors) {
       await page.waitForSelector('.hero-temp');
       const inst = await page.evaluate(() => ({ rain: !!document.querySelector('#rain-soon'), aqi: !!document.querySelector('#aqi-tile'), pollen: !!document.querySelector('#pollen-tile') }));
       check('Neustart: Luftkacheln sofort da', inst.aqi && inst.pollen, JSON.stringify(inst));
+    }
+    // Datenspeicher: große Einträge früherer Versionen (localStorage) wandern einmalig nach IndexedDB
+    {
+      const ctx3 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx3);
+      await ctx3.addInitScript(() => {
+        if (sessionStorage.getItem('seeded')) return;
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+        localStorage.setItem('rr:v1:c:test:alt', JSON.stringify({ fetchedAt: 1, raw: { alt: true } }));
+        localStorage.setItem('rr:v1:cacheIndex', JSON.stringify(['test:alt']));
+        localStorage.setItem('rr:v1:favorites', '"kaputt"'); // beschädigter Eintrag: App startet trotzdem
+      });
+      const p3 = await ctx3.newPage();
+      watch(p3, errors);
+      await p3.goto(BASE);
+      await p3.waitForSelector('.hero-temp');
+      const probe = () => p3.evaluate(async () => {
+        const { storage, storeFlush } = await import('./js/state.js');
+        await storeFlush();
+        return { moved: storage.read('c:test:alt', null)?.raw?.alt === true, orphan: !!storage.read('c:test:waise', null), lsBig: Object.keys(localStorage).filter((k) => /^rr:v1:(c:|cacheIndex|cacheAt|rain|climate|favcur)/.test(k)),
+          small: !!localStorage.getItem('rr:v1:selection') };
+      });
+      const m1 = await probe();
+      // verwaister Eintrag (ohne Verzeichnis, etwa aus einem zweiten Tab): beim nächsten Start entfernt
+      await p3.evaluate(async () => { const { storage, storeFlush } = await import('./js/state.js'); storage.write('c:test:waise', { fetchedAt: 1 }); await storeFlush(); });
+      await p3.reload();
+      await p3.waitForSelector('.hero-temp');
+      const m2 = await probe();
+      check('Datenspeicher: alte Einträge nach IndexedDB übernommen, aus localStorage entfernt, Auswahl bleibt dort',
+        m1.moved && m2.moved && !m1.lsBig.length && !m2.lsBig.length && m1.small, JSON.stringify({ m1, m2 }));
+      check('Datenspeicher: verwaiste Einträge beim Start entfernt, beschädigte Favoriten stören den Start nicht', m2.orphan === false, JSON.stringify({ m1, m2 }));
+      await ctx3.close();
     }
     // Regen in X Minuten an einem Ort mit Regen (Testdaten: Regenband bei 10,34° O)
     {
@@ -474,9 +507,10 @@ function watch(page, errors) {
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
 
     // Vorladen im Hintergrund: beim Start alle Reiter für den Favoriten (Berlin), ohne ihn zu öffnen
-    const stored = (k) => page.evaluate((k) => {
+    const stored = (k) => page.evaluate(async (k) => {
       const key = `${(+k.lat).toFixed(3)},${(+k.lon).toFixed(3)}`;
-      const get = (n) => JSON.parse(localStorage.getItem('rr:v1:' + n) || 'null');
+      const { storage } = await import('./js/state.js');
+      const get = (n) => storage.read(n, null);
       return { fc: !!get('c:fc:' + key), sp: !!get('c:sp:' + key), aq: !!get('c:aq:' + key),
         rain: key in (get('rain') || {}), klima: !!get('climate')?.[key]?.year };
     }, k);
@@ -492,7 +526,7 @@ function watch(page, errors) {
       const first = api.climateLog.find((c) => Math.abs(c.lat - sydney.lat) < 0.01);
       check('Vorladen: Klima des gewählten Orts erst nach 3 s (PRELOAD_MS.climateDwell)', first && first.t - sydneyPicked >= 3000, first ? `${first.t - sydneyPicked} ms` : 'kein Abruf');
     }
-    const skipped = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('rr:v1:climate') || '{}')).length);
+    const skipped = await page.evaluate(async () => Object.keys((await import('./js/state.js')).storage.read('climate', {})).length);
     check('Vorladen: kein Klima für übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
     // Favoriten: Liste, Wechsel, Entfernen
@@ -538,7 +572,11 @@ function watch(page, errors) {
     api.fail = null;
 
     // Ratenlimit ohne Cache
-    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) localStorage.removeItem(k); });
+    await page.evaluate(async () => {
+      const { storage, storeFlush } = await import('./js/state.js');
+      for (const k of storage.read('cacheIndex', [])) if (k.startsWith('fc:')) storage.write('c:' + k, undefined);
+      await storeFlush();
+    });
     api.fail = '429';
     await page.reload();
     await page.waitForSelector('.error-card');
@@ -665,6 +703,31 @@ function watch(page, errors) {
     await p2.screenshot({ path: path.join(OUT, '21-gps-verweigert.png') });
     allErrors.push(...e2.map((e) => 'GPS verweigert: ' + e));
     await ctx2.close();
+
+    // Browser antwortet nie (Firefox: Berechtigungsabfrage weggeklickt): nach der Frist Meldung, neuer Versuch möglich
+    const ctx3 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE' });
+    await routeApis(ctx3);
+    await ctx3.addInitScript(() => {
+      window.__geoCalls = 0;
+      navigator.geolocation.getCurrentPosition = () => { window.__geoCalls++; };
+    });
+    const p3 = await ctx3.newPage();
+    const e3 = []; watch(p3, e3);
+    await p3.clock.install();
+    await p3.goto(BASE);
+    await p3.click('#gps-group .row');
+    // zwei Schritte: der zweite Versuch (GPS genau) startet erst, nachdem der erste aufgegeben hat
+    // (js/config/timing.js GEO_MS: quick + answer, dann precise + answer; je eine Sekunde Luft)
+    const GEO_WAIT = { quick: 8000 + 30000 + 1000, precise: 20000 + 30000 + 1000 };
+    await p3.clock.fastForward(GEO_WAIT.quick); await p3.waitForTimeout(200);
+    await p3.clock.fastForward(GEO_WAIT.precise); await p3.waitForTimeout(200);
+    await p3.waitForSelector('#gps-msg:not([hidden])', { timeout: 5000 }).catch(() => {});
+    const silentMsg = await p3.textContent('#gps-msg');
+    await p3.click('#gps-group .row');
+    const calls = await p3.evaluate(() => window.__geoCalls);
+    check('GPS ohne Antwort des Browsers: nach der Frist Meldung, erneuter Versuch möglich', silentMsg.includes('zu lange') && calls === 3, `${silentMsg} | Aufrufe: ${calls}`);
+    allErrors.push(...e3.map((e) => 'GPS stumm: ' + e));
+    await ctx3.close();
   }
 
   // ---------- 4. Offline (Service Worker + Cache) ----------
@@ -691,10 +754,12 @@ function watch(page, errors) {
       (hits[PREFIX + 'js/app.js'] || 0) === before.app && (hits[PREFIX] || 0) === before.html && hits[PREFIX + 'js/config/sources.js'] > 0,
       JSON.stringify({ before, app: hits[PREFIX + 'js/app.js'], html: hits[PREFIX] }));
     // Cache als veraltet markieren, dann offline
-    await page.evaluate(() => {
-      for (const k of Object.keys(localStorage)) if (k.includes(':c:fc:')) {
-        const v = JSON.parse(localStorage.getItem(k)); v.fetchedAt -= 60 * 60 * 1000; localStorage.setItem(k, JSON.stringify(v));
+    await page.evaluate(async () => {
+      const { storage, storeFlush } = await import('./js/state.js');
+      for (const k of storage.read('cacheIndex', [])) if (k.startsWith('fc:')) {
+        const v = storage.read('c:' + k, null); if (v) { v.fetchedAt -= 60 * 60 * 1000; storage.write('c:' + k, v); }
       }
+      await storeFlush();
     });
     await ctx.setOffline(true);
     await page.reload();
@@ -1262,6 +1327,52 @@ function watch(page, errors) {
     const ok = await page.evaluate(() => ({ img: !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'), kind: document.querySelector('.tl-kind').textContent }));
     check('Hängender Worker: nach zwei Zeitlimits erscheint die Hochrechnung trotzdem (Hauptthread)', !hung && !again && ok.img && ok.kind === 'Hochrechnung', JSON.stringify({ hung, again, ...ok }));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Hängender Worker: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5d. Lückenhafte Vorhersage (fehlende Werte, kein „jetzt“, nur drei Tage): alle Ansichten bleiben bedienbar ----------
+  {
+    api.scenario = 'gaps';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 77, name: 'Lückenhausen', admin: '', country: 'Deutschland', cc: 'DE', lat: 51.1, lon: 9.2, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('#view-heute .hero', { timeout: 15000 });
+    const heute = await page.evaluate(() => ({ err: !!document.querySelector('#view-heute .error-card'), nan: /NaN|undefined|null/.test(document.querySelector('#view-heute').textContent) }));
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('.day-row', { timeout: 15000 });
+    const days = (await page.$$('.day-row')).length;
+    await page.click('.day-row >> nth=1');
+    await page.waitForTimeout(600);
+    const vorschau = await page.evaluate(() => /NaN|undefined/.test(document.querySelector('#view-vorschau').textContent + (document.querySelector('.sheet')?.textContent || '')));
+    await page.goto(BASE + '#orte');
+    await page.waitForTimeout(800);
+    check('Lückenhafte Vorhersage: Heute und Vorschau ohne Fehlerkarte und ohne „NaN“/„undefined“', !heute.err && !heute.nan && !vorschau && days === 3, JSON.stringify({ ...heute, vorschau, days }));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Lückenhaft: ' + e));
+    await ctx.close();
+    api.scenario = 'normal';
+  }
+
+  // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------
+  {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    const broken = fs.readFileSync(path.join(ROOT, 'js/ui-forecast.js'), 'utf8')
+      .replace(/export function renderForecast\(([^)]*)\) \{/, "export function renderForecast($1) {\n  throw new Error('Absichtlich kaputt');");
+    await ctx.route(/\/js\/ui-forecast\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: broken }));
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('#view-vorschau .error-card', { timeout: 15000 });
+    const msg = await page.textContent('#view-vorschau .error-card p');
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.waitForSelector('#view-heute .hero', { timeout: 15000 });
+    check('Fehler beim Zeichnen: Fehlerkarte in der Ansicht, Heute funktioniert weiter, Fehler in der Konsole gemeldet',
+      msg.includes('nicht angezeigt') && errors.some((e) => /Absichtlich kaputt/.test(e)), msg);
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|Absichtlich kaputt/.test(e)).map((e) => 'Zeichenfehler: ' + e));
     await ctx.close();
   }
 

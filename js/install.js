@@ -41,8 +41,7 @@ async function install() {
   if (deferred) {
     const ev = deferred;
     deferred = null; // ein Prompt ist nur einmal verwendbar
-    ev.prompt();
-    try { await ev.userChoice; } catch { /* abgebrochen */ }
+    try { await ev.prompt(); await ev.userChoice; } catch { /* abgebrochen oder schon verwendet */ }
     onChange();
     return;
   }

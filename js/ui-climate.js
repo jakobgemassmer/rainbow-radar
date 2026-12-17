@@ -4,7 +4,7 @@ import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorText } from './api.js';
+import { errorCard, pickPlaceCard } from './ui-parts.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
@@ -103,8 +103,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
       <div><h1 id="klima-title">Klima</h1>${name ? `<p class="lt-sub">${esc(name)}${sub}</p>` : ''}</div>
     </header>`;
   if (!place) {
-    root.innerHTML = head + `<div class="card placeholder-card"><p>Wähle zuerst einen Ort.</p>
-      <p><button type="button" class="btn btn-primary" data-action="goto-places">Ort suchen</button></p></div>`;
+    root.innerHTML = head + pickPlaceCard();
     return;
   }
   load(place);
@@ -112,8 +111,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const d = st.data;
   if (!d?.normal) {
     root.innerHTML = head + (st.error && !st.busy
-      ? `<section class="card error-card" role="alert"><p>${esc(errorText(st.error))}</p>
-          <button type="button" class="btn btn-primary" data-climate="retry">Erneut versuchen</button></section>`
+      ? errorCard(st.error, 'data-climate="retry"')
       : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
          <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;
@@ -205,7 +203,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const cols = tiles.length === 4 ? 2 : tiles.length;
 
   let line = '';
-  // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag 3 Median der Modelle)
+  // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag MEDIAN_FROM_DAY Median der Modelle)
   const fd = fc && shown;
   const anomaly = is25 ? yearAnomaly(d.year, d.normal) : forecastAnomaly(fd?.daily, d.normal, tz);
   if (anomaly != null) {
@@ -251,6 +249,7 @@ function chart(ms, { cur, sea, snowy, w, sel = null }) {
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);
   const temps = ms.flatMap((m, i) => [m.tmax, m.tmin, sea?.[i]]).filter((v) => v != null).map(tv);
+  if (!temps.length) temps.push(tv(0)); // ohne Temperaturen: Achse um 0° statt NaN
   const step = CC.tempStep[getSettings().temp === 'f' ? 'f' : 'c'];
   const tmin = Math.floor(Math.min(...temps, tv(0)) / step) * step, tmax = Math.ceil(Math.max(...temps) / step) * step;
   const pmax = CC.maxDays; // Tage mit Niederschlag: überall gleich skaliert

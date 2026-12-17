@@ -21,7 +21,7 @@ export const TTL_MIN = frozen({
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
   rainPreload: 15,    // Vorladen: eine gespeicherte Hochrechnung so lange nicht neu rechnen
-  model: 30,          // Modell-Raster der Radarkarte
+  model: 60,          // Modell-Raster der Radarkarte (Modelle rechnen stündlich neu; schont das Kontingent)
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage
   climateYear: 24 * 60, // Klima: unvollständiges Vorjahr (ERA5 kommt einige Tage verzögert) höchstens so oft nachladen
   appUpdate: 60,      // neue App-Version: beim Zurückkehren in die App höchstens so oft nachfragen (beim Start immer)
@@ -41,6 +41,7 @@ export const SUN_OBS_AFTER_SET_MIN = 30;
 export const TIMEOUT_MS = frozen({
   fetch: 15000,        // Standard (Vorhersage, Modellvergleich, Luft)
   search: 8000,        // Ortssuche
+  searchVariant: 4000, // Ortssuche: Varianten bei Tippfehlern (eine hängende hält die Liste nicht lange auf)
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
   sunObs: 10000,       // gemessener Sonnenschein
@@ -48,13 +49,16 @@ export const TIMEOUT_MS = frozen({
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
+  tile: 15000,         // eine Radar- oder Abdeckungskachel (hängt sie, gälte sie sonst bis zum Neustart als „lädt“)
+  store: 2000,         // Datenspeicher (IndexedDB) öffnen, sonst bleibt es in dieser Sitzung bei localStorage
   ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread
   ncAsk: 20000,        // Hochrechnung: einzelnes Bild (ebenso)
 });
 
 /** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
- *  mit GPS (precise) */
-export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 20000 });
+ *  mit GPS (precise). answer: Frist über das Zeitlimit hinaus – manche Browser (Firefox: Berechtigungsabfrage
+ *  weggeklickt) antworten nie; ohne Frist bliebe „Standort wird bestimmt …“ stehen und ein neuer Versuch gesperrt. */
+export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 20000, answer: 30000 });
 
 // ---------------- Takt ----------------
 

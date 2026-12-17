@@ -1,7 +1,7 @@
 // Sonnenkachel: welcher Tag, Sonnenanteil je Viertelstunde/Stunde, Messwerte der DWD-Station (ohne Browser).
 // Aufruf: node tests/sun.test.mjs
 import { createRequire } from 'node:module';
-import { sunDay, sunSteps, sunRuns, sunTotal, obsSteps, spread } from '../js/sun.js';
+import { sunDay, sunSteps, sunRuns, sunTotal, daySunshine, obsSteps, spread } from '../js/sun.js';
 import { normalizeForecast } from '../js/api.js';
 import { parseSunObs, fetchSunObs } from '../js/sunobs.js';
 
@@ -52,6 +52,8 @@ const i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
   check('Messwerte ersetzen vergangene Stunden im Bogen', lvAt(h0 - 1) === 'sun' && lvAt(h0 + 10) === 'cloud' && runs.every((x, k) => !k || x.a === runs[k - 1].b),
     [lvAt(h0 - 1), lvAt(h0 + 10)].join());
   check('Messwerte: Sonnenstunden = gemessen + Vorhersage', Math.abs(total - want) < 1, `${total} vs ${want}`);
+  check('Sonnenstunden: Heute und Vorschau gleich (daySunshine = gemessen + Vorhersage)', daySunshine(f, i, obs) === total);
+  check('Sonnenstunden: Messung von heute ändert andere Tage nicht', i + 1 >= f.daily.time.length || daySunshine(f, i + 1, obs) === f.daily.sunshine[i + 1]);
   check('Messwerte nur in Deutschland', (await fetchSunObs(35.68, 139.69, Math.floor(Date.now() / 1000) - 7200)) === null);
   // Verteilung einer gemessenen Stunde auf Viertelstunden nach dem Modell
   const q4 = [0, 1, 2, 3].map((k) => ({ a: k * 900, b: (k + 1) * 900 }));

@@ -4,6 +4,49 @@ import { TOAST_MS } from './config/display.js';
 
 /** Koordinate für Abfragen (COORD_DECIMALS Nachkommastellen) */
 export const coord = (v) => (+v).toFixed(COORD_DECIMALS);
+/** Schlüssel eines Ortes für Zwischenspeicher: „lat,lon“ mit decimals Nachkommastellen (KEY_DECIMALS) */
+export const coordKey = (lat, lon, decimals) => `${(+lat).toFixed(decimals)},${(+lon).toFixed(decimals)}`;
+
+/** Zahl aus fremden Daten: nur endliche Zahlen, sonst null */
+export const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** Text aus fremden Daten: nur Strings, höchstens max Zeichen, sonst '' */
+export const clampText = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/** Gerät meldet „offline“ (ohne navigator, z. B. in Tests: online) */
+export const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+/** Schwächeres Gerät: höchstens limit GB Arbeitsspeicher oder Prozessorkerne (sofern der Browser es verrät) */
+export function smallDevice(limit) {
+  const n = globalThis.navigator;
+  return !!((n?.deviceMemory && n.deviceMemory <= limit) || (n?.hardwareConcurrency && n.hardwareConcurrency <= limit));
+}
+
+/**
+ * Zwischenspeicher im Arbeitsspeicher mit Obergrenze: behält die max zuletzt benutzten Einträge (get und set
+ * frischen auf). Haltbarkeit prüft, wer die Werte kennt (meist ein Feld „at“ im Wert).
+ */
+export function lru(max) {
+  const m = new Map();
+  return {
+    get(k) {
+      if (!m.has(k)) return undefined;
+      const v = m.get(k);
+      m.delete(k);
+      m.set(k, v);
+      return v;
+    },
+    /** ohne die Reihenfolge zu ändern */
+    peek: (k) => m.get(k),
+    set(k, v) {
+      m.delete(k);
+      m.set(k, v);
+      while (m.size > max) m.delete(m.keys().next().value);
+      return v;
+    },
+    delete: (k) => m.delete(k),
+    entries: () => m.entries(),
+    get size() { return m.size; },
+  };
+}
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -21,6 +64,9 @@ export function debounce(fn, ms) {
   d.cancel = () => clearTimeout(t);
   return d;
 }
+
+/** Fehler melden, ohne den laufenden Ablauf abzubrechen (Konsole/Fehlerereignis wie ein ungefangener Fehler) */
+export const report = (e) => (typeof reportError === 'function' ? reportError(e) : console.error(e));
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -69,7 +115,9 @@ export function asyncSlot({ load, initial = () => null, onUpdate, onError }) {
     get(stamp, key, ...args) {
       if (!cur || cur.stamp !== stamp || cur.key !== key || cur.renew) {
         const me = (cur = { stamp, key, value: cur?.key === key ? cur.value : initial(...args), at: Date.now(), busy: false });
-        const p = load(me, ...args);
+        let p;
+        // ein Fehler beim Anstoßen gilt wie ein fehlgeschlagener Abruf (das Zeichnen läuft weiter)
+        try { p = load(me, ...args); } catch (e) { p = Promise.reject(e); }
         if (p) {
           me.busy = true;
           p.then((v) => { if (cur === me && v !== undefined) { me.value = v; onUpdate(); } },

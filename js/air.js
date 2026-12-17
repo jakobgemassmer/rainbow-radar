@@ -5,13 +5,13 @@
 // folgen den Belastungsklassen von MeteoSchweiz (Tagesmittel, Pollen/m³), deren Stufen „stark“ und
 // „sehr stark“ hier zusammengefasst sind. Für die Olive hat MeteoSchweiz keine Klassen; sie wird wie
 // Birke und Erle eingestuft (andere Anbieter fassen diese drei ebenfalls zusammen).
-import { fetchJSON } from './api.js';
-import { cacheGet, cachePut, placeKey } from './state.js';
-import { dayKey, MIN_MS } from './time.js';
+import { cachedRaw } from './api.js';
+import { cacheGet, placeKey } from './state.js';
+import { dayKey, MIN_MS, isZone, DAY_S } from './time.js';
 import { AQI_LEVELS, AQI_MAIN, POLLEN_LEVELS_AT as LV, POLLEN_AREA } from './config/thresholds.js';
 import { AIR_URL, SHORT_DAYS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
-import { coord } from './util.js';
+import { coord, finite as num } from './util.js';
 import { mean } from './stats.js';
 import { DEFAULT_SETTINGS, POLLEN_MAX } from './config/display.js';
 
@@ -26,9 +26,10 @@ export const POLLEN = [
 ];
 export const POLLEN_LEVELS = ['keine', 'gering', 'mittel', 'stark'];
 
+/** Teilindizes: [Feld, Name in der Kachel] – lange Namen gleich als Kürzel, damit die Fußzeile passt */
 const AQI_PARTS = [
   ['european_aqi_pm2_5', 'Feinstaub'], ['european_aqi_pm10', 'Feinstaub'],
-  ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'Stickstoffdioxid'],
+  ['european_aqi_ozone', 'Ozon'], ['european_aqi_nitrogen_dioxide', 'NO₂'],
 ];
 
 export const AQI_FIELDS = ['european_aqi', ...AQI_PARTS.map(([v]) => v)];
@@ -44,20 +45,8 @@ export function airUrl(lat, lon) {
 
 const AIR_TTL = TTL_MIN.air * MIN_MS;
 /** Rohdaten; Fehler -> null (die Kacheln sind optional) */
-export async function getAirRaw(place, { force = false, signal } = {}) {
-  const key = 'aq:' + placeKey(place);
-  const cached = cacheGet(key);
-  if (cached && !force && Date.now() - cached.fetchedAt < AIR_TTL) return cached.raw;
-  try {
-    const raw = await fetchJSON(airUrl(place.lat, place.lon), { signal });
-    if (!raw || typeof raw !== 'object' || (!raw.current && !raw.hourly)) throw new Error('leer');
-    cachePut(key, { raw, fetchedAt: Date.now() });
-    return raw;
-  } catch (err) {
-    if (err.kind === 'aborted') throw err;
-    return cached ? cached.raw : null;
-  }
-}
+export const getAirRaw = (place, { force = false, signal } = {}) => cachedRaw('aq:' + placeKey(place), airUrl(place.lat, place.lon),
+  { ttl: AIR_TTL, valid: (raw) => !!raw && typeof raw === 'object' && !!(raw.current || raw.hourly), force, signal });
 
 /** Gespeicherte Rohdaten sofort (ohne Netz, höchstens TTL_MIN.airShow alt), oder null */
 export function peekAir(place) {
@@ -65,7 +54,6 @@ export function peekAir(place) {
   return c && Date.now() - c.fetchedAt < TTL_MIN.airShow * MIN_MS ? c.raw : null;
 }
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Gebiet des europäischen Pollenmodells (CAMS Europa, etwa 30–72° N, 25° W–45° O) */
 const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null
@@ -80,7 +68,7 @@ export const pollenLevel = (p, v) => (v == null ? null : p.lv.filter((x) => v >=
  *          Pollen: Tagesmittel heute bzw. morgen (Ortszeit); null außerhalb Europas
  */
 export function computeAir(raw, now = Date.now() / 1000) {
-  if (!raw) return null;
+  if (!raw || typeof raw !== 'object') return null;
   const c = raw.current || {};
   let aqi = null;
   const v = num(c.european_aqi);
@@ -93,7 +81,7 @@ export function computeAir(raw, now = Date.now() / 1000) {
   // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um). Tage nach der
   // Zeitzone, nicht nach dem festen Versatz des Abrufs: der stimmt am Tag der Zeitumstellung nur bis 2/3 Uhr
   const dayOf = dayFn(raw);
-  const keys = Array.isArray(raw.hourly?.time) ? raw.hourly.time.map(dayOf) : [];
+  const keys = Array.isArray(raw.hourly?.time) ? raw.hourly.time.map((t) => (Number.isFinite(t) ? dayOf(t) : null)) : [];
   const today = dayOf(now), tomorrow = keys.find((k) => k > today);
   const pollen = dayPollen(raw, keys, today), pollenTomorrow = dayPollen(raw, keys, tomorrow);
   return { aqi, pollen, pollenTomorrow };
@@ -102,11 +90,9 @@ export function computeAir(raw, now = Date.now() / 1000) {
 /** Tag eines Zeitpunkts in Ortszeit (vergleichbar): nach Zeitzone, ohne gültige Zone nach dem Versatz */
 function dayFn(raw) {
   const tz = raw.timezone;
-  try {
-    if (typeof tz === 'string' && tz) { new Intl.DateTimeFormat('de', { timeZone: tz }); return (t) => dayKey(t, tz); }
-  } catch { /* ungültige Zone */ }
+  if (isZone(tz)) return (t) => dayKey(t, tz);
   const off = num(raw.utc_offset_seconds) || 0;
-  return (t) => Math.floor((t + off) / 86400);
+  return (t) => Math.floor((t + off) / DAY_S);
 }
 
 /** Tagesmittel je Art für den Tag key (Ortszeit); in Europa ohne Werte (außerhalb der Saison) Stufe 0 */
@@ -115,7 +101,7 @@ function dayPollen(raw, keys, key) {
   let pollen = null;
   if (Array.isArray(h?.time) && key != null) {
     for (const p of POLLEN) {
-      const vals = (h[p.v] || []).map(num).filter((x, i) => x != null && keys[i] === key);
+      const vals = (Array.isArray(h[p.v]) ? h[p.v] : []).map(num).filter((x, i) => x != null && keys[i] === key);
       if (!vals.length) continue;
       const avg = mean(vals);
       (pollen ||= {})[p.id] = { value: avg, level: pollenLevel(p, avg) };

@@ -3,6 +3,7 @@
 
 import { M15_S } from './config/sources.js';
 import { TWILIGHT_MIN, SUN_LEVEL } from './config/thresholds.js';
+import { HOUR_S } from './time.js';
 
 /** Dämmerung: so lange nach Sonnenuntergang gilt noch „Heute“ (s) */
 const TWILIGHT = TWILIGHT_MIN * 60;
@@ -69,7 +70,7 @@ export function spread(steps, sec) {
 export function obsSteps(obs, rise, set) {
   const out = [];
   for (const o of obs?.hours || []) {
-    const a = Math.max(o.t - 3600, rise), b = Math.min(o.t, set);
+    const a = Math.max(o.t - HOUR_S, rise), b = Math.min(o.t, set);
     if (b > a) out.push({ a, b, s: Math.min(1, o.sec / (b - a)), t: o.t, sec: Math.min(o.sec, b - a) });
   }
   return out;
@@ -78,7 +79,7 @@ export function obsSteps(obs, rise, set) {
 /** Abschnitte für den Bogen: Viertelstunden (sonst Stunden), vergangene Stunden gemessen, gleiche Stufen zusammengefasst */
 export function sunRuns(d, rise, set, obs = null) {
   let steps = sunSteps(d.m15, M15_S, rise, set);
-  if (!steps.length) steps = sunSteps(d.hourly, 3600, rise, set);
+  if (!steps.length) steps = sunSteps(d.hourly, HOUR_S, rise, set);
   const meas = steps.length ? obsSteps(obs, rise, set) : [];
   for (const m of meas) {
     // gemessene Stunde: Summe aus der Messung, Verteilung auf die Viertelstunden nach dem Modell
@@ -99,6 +100,13 @@ export function sunRuns(d, rise, set, obs = null) {
  * Sonnenstunden des Tages; mit Messwerten: gemessen (vergangene Stunden) + Vorhersage (Rest).
  * Die Vorhersage für den Rest stammt aus denselben Stundenwerten wie der Tageswert.
  */
+/** Sonnenstunden des Tages i: vergangene Stunden gemessen (obs gilt nur für seinen eigenen Tag), sonst Vorhersage –
+ *  dieselbe Zahl in „Heute“ und im Tagesdetail der Vorschau */
+export function daySunshine(d, i, obs) {
+  const rise = d.daily.sunrise[i], set = d.daily.sunset[i];
+  return sunTotal(d, i, obs && rise && set > rise ? obsSteps(obs, rise, set) : []);
+}
+
 export function sunTotal(d, i, meas) {
   const sh = d.daily.sunshine[i];
   if (sh == null || !meas.length) return sh;

@@ -13,14 +13,15 @@ import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
+import { tile, errorCard } from './ui-parts.js';
 import { errorText } from './api.js';
-import { snowToMm, precipKind } from './wx.js';
+import { isSnowy, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
-import { SNOW_SHARE, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
+import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { sunDay, sunRuns, sunTotal, obsSteps } from './sun.js';
+import { sunDay, sunRuns, daySunshine, obsSteps } from './sun.js';
 import { getSettings, placeKey } from './state.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
@@ -228,15 +229,6 @@ function skeleton() {
     <section class="card"><div class="sk sk-chart"></div></section>`;
 }
 
-function errorCard(err) {
-  return `
-    <section class="card error-card" role="alert">
-      ${uiIcon(err.kind === 'offline' ? 'offline' : 'info', 'ui-ic ui-ic-xl')}
-      <p>${esc(errorText(err))}</p>
-      <button type="button" class="btn btn-primary" data-action="refresh">Erneut versuchen</button>
-    </section>`;
-}
-
 /** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
 // Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (RADAR_SPAN_MIN; bei 90 min und 3 Marken: +30 / +60 / +90 min)
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
@@ -330,7 +322,7 @@ function sunTile(d, ti, now, obs) {
   const rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
   const phase = skyPhase(now, rise, set, d.current.isDay);
   const meas = sunObsUsed(d, ti, now, obs);
-  const sh = sunTotal(d, day.i, meas);
+  const sh = daySunshine(d, day.i, obs); // dieselbe Zahl wie im Tagesdetail der Vorschau
   const sunTxt = sh != null ? `${fmtHM(sh)} Sonnenstunden` : '';
   // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
   const arc = rise && set && set > rise
@@ -373,7 +365,8 @@ function tiles(d, ti, air) {
   const shownPrecip = U.precipShown(hourPrecip);
   // Regen oder Schnee wie der angezeigte Wert: jetzt bzw. die laufende Stunde (nicht die nächsten 24 h)
   const hourSnow = h.snow?.[s] || 0;
-  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && snowToMm(hourSnow) >= hourPrecip * SNOW_SHARE);
+  // Schnee ohne Menge (gerundet 0 mm) zählt als Schnee
+  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && (hourPrecip <= 0 || isSnowy(hourPrecip, hourSnow)));
 
   // Druck-Tendenz (PRESSURE_TREND.hours)
   const dh = PRESSURE_TREND.hours;
@@ -391,16 +384,15 @@ function tiles(d, ti, air) {
     </section>
     ${aqiTile(air?.aqi)}
     ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, precipFx(shownPrecip, snowy))}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, snowy) })}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 
 // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
-const AQI_POLLUTANT = { Stickstoffdioxid: 'NO₂' };
 function aqiTile(aqi) {
   if (!aqi) return '';
   const pos = Math.min(100, Math.max(0, aqi.value));
-  const foot = aqi.main ? `Vor allem ${AQI_POLLUTANT[aqi.main] || aqi.main}` : 'Saubere Luft';
+  const foot = aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft';
   return `<section class="tile" id="aqi-tile" aria-labelledby="t-aqi">
       <h3 class="tile-title" id="t-aqi">Luftqualität</h3>
       <div class="aq-row"><p class="tile-big">${aqi.value}</p><span class="aq-word">${esc(aqi.label)}</span></div>
@@ -428,12 +420,4 @@ function pollenTile(pollen, label = 'Heute') {
     </section>`;
 }
 
-function tile(title, value, foot, fx = '') {
-  const id = 't-' + title.toLowerCase().replace(/[^a-zäöü]/g, '');
-  return `<section class="tile${fx ? ' has-fx' : ''}" aria-labelledby="${id}">${fx}
-    <h3 class="tile-title" id="${id}">${esc(title)}</h3>
-    <p class="tile-big">${value}</p>
-    <p class="tile-foot">${esc(foot)}</p>
-  </section>`;
-}
 

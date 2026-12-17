@@ -10,6 +10,8 @@ import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
 import { radarDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
+import { todayIndex } from './days.js';
+import { dayKey, HOUR_S } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
@@ -17,9 +19,10 @@ import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
 import { openShare } from './share.js';
-import { $, $$, toast, asyncSlot } from './util.js';
+import { $, $$, toast, asyncSlot, isOffline, report } from './util.js';
+import { errorCard } from './ui-parts.js';
 import { initTheme } from './theme.js';
-import { rainSoon } from './rain-soon.js';
+import { rainSoon, validRain } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
@@ -61,7 +64,14 @@ function paint(name) {
   if (!lastData || !dirty.has(name)) return;
   dirty.delete(name);
   const root = $('#view-' + name);
-  keepFocus(root, () => RENDERERS[name](root, lastData));
+  // Ein Fehler beim Zeichnen (unerwartete Daten) darf die App nicht einfrieren: Fehlerkarte mit „Erneut versuchen“
+  // (lädt neu und zeichnet erneut), der Fehler selbst landet in der Konsole
+  try {
+    keepFocus(root, () => RENDERERS[name](root, lastData));
+  } catch (e) {
+    report(e);
+    root.innerHTML = errorCard({ kind: 'render' });
+  }
 }
 
 // Solange ein Finger auf dem Bildschirm liegt, wird nicht neu gezeichnet: Ersetzt das Neuzeichnen das
@@ -82,7 +92,9 @@ function render() {
   const key = ctx.place ? S.placeKey(ctx.place) : null;
   let fc = st.fcKey === key ? st.fc : null;
   // „jetzt“ und aktuelle Stunde nachführen, auch wenn die App über Stunden offen bleibt
-  if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data }; }
+  // Die Kopie behält den Stempel des Abrufs (stampOf): Zusatzdaten (Slots) laden nur bei einer neuen Vorhersage neu,
+  // nicht zu jeder vollen Stunde
+  if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data, stamp: stampOf(fc) }; }
   const spread = fc ? spreadFor(fc, ctx.place) : null;
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
@@ -90,7 +102,7 @@ function render() {
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
   const vd = fc ? viewData(fc.data, rain, spread) : null;
-  st.warnings = fc ? mergeWarnings(officialWarn.get(fc, S.placeKey(ctx.place), ctx.place), vd.calc) : [];
+  st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
     warnings: st.warnings, spread, sunObs, rain, air };
   for (const name in RENDERERS) dirty.add(name);
@@ -100,7 +112,9 @@ function render() {
 
 // Asynchron nachgeladene Zusatzdaten (optional): bis zur Antwort gilt der bisherige Wert desselben Ortes,
 // eine neue Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot)
-const offline = () => navigator.onLine === false;
+const offline = isOffline;
+/** Stempel einer Vorhersage für die Slots: der Abruf selbst, auch nach dem Nachführen von „jetzt“ (render) */
+const stampOf = (fc) => fc.stamp ?? fc;
 
 // Warnungen: berechnet (sofort) + amtlich vom DWD (asynchron, nur Deutschland)
 let warnForce = false; // manuelles Aktualisieren umgeht den DWD-Zwischenspeicher
@@ -124,18 +138,18 @@ const sunObsSlot = asyncSlot({
     // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+SUN_OBS_AFTER_SET_MIN) noch nicht vorbei
     const i = sunrise.findLastIndex((r) => r != null && r <= now);
     if (i < 0 || !sunset[i] || now > sunset[i] + SUN_OBS_AFTER_SET_MIN * 60 || offline()) return null;
-    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % 3600)).then((obs) => obs || undefined);
+    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % HOUR_S)).then((obs) => obs || undefined);
   },
   onUpdate: () => render(),
 });
-const sunObsFor = (fc, place) => sunObsSlot.get(fc, S.placeKey(place), place, fc);
+const sunObsFor = (fc, place) => sunObsSlot.get(stampOf(fc), S.placeKey(place), place, fc);
 
 // „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
 // (angestoßen durch das minütliche Neuzeichnen von „Heute“).
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
 const RAIN_KEEP = STORE.rain; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
-const rainSaved = (key) => S.storage.read('rain', {})[key] || null;
+const rainSaved = (key) => { const r = S.storage.read('rain', {})[key]; return validRain(r) ? r : null; };
 function saveRain(key, data) {
   const all = S.storage.read('rain', {});
   delete all[key];
@@ -163,14 +177,14 @@ const airSlot = asyncSlot({
   load: (slot, place) => getAirRaw(place).then((raw) => raw || undefined),
   onUpdate: () => render(),
 });
-const airFor = (fc, place) => computeAir(airSlot.get(fc, S.placeKey(place), place));
+const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(place), place));
 
 // Unsicherheit: Vergleich mehrerer Modelle (bis dahin ohne Spannbreiten)
 const spreadSlot = asyncSlot({
   load: (slot, place) => getSpreadRaw(place).then((raw) => (raw ? computeSpread(raw) : undefined)),
   onUpdate: () => render(),
 });
-const spreadFor = (fc, place) => spreadSlot.get(fc, S.placeKey(place), place);
+const spreadFor = (fc, place) => spreadSlot.get(stampOf(fc), S.placeKey(place), place);
 
 // ---------------- Vorladen im Hintergrund ----------------
 // Alle Reiter für die Favoriten und jeden neu gewählten Ort, damit ein Wechsel sofort fertig ist.
@@ -287,7 +301,11 @@ const geoPermission = async () => {
 
 /** Position holen: erst schnell (Netz/Cache), bei Timeout/Fehler einmal mit GPS (hohe Genauigkeit). */
 function getPosition() {
-  const once = (opts) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, opts));
+  const once = (opts) => new Promise((res, rej) => {
+    // ohne Antwort des Browsers (siehe GEO_MS.answer) wie eine Zeitüberschreitung behandeln
+    const t = setTimeout(() => rej({ code: GEO_ERROR.timeout }), opts.timeout + GEO_MS.answer);
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); res(p); }, (e) => { clearTimeout(t); rej(e); }, opts);
+  });
   return once({ enableHighAccuracy: false, timeout: GEO_MS.quick, maximumAge: GEO_MS.maxAge }).catch(async (err) => {
     // Chrome/Android meldet "verweigert" auch, wenn nur der Geräte-Standort aus ist –
     // dann (und bei Timeout/Fehler) einmal mit GPS erneut versuchen. Echte Ablehnung: sofort aufgeben.
@@ -470,6 +488,8 @@ function init() {
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
   const expired = () => st.fc && !isFresh(st.fc);
+  // neuer Tag (Ortszeit) seit dem letzten Abruf: einmal neu laden, ohne FORECAST_TTL abzuwarten
+  const newDay = () => st.fc && todayIndex(st.fc.data) > 0 && dayKey(lastTry / 1000, st.fc.data.tz) !== dayKey(Date.now() / 1000, st.fc.data.tz);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
   });
@@ -477,7 +497,7 @@ function init() {
   // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
-    if (expired() && navigator.onLine !== false && Date.now() - lastTry > FORECAST_TTL) { load(); preloadAll(); return; }
+    if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
     if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 
@@ -507,5 +527,5 @@ if (framedByOtherSite()) {
   document.body.replaceChildren(a);
   document.documentElement.classList.add('ready');
 } else {
-  init();
+  S.storeReady.then(init);
 }

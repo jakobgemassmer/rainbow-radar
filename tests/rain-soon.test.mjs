@@ -3,7 +3,8 @@
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { wxText } from '../js/weathercodes.js';
-import { dryCode, typeCode, precipType, precipKind } from '../js/wx.js';
+import { dryCode, typeCode, precipType, precipKind, isSnowy, snowMajority } from '../js/wx.js';
+import { SNOW_SHARE, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 import { radarDue } from '../js/radar-source.js';
 
 let fail = 0;
@@ -187,6 +188,12 @@ check('Typ nach Schneeanteil: ohne Menge/Angabe, Gewitter, gefrierend unverände
 check('Typ: vereinzelt Regen <-> Schnee', precipType(161, true) === 171 && precipType(171, false) === 161 && precipType(151, true) === 171);
 
 check('Risiko-Symbol: Art nach Schneeanteil', precipKind(0.6, 0.42) === 'snow' && precipKind(1, 0.35) === 'mix' && precipKind(1.2, 0) === 'rain' && precipKind(1, 0.1) === 'rain');
+{
+  // eine Regel „überwiegend Schnee“: genau an der Schwelle zählt Schnee (überall ≥, auch im Tagesdiagramm)
+  const atShare = SNOW_SHARE * SNOW_CM_PER_MM; // cm Schnee je 1 mm Niederschlag genau an der Schwelle
+  check('Schnee-Regel: ab SNOW_SHARE Schnee, darunter Regen', isSnowy(1, atShare) && !isSnowy(1, atShare * 0.9) && !isSnowy(0, 1));
+  check('Schnee-Regel: Mehrheit der Punkte', snowMajority(1, 2) === (SNOW_SHARE <= 0.5) && snowMajority(2, 2) && !snowMajority(0, 2));
+}
 check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 71, 2) === 'snow' && precipKind(0, 0, 3, -1) === 'snow' && precipKind(0, 0, 3, 4) === 'rain' && precipKind(0, 0, 61, null) === 'rain');
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zu „Regen in X Minuten“ bestanden');

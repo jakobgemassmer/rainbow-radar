@@ -7,7 +7,7 @@ import * as U from './units.js';
 import { THEME_OPTIONS } from './theme.js';
 import { POLLEN, pollenSelection } from './air.js';
 import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
-import { heroCode, currentCode } from './rain-soon.js';
+import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
@@ -152,26 +152,27 @@ function doSearch(raw) {
 
 async function searchNow(text) {
   searchCtrl?.abort();
-  searchCtrl = new AbortController();
+  const ctrl = (searchCtrl = new AbortController());
   const status = $('#search-status', root);
   const box = $('#search-results', root);
   box.hidden = false;
   box.setAttribute('aria-busy', 'true');
   if (!lastResults.length) box.innerHTML = `<p class="search-empty">Suche …</p>`;
   try {
-    const res = await searchPlaces(text, { signal: searchCtrl.signal });
+    const res = await searchPlaces(text, { signal: ctrl.signal });
+    if (ctrl !== searchCtrl) return; // inzwischen neue Suche: deren Ergebnis zählt
     lastResults = res;
     lastQuery = text;
     showResults(res);
     status.textContent = res.length ? `${res.length} Orte gefunden` : 'Keine Orte gefunden';
   } catch (e) {
-    if (e.kind === 'aborted') return;
+    if (e.kind === 'aborted' || ctrl !== searchCtrl) return;
     lastResults = [];
     lastQuery = '';
     box.innerHTML = `<p class="search-empty">${esc(errorText(e))}</p>`;
     status.textContent = errorText(e);
   } finally {
-    box.removeAttribute('aria-busy');
+    if (ctrl === searchCtrl) box.removeAttribute('aria-busy');
   }
 }
 
@@ -232,7 +233,7 @@ function renderFavs() {
   const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
   list.innerHTML = favs.map((p, i) => {
     const k = S.placeKey(p);
-    const cur = favNow(p, favCurrent[k], rain[k] || null);
+    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';

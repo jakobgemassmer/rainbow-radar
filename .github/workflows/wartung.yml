@@ -120,7 +120,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add -A vendor js sw.js
+          git add -A vendor js
           git commit -m "Leaflet $OLD → $NEW (v$APP)"
           {
             if [ "$DOWNGRADE" = "true" ]; then
@@ -145,7 +145,7 @@ jobs:
             fi
             echo
             echo "- Download von npm, Prüfsumme (sha512) gegen die Registry kontrolliert"
-            echo "- \`vendor/leaflet-$NEW/\` ersetzt \`vendor/leaflet-$OLD/\`, Verweise in \`js/radar.js\` und \`sw.js\` umgestellt"
+            echo "- \`vendor/leaflet-$NEW/\` ersetzt \`vendor/leaflet-$OLD/\`, Verweise in \`js/config/sources.js\` und \`js/files.js\` umgestellt"
             echo "- App-Version auf $APP erhöht, damit installierte Apps die neue Datei laden"
             echo "- Änderungen in Leaflet: https://github.com/Leaflet/Leaflet/blob/main/CHANGELOG.md"
             echo

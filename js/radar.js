@@ -1,9 +1,9 @@
 // Radar-Karte (Leaflet, lokal eingebunden).
-// Modus "Radar":  RainViewer-Radar der letzten 1,5 h (gemessen, selbst eingefärbt: js/radar-tiles.js),
-//                 alle 10 min; dazwischen je ein Zwischenbild aus beiden Messungen entlang der Zugbahn
-//                 (js/nowcast.js, interpolateFrame), damit die Zeitachse durchgehend in 5-min-Schritten läuft
-//                 + eigene Radar-Hochrechnung bis +1,5 h in 5-min-Schritten (js/nowcast.js: Zugbahn,
-//                 gerechnet im Web Worker). Bis +50 min „Hochrechnung“, danach „Prognose · unsicher“.
+// Modus "Radar":  Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle:
+//                 js/radar-source.js), im Takt RV_STEP_S; dazwischen Zwischenbilder aus beiden Messungen entlang
+//                 der Zugbahn (js/nowcast.js, interpolateFrame), damit die Zeitachse in NOWCAST_STEP_MIN-Schritten
+//                 läuft + eigene Radar-Hochrechnung bis +RADAR_SPAN_MIN (js/nowcast.js: Zugbahn, gerechnet im
+//                 Web Worker). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
 // Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
@@ -14,11 +14,11 @@
 // Abspielen in js/radar-timeline.js, Modell-Raster und seine Bilder in js/radar-model.js.
 import { uiIcon } from './icons.js';
 import { errorText } from './api.js';
-import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
-import { esc, reducedMotion } from './util.js';
+import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
+import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
-import { getRadarList, radarDue, rvTileUrl, RV_TTL } from './radar-source.js';
+import { RADAR, radarDue, RV_TTL } from './radar-source.js';
 import { SCALE_CSS, SNOW_SCALE_CSS, TILE, loadDbzTile, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
@@ -28,12 +28,11 @@ import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
-import { OSM_URL, OSM_MAX_ZOOM, RV_TILE, M15_S } from './config/sources.js';
+import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
 import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
-const LEAFLET = 'vendor/leaflet-1.9.4/';
 const RADAR_OPACITY = RM.opacity;
 const MAX_GRID_POINTS = MODEL_GRID.maxPoints;  // Rasterpunkte pro Modellabfrage für die Karte (ein Aufruf)
 const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Radar offen ist (lädt nur, wenn laut radarDue ein neues Bild fällig ist)
@@ -62,19 +61,22 @@ const layers = { rain: saved?.rain !== false, cloud: saved?.cloud === true };
 
 // ---------------- Leaflet laden ----------------
 
+let leafletPromise = null;
+/** Leaflet einmal laden (mehrere Aufrufe teilen sich das Laden); nach einem Fehler beim nächsten Mal erneut */
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
-  return new Promise((resolve, reject) => {
-    const css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = LEAFLET + 'leaflet.css';
-    document.head.append(css);
+  return (leafletPromise ||= new Promise((resolve, reject) => {
+    if (!document.querySelector('link[data-leaflet]')) {
+      const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LEAFLET + 'leaflet.css' });
+      css.dataset.leaflet = '';
+      document.head.append(css);
+    }
     const s = document.createElement('script');
     s.src = LEAFLET + 'leaflet.js';
-    s.onload = () => resolve(window.L);
-    s.onerror = () => reject(new Error('Leaflet konnte nicht geladen werden'));
+    s.onload = () => (window.L ? resolve(window.L) : reject(new Error('Leaflet fehlt')));
+    s.onerror = () => { s.remove(); reject(new Error('Leaflet konnte nicht geladen werden')); };
     document.head.append(s);
-  });
+  }).catch((e) => { leafletPromise = null; throw e; }));
 }
 
 // ---------------- Öffentliche API ----------------
@@ -145,9 +147,9 @@ export function initRadarView(el) {
 }
 
 /** Beim Anzeigen des Radar-Tabs aufrufen */
+let centered = null; // Ort, auf den die Karte zuletzt ausgerichtet wurde
 export async function showRadar(p, zone) {
   visible = true;
-  const moved = !place || !p || place.lat !== p.lat || place.lon !== p.lon;
   place = p;
   tz = zone || tz;
   try {
@@ -156,11 +158,14 @@ export async function showRadar(p, zone) {
     status('Die Kartenbibliothek konnte nicht geladen werden.', 'error');
     return;
   }
+  // inzwischen weggewechselt (oder ein neuerer Aufruf für einen anderen Ort): nichts anstoßen, keine Animation
+  if (!visible || place !== p) return;
   if (!map) createMap();
   map.invalidateSize();
-  if (place && moved) {
+  if (place && (!centered || centered.lat !== place.lat || centered.lon !== place.lon)) {
     map.setView([place.lat, place.lon], RM.zoom, { animate: false });
     marker.setLatLng([place.lat, place.lon]).addTo(map);
+    centered = place;
     model = null;
   } else if (!place) {
     status('Wähle einen Ort, um das Radar zu sehen.', 'info');
@@ -282,7 +287,7 @@ function toggleLayer(name, chip) {
  */
 async function refresh({ auto = false } = {}) {
   if (!map) return;
-  if (navigator.onLine === false) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
+  if (isOffline()) { if (!auto) { status('Offline – Karte und Radar sind nicht verfügbar.', 'error'); buildFrames(); } return; }
   if (mode === 'radar' && (!rv || radarDue(rv.past.at(-1)?.time, rv.at))) await (rvPromise ||= loadRadarList().finally(() => { rvPromise = null; }));
   if (mode === 'tomorrow') loadModel().catch(() => {});
   buildFrames(auto);
@@ -291,7 +296,7 @@ async function refresh({ auto = false } = {}) {
 async function loadRadarList() {
   busy(+1);
   try {
-    const list = await getRadarList();
+    const list = await RADAR.frames();
     if (!list.past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
     if (rv?.past.at(-1)?.time !== list.past.at(-1).time) ncFailed = false; // neues Radarbild: Hochrechnung erneut versuchen
     rv = list;
@@ -367,12 +372,12 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     l = radarGridLayer(L, (z, x, y) => radarTileUrl(path, z, x, y), {
-      pane: 'wx', opacity: 0, maxNativeZoom: RV_TILE.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
+      pane: 'wx', opacity: 0, decode: RADAR.decode, maxNativeZoom: RADAR.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
     l.on('load remove', () => { loadingLayers.delete(l); busy(0); });
-    l.on('tileload', () => snow?.update()); // Schnee-Maske: neue Kacheln einbeziehen
+    l.on('tileload', () => { if (radarErrors) radarErrors--; snow?.update(); }); // Schnee-Maske: neue Kacheln einbeziehen
     l.on('tileerror', () => {
       if (++radarErrors >= RM.errors.radar) status('Radarbilder konnten nicht geladen werden.', 'error');
     });
@@ -435,7 +440,7 @@ function showModelFrame(f) {
     if (!model) return;
   }
   const m = model, series = m[f.series];
-  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? 3600 : M15_S) / 2);
+  const k = series.t.findIndex((t) => Math.abs(t - f.t) < (f.series === 'hourly' ? HOUR_S : M15_S) / 2);
   if (k < 0) { if (map.hasLayer(overlay)) overlay.remove(); return; }
   imgs.get(`${m.at}|${f.series}|${k}`, () => renderModel(m, f.series, k)).then((img) => {
     if (tl.current !== f || model !== m || !img?.url) return;
@@ -470,7 +475,7 @@ function showClouds(f) {
 
 // ---------------- Radar-Hochrechnung ----------------
 
-const radarTileUrl = (path, z, x, y) => rvTileUrl(rv.host, path, z, x, y);
+const radarTileUrl = (path, z, x, y) => RADAR.tileUrl(rv, path, z, x, y);
 
 function nowcastCovers() {
   if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time) return false;
@@ -490,7 +495,7 @@ function loadNowcast() {
   const b = map.getBounds();
   busy(+1);
   ncPromise = buildNowcast({
-    loadTile: (path, z, x, y) => loadDbzTile(radarTileUrl(path, z, x, y)), past: rv.past, zoom: map.getZoom(), leads: NC_LEADS, signal: ncAbort.signal,
+    loadTile: (path, z, x, y) => loadDbzTile(radarTileUrl(path, z, x, y), RADAR.decode), past: rv.past, zoom: map.getZoom(), leads: NC_LEADS, signal: ncAbort.signal,
     view: { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() },
   }).then((nc) => {
     nowcast?.dispose();
@@ -523,7 +528,7 @@ function showNowcastFrame(f) {
     // Radarkacheln erst entfernen, wenn das neue Bild steht (kein Flackern)
     const img = ncOverlay.getElement();
     const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.remove(); };
-    if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
+    if (img && !img.complete) whenLoaded(img, drop); else drop();
   }, (e) => {
     if (nowcast !== nc) return;
     // Hintergrundberechnung ausgefallen: neu aufbauen (rechnet dann im Hauptthread), sonst Modell zeigen
@@ -532,6 +537,13 @@ function showNowcastFrame(f) {
     if (!e?.worker) nowcastFailed();
     else if (tl.current === f) showNowcastFrame(f);
   });
+}
+
+/** fn einmal, sobald das Bild geladen ist – oder gescheitert (sonst blieben die Radarkacheln darunter stehen) */
+function whenLoaded(img, fn) {
+  const once = () => { img.removeEventListener('load', once); img.removeEventListener('error', once); fn(); };
+  img.addEventListener('load', once);
+  img.addEventListener('error', once);
 }
 
 /** Zwischenbild zwischen zwei Messungen (gerechnet wie die Hochrechnung, als Bild über der Karte) */
@@ -553,7 +565,7 @@ function showInterFrame(f) {
     snow?.update();
     const img = ncOverlay.getElement();
     const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); };
-    if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
+    if (img && !img.complete) whenLoaded(img, drop); else drop();
     // nächste Messung schon laden, damit der Wechsel nicht flackert
     const nf = nextRadar(tl.idx);
     if (nf) { const next = radarLayer(nf.path); if (!map.hasLayer(next)) next.setOpacity(0).addTo(map); }

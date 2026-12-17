@@ -63,10 +63,17 @@ export function withRate(code, rate, snow) {
 export const precipType = (code, snow) => (snow ? TO_SNOW : TO_RAIN)[code] ?? code;
 /** Anteil Schnee an der Menge (0…1) */
 export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_CM_PER_MM / mm) : 0);
+// Eine Regel für „überwiegend Schnee“ (SNOW_SHARE) – Symbol, Balken, Radar, Hochrechnung, Klima und Modellzeile
+/** Überwiegend Schnee bei einem Schneeanteil (0…1) */
+export const snowMostly = (share) => share >= SNOW_SHARE;
+/** Überwiegend Schnee nach Menge (mm) und Schneehöhe (cm) */
+export const isSnowy = (mm, cm) => snowMostly(snowShare(mm, cm));
+/** Mehrheit Schnee: n von total Punkten (bzw. Modellen) sind Schnee */
+export const snowMajority = (n, total) => n >= total * SNOW_SHARE;
 /** Wetter-Code nach dem überwiegenden Anteil (Regen/Schnee) der Menge; ohne Menge oder Schneeangabe unverändert */
 export function typeCode(code, mm, cm) {
   if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
-  return precipType(code, snowShare(mm, cm) >= SNOW_SHARE);
+  return precipType(code, isSnowy(mm, cm));
 }
 /**
  * Art des Niederschlags für die Risiko-Angabe: 'rain' | 'snow' | 'mix'. Mit Menge nach dem Schneeanteil

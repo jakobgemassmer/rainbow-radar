@@ -1,6 +1,6 @@
 // Tageseinteilung aus Stundenwerten: Tage (Ortszeit) und Tagesabschnitte
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
-import { localParts, dayKey } from './time.js';
+import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
 import { isPrecipCode, dryCode } from './wx.js';
 import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
@@ -13,10 +13,24 @@ export const SEGMENTS = DAY_SEGMENTS;
 
 /** Zeitstempel eines Tages (daily.time, Mitternacht Ortszeit) + DAY_MID liegt sicher in diesem Tag, auch bei
  *  Zeitumstellung und ungenauen Mitternachts-Zeitstempeln */
-export const DAY_MID = DAY_MID_H * 3600;
+export const DAY_MID = DAY_MID_H * HOUR_S;
 
 // gemerkt an den Zeitachsen: Kopien (atNow, withRadar, blendForecast …) teilen dieselben Arrays
 const memo = new WeakMap(); // hourly.time -> WeakMap(daily.time -> Map(tz -> Ergebnis))
+
+/** Erster Tag (Index in daily.time) ab heute (Ortszeit); 0, wenn die Vorhersage mit heute beginnt */
+export function todayIndex(d, now = Date.now() / 1000) {
+  const today = dayKey(now, d.tz);
+  const i = d.daily.time.findIndex((t) => dayKey(t + DAY_MID, d.tz) >= today);
+  return Math.max(0, i);
+}
+
+/** Vorhersage ab heute: Tage vor heute (App über Mitternacht offen, noch nicht neu geladen) fallen weg */
+export function fromToday(d, now) {
+  const first = todayIndex(d, now);
+  if (!first) return d;
+  return { ...d, daily: Object.fromEntries(Object.entries(d.daily).map(([k, v]) => [k, Array.isArray(v) ? v.slice(first) : v])) };
+}
 
 /** Stundenindizes je Tag: [{ key, hours:[{i,h}] }] passend zu daily.time */
 export function dayHours(d) {
@@ -121,7 +135,7 @@ export function aggregate(d, idx) {
     tmin: min(vals(h.temp, idx)),
     tmean: mean(vals(h.temp, idx)),
     pop: max(vals(h.pop, idx)),
-    precip: idx.reduce((s, i) => s + (h.precip[i] || 0), 0),
+    precip: sumPrecip(h, idx),
     snow: idx.reduce((s, i) => s + (h.snow[i] || 0), 0),
     wind: max(vals(h.wind, idx)),
     gust: max(vals(h.gust, idx)),
@@ -177,7 +191,7 @@ export function daySegments(d, di) {
   return SEGMENTS.map((seg) => {
     const idx = day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i);
     const agg = aggregate(d, idx);
-    const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + 3600 : 0;
+    const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + HOUR_S : 0;
     return { ...seg, idx, agg, past: lastT <= nowTs };
   });
 }

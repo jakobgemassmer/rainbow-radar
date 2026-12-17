@@ -3,6 +3,7 @@
 // hier wird es nachgeführt, wenn sich die Einstellung oder das System ändert.
 // Das Stylesheet richtet sich nur nach [data-theme="dark"].
 import { getSettings, on } from './state.js';
+import { report } from './util.js';
 
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
 
@@ -27,7 +28,7 @@ function apply() {
   const bar = getComputedStyle(el).getPropertyValue('--bg').trim();
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = bar; });
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
-  if (changed) subs.forEach((fn) => fn(t));
+  if (changed) subs.forEach((fn) => { try { fn(t); } catch (e) { report(e); } });
 }
 
 export function initTheme() {

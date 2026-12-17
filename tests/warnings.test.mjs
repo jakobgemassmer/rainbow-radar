@@ -196,5 +196,18 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('DWD: nur ab Stufe markant (Frost/Nebel "gering" entfallen)', list.length === 1 && list[0].title === 'Glätte' && list[0].level === 2, list.map((w) => w.title + ':' + w.level).join(', '));
 }
 
+// Amtlich ohne Beginn oder mit ungültigem Ende: keine NaN-Zeiten; die Warnung gilt von jeher bzw. bis auf Weiteres
+{
+  const body = mock.dwd(true);
+  const p = body.features[0].properties;
+  delete p.ONSET; p.EXPIRES = 'kein Datum';
+  body.features = [body.features[0]];
+  globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  const [w] = await fetchDwdWarnings(52.52, 13.41, { force: true });
+  check('DWD ohne ONSET/gültiges EXPIRES: Zeiten null statt NaN', w && w.start === null && w.end === null, w && `${w.start}/${w.end}`);
+  const calc = { source: 'calc', kind: 'ice', level: 2, title: 'Glätte', start: Date.now() / 1000 + 3600, end: Date.now() / 1000 + 7200 };
+  check('DWD ohne Zeiten ersetzt den berechneten Hinweis derselben Art', !mergeWarnings([w], [calc]).includes(calc));
+}
+
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Warn-Prüfungen bestanden');
 process.exit(fail ? 1 : 0);

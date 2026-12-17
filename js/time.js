@@ -5,6 +5,16 @@ import { LOCALE } from './config/display.js';
 
 /** ms je Minute – zum Umrechnen der Angaben in Minuten (TTL_MIN, RATE_RETRY_MIN …) */
 export const MIN_MS = 60 * 1000;
+/** Sekunden je Minute, Stunde und Tag (Zeitstempel sind Unix-Sekunden) */
+export const MIN_S = 60;
+export const HOUR_S = 3600;
+export const DAY_S = 86400;
+
+/** Gültige IANA-Zeitzone? (ungültige ließen Intl werfen) */
+export function isZone(tz) {
+  if (typeof tz !== 'string' || !tz) return false;
+  try { new Intl.DateTimeFormat(LOCALE, { timeZone: tz }); return true; } catch { return false; }
+}
 
 const cache = new Map();
 function fmt(tz, opts) {

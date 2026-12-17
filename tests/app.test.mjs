@@ -2,14 +2,17 @@
 // Tagesabschnitten, Radarabgleich nur für die nächsten RADAR_SPAN_MIN Minuten (gleich in Heute und Vorschau),
 // einheitliche Fachregeln, Ratenlimit und Zwischenspeicher, App-Gerüst (Offline-Liste, Version). Aufruf: node tests/app.test.mjs
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { LEAFLET_DIR } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, limitedUntil, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
-import { daySegments, dayHours, dayDrops, nowColumn } from '../js/days.js';
-import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
+import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
+import { withRadar, heroCode, currentCode, nowCode, STEP, validRain } from '../js/rain-soon.js';
+import { computeAir } from '../js/air.js';
 import { viewData } from '../js/view-data.js';
 import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
@@ -18,13 +21,25 @@ import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
 import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage } from '../js/state.js';
+import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
+
+// ---------- Nach Mitternacht ohne neuen Abruf: Vorschau beginnt mit heute ----------
+{
+  const t0 = Math.floor(Date.now() / 1000);
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', t0), t0 * 1000);
+  const later = t0 + 86400;
+  const f = fromToday(d, later);
+  check('Gleicher Tag: fromToday unverändert', fromToday(d, t0) === d && todayIndex(d, t0) === 0);
+  check('Nächster Tag: gestern fällt aus den Tageswerten, Stunden bleiben', todayIndex(d, later) === 1 && f.daily.time[0] === d.daily.time[1]
+    && f.daily.tmax.length === d.daily.tmax.length - 1 && f.hourly === d.hourly && d.daily.time.length === f.daily.time.length + 1);
+  check('Nächster Tag: viewData zeigt ab heute', viewData(d, null, null, later).shown.daily.time[0] === d.daily.time[1]);
+}
 
 // ---------- Zeitbasis: App bleibt offen ----------
 {
@@ -96,6 +111,75 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
     reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
   delete globalThis.localStorage;
+}
+
+// ---------- Robustheit: beschädigter Speicher, hängende Abrufe, Fehler beim Anstoßen ----------
+{
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  store.set('rr:v1:rain', 'null'); store.set('rr:v1:climate', '[1,2]'); store.set('rr:v1:favcur', '"x"');
+  check('Gespeicherte Hochrechnung in falscher Form wird verworfen, gültige bleibt', !validRain(5) && !validRain({ t0: 1, steps: [null] })
+    && validRain({ t0: 1, steps: [{ lead: 0, cover: 0 }], near: 0 }));
+  check('Luftdaten in unerwarteter Form: kein Absturz', (() => { try { computeAir({ hourly: { time: [NaN, 'x'], grass_pollen: 'kaputt' }, current: 'x' }); computeAir('x'); return true; } catch { return false; } })());
+  check('Speicher: Eintrag in falscher Form -> Vorgabewert', JSON.stringify(storage.read('rain', {})) === '{}' && JSON.stringify(storage.read('climate', {})) === '{}'
+    && storage.read('favcur', null) === 'x' && JSON.stringify(storage.read('missing', [])) === '[]');
+  const place = { lat: 47.1, lon: 9.6 }, key = 'fc:' + placeKey(place);
+  cachePut(key, { raw: { kaputt: true }, fetchedAt: Date.now() });
+  check('Gespeicherte Vorhersage beschädigt: wie nicht gespeichert (kein Absturz)', peekForecast(place) === null);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ hourly: { time: [1, 2] }, daily: { time: [] } }), { status: 200 });
+  const res = await getForecast(place, { force: true }).then(() => 'ok', (e) => e.kind);
+  check('Vorhersage ohne einen Tag: als „keine Daten“ abgelehnt (die Ansichten brauchen Tageswerte)', res === 'empty', res);
+  // Antwortkopf kommt, der Inhalt stockt: das Zeitlimit greift trotzdem
+  globalThis.fetch = async (url, { signal }) => new Response(new ReadableStream({ start(c) { signal.addEventListener('abort', () => c.error(new DOMException('abgebrochen', 'AbortError'))); } }), { status: 200 });
+  const t0 = Date.now();
+  const hang = await fetchJSON('https://example.org/x', { timeout: 200 }).then(() => 'ok', (e) => e.kind);
+  check('Abruf: stockender Inhalt endet nach dem Zeitlimit (statt für immer offen)', hang === 'timeout' && Date.now() - t0 < 2000, `${hang}, ${Date.now() - t0} ms`);
+  globalThis.fetch = realFetch;
+  delete globalThis.localStorage;
+  let err = null;
+  const slot = asyncSlot({ load: () => { throw new Error('kaputt'); }, onError: (_, e) => { err = e; }, onUpdate: () => {} });
+  let v;
+  try { v = slot.get(1, 'a'); } catch { v = 'geworfen'; }
+  await new Promise((r) => setTimeout(r, 0));
+  check('asyncSlot: Fehler beim Anstoßen -> onError, das Zeichnen läuft weiter', v === null && err?.message === 'kaputt');
+  const seen = [], realErr = console.error;
+  const off1 = on('settings', () => { throw new Error('Empfänger kaputt'); }), off2 = on('settings', (x) => seen.push(x));
+  console.error = () => {};
+  try { setSetting('theme', getSettings().theme); } catch { seen.push('geworfen'); }
+  console.error = realErr; off1(); off2();
+  check('Ereignisse: ein fehlerhafter Empfänger hält die übrigen nicht auf', seen.length === 1 && seen[0] !== 'geworfen');
+}
+
+// ---------- Ortssuche mit Tippfehlern ----------
+{
+  // Ortssuche wie bei Open-Meteo: findet Wortanfänge (ohne Akzente), größere Orte zuerst, keine Tippfehler
+  const P = [['Berlin', 'DE', 3426354], ['Berlin', 'US', 2100], ['Bern', 'CH', 133883], ['Brelingen', 'DE', 5000], ['Hamburg', 'DE', 1845229],
+    ['Dresden', 'DE', 556227], ['Leipzig', 'DE', 587857], ['Köln', 'DE', 1084795], ['Kolm', 'CZ', 0], ['München', 'DE', 1505005],
+    ['Münchnerau', 'DE', 0], ['Dortmund', 'DE', 588462], ['Stuttgart', 'DE', 630305], ['Frankfurt am Main', 'DE', 650000]]
+    .map(([name, country_code, population], id) => ({ id, name, country_code, population, latitude: 50 + id / 10, longitude: 10 }));
+  const fold = (x) => x.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    const q = fold(new URL(url).searchParams.get('name'));
+    const results = P.filter((p) => fold(p.name).startsWith(q)).sort((a, b) => b.population - a.population).slice(0, 10);
+    return new Response(JSON.stringify(results.length ? { results } : {}), { status: 200 });
+  };
+  const cases = { Berlni: 'Berlin', Berln: 'Berlin', Brelin: 'Berlin', Bberlin: 'Berlin', Hamburk: 'Hamburg', Drseden: 'Dresden', Lepizig: 'Leipzig',
+    Kölm: 'Köln', Münchne: 'München', Dortmnud: 'Dortmund', Stuttgrat: 'Stuttgart', Frankfrut: 'Frankfurt am Main' };
+  const wrong = [];
+  for (const [typo, want] of Object.entries(cases)) {
+    const top = (await searchPlaces(typo))[0];
+    if (top?.name !== want || top.cc !== 'DE') wrong.push(`${typo} → ${top ? `${top.name} (${top.cc})` : 'nichts'}`);
+  }
+  calls = 0;
+  const exact = await searchPlaces('Berlin');
+  if (calls !== 1 || exact.map((p) => p.cc).join() !== 'DE,US') wrong.push(`Berlin: ${calls} Abrufe, ${exact.map((p) => p.cc).join()}`);
+  globalThis.fetch = realFetch;
+  check('Ortssuche: Vertipper (vertauscht, fehlend, doppelt, falsch, Akzent) finden den naheliegendsten Ort; richtige Eingabe unverändert mit einem Abruf',
+    !wrong.length, wrong.join(' | '));
 }
 
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------
@@ -476,7 +560,15 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
 // ---------- App-Gerüst ----------
 {
   const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
-  const shell = new Set([...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]));
+  // eine Dateiliste (js/files.js) für Offline-Speicher und Vorladen
+  const ctx = { self: {} };
+  runInNewContext(readFileSync(join(ROOT, 'js/files.js'), 'utf8'), ctx);
+  const { start, more } = ctx.self.RR_FILES;
+  const shell = new Set([...start, ...more]);
+  check('Dateiliste: keine Datei doppelt (sonst scheitert cache.addAll)', shell.size === start.length + more.length);
+  check('Dateiliste: jede Datei existiert', [...shell].every((f) => !f || existsSync(join(ROOT, f))), [...shell].filter((f) => f && !existsSync(join(ROOT, f))).join(', '));
+  check('Service Worker und Seite lesen die Dateiliste', sw.includes("importScripts('./js/files.js')") && readFileSync(join(ROOT, 'index.html'), 'utf8').includes('<script src="js/files.js"></script>'));
+  check('Dateiliste: Leaflet-Ordner wie LEAFLET_DIR', more.filter((f) => f.startsWith('vendor/')).every((f) => f.startsWith(LEAFLET_DIR)));
   const files = (d) => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : [`${d}/${e.name}`]));
   const need = [...files('js'), ...files('css')];
   const missing = need.filter((f) => !shell.has(f));
@@ -488,8 +580,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     seen.add(f);
     for (const m of readFileSync(join(ROOT, f), 'utf8').matchAll(/^\s*import\s[^;]*?from\s+'(\.\.?\/[^']+)'/gm)) walk(posix.join(posix.dirname(f), m[1]));
   })('js/app.js');
-  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-  const pre = new Set([...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
+  const pre = new Set(start);
   const lack = [...seen].filter((f) => !pre.has(f)), extra = [...pre].filter((f) => !seen.has(f));
   check('Start: alle Module des Startpfads per modulepreload, keine überzähligen', !lack.length && !extra.length && seen.size > 30, `fehlt: ${lack.join(', ')} · zu viel: ${extra.join(', ')}`);
   // Version steht nur in js/config/ – die App gibt sie sw.js beim Registrieren mit; ihre Versions-Abfrage (?probe)
@@ -622,13 +713,32 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ error: true, reason: 'Hourly API request limit exceeded. Please try again in the next hour.' }), { status: 429 }); };
   const t0 = Date.now();
   const raw = await getSpreadRaw({ lat: 50, lon: 8 });
-  const until = limitedUntil();
+  const until = quotaError().until;
   check('Modellvergleich im Stundenlimit: keine Daten, kein Fehler, Limit bis zur nächsten vollen Stunde vermerkt',
-    raw === null && until > t0 && new Date(until).getMinutes() === 0 && until - t0 <= 3600e3);
+    raw === null && backgroundPaused() && until > t0 && new Date(until).getMinutes() === 0 && until - t0 <= 3600e3);
   initPreload({ steps: [(p) => getSpreadRaw(p), () => { later++; }] });
   preload([{ lat: 51, lon: 9 }, { lat: 52, lon: 10 }]);
   await new Promise((r) => setTimeout(r, 800));
   check('Vorladen ruht nach dem Limit: kein weiterer Abruf, kein weiterer Schritt', calls === 1 && later === 0, `${calls} Abrufe, ${later} Schritte`);
+  globalThis.fetch = realFetch;
+}
+
+// ---------- Kontingent-Bremse: gewichtete Open-Meteo-Abrufe der letzten Stunde ----------
+{
+  const archive = 'https://archive-api.open-meteo.com/v1/archive?latitude=52.5&longitude=13.4&start_date=1991-01-01&end_date=2020-12-31&daily=temperature_2m_max,temperature_2m_min';
+  check('Gewicht: Vorhersage zählt nach Zahl der Werte, mehrere Orte je Ort, andere Dienste nicht',
+    callWeight(forecastUrl(52.5, 13.4)) > 1 && callWeight('https://api.open-meteo.com/v1/forecast?latitude=1,2,3&longitude=1,2,3&hourly=precipitation') === 3
+    && callWeight('https://api.rainviewer.com/public/weather-maps.json') === 0, String(callWeight(forecastUrl(52.5, 13.4))));
+  check('Gewicht: 30 Jahre Tageswerte zählen wie rund 780 Abrufe', Math.round(callWeight(archive)) === 783, String(callWeight(archive)));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 200 });
+  const before = quotaUsed();
+  for (let i = 0; i < 4; i++) await fetchJSON(archive);
+  check('Bremse: vier Klima-Abrufe zählen, Hintergrund ruht', quotaUsed() - before > 3000 && backgroundPaused());
+  const e = quotaError();
+  check('Bremse: Hinweis nennt die Pause, Ende in der nächsten Stunde', e.kind === 'ratelimit' && /Pause bis/.test(errorText(e)) && e.until > Date.now() && e.until <= Date.now() + 3600e3,
+    errorText(e));
+  check('Bremse: nach einer Stunde wieder frei', quotaUsed(Date.now() + 3600e3) === 0 && !backgroundPaused(Date.now() + 3600e3 + 1));
   globalThis.fetch = realFetch;
 }
 

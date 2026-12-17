@@ -16,9 +16,10 @@
 // Der Rechenkern arbeitet auf reinen Arrays und ist ohne Browser testbar (tests/nowcast.test.mjs);
 // im Browser rechnet er in einem Web Worker (js/nowcast-worker.js), Bild für Bild auf Abruf.
 import { TILE, dec, SNOW, DBZ_BITS, dbzToRate, paintSmooth } from './radar-tiles.js';
-import { rgbaToBlobUrl, revokeLater } from './util.js';
+import { rgbaToBlobUrl, revokeLater, smallDevice } from './util.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, lcg, smoothstep, parabolaMin, substeps, lastCell } from './math.js';
-import { WET_DBZ, SNOW_SHARE } from './config/thresholds.js';
+import { WET_DBZ } from './config/thresholds.js';
+import { snowMostly, snowMajority } from './wx.js';
 import { NOWCAST, NOISE } from './config/tuning.js';
 import { RV_STEP_S, RV_TILE } from './config/sources.js';
 import { NOWCAST_STEP_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -331,7 +332,7 @@ export function forecastFrame({ vals, W, H, gw, gh, C = CELL, disp, snow = null 
       const v = sx >= 0 && sy >= 0 && sx < W && sy < H ? vals[sy * W + sx] : 0;
       if (!v) continue;
       let sn = v >= SNOW;
-      if (snow) { const q = snow.f[srow + ((x / SNOW_CELL) | 0)]; if (q >= 0) sn = q >= SNOW_SHARE; }
+      if (snow) { const q = snow.f[srow + ((x / SNOW_CELL) | 0)]; if (q >= 0) sn = snowMostly(q); }
       out[y * W + x] = (v & DBZ_BITS) | (sn ? SNOW : 0);
     }
   }
@@ -444,9 +445,9 @@ export function pointSeries(p, x, y, leads, r) {
       const rate = dbzToRate(dbz);
       wet++; sum += rate; if (rate > peak) peak = rate;
       const q = snow ? snow.f[((yy / SNOW_CELL) | 0) * snow.sw + ((xx / SNOW_CELL) | 0)] : -1;
-      if (q >= 0 ? q >= SNOW_SHARE : v >= SNOW) sn++;
+      if (q >= 0 ? snowMostly(q) : v >= SNOW) sn++;
     }
-    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && sn / wet >= SNOW_SHARE };
+    return { lead, cover: n ? wet / n : 0, rate: wet ? sum / wet : 0, peak, snow: wet > 0 && snowMajority(sn, wet) };
   });
 }
 
@@ -590,11 +591,7 @@ async function createEngine(job, signal) {
 // ---------------- Browser: Kacheln laden und Hochrechnung bauen ----------------
 
 /** Weniger Kacheln auf schwächeren Geräten (Speicher, Rechenzeit) */
-const maxNowcastTiles = () => {
-  const n = globalThis.navigator;
-  const { small, large, smallDevice } = NOWCAST.tiles;
-  return (n?.deviceMemory && n.deviceMemory <= smallDevice) || (n?.hardwareConcurrency && n.hardwareConcurrency <= smallDevice) ? small : large;
-};
+const maxNowcastTiles = () => (smallDevice(NOWCAST.tiles.smallDevice) ? NOWCAST.tiles.small : NOWCAST.tiles.large);
 
 /** Zoom, in dem die Hochrechnung rechnet: Kartenzoom, begrenzt auf die Radarkacheln */
 export const nowcastZoom = (zoom) => Math.max(NOWCAST.minZoom, Math.min(RV_TILE.maxZoom, Math.round(zoom)));
@@ -664,7 +661,7 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles }) {
     return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
-  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load };
+  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load, complete: cur.loaded === cur.total };
 }
 
 /**
@@ -679,6 +676,8 @@ export async function pointNowcast(o, retry = true) {
   const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom } = o;
   const d = P.viewDeg;
   const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles });
+  // fehlt eine Kachel des neuesten Bildes, wäre der Ort dort scheinbar trocken: lieber keine Aussage
+  if (!r.complete) { r.engine.drop(); throw new Error('Radarkacheln unvollständig'); }
   try {
     const x = lon2px(lon, r.z) - r.px0, y = lat2px(lat, r.z) - r.py0;
     const steps = await r.engine.series(x, y, leads, Math.max(P.minRadiusPx, radiusKm / r.kmPx));

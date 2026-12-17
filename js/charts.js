@@ -1,11 +1,11 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
 import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
-import { fmtHourShort, fmtWeekdayShort, dayKey } from './time.js';
-import { wxIconKey } from './weathercodes.js';
+import { fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
+import { wxIconKey, SNOW_CODES } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm } from './wx.js';
-import { LEGEND_MM, SNOW_SHARE } from './config/thresholds.js';
+import { LEGEND_MM } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
@@ -208,7 +208,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   let nowMark = '';
   if (now != null) {
     const t0 = hourly.time[idx[0]], tN = hourly.time[idx[idx.length - 1]];
-    const dt = idx.length > 1 ? (tN - t0) / (idx.length - 1) : 3600;
+    const dt = idx.length > 1 ? (tN - t0) / (idx.length - 1) : HOUR_S;
     // bis zum Ende der letzten Stunde (23:00–24:00): Strich am rechten Rand, nicht verschwunden
     if (now >= t0 && now < tN + dt) {
       const kf = Math.min(idx.length - 1, (now - t0) / dt);
@@ -334,7 +334,7 @@ export function autoResize(el, draw) {
     raf = requestAnimationFrame(draw);
   });
   ro.observe(el);
-  return () => ro.disconnect();
+  return () => { ro.disconnect(); cancelAnimationFrame(raf); };
 }
 
 /**
@@ -380,8 +380,8 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + TX.min).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - TX.icon}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dayDrops(daily, i);
-    // überwiegend Schnee: Flocken statt Tropfen (wie die lila Balken)
-    const snowy = splitPrecip(daily.precip[i] || 0, daily.snow?.[i] || 0)[1] > (daily.precip[i] || 0) * SNOW_SHARE;
+    // Flocken statt Tropfen, wenn das Tagessymbol Schnee zeigt (dieselbe Grundlage wie das Symbol darüber)
+    const snowy = SNOW_CODES.has(daily.code[i]);
     const gap = snowy ? C.dropGap.snow : C.dropGap.rain;
     for (let k = 0; k < dc; k++) {
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;

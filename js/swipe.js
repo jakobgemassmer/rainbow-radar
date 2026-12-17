@@ -108,7 +108,7 @@ export function initSwipeNav({ views, current, go }) {
     from.style.opacity = '0';
     setTimeout(() => {
       clear(from);
-      go(next);
+      try { go(next); } catch (e) { busy = false; throw e; } // sonst bliebe das Wischen gesperrt
       const to = target(next);
       if (to) {
         to.style.transition = 'none';

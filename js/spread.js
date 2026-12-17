@@ -1,7 +1,8 @@
 // Unsicherheit der Vorhersage aus mehreren Wettermodellen (Open-Meteo, ein Aufruf mit "models").
 //
 // Angezeigt werden die ersten beiden Tage die Werte der automatischen Modellwahl von Open-Meteo
-// (kurzfristig fein aufgelöste Modelle). Ab Tag 3 zeigt die Vorschau die Temperatur als Median
+// (kurzfristig fein aufgelöste Modelle). Ab Tag MEDIAN_FROM_DAY (Index ab heute = 0, js/config/thresholds.js)
+// zeigt die Vorschau die Temperatur als Median
 // aller Modelle: Die automatische Wahl hängt dort an einem einzelnen Modell (für Deutschland ICON,
 // nach ~7 Tagen ECMWF), dessen Ausreißer sonst voll durchschlagen (Beispiel: ICON 13°, die übrigen
 // Modelle 0,5–8,7°). Zusätzlich wird verglichen, wie weit die Modelle auseinanderliegen:
@@ -11,11 +12,12 @@
 //  - daraus eine Einstufung: sicher / recht sicher / unsicher.
 // Ab SPREAD_TRIM_FROM Modellen bleiben der jeweils höchste und tiefste Wert unberücksichtigt
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, SNOW_SHARE } from './config/thresholds.js';
-import { typeCode, snowShare } from './wx.js';
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+import { typeCode, snowShare, isSnowy } from './wx.js';
 import { dayHours, dayCode, dailyFromHours } from './days.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord } from './util.js';
+import { relHumidity } from './math.js';
 
 export function spreadUrl(base, lat, lon, days) {
   const p = new URLSearchParams({
@@ -75,7 +77,7 @@ function wetType(block, i) {
   for (const m of SPREAD_MODELS) {
     const mm = block?.[`precipitation_sum_${m}`]?.[i], cm = block?.[`snowfall_sum_${m}`]?.[i];
     if (!(mm >= MIN_PRECIP) || cm == null || !Number.isFinite(cm)) continue;
-    if (snowShare(mm, cm) >= SNOW_SHARE) snow.push(cm); else rain.push(mm);
+    if (isSnowy(mm, cm)) snow.push(cm); else rain.push(mm);
   }
   if (!snow.length && !rain.length) return { wetKind: null, kindN: 0, kindRange: null };
   if (snow.length === rain.length) return { wetKind: 'mix', kindN: 0, kindRange: null };
@@ -119,7 +121,7 @@ const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_TEMP - S
  *  - Höchst-/Tiefstwert je Tag: Median der Tageswerte.
  *  - Temperatur je Stunde: Median je Stunde, je Tag so gestreckt, dass die Kurve genau Höchst- und Tiefstwert
  *    erreicht (der Median je Stunde glättet die Spitzen, wenn die Modelle beim Zeitpunkt uneins sind).
- *  - Gefühlte Temperatur: um dieselbe Differenz verschoben.
+ *  - Gefühlte Temperatur: um dieselbe Differenz verschoben; relative Feuchte aus dem Taupunkt neu berechnet.
  *  - Regen oder Schnee: Schneeanteil der Stunde um so viel verschoben, wie die neue Temperatur den Anteil nach
  *    Temperatur (tempSnow) ändert; Schneemenge, Symbol und Tagessymbol folgen.
  * Tage und Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl.
@@ -154,7 +156,10 @@ export function blendForecast(d, sp) {
     const f = (daily.tmax[i] - daily.tmin[i]) / (hi - lo);
     for (const k of idx) temp[k] = daily.tmin[i] + (temp[k] - lo) * f;
   }
-  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && hl.temp[k] != null ? v + temp[k] - hl.temp[k] : v)) : hl.feels };
+  // Relative Feuchte passend zur neuen Temperatur: der Taupunkt (Wassergehalt der Luft) bleibt, wie das Modell ihn sagt
+  const moved = (k) => temp[k] != null && hl.temp[k] != null && temp[k] !== hl.temp[k];
+  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && moved(k) ? v + temp[k] - hl.temp[k] : v)) : hl.feels,
+    rh: hl.rh && hl.dew ? hl.rh.map((v, k) => (moved(k) && hl.dew[k] != null ? Math.round(relHumidity(temp[k], hl.dew[k])) : v)) : hl.rh };
   // Regen oder Schnee passend zur neuen Temperatur
   const wetDays = new Set();
   days.forEach((day, i) => {

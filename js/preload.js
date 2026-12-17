@@ -3,7 +3,8 @@
 // bleibt flüssig und die freien Kontingente der Wetterdienste werden geschont. Was im Zwischenspeicher
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
-import { limitedUntil } from './api.js';
+import { backgroundPaused } from './api.js';
+import { isOffline } from './util.js';
 import { PRELOAD_MS } from './config/timing.js';
 
 const GAP = PRELOAD_MS.gap; // ms Pause zwischen zwei Abrufen
@@ -15,8 +16,8 @@ let running = false;
 
 /**
  * steps: [async (place) => void] – je ein Reiter/Datensatz; Fehler werden ignoriert (alles optional). Nach einem
- * Ratenlimit (js/api.js: limitedUntil) ruht das Vorladen bis zum geschätzten Ende – was du selbst öffnest, fragt
- * weiter direkt an.
+ * Ratenlimit oder ab der Kontingent-Bremse (js/api.js: backgroundPaused) ruht das Vorladen – was du selbst öffnest,
+ * fragt weiter direkt an.
  * isReady: () => boolean – erst loslegen, wenn die sichtbare Ansicht fertig geladen ist.
  */
 export function initPreload({ steps: s, isReady }) {
@@ -24,7 +25,7 @@ export function initPreload({ steps: s, isReady }) {
   if (isReady) ready = isReady;
 }
 
-const offline = () => navigator.onLine === false;
+const offline = isOffline;
 const saveData = () => navigator.connection?.saveData === true;
 
 const idle = () => new Promise((res) => {
@@ -39,7 +40,7 @@ const wait = (ms) => new Promise((res) => setTimeout(res, ms));
  * Ein Ort, der schon wartet, wird nicht doppelt angemeldet (er behält den früheren Startschritt).
  */
 export function preload(places, { first = false, key = (p) => `${p.lat},${p.lon}`, from = 0 } = {}) {
-  if (saveData() || Date.now() < limitedUntil()) return;
+  if (saveData() || backgroundPaused()) return;
   const list = places.filter(Boolean);
   for (const p of first ? [...list].reverse() : list) {
     const k = key(p);
@@ -65,7 +66,7 @@ async function run() {
       for (const step of steps.slice(from)) {
         await idle();
         if (offline()) break;
-        if (Date.now() < limitedUntil()) { queue.length = 0; break; }
+        if (backgroundPaused()) { queue.length = 0; break; }
         try { await step(p); } catch { /* optional */ }
         await wait(GAP);
       }
