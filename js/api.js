@@ -2,12 +2,13 @@
 // Antworten werden im Datenspeicher der App zwischengespeichert (js/state.js; Dauer: js/config/timing.js).
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
+import { ensembleUrl, reduceEnsemble, validEnsemble } from './ensemble.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
-  FORECAST_URL, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+  FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
@@ -83,7 +84,8 @@ export function callWeight(url) {
   if (!QUOTA_HOST.test(u.hostname)) return 0;
   const q = u.searchParams;
   const places = (q.get('latitude') || '').split(',').length;
-  const models = (q.get('models') || '').split(',').length; // jedes Modell liefert alle Werte
+  // jedes Modell liefert alle Werte; beim Ensemble zählt jeder Lauf wie ein eigenes Modell
+  const models = (q.get('models') || '').split(',').reduce((n, m) => n + (ENSEMBLE_MODELS[m] ?? 1), 0);
   const vars = models * ['current', 'minutely_15', 'hourly', 'daily'].reduce((n, k) => n + (q.get(k) ? q.get(k).split(',').length : 0), 0);
   const from = Date.parse(q.get('start_date')), to = Date.parse(q.get('end_date'));
   const days = Number.isFinite(from) && Number.isFinite(to) ? (to - from) / (DAY_S * 1000) + 1
@@ -543,12 +545,14 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
  * Rohdaten einer optionalen Zusatzabfrage (Modellvergleich, Luft): gespeicherte nehmen, solange jünger als ttl,
  * sonst abrufen und prüfen (valid). Fehler -> lieber ältere Werte als keine, ohne gespeicherte null.
  * sameUrl: nur Gespeichertes derselben Abfrage gilt (sonst fehlen z. B. nach einem Update neu abgefragte Werte).
+ * reduce: Antwort vor dem Prüfen und Speichern verdichten (gespeichert und zurückgegeben wird das Ergebnis).
  */
-export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal } = {}) {
+export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal, reduce = null } = {}) {
   const cached = cacheGet(key);
   if (cached && (!sameUrl || cached.url === url) && !force && Date.now() - cached.fetchedAt < ttl) return cached.raw;
   try {
-    const raw = await fetchJSON(url, { signal });
+    const res = await fetchJSON(url, { signal });
+    const raw = reduce ? reduce(res) : res;
     if (!valid(raw)) throw new ApiError('empty', 'invalid data');
     cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}) });
     return raw;
@@ -564,3 +568,17 @@ const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
 /** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
 export const getSpreadRaw = (place, { force = false, signal } = {}) => cachedRaw('sp:' + placeKey(place),
   spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { ttl: SPREAD_TTL, valid: validForecast, sameUrl: true, force, signal });
+
+// ---------- Ensemble (viele Läufe je Modell) ----------
+
+const ENSEMBLE_TTL = TTL_MIN.ensemble * MIN_MS;
+const ensembleKey = (place) => 'ens:' + placeKey(place);
+const ensembleAddr = (place) => ensembleUrl(ENSEMBLE_URL, place.lat, place.lon, FORECAST_DAYS);
+/** Kennzahlen des Ensembles (js/ensemble.js: reduceEnsemble); Fehler -> ältere gespeicherte oder null (optional) */
+export const getEnsemble = (place, { force = false, signal } = {}) => cachedRaw(ensembleKey(place), ensembleAddr(place),
+  { ttl: ENSEMBLE_TTL, valid: validEnsemble, reduce: reduceEnsemble, sameUrl: true, force, signal });
+/** Ein noch frisches Ensemble liegt gespeichert vor (dann kostet es nichts) */
+export function ensembleFresh(place, now = Date.now()) {
+  const key = ensembleKey(place), at = cacheStamp(key);
+  return at != null && now - at < ENSEMBLE_TTL && cacheGet(key)?.url === ensembleAddr(place);
+}

@@ -3,13 +3,15 @@ import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
 import { relHumidity } from '../js/math.js';
 import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
-import { SPREAD_MODELS } from '../js/config/sources.js';
+import { SPREAD_MODELS, ENSEMBLE_MODELS } from '../js/config/sources.js';
+import { wQuantile, reduceEnsemble, validEnsemble, ensembleSpread, ensemblePrecip, ensembleUrl } from '../js/ensemble.js';
+import { isPrecipCode } from '../js/wx.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
 
 check('Spanne ohne Ausreißer ab 5 Modellen', JSON.stringify(range([10, 12, 13, 14, 25])) === '[12,14]');
-check('Modellvergleich fragt die Schneemenge je Modell ab', new URL(spreadUrl('https://x/v1/forecast', 50, 8, 14)).searchParams.get('daily').split(',').includes('snowfall_sum'));
+check('Modellvergleich fragt Tageswerte je Modell ab', new URL(spreadUrl('https://x/v1/forecast', 50, 8, 14)).searchParams.get('daily').split(',').includes('precipitation_sum'));
 check('Spanne mit 2 Modellen', JSON.stringify(range([10, 13])) === '[10,13]');
 check('Ein Modell: keine Spanne', range([10]) === null);
 check('Einig: sicher', level([12, 14], [2, 3], 0, 6) === 'hi');
@@ -43,24 +45,6 @@ check('Leere Antwort: kein Fehler', computeSpread(null).daily.size === 0);
   const t = computeSpread(r2).daily.get(300);
   check('Modelle mit Regen ab 0,1 mm, Spanne der Mengen ohne Ausreißer wegzulassen; Einstufung ab 1 mm',
     t.n === 6 && t.nT === 7 && t.wetN === 4 && JSON.stringify(t.wetMm) === '[0.1,12]' && t.rainN === 2, JSON.stringify(t));
-  // Regen oder Schnee je Modell nach dem Schneeanteil (SNOW_SHARE), angezeigt wird die Mehrheit (Banff, 18.12.2026: 5 Schnee, 2 Regen)
-  const typ = (pairs) => {
-    const r3 = { daily: { time: [400] }, hourly: { time: [] } };
-    SPREAD_MODELS.forEach((m, k) => {
-      const [mm, cm] = pairs[k] ?? [0, 0];
-      Object.assign(r3.daily, { [`temperature_2m_max_${m}`]: [1], [`temperature_2m_min_${m}`]: [-3], [`precipitation_sum_${m}`]: [mm], [`snowfall_sum_${m}`]: [cm] });
-    });
-    const x = computeSpread(r3).daily.get(400);
-    return `${x.wetKind} ${x.kindN} ${JSON.stringify(x.kindRange)}`;
-  };
-  check('Mehrheit Schnee -> „Schnee“ mit Spanne in cm der Schnee-Modelle (Modelle ohne Niederschlag zählen nicht)',
-    typ([[2, 1.4], [4, 2.8], [0.5, 0.35], [0, 0]]) === 'snow 3 [0.35,2.8]' && typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]) === 'snow 2 [0.84,1.61]',
-    typ([[2.1, 1.61], [1.2, 0.84], [5, 0.28]]));
-  check('Mehrheit Regen -> „Regen“ mit Spanne in mm der Regen-Modelle; Gleichstand -> „Regen/Schnee“; Schneeanteil unter der Hälfte zählt als Regen',
-    typ([[2, 0], [4, 0.5], [3, 2.1]]) === 'rain 2 [2,4]' && typ([[2, 1.4], [4, 0]]) === 'mix 0 null' && typ([[2, 0.6], [4, 0.2]]) === 'rain 2 [2,4]',
-    [typ([[2, 0], [4, 0.5], [3, 2.1]]), typ([[2, 1.4], [4, 0]]), typ([[2, 0.6], [4, 0.2]])].join(' | '));
-  check('Modelle ohne Schneeangabe zählen bei Regen oder Schnee nicht mit; ganz ohne: unbekannt (Anzeige „Niederschlag“)',
-    typ([[2, 1.4], [3, null], [1, 0.7]]) === 'snow 2 [0.7,1.4]' && typ([[2, null]]) === 'null 0 null');
   check('Ohne Regen in den Modellen: keine Spanne', d0.wetN === 0 && d0.wetMm === null && d1.wetN === 1 && JSON.stringify(d1.wetMm) === '[2,2]');
 }
 check('Median', median([13, 0.5, 4.9, 2.9, 8.7]) === 4.9 && median([2, 4]) === 3 && median([]) === null);
@@ -143,6 +127,51 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   check('Spanne enthält den angezeigten Wert', daySpreads({ time: [1], tmax: [12], tmin: [2] }, sp2)[0].tmax[0] === 12);
   const hb = hourBand({ time: [0, 1], temp: [10, null] }, [0, 1], sp, ds[2]);
   check('Stundenband aus Tagesspanne', hb[0][0] < 10 && hb[0][1] > 10 && hb[1] === null, JSON.stringify(hb));
+}
+
+// ---------- Ensemble: viele Läufe, jede Modellfamilie gleich gewichtet ----------
+{
+  check('Gewichtetes Quantil', wQuantile([[1, 1], [2, 1], [3, 1]], 0.5) === 2 && wQuantile([[0, 3], [10, 1]], 0.5) === 2.5 && wQuantile([], 0.5) === null);
+  check('Ensemble fragt alle Modelle ab', new URL(ensembleUrl('https://x/v1/ensemble', 52.5, 13.4, 14)).searchParams.get('models').split(',').length === Object.keys(ENSEMBLE_MODELS).length);
+  // 4 Tage (UTC); ECMWF mit 10, GEFS mit 4 Läufen. Tag 2 nachmittags 3 mm in 2/10 bzw. 3/4 Läufen (gewichtet 47,5 %),
+  // Tag 3 nachmittags 2 mm in 3/10 bzw. 1/4 Läufen (27,5 %)
+  const H = 3600, D = 86400, T0 = Date.UTC(2026, 11, 20) / 1000, N = 4 * 24 + 1;
+  const time = Array.from({ length: N }, (_, i) => T0 + i * H);
+  const raw = { timezone: 'UTC', hourly: { time } };
+  const fam = (id, n, off, wet2, wet3) => {
+    for (let k = 0; k < n; k++) {
+      const sfx = `${k ? `_member${String(k).padStart(2, '0')}` : ''}_${id}`;
+      raw.hourly[`temperature_2m${sfx}`] = time.map((t, i) => 5 + off(k) + ((i % 24) >= 12 ? 3 : 0));
+      // Niederschlag der vorhergehenden Stunde: Wert bei i + 1 gilt für die Stunde i
+      raw.hourly[`precipitation${sfx}`] = time.map((t, i) => ((k < wet2 && i >= 2 * 24 + 14 && i <= 2 * 24 + 16) || (k < wet3 && i >= 3 * 24 + 14 && i <= 3 * 24 + 15) ? 1 : 0));
+    }
+  };
+  fam('ecmwf_ifs025_ensemble', 10, (k) => k * 0.2, 2, 3);
+  fam('ncep_gefs_seamless', 4, (k) => 2 + k, 3, 1);
+  const e = reduceEnsemble(raw);
+  const [, , e2, e3] = e?.days || [];
+  check('Ensemble: ganze Tage, Läufe und Modelle', validEnsemble(e) && e.days.length === 4 && e2.runs === 14 && e2.models === 2, JSON.stringify(e?.days?.map((x) => x.t)));
+  check('Ensemble: Anteil nasser Läufe je Familie gleich gewichtet', Math.abs(e2.p - 0.48) < 0.006 && Math.abs(e3.p - 0.28) < 0.006 && e2.wetModels === 1, `${e2.p} ${e3.p}`);
+  check('Ensemble: Abschnitt Nachmittag mit Anteil und Menge der nassen Läufe', Math.abs(e2.segs[2].p - 0.48) < 0.006 && e2.segs[2].mid === 3 && e2.segs[1].p === 0 && JSON.stringify(e2.wetSpan) === '[3,3]', JSON.stringify(e2.segs));
+  check('Ensemble: Höchstwert unten < Median < oben', e2.tmax[0] < e2.tmax[1] && e2.tmax[1] < e2.tmax[2], JSON.stringify(e2.tmax));
+  check('Ensemble: leere oder kaputte Antwort -> null', reduceEnsemble(null) === null && reduceEnsemble({ hourly: { time } }) === null);
+  // Vorhersage: Modell sagt an Tag 3 Regen (8–10 Uhr), an Tag 2 nichts
+  const hours = 4 * 24;
+  const fc = {
+    tz: 'UTC',
+    daily: { time: [0, 1, 2, 3].map((k) => T0 + k * D), code: [3, 3, 3, 63], precip: [0, 0, 0, 6], snow: [0, 0, 0, 0], precipHours: [0, 0, 0, 3], popMax: [0, 0, 10, 90], tmax: [8, 8, 8, 8], tmin: [5, 5, 5, 5] },
+    hourly: { time: time.slice(0, hours), temp: time.slice(0, hours).map(() => 8), cloud: time.slice(0, hours).map(() => 90), isDay: time.slice(0, hours).map(() => 1),
+      precip: time.slice(0, hours).map((t, i) => (i >= 3 * 24 + 8 && i <= 3 * 24 + 10 ? 2 : 0)), snow: time.slice(0, hours).map(() => 0),
+      code: time.slice(0, hours).map((t, i) => (i >= 3 * 24 + 8 && i <= 3 * 24 + 10 ? 63 : 3)), pop: time.slice(0, hours).map(() => 10) },
+  };
+  const sp = ensembleSpread(e);
+  const out = ensemblePrecip(fc, sp, fc);
+  check('Ensemble: Tag mit 48 % -> Niederschlag am Nachmittag, Symbol und Risiko des Tages', isPrecipCode(out.daily.code[2]) && out.daily.precip[2] === 3 && out.daily.popMax[2] === 48 && out.hourly.pop[2 * 24 + 15] === 48,
+    `${out.daily.code[2]} ${out.daily.precip[2]} ${out.daily.popMax[2]}`);
+  check('Ensemble: Tag mit 28 % -> trocken, obwohl das Modell Regen sagt', !isPrecipCode(out.daily.code[3]) && out.daily.precip[3] === 0 && out.daily.popMax[3] === 28 && out.hourly.code[3 * 24 + 9] === 3,
+    `${out.daily.code[3]} ${out.daily.precip[3]} ${out.daily.popMax[3]}`);
+  check('Ensemble: heute und morgen bleiben beim Modell; Original unverändert', out.daily.popMax[0] === 0 && out.hourly.pop[5] === 10 && fc.daily.code[3] === 63 && fc.hourly.precip[3 * 24 + 9] === 2);
+  check('Ensemble als Spanne: Einstufung und Median je Tag', sp.daily.get(T0 + 2 * D)?.level && sp.daily.get(T0 + 2 * D).mid.tmax === e2.tmax[1] && sp.hourlyMid.size > 0);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Unsicherheits-Prüfungen bestanden');

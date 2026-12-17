@@ -4,9 +4,10 @@
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { LEAFLET_DIR } from '../js/config/sources.js';
+import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
+import { ensembleUrl } from '../js/ensemble.js';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
@@ -730,6 +731,9 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     callWeight(forecastUrl(52.5, 13.4)) > 1 && callWeight('https://api.open-meteo.com/v1/forecast?latitude=1,2,3&longitude=1,2,3&hourly=precipitation') === 3
     && callWeight('https://api.rainviewer.com/public/weather-maps.json') === 0, String(callWeight(forecastUrl(52.5, 13.4))));
   check('Gewicht: 30 Jahre Tageswerte zählen wie rund 780 Abrufe', Math.round(callWeight(archive)) === 783, String(callWeight(archive)));
+  // Ensemble: jeder Lauf zählt wie ein Modell (161 Läufe × 2 Werte ÷ 10 = rund 32 Abrufe für 14 Tage)
+  const ens = ensembleUrl(ENSEMBLE_URL, 52.5, 13.4, FORECAST_DAYS);
+  check('Gewicht: Ensemble zählt jeden Lauf (rund 32 Abrufe je Ort)', Math.round(callWeight(ens)) === 32, String(callWeight(ens)));
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('{}', { status: 200 });
   const before = quotaUsed();

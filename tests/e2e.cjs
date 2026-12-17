@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, forecast: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { now: null, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -70,6 +70,13 @@ async function routeApis(ctx) {
     const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario, api.now?.()));
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(out.length === 1 ? out[0] : out) });
+  });
+  // Ensemble: nur mit api.ensemble (sonst eine leere Antwort – die App nimmt dann den Vergleich einzelner Modelle)
+  await ctx.route('https://ensemble-api.open-meteo.com/**', (route) => {
+    const u = new URL(route.request().url());
+    api.ensembleCalls++;
+    const body = api.ensemble ? mock.ensemble(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'), api.scenario, api.now?.()) : { hourly: { time: [] } };
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
   // Klima: Archiv und Meerestemperatur (api.climate zählt die Anfragen, api.climateFail simuliert Fehler)
   await ctx.route(/https:\/\/(archive|marine)-api\.open-meteo\.com\/.*/, (route) => {
@@ -982,12 +989,12 @@ function watch(page, errors) {
       const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
         return c ? { text: c.textContent.trim(), shown: c.querySelector('[aria-hidden="true"]:not(svg)').textContent, title: c.title,
           row: c.parentElement.classList.contains('unc-head') && !!c.parentElement.querySelector('.conf'), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
-      const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Regen in|Regen\/Schnee in|Schnee in)/.test(t)) || '';
+      const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Niederschlag in)/.test(t)) || '';
       check(`${label}: Morgen ohne Median-Hinweis, übermorgen neben der Einigkeit Thermometer „als Median“ (vorgelesen: „Temperatur: Median aus … Wettermodellen“)`,
         !/Median/.test(note) && chip && chip.shown === 'als Median' && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.title)
         && chip.text === 'als Median' + chip.title && chip.row && chip.icon, JSON.stringify(chip));
-      check(`${label}: Modellzeile Regen mit Spanne der Mengen`,
-        /^(in keinem Modell Regen|(Regen|Regen\/Schnee) in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm|Schnee in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? cm)$/.test(rainLine), rainLine);
+      check(`${label}: Modellzeile „Niederschlag“ (nie Regen/Schnee) mit Spanne der Mengen`,
+        /^(in keinem Modell Niederschlag|Niederschlag in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm)$/.test(rainLine), rainLine);
     }
     // seitlich wischen blättert zwischen den Tagen
     const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);
@@ -1016,10 +1023,10 @@ function watch(page, errors) {
       check(`${label}: Abschnitte ohne Regenrisiko: Zeilen auf einer Höhe mit den Nachbarn`, rows.empty > 0 && rows.tops.every((n) => n === 1), JSON.stringify(rows));
     }
     {
-      // Tag 5 (Testdaten): zwei Modelle rechnen Schnee, eins Regen -> Mehrheit „Schnee“ mit Spanne in cm
+      // Tag 5 (Testdaten): zwei Modelle rechnen Schnee, eins Regen – die Zeile sagt trotzdem „Niederschlag“ (Mengen in mm)
       for (let k = 0; k < 9; k++) { await page.click('.sheet [data-nav="-1"]'); await page.waitForTimeout(80); }
       const line = await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim()).find((t) => /Modell/.test(t) && /mm|cm/.test(t)) || '');
-      check(`${label}: Modelle uneins zwischen Regen und Schnee: die Mehrheit („Schnee in 2 von …“, Spanne in cm)`, /^Schnee in 2 von \d Modellen · [\d,]+ bis [\d,]+ cm$/.test(line), line);
+      check(`${label}: Modelle uneins zwischen Regen und Schnee: „Niederschlag in … Modellen“ mit Spanne in mm`, /^Niederschlag in (allen \d|\d von \d) Modellen · [\d,]+ bis [\d,]+ mm$/.test(line), line);
     }
     await page.goBack();
     await page.waitForTimeout(500);
@@ -1353,6 +1360,52 @@ function watch(page, errors) {
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Lückenhaft: ' + e));
     await ctx.close();
     api.scenario = 'normal';
+  }
+
+  // ---------- 5d2. Ensemble (oberster Favorit): ab Tag 3 Symbol und Tropfen erst ab 40 % der Läufe, Zeile „Niederschlag x %“ ----------
+  {
+    api.ensemble = true; api.ensembleCalls = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' };
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: berlin }));
+      localStorage.setItem('rr:v1:favorites', JSON.stringify([berlin]));
+    });
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('.day-row', { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    await page.click('.day-row >> nth=2');
+    await page.waitForSelector('.sheet.show .unc-note');
+    const days = [];
+    for (let k = 2; k < 8; k++) {
+      await page.waitForTimeout(150);
+      days.push(await page.evaluate(() => {
+        const s = document.querySelector('.sheet');
+        const spans = [...s.querySelectorAll('.unc-note > span')].map((e) => e.textContent.trim());
+        const tile = [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
+        return { title: s.querySelector('.sheet-title').textContent, cond: s.querySelector('.dh-cond').textContent,
+          chip: s.querySelector('.median-chip [aria-hidden="true"]:not(svg)')?.textContent || '',
+          line: spans.find((t) => /Niederschlag/.test(t)) || '', big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim() };
+      }));
+      await page.click('.sheet [data-nav="1"]');
+    }
+    const wetWord = /Regen|Schnee|Niesel|Schauer|Gewitter|Graupel/;
+    const bad = days.filter((d) => {
+      const m = /^Niederschlag (\d+)\s% · (in (allen \d|\d von \d) Modellen|in einzelnen Läufen) · [\d,]+( bis [\d,]+)? mm$/.exec(d.line);
+      if (!m && d.line !== 'in keinem Modell Niederschlag') return true;
+      const p = m ? +m[1] : 0;
+      return (p >= 40) !== wetWord.test(d.cond) || !/^Median\s·\s\d+\sLäufe$/.test(d.chip) || (p < 40 && !/^\d+\s% Risiko$/.test(d.big));
+    });
+    check('Ensemble: ab Tag 3 Symbol nur ab 40 % der Läufe, Zeile „Niederschlag x % · in … Modellen · … mm“, Median aus Läufen, Kachel „x % Risiko“ an trockenen Tagen',
+      api.ensembleCalls >= 1 && days.length === 6 && !bad.length && days.some((d) => wetWord.test(d.cond)) && days.some((d) => !wetWord.test(d.cond)),
+      JSON.stringify(bad.length ? bad : days.map((d) => `${d.cond} | ${d.line}`)));
+    await page.screenshot({ path: path.join(OUT, '45-ensemble-detail.png') });
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Ensemble: ' + e));
+    await ctx.close();
+    api.ensemble = false;
   }
 
   // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------

@@ -1,8 +1,9 @@
 // Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, getEnsemble, ensembleFresh, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { computeSpread } from './spread.js';
+import { ensembleSpread } from './ensemble.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
@@ -28,7 +29,7 @@ import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
-import { RADAR_MAX_AGE_MIN } from './config/thresholds.js';
+import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
 import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS } from './config/display.js';
@@ -179,9 +180,30 @@ const airSlot = asyncSlot({
 });
 const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(place), place));
 
-// Unsicherheit: Vergleich mehrerer Modelle (bis dahin ohne Spannbreiten)
+// Unsicherheit (bis dahin ohne Spannbreiten): Ensemble mit rund 160 Läufen (js/ensemble.js), sonst – oder wenn es
+// fehlt – der Vergleich einzelner Modelle. Das Ensemble kostet bei Open-Meteo rund 32 Abrufe je Ort: sofort für die
+// obersten Favoriten (STORE.ensemblePreload) und wenn es noch frisch gespeichert ist; ein anderer gewählter Ort
+// bekommt es erst, wenn er PRELOAD_MS.ensembleDwell lang gewählt bleibt (Durchklicken kostet so nichts extra).
+const isTop = (place, n) => S.getFavorites().slice(0, n).some((f) => S.placeKey(f) === S.placeKey(place));
+const isSelected = (place) => !!S.currentPlace() && S.placeKey(S.currentPlace()) === S.placeKey(place);
+const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || ensembleFresh(place)
+  || (isSelected(place) && Date.now() - selectedAt >= PRELOAD_MS.ensembleDwell));
+let ensembleTimer = 0;
 const spreadSlot = asyncSlot({
-  load: (slot, place) => getSpreadRaw(place).then((raw) => (raw ? computeSpread(raw) : undefined)),
+  async load(slot, place) {
+    if (ensembleNow(place)) {
+      const e = await getEnsemble(place);
+      if (e) return ensembleSpread(e);
+    } else if (ENSEMBLE.on && isSelected(place)) {
+      // später erneut anfragen, falls der Ort dann noch gewählt ist
+      clearTimeout(ensembleTimer);
+      ensembleTimer = setTimeout(() => {
+        if (isSelected(place) && spreadSlot.current?.key === slot.key) { spreadSlot.renew(); render(); }
+      }, selectedAt + PRELOAD_MS.ensembleDwell - Date.now());
+    }
+    const raw = await getSpreadRaw(place);
+    return raw ? computeSpread(raw) : undefined;
+  },
   onUpdate: () => render(),
 });
 const spreadFor = (fc, place) => spreadSlot.get(stampOf(fc), S.placeKey(place), place);
@@ -220,7 +242,10 @@ const PRELOAD_STEPS = [
     const res = await getForecast(p);
     if (res?.error?.kind === 'ratelimit') throw res.error;
   },
-  (p) => getSpreadRaw(p),                                  // Vorschau: Modellvergleich
+  async (p) => {                                           // Vorschau: Ensemble (oberste Favoriten), sonst Modellvergleich
+    if (ENSEMBLE.on && isTop(p, STORE.ensemblePreload) && await getEnsemble(p)) return;
+    await getSpreadRaw(p);
+  },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
   async (p) => {                                           // Heute: Regen in X Minuten (Radar)
@@ -467,7 +492,7 @@ function init() {
   S.on('selection', () => {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
-    if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); view.scroll = {}; }
+    if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); clearTimeout(ensembleTimer); view.scroll = {}; }
     load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
     if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
   });

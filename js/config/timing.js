@@ -15,6 +15,7 @@ import { frozen } from './freeze.js';
 export const TTL_MIN = frozen({
   forecast: 15,       // Vorhersage (danach lädt die App neu, auch wenn sie offen bleibt); auch Favoritenliste
   spread: 60,         // Modellvergleich
+  ensemble: 3 * 60,   // Ensemble (rechnet alle 6–12 Stunden neu; kostet rund 32 Abrufe je Ort)
   air: 60,            // Luftqualität und Pollen
   airShow: 12 * 60,   // gespeicherte Luft-/Pollenwerte beim Start noch zeigen
   sunObs: 10,         // gemessener Sonnenschein
@@ -84,6 +85,7 @@ export const PRELOAD_MS = frozen({
   idle: 2000,         // höchstens so lange warten, bis der Browser Leerlauf meldet
   idleFallback: 50,   // Browser ohne Leerlauf-Meldung (requestIdleCallback): kurze Pause
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
+  ensembleDwell: 3000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
   climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
 });
 /** ms – Blob-URLs von Bildern so lange behalten */
