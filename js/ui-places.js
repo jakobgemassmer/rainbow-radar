@@ -371,7 +371,8 @@ function privacyText(a) {
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
         <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts${pol('https://www.rainviewer.com/privacy.html')}</li>
         <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
-        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und Messwerte (Sonnenschein, Temperatur), nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>Deutscher Wetterdienst</em> (Deutschland): amtliche Warnungen, nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland. Eine eigene Datenschutzerklärung hat das Projekt nicht, der Aufbau des Servers ist ${a('https://github.com/jdemaeyer/brightsky-infrastructure', 'öffentlich')}.</li>
         <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
       <p><strong>Ortssuche und Standort:</strong> Der Suchbegriff geht nur an die Ortssuche von Open-Meteo. In der App bleiben nur Orte, die du wählst. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst.</p>

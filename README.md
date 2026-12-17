@@ -37,7 +37,8 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
-- **Deutscher Wetterdienst** und **Bright Sky** (Deutschland): Warnungen und Messwerte (Sonnenschein, Temperatur), nur für Orte in Deutschland
+- **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland; ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; die Speicherung im Browser ist für die Funktionen technisch erforderlich (§ 25 Abs. 2 TDDDG). Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
