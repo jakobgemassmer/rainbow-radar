@@ -66,6 +66,21 @@ export const ENSEMBLE_MODELS = frozen({
   ukmo_global_ensemble_20km: 18, // UK Met Office MOGREPS-G, 8 Tage
 });
 
+/** Feinmodelle für heute und morgen (js/hires.js): Modell -> grobes Gebiet [Süd, West, Nord, Ost] in ° (eher zu groß:
+ *  außerhalb liefert Open-Meteo leere Werte). Abgefragt werden nur die, deren Gebiet den Ort enthält. */
+export const HIRES_MODELS = frozen({
+  dwd_icon_d2: frozen([43, -4, 58, 21]),                    // DWD ICON-D2, 2 km, mit Blitzpotenzial
+  meteofrance_arome_france_hd: frozen([37, -12, 56, 16]),   // Météo-France AROME HD, 1,5 km
+  knmi_harmonie_arome_europe: frozen([39, -26, 63, 39]),    // KNMI HARMONIE-AROME Europa, 2 km
+  dmi_harmonie_arome_europe: frozen([39, -26, 72, 39]),     // DMI HARMONIE-AROME Europa, 2 km
+  ukmo_uk_deterministic_2km: frozen([47, -13, 62, 6]),      // UK Met Office UKV, 2 km
+  meteoswiss_icon_ch1: frozen([43, 0, 50, 17]),             // MeteoSchweiz ICON-CH1, 1 km
+  metno_nordic: frozen([52, -6, 73, 38]),                   // MET Norway MEPS, 2,5 km
+  ncep_hrrr_conus: frozen([21, -135, 53, -60]),             // NOAA HRRR (USA), 3 km
+  cmc_gem_hrdps: frozen([27, -153, 71, -40]),               // Kanada HRDPS, 2,5 km
+  jma_msm: frozen([22, 120, 48, 150]),                      // Japan MSM, 5 km
+});
+
 /** h – Modell-Raster der Radarkarte (js/radar-model.js): Stundenwerte so weit zurück … */
 export const MODEL_PAST_H = 3;
 /** h – … und so weit voraus */

@@ -20,6 +20,7 @@ export const TTL_MIN = frozen({
   airShow: 12 * 60,   // gespeicherte Luft-/Pollenwerte beim Start noch zeigen
   sunObs: 10,         // gemessener Sonnenschein
   station: 10,        // aktuelle Temperatur der nächsten DWD-Station (Messwert-Anpassung)
+  hires: 60,          // Feinmodelle für heute und morgen (rechnen stündlich bis dreistündlich neu)
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
   rainPreload: 15,    // Vorladen: eine gespeicherte Hochrechnung so lange nicht neu rechnen

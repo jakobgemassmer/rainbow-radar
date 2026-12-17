@@ -86,7 +86,8 @@ function weighted(fams, ok) {
  * Antwort der Ensemble-API -> Kennzahlen (so gespeichert). null, wenn nichts Brauchbares drin ist.
  * { tz, hours: { time, lo, mid, hi, mean }, days: [{ t, runs, models, tmax:[u,m,o], tmin:[u,m,o], p,
  *   wetSpan:[u,o]|null, wetMid, segs:[{ p, mid }] }] }
- *  hours: Temperatur je Stunde (Spanne, Median), mean: mittlerer Niederschlag aller Läufe (Verteilung über den Tag)
+ *  hours: Temperatur je Stunde (Spanne, Median), mean: mittlerer Niederschlag aller Läufe (Verteilung über den Tag),
+ *         p: Anteil der Läufe ab ENSEMBLE.hourMm in der Stunde (Regenrisiko heute und morgen, js/hires.js)
  *  days:  t Mitternacht (Ortszeit) wie daily.time der Vorhersage; p Anteil der Läufe ab wetMm am Tag; wetSpan,
  *         wetMid Menge der nassen Läufe; segs je Tagesabschnitt Anteil nasser Läufe und Median ihrer Menge
  */
@@ -97,13 +98,14 @@ export function reduceEnsemble(raw) {
   const fams = families(h);
   if (!fams.length) return null;
 
-  const hours = { time: t, lo: [], mid: [], hi: [], mean: [] };
+  const hours = { time: t, lo: [], mid: [], hi: [], mean: [], p: [] };
   t.forEach((_, i) => {
     const w = weighted(fams, (run) => run.temp[i] != null);
     const [lo, mid, hi] = trio(w.map(([run, wt]) => [run.temp[i], wt]));
     hours.lo.push(lo); hours.mid.push(mid); hours.hi.push(hi);
     const wp = weighted(fams, (run) => run.precip[i] != null);
     hours.mean.push(wp.length ? r2(wp.reduce((s, [run, wt]) => s + run.precip[i] * wt, 0)) : null);
+    hours.p.push(wp.length ? r2(wp.reduce((s, [run, wt]) => s + (run.precip[i] >= ENSEMBLE.hourMm ? wt : 0), 0)) : null);
   });
 
   // Tage nach Ortszeit; nur ganze Tage (ab Mitternacht, alle Stunden mit Werten)

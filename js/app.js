@@ -16,6 +16,7 @@ import { dayKey, HOUR_S } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { fetchStation } from './station.js';
+import { getHires } from './hires.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
@@ -101,10 +102,11 @@ function render() {
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const obs = fc ? stationFor(fc, ctx.place) : null;
+  const hires = fc ? hiresFor(fc, ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
-  const vd = fc ? viewData(fc.data, rain, spread, obs) : null;
+  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires }) : null;
   st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
     warnings: st.warnings, spread, sunObs, rain, air };
@@ -156,6 +158,16 @@ const stationSlot = asyncSlot({
   onUpdate: () => render(),
 });
 const stationFor = (fc, place) => stationSlot.get(stampOf(fc), S.placeKey(place), place);
+
+// Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; js/hires.js, Schalter HIRES.on)
+const hiresSlot = asyncSlot({
+  load(slot, place) {
+    if (offline()) return null;
+    return getHires(place).then((x) => x || undefined);
+  },
+  onUpdate: () => render(),
+});
+const hiresFor = (fc, place) => hiresSlot.get(stampOf(fc), S.placeKey(place), place);
 
 // „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
 // (angestoßen durch das minütliche Neuzeichnen von „Heute“).
@@ -259,6 +271,7 @@ const PRELOAD_STEPS = [
     await getSpreadRaw(p);
   },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
+  (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
   async (p) => {                                           // Heute: Regen in X Minuten (Radar)
     const key = S.placeKey(p);

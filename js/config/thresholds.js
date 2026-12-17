@@ -251,7 +251,20 @@ export const BLEND = frozen({ on: false, hours: 12 });
  * - minShare: Niederschlagssymbol und Tropfen erst, wenn mindestens dieser Anteil der Läufe nass ist,
  * - band: Spanne von … bis (Anteil der Läufe darunter: 10 % bis 90 %).
  */
-export const ENSEMBLE = frozen({ on: true, wetMm: 1, minShare: 0.4, band: [0.1, 0.9] });
+export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4, band: [0.1, 0.9] });
+/**
+ * Heute und morgen (js/hires.js): Mini-Ensemble aus Feinmodellen (HIRES_MODELS) und den Läufen des Ensembles.
+ * - on: Schalter (aus, bis die Prüfung mit echten Daten durch ist), days: so viele Tage ab heute,
+ * - wetMm: ein Modell bzw. Lauf (ENSEMBLE.hourMm) zählt in einer Stunde als nass ab so viel Niederschlag
+ *   (wie Open-Meteos Regenrisiko: über 0,1 mm),
+ * - Regenrisiko = (1 − weight) · Anteil der Ensembleläufe + weight · Anteil der Feinmodelle; die Feinmodelle zählen
+ *   erst ab minModels (sonst nur das Ensemble),
+ * - Gewitter: Stufe 1 (möglich) ab cape[0] J/kg CAPE oder lpi[0] J/kg Blitzpotenzial, Stufe 2 (wahrscheinlich) ab
+ *   cape[1] bzw. lpi[1]; das Symbol erscheint ab stormLevel, wenn zugleich das Regenrisiko mindestens stormShare ist
+ *   (ohne Niederschlag kein Gewitter). Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
+ */
+export const HIRES = frozen({ on: false, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
+  cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
 /** Ab so vielen Modellen bleiben der höchste und der tiefste Wert unberücksichtigt (Ausreißer). */
 export const SPREAD_TRIM_FROM = 5;
 /** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins

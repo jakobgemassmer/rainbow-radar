@@ -772,7 +772,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     && withStation(dd, { ...obs, height: dd.elevation + STATION.maxDh + 1 }, tObs) === dd
     && withStation(dd, { ...obs, temp: d.hourly.temp[k] + STATION.minDelta / 2 }, tObs) === dd);
   check('Station: großer Unterschied gedeckelt', stationDelta(dd, { ...obs, temp: d.hourly.temp[k] + 20 }, tObs) === STATION.maxDelta);
-  check('Station: viewData nimmt den Messwert für „Heute“', viewData(dd, null, null, obs, tObs + 600).today.data.stationAdj?.delta === 2);
+  check('Station: viewData nimmt den Messwert für „Heute“', viewData(dd, null, null, { obs }, tObs + 600).today.data.stationAdj?.delta === 2);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');
