@@ -84,7 +84,7 @@ function weighted(fams, ok) {
 
 /**
  * Antwort der Ensemble-API -> Kennzahlen (so gespeichert). null, wenn nichts Brauchbares drin ist.
- * { tz, hours: { time, lo, mid, hi, mean }, days: [{ t, runs, models, tmax:[u,m,o], tmin:[u,m,o], p, wetModels,
+ * { tz, hours: { time, lo, mid, hi, mean }, days: [{ t, runs, models, tmax:[u,m,o], tmin:[u,m,o], p,
  *   wetSpan:[u,o]|null, wetMid, segs:[{ p, mid }] }] }
  *  hours: Temperatur je Stunde (Spanne, Median), mean: mittlerer Niederschlag aller Läufe (Verteilung über den Tag)
  *  days:  t Mitternacht (Ortszeit) wie daily.time der Vorhersage; p Anteil der Läufe ab wetMm am Tag; wetSpan,
@@ -123,16 +123,11 @@ export function reduceEnsemble(raw) {
       segs: segIdx.map((si) => si.reduce((s, i) => s + run.precip[i], 0)),
     }));
     const wet = per.filter((x) => x.sum >= ENSEMBLE.wetMm);
-    const famIds = [...new Set(per.map((x) => x.f))];
-    const wetModels = famIds.filter((f) => {
-      const all = per.filter((x) => x.f === f);
-      return all.filter((x) => x.sum >= ENSEMBLE.wetMm).length >= all.length * ENSEMBLE.minShare;
-    }).length;
     const wetSum = wet.map((x) => [x.sum, x.wt]);
     days.push({
-      t: t[idx[0]], runs: per.length, models: famIds.length,
+      t: t[idx[0]], runs: per.length, models: new Set(per.map((x) => x.f)).size,
       tmax: trio(per.map((x) => [x.tmax, x.wt])), tmin: trio(per.map((x) => [x.tmin, x.wt])),
-      p: r2(wet.reduce((s, x) => s + x.wt, 0)), wetModels,
+      p: r2(wet.reduce((s, x) => s + x.wt, 0)),
       wetSpan: wet.length ? [r2(wQuantile(wetSum, BAND_LO)), r2(wQuantile(wetSum, BAND_HI))] : null,
       wetMid: wet.length ? r2(wQuantile(wetSum, MEDIAN)) : null,
       segs: segIdx.map((_, k) => {
@@ -154,7 +149,7 @@ export function validEnsemble(e) {
 
 /**
  * Kennzahlen -> Form des Modellvergleichs (js/spread.js: computeSpread), damit Spannen, Diagrammband, Median ab
- * MEDIAN_FROM_DAY und die Einstufung denselben Weg nehmen. Zusätzlich je Tag ens (Kennzahlen des Tages) und runs.
+ * MEDIAN_FROM_DAY und die Einstufung denselben Weg nehmen. Zusätzlich je Tag ens (Kennzahlen des Tages).
  */
 export function ensembleSpread(e) {
   const daily = new Map(), hourly = new Map(), hourlyMid = new Map();
@@ -167,7 +162,7 @@ export function ensembleSpread(e) {
   for (const d of e.days) {
     const tmax = [d.tmax[0], d.tmax[2]], tmin = [d.tmin[0], d.tmin[2]];
     daily.set(d.t, { tmax, tmin, mid: { tmax: d.tmax[1], tmin: d.tmin[1] }, nT: d.models, n: d.models,
-      rainN: d.wetModels, wetN: d.wetModels, wetMm: d.wetSpan, runs: d.runs, ens: d, level: levelFor(tmax, tmin, d.p) });
+      wetMm: d.wetSpan, ens: d, level: levelFor(tmax, tmin, d.p) });
   }
   return { daily, hourly, hourlyMid, ens: e };
 }

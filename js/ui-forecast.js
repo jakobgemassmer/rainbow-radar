@@ -202,40 +202,38 @@ const mmSpan = ([lo, hi]) => (U.precip(lo, false) === U.precip(hi, false) ? U.pr
 /**
  * Niederschlag in den Modellen, immer als „Niederschlag“ (ob Regen oder Schnee, zeigen Symbol, Abschnitte und
  * Stundenverlauf – so widerspricht die Zeile nie dem Tagessymbol):
- *  - Ensemble: „Niederschlag 60 % · in 4 von 5 Modellen · 0,4 bis 6 mm“ (Anteil der Läufe ab ENSEMBLE.wetMm, Modelle
- *    mit mindestens ENSEMBLE.minShare nassen Läufen, Spanne der Mengen dieser Läufe; unter der Schwelle „in einzelnen Läufen“)
- *  - einzelne Modelle: „Niederschlag in 3 von 7 Modellen · 1,2 bis 6,6 mm“
+ *  - Ensemble: „Niederschlag 60 % · 0,4 bis 6 mm“ (gewichteter Anteil der Läufe ab ENSEMBLE.wetMm, Spanne der Mengen
+ *    dieser Läufe; wie gerechnet wird, erklärt der Methodik-Block unter „Info“)
+ *  - einzelne Modelle (Rückfall ohne Ensemble): „Niederschlag in 3 von 7 Modellen · 1,2 bis 6,6 mm“
  */
 function modelRain(ds) {
   if (!ds?.n) return '';
-  const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
   const e = ds.ens;
-  if (e) {
-    if (!e.wetSpan) return '<span>in keinem Modell Niederschlag</span>';
-    return `<span>Niederschlag ${pct(e.p)} · ${e.wetModels ? who(e.wetModels) : 'in einzelnen Läufen'} · ${mmSpan(e.wetSpan)}</span>`;
-  }
+  if (e) return `<span>Niederschlag ${pct(e.p)}${e.wetSpan ? ` · ${mmSpan(e.wetSpan)}` : ''}</span>`;
+  const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
   if (!ds.wetN) return '<span>in keinem Modell Niederschlag</span>';
   return `<span>Niederschlag ${who(ds.wetN)} · ${mmSpan(ds.wetMm)}</span>`;
 }
 
-/** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle bzw. Läufe (js/spread.js: blendForecast) */
+/**
+ * Hinweis ab MEDIAN_FROM_DAY im Rückfall ohne Ensemble: Die Temperatur ist der Median der Modelle, der Niederschlag
+ * nicht (js/spread.js: blendForecast). Mit Ensemble ist alles aus denselben Läufen gewichtet – dann kein Hinweis.
+ */
 function medianChip(i, ds) {
-  if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
-  const [full, short] = ds.ens
-    ? [`Temperatur: gewichteter Median aus ${ds.runs} Läufen von ${ds.nT} Wettermodellen`, `Median${NB}·${NB}${ds.runs}${NB}Läufe`]
-    : [`Temperatur: Median aus ${ds.nT} Wettermodellen`, 'als Median'];
-  // sichtbar kurz, vorgelesen und beim Darüberfahren vollständig
-  return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">${short}</span><span class="sr-only">${full}</span></span>`;
+  if (i < MEDIAN_FROM_DAY || !ds || ds.ens || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
+  const full = `Temperatur: Median aus ${ds.nT} Wettermodellen`;
+  // sichtbar kurz (Thermometer „als Median“), vorgelesen und beim Darüberfahren vollständig
+  return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
 }
 
 /**
- * Niederschlagskachel. Ab MEDIAN_FROM_DAY mit Ensemble: an einem trockenen Tag das Risiko groß und „wenn, dann …“
+ * Niederschlagskachel. Ab MEDIAN_FROM_DAY mit Ensemble: an einem trockenen Tag das Risiko groß und „ggf. …“
  * (die Menge der nassen Läufe), sonst die Menge und dazu Risiko und Spanne.
  */
 function precipTile(dl, i, mm, ds) {
   const e = i >= MEDIAN_FROM_DAY ? ds?.ens : null;
   if (e && !(mm >= SHOW_PRECIP)) {
-    return [`${pct(e.p)} <span class="tile-sub">Risiko</span>`, e.wetSpan ? `wenn, dann ${mmSpan(e.wetSpan)}` : ''];
+    return [`${pct(e.p)} <span class="tile-sub">Risiko</span>`, e.wetSpan ? `ggf. ${mmSpan(e.wetSpan)}` : ''];
   }
   const foot = precipFoot(dl, i);
   return [precipBig(dl, i, mm), e?.wetSpan ? `${foot} · ${mmSpan(e.wetSpan)}` : foot];

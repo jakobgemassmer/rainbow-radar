@@ -1388,18 +1388,19 @@ function watch(page, errors) {
         const tile = [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
         return { title: s.querySelector('.sheet-title').textContent, cond: s.querySelector('.dh-cond').textContent,
           chip: s.querySelector('.median-chip [aria-hidden="true"]:not(svg)')?.textContent || '',
-          line: spans.find((t) => /Niederschlag/.test(t)) || '', big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim() };
+          line: spans.find((t) => /Niederschlag/.test(t)) || '', big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(),
+          foot: tile.querySelector('.tile-foot')?.textContent.trim() || '' };
       }));
       await page.click('.sheet [data-nav="1"]');
     }
     const wetWord = /Regen|Schnee|Niesel|Schauer|Gewitter|Graupel/;
     const bad = days.filter((d) => {
-      const m = /^Niederschlag (\d+)\s% · (in (allen \d|\d von \d) Modellen|in einzelnen Läufen) · [\d,]+( bis [\d,]+)? mm$/.exec(d.line);
-      if (!m && d.line !== 'in keinem Modell Niederschlag') return true;
-      const p = m ? +m[1] : 0;
-      return (p >= 40) !== wetWord.test(d.cond) || !/^Median\s·\s\d+\sLäufe$/.test(d.chip) || (p < 40 && !/^\d+\s% Risiko$/.test(d.big));
+      const m = /^Niederschlag (\d+)\s%( · [\d,]+( bis [\d,]+)? mm)?$/.exec(d.line);
+      if (!m) return true;
+      const p = +m[1];
+      return (p >= 40) !== wetWord.test(d.cond) || d.chip || (p < 40 && !/^\d+\s% Risiko$/.test(d.big)) || (p < 40 && m[2] && !/^ggf\. /.test(d.foot));
     });
-    check('Ensemble: ab Tag 3 Symbol nur ab 40 % der Läufe, Zeile „Niederschlag x % · in … Modellen · … mm“, Median aus Läufen, Kachel „x % Risiko“ an trockenen Tagen',
+    check('Ensemble: ab Tag 3 Symbol nur ab 40 % der Läufe, Zeile „Niederschlag x % · … mm“, kein Median-Hinweis, Kachel „x % Risiko · ggf. …“ an trockenen Tagen',
       api.ensembleCalls >= 1 && days.length === 6 && !bad.length && days.some((d) => wetWord.test(d.cond)) && days.some((d) => !wetWord.test(d.cond)),
       JSON.stringify(bad.length ? bad : days.map((d) => `${d.cond} | ${d.line}`)));
     await page.screenshot({ path: path.join(OUT, '45-ensemble-detail.png') });

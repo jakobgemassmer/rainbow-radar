@@ -151,7 +151,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   const e = reduceEnsemble(raw);
   const [, , e2, e3] = e?.days || [];
   check('Ensemble: ganze Tage, Läufe und Modelle', validEnsemble(e) && e.days.length === 4 && e2.runs === 14 && e2.models === 2, JSON.stringify(e?.days?.map((x) => x.t)));
-  check('Ensemble: Anteil nasser Läufe je Familie gleich gewichtet', Math.abs(e2.p - 0.48) < 0.006 && Math.abs(e3.p - 0.28) < 0.006 && e2.wetModels === 1, `${e2.p} ${e3.p}`);
+  check('Ensemble: Anteil nasser Läufe je Familie gleich gewichtet', Math.abs(e2.p - 0.48) < 0.006 && Math.abs(e3.p - 0.28) < 0.006, `${e2.p} ${e3.p}`);
   check('Ensemble: Abschnitt Nachmittag mit Anteil und Menge der nassen Läufe', Math.abs(e2.segs[2].p - 0.48) < 0.006 && e2.segs[2].mid === 3 && e2.segs[1].p === 0 && JSON.stringify(e2.wetSpan) === '[3,3]', JSON.stringify(e2.segs));
   check('Ensemble: Höchstwert unten < Median < oben', e2.tmax[0] < e2.tmax[1] && e2.tmax[1] < e2.tmax[2], JSON.stringify(e2.tmax));
   check('Ensemble: leere oder kaputte Antwort -> null', reduceEnsemble(null) === null && reduceEnsemble({ hourly: { time } }) === null);

@@ -11,8 +11,8 @@ import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN } from './config/thresholds.js';
-import { APP_VERSION } from './config/sources.js';
+import { RADAR_SPAN_MIN, ENSEMBLE, MEDIAN_FROM_DAY } from './config/thresholds.js';
+import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
 
@@ -328,13 +328,30 @@ function renderTheme() {
     </div>`;
 }
 
+/** Methodik der Vorschau (aufklappbar unter „Info“): Zahlen aus der Konfiguration, damit der Text stimmt */
+function methodText() {
+  const runs = Object.values(ENSEMBLE_MODELS);
+  const total = runs.reduce((s, n) => s + n, 0);
+  const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
+  const [lo, hi] = ENSEMBLE.band;
+  return `<details class="method"><summary>Methodik der Vorschau</summary>
+      <p><strong>Heute und morgen:</strong> das fein aufgelöste Modell, das Open-Meteo für den Ort wählt (in Deutschland meist ICON-D2 des DWD).</p>
+      <p><strong>Ab Tag ${MEDIAN_FROM_DAY + 1}: Ensemble.</strong> ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten – zusammen ${total} Läufe. Jeder Dienst zählt gleich viel, egal wie viele Läufe er hat.</p>
+      <p><strong>Temperatur:</strong> gewichteter Median der Läufe. Die Spanne („4 bis 7 °C“, Band im Diagramm) umfasst die mittleren ${pct(hi - lo)} der Läufe.</p>
+      <p><strong>Niederschlag:</strong> Risiko = gewichteter Anteil der Läufe mit mindestens ${U.precip(ENSEMBLE.wetMm)} am Tag bzw. im Tagesabschnitt. Symbol und Tropfen erst ab ${pct(ENSEMBLE.minShare)}. Menge = Median der Läufe mit Niederschlag, Spanne wie bei der Temperatur.</p>
+      <p><strong>Einigkeit (●●● bis ●○○):</strong> nach der Temperaturspanne und danach, ob die Läufe beim Niederschlag gespalten sind. Spanne und Risiko für heute und morgen kommen ebenfalls aus dem Ensemble.</p>
+      <p><strong>Ohne Ensemble</strong> (Dienst nicht erreichbar): Temperatur als Median aus ${SPREAD_MODELS.length} einzelnen Wettermodellen, Niederschlag vom gewählten Modell.</p>
+    </details>`;
+}
+
 function renderInfo() {
   const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
       <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION}</p>
       <p><strong>Wetter:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}). Luftqualität und Pollen: Copernicus CAMS über Open-Meteo. Nur in Deutschland: amtliche Warnungen und gemessener Sonnenschein vom ${a('https://www.dwd.de/', 'DWD')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}).</p>
-      <p><strong>Vorhersage:</strong> Open-Meteo; Unsicherheit berechnet aus Modellen nationaler Wetterdienste (u. a. DWD, NOAA, ECMWF).</p>
+      <p><strong>Vorhersage:</strong> Open-Meteo; ab Tag ${MEDIAN_FROM_DAY + 1} aus den Ensembles nationaler Wetterdienste (u. a. DWD, NOAA, ECMWF).</p>
+      ${methodText()}
       <p><strong>Radar:</strong> ${a('https://www.rainviewer.com/', 'RainViewer')}; Hochrechnung der nächsten ${RADAR_SPAN_MIN} Minuten berechnet Rainbow Radar selbst. Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}.</p>
       <p><strong>Klima:</strong> Open-Meteo Historical Weather (ERA5); Meerestemperatur aus Open-Meteo Marine (erst ab 2023).</p>
       <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>

@@ -241,8 +241,7 @@ export const MEDIAN_FROM_DAY = 2;
  * Ensemble (js/ensemble.js, Schalter on: false = bisheriger Vergleich einzelner Modelle). Ab MEDIAN_FROM_DAY bestimmt
  * es in der Vorschau Temperatur (gewichteter Median), Symbol, Tropfen, Menge und Risiko:
  * - wetMm: ein Lauf zählt an einem Tag bzw. in einem Tagesabschnitt als nass ab so viel Niederschlag (WMO: 1 mm),
- * - minShare: Niederschlagssymbol und Tropfen erst, wenn mindestens dieser Anteil der Läufe nass ist; ebenso zählt ein
- *   Modell in „in x von y Modellen“ ab diesem Anteil seiner Läufe (zeigt ein Tag Niederschlag, ist es so immer mindestens eins),
+ * - minShare: Niederschlagssymbol und Tropfen erst, wenn mindestens dieser Anteil der Läufe nass ist,
  * - band: Spanne von … bis (Anteil der Läufe darunter: 10 % bis 90 %).
  */
 export const ENSEMBLE = frozen({ on: true, wetMm: 1, minShare: 0.4, band: [0.1, 0.9] });
