@@ -30,13 +30,23 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 
 ## Datenschutz
 
-Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben im Browser: die Datendienste erhalten nur die Koordinaten des gewählten Ortes.
+Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Browser.
+
+Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
+
+- **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
+- **RainViewer** (MeteoLab Inc., USA): Radarbilder
+- **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
+- **Deutscher Wetterdienst** und **Bright Sky** (Deutschland): Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland
+- **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
+
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Die vollständige Datenschutzerklärung steht in der App unter Orte → Info → Datenschutz.
 
 ## Datenquellen
 
 | Zweck | Quelle |
 |---|---|
-| Vorhersage, Ortssuche, Wettermodelle, Wolken | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) |
+| Vorhersage, Ensemble, Ortssuche, Wettermodelle, Wolken | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0); Modelldaten von ECMWF, DWD, NOAA, ECCC (Kanada) und UK Met Office |
 | Klima (1991–2020, letztes Jahr), Meerestemperatur | [Open-Meteo Historical Weather](https://open-meteo.com/en/docs/historical-weather-api) (ERA5-Reanalyse von Copernicus/ECMWF), [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) (Meerestemperatur erst ab 2023) |
 | Luftqualität, Pollen | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) (Copernicus CAMS); Pollenstufen nach den Belastungsklassen von [MeteoSchweiz](https://www.meteoschweiz.admin.ch/) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
@@ -44,6 +54,8 @@ Keine Tracker, keine Cookies, kein Server. Einstellungen und Favoriten bleiben i
 | Ortsname für GPS | [Nominatim](https://nominatim.org/) |
 | Amtliche Warnungen | [Deutscher Wetterdienst](https://www.dwd.de/) |
 | Gemessener Sonnenschein | DWD-Stationen über [Bright Sky](https://brightsky.dev/) |
+
+Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst). RainViewer-Daten nach den [API-Bedingungen](https://www.rainviewer.com/api.html) für persönliche und kleine, nicht-kommerzielle Projekte.
 
 ## Struktur
 

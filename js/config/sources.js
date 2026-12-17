@@ -113,6 +113,10 @@ export const TILE_PX = 256;
 export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
+/** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
+ *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
+ *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. */
+export const TILE_RATE = frozen({ perMin: 90, pauseS: 60 });
 
 // ---------------- Koordinaten ----------------
 

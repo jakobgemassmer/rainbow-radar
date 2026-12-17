@@ -350,13 +350,31 @@ function methodText() {
     </details>`;
 }
 
+function privacyText(a) {
+  return `<details class="method"><summary>Datenschutz</summary>
+      <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Speicher deines Browsers und lassen sich dort löschen.</p>
+      <p><strong>Was die App sendet:</strong> Dein Gerät ruft die folgenden Dienste direkt ab. Sie sehen dabei deine IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10\u00a0m gerundet) oder den Kartenausschnitt, bei der Ortssuche den Suchbegriff.</p>
+      <ul>
+        <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche. Speichert Server-Protokolle mit Koordinaten bis zu 90 Tage.</li>
+        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts.</li>
+        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort.</li>
+        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland.</li>
+        <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus und protokolliert dabei die IP-Adresse.</li>
+      </ul>
+      <p><strong>Standort:</strong> nur, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst. Die Koordinaten gehen dann wie oben an die Dienste.</p>
+      <p><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO – berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen. Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU. Bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
+      <p><strong>Deine Rechte:</strong> Auskunft, Berichtigung, Löschung, Einschränkung und Widerspruch (Art. 15–21 DSGVO) sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Verantwortlich: Jakob Gemassmer, Kontakt über ${a('https://github.com/jakobgemassmer/rainbow-radar/issues', 'GitHub')}.</p>
+    </details>`;
+}
+
 function renderInfo() {
   const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
-      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}) · Luftqualität und Pollen: Copernicus CAMS · ${a('https://www.dwd.de/', 'DWD')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
+      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}) · Luftqualität und Pollen: Copernicus CAMS · ${a('https://www.dwd.de/', 'Deutscher Wetterdienst')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
+      <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen.</p>
       ${methodText()}
-      <p>Datenschutz: keine Tracker, keine Cookies. Alle Daten bleiben auf deinem Gerät. Dienste erhalten nur die Koordinaten des gewählten Ortes.</p>
+      ${privacyText(a)}
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
       <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION} · © Jakob Gemassmer · Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.de.html" target="_blank" rel="noopener">GNU AGPL v3</a>) · <a href="https://github.com/jakobgemassmer/rainbow-radar" target="_blank" rel="noopener">GitHub</a></p>
     </div>`;
