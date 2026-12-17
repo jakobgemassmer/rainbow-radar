@@ -56,8 +56,10 @@ function getRadarList() {
   if (!radarListDue()) return Promise.resolve(list);
   return (pending ||= fetchJSON(RV_URL, { timeout: TIMEOUT_MS.radarList })
     .then((j) => {
-      const past = (j.radar?.past || []).filter((f) => RV_PATH.test(f?.path) && Number.isFinite(f.time));
-      const res = { host: RV_HOST.test(j.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };
+      const raw = j?.radar?.past;
+      // nach Uhrzeit geordnet (das neueste Bild ist überall das letzte)
+      const past = (Array.isArray(raw) ? raw : []).filter((f) => RV_PATH.test(f?.path) && Number.isFinite(f.time)).sort((a, b) => a.time - b.time);
+      const res = { host: RV_HOST.test(j?.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };
       if (past.length) list = res; // leere Liste nicht merken: beim nächsten Mal gleich wieder fragen
       return res;
     })

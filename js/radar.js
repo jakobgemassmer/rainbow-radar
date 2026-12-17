@@ -528,7 +528,7 @@ function showNowcastFrame(f) {
     // Radarkacheln erst entfernen, wenn das neue Bild steht (kein Flackern)
     const img = ncOverlay.getElement();
     const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.remove(); };
-    if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
+    if (img && !img.complete) whenLoaded(img, drop); else drop();
   }, (e) => {
     if (nowcast !== nc) return;
     // Hintergrundberechnung ausgefallen: neu aufbauen (rechnet dann im Hauptthread), sonst Modell zeigen
@@ -537,6 +537,13 @@ function showNowcastFrame(f) {
     if (!e?.worker) nowcastFailed();
     else if (tl.current === f) showNowcastFrame(f);
   });
+}
+
+/** fn einmal, sobald das Bild geladen ist – oder gescheitert (sonst blieben die Radarkacheln darunter stehen) */
+function whenLoaded(img, fn) {
+  const once = () => { img.removeEventListener('load', once); img.removeEventListener('error', once); fn(); };
+  img.addEventListener('load', once);
+  img.addEventListener('error', once);
 }
 
 /** Zwischenbild zwischen zwei Messungen (gerechnet wie die Hochrechnung, als Bild über der Karte) */
@@ -558,7 +565,7 @@ function showInterFrame(f) {
     snow?.update();
     const img = ncOverlay.getElement();
     const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); };
-    if (img && !img.complete) img.addEventListener('load', drop, { once: true }); else drop();
+    if (img && !img.complete) whenLoaded(img, drop); else drop();
     // nächste Messung schon laden, damit der Wechsel nicht flackert
     const nf = nextRadar(tl.idx);
     if (nf) { const next = radarLayer(nf.path); if (!map.hasLayer(next)) next.setOpacity(0).addTo(map); }
