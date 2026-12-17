@@ -11,7 +11,8 @@ import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
-import { withRadar, heroCode, currentCode, nowCode, STEP } from '../js/rain-soon.js';
+import { withRadar, heroCode, currentCode, nowCode, STEP, validRain } from '../js/rain-soon.js';
+import { computeAir } from '../js/air.js';
 import { viewData } from '../js/view-data.js';
 import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
@@ -117,6 +118,9 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   store.set('rr:v1:rain', 'null'); store.set('rr:v1:climate', '[1,2]'); store.set('rr:v1:favcur', '"x"');
+  check('Gespeicherte Hochrechnung in falscher Form wird verworfen, gültige bleibt', !validRain(5) && !validRain({ t0: 1, steps: [null] })
+    && validRain({ t0: 1, steps: [{ lead: 0, cover: 0 }], near: 0 }));
+  check('Luftdaten in unerwarteter Form: kein Absturz', (() => { try { computeAir({ hourly: { time: [NaN, 'x'], grass_pollen: 'kaputt' }, current: 'x' }); computeAir('x'); return true; } catch { return false; } })());
   check('Speicher: Eintrag in falscher Form -> Vorgabewert', JSON.stringify(storage.read('rain', {})) === '{}' && JSON.stringify(storage.read('climate', {})) === '{}'
     && storage.read('favcur', null) === 'x' && JSON.stringify(storage.read('missing', [])) === '[]');
   const place = { lat: 47.1, lon: 9.6 }, key = 'fc:' + placeKey(place);

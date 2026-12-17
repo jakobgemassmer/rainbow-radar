@@ -45,6 +45,10 @@ async function covered(list, lat, lon) {
   return d[i + 3] < 255 / 2; // eher durchsichtig als schwarz
 }
 
+/** Gespeichertes Ergebnis von rainSoon brauchbar? (beschädigter Speicher bringt sonst Heute zum Absturz) */
+export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(r.t0) && Array.isArray(r.steps)
+  && r.steps.every((s) => s && typeof s === 'object' && Number.isFinite(s.lead));
+
 /**
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near } (siehe pointNowcast)

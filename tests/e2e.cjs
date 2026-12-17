@@ -1305,6 +1305,31 @@ function watch(page, errors) {
     await ctx.close();
   }
 
+  // ---------- 5d. Lückenhafte Vorhersage (fehlende Werte, kein „jetzt“, nur drei Tage): alle Ansichten bleiben bedienbar ----------
+  {
+    api.scenario = 'gaps';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 77, name: 'Lückenhausen', admin: '', country: 'Deutschland', cc: 'DE', lat: 51.1, lon: 9.2, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('#view-heute .hero', { timeout: 15000 });
+    const heute = await page.evaluate(() => ({ err: !!document.querySelector('#view-heute .error-card'), nan: /NaN|undefined|null/.test(document.querySelector('#view-heute').textContent) }));
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('.day-row', { timeout: 15000 });
+    const days = (await page.$$('.day-row')).length;
+    await page.click('.day-row >> nth=1');
+    await page.waitForTimeout(600);
+    const vorschau = await page.evaluate(() => /NaN|undefined/.test(document.querySelector('#view-vorschau').textContent + (document.querySelector('.sheet')?.textContent || '')));
+    await page.goto(BASE + '#orte');
+    await page.waitForTimeout(800);
+    check('Lückenhafte Vorhersage: Heute und Vorschau ohne Fehlerkarte und ohne „NaN“/„undefined“', !heute.err && !heute.nan && !vorschau && days === 3, JSON.stringify({ ...heute, vorschau, days }));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Lückenhaft: ' + e));
+    await ctx.close();
+    api.scenario = 'normal';
+  }
+
   // ---------- 5d. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });

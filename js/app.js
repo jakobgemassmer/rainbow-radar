@@ -21,7 +21,7 @@ import { initInstall } from './install.js';
 import { openShare } from './share.js';
 import { $, $$, toast, asyncSlot, isOffline } from './util.js';
 import { initTheme } from './theme.js';
-import { rainSoon } from './rain-soon.js';
+import { rainSoon, validRain } from './rain-soon.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { getClimate, climateComplete } from './climate.js';
 import { initPreload, preload } from './preload.js';
@@ -141,7 +141,7 @@ const sunObsFor = (fc, place) => sunObsSlot.get(stampOf(fc), S.placeKey(place), 
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
 const RAIN_KEEP = STORE.rain; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
-const rainSaved = (key) => S.storage.read('rain', {})[key] || null;
+const rainSaved = (key) => { const r = S.storage.read('rain', {})[key]; return validRain(r) ? r : null; };
 function saveRain(key, data) {
   const all = S.storage.read('rain', {});
   delete all[key];

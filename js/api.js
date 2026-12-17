@@ -440,7 +440,8 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
 export async function getCurrentMany(places, { signal } = {}) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
-  const cached = storage.read('favcur', null);
+  const saved = storage.read('favcur', {});
+  const cached = saved.map && typeof saved.map === 'object' ? saved : null;
   if (cached && cached.ids === ids && Date.now() - cached.at < FORECAST_TTL) return cached.map;
   const p = new URLSearchParams({
     latitude: places.map((x) => coord(x.lat)).join(','),

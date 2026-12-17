@@ -68,7 +68,7 @@ export const pollenLevel = (p, v) => (v == null ? null : p.lv.filter((x) => v >=
  *          Pollen: Tagesmittel heute bzw. morgen (Ortszeit); null außerhalb Europas
  */
 export function computeAir(raw, now = Date.now() / 1000) {
-  if (!raw) return null;
+  if (!raw || typeof raw !== 'object') return null;
   const c = raw.current || {};
   let aqi = null;
   const v = num(c.european_aqi);
@@ -81,7 +81,7 @@ export function computeAir(raw, now = Date.now() / 1000) {
   // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um). Tage nach der
   // Zeitzone, nicht nach dem festen Versatz des Abrufs: der stimmt am Tag der Zeitumstellung nur bis 2/3 Uhr
   const dayOf = dayFn(raw);
-  const keys = Array.isArray(raw.hourly?.time) ? raw.hourly.time.map(dayOf) : [];
+  const keys = Array.isArray(raw.hourly?.time) ? raw.hourly.time.map((t) => (Number.isFinite(t) ? dayOf(t) : null)) : [];
   const today = dayOf(now), tomorrow = keys.find((k) => k > today);
   const pollen = dayPollen(raw, keys, today), pollenTomorrow = dayPollen(raw, keys, tomorrow);
   return { aqi, pollen, pollenTomorrow };
@@ -101,7 +101,7 @@ function dayPollen(raw, keys, key) {
   let pollen = null;
   if (Array.isArray(h?.time) && key != null) {
     for (const p of POLLEN) {
-      const vals = (h[p.v] || []).map(num).filter((x, i) => x != null && keys[i] === key);
+      const vals = (Array.isArray(h[p.v]) ? h[p.v] : []).map(num).filter((x, i) => x != null && keys[i] === key);
       if (!vals.length) continue;
       const avg = mean(vals);
       (pollen ||= {})[p.id] = { value: avg, level: pollenLevel(p, avg) };
