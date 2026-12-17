@@ -316,6 +316,8 @@ function watch(page, errors) {
         sessionStorage.setItem('seeded', '1');
         localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
         localStorage.setItem('rr:v1:c:test:alt', JSON.stringify({ fetchedAt: 1, raw: { alt: true } }));
+        localStorage.setItem('rr:v1:cacheIndex', JSON.stringify(['test:alt']));
+        localStorage.setItem('rr:v1:favorites', '"kaputt"'); // beschädigter Eintrag: App startet trotzdem
       });
       const p3 = await ctx3.newPage();
       watch(p3, errors);
@@ -324,15 +326,18 @@ function watch(page, errors) {
       const probe = () => p3.evaluate(async () => {
         const { storage, storeFlush } = await import('./js/state.js');
         await storeFlush();
-        return { moved: storage.read('c:test:alt', null)?.raw?.alt === true, lsBig: Object.keys(localStorage).filter((k) => /^rr:v1:(c:|cacheIndex|cacheAt|rain|climate|favcur)/.test(k)),
+        return { moved: storage.read('c:test:alt', null)?.raw?.alt === true, orphan: !!storage.read('c:test:waise', null), lsBig: Object.keys(localStorage).filter((k) => /^rr:v1:(c:|cacheIndex|cacheAt|rain|climate|favcur)/.test(k)),
           small: !!localStorage.getItem('rr:v1:selection') };
       });
       const m1 = await probe();
+      // verwaister Eintrag (ohne Verzeichnis, etwa aus einem zweiten Tab): beim nächsten Start entfernt
+      await p3.evaluate(async () => { const { storage, storeFlush } = await import('./js/state.js'); storage.write('c:test:waise', { fetchedAt: 1 }); await storeFlush(); });
       await p3.reload();
       await p3.waitForSelector('.hero-temp');
       const m2 = await probe();
       check('Datenspeicher: alte Einträge nach IndexedDB übernommen, aus localStorage entfernt, Auswahl bleibt dort',
         m1.moved && m2.moved && !m1.lsBig.length && !m2.lsBig.length && m1.small, JSON.stringify({ m1, m2 }));
+      check('Datenspeicher: verwaiste Einträge beim Start entfernt, beschädigte Favoriten stören den Start nicht', m2.orphan === false, JSON.stringify({ m1, m2 }));
       await ctx3.close();
     }
     // Regen in X Minuten an einem Ort mit Regen (Testdaten: Regenband bei 10,34° O)

@@ -187,8 +187,9 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
   const now = Date.now() / 1000;
   const seen = new Set();
   const list = [];
-  for (const f of res.features || []) {
-    const q = f.properties || {};
+  for (const f of Array.isArray(res?.features) ? res.features : []) {
+    const q = f?.properties;
+    if (!q || typeof q !== 'object') continue;
     if (q.STATUS && q.STATUS !== 'Actual') continue;
     if (q.MSGTYPE === 'Cancel') continue;
     // fehlende oder ungültige Zeit: null (gilt von jeher bzw. bis auf Weiteres, s. mergeWarnings) – nie NaN

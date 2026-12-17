@@ -69,7 +69,7 @@ function windValue(kmh) {
   const u = getSettings().wind;
   return u === 'mph' ? kmh / KMH_PER_MPH : u === 'ms' ? kmh / KMH_PER_MS : kmh;
 }
-export const windUnit = () => ({ kmh: 'km/h', mph: 'mph', ms: 'm/s' })[getSettings().wind];
+export const windUnit = () => ({ kmh: 'km/h', mph: 'mph', ms: 'm/s' })[getSettings().wind] || 'km/h';
 export function wind(kmh, withUnit = true) {
   if (!valid(kmh)) return '–';
   const v = windValue(kmh);

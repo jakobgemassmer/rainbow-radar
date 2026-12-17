@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { LEAFLET_DIR } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -110,6 +110,35 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
     reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
   delete globalThis.localStorage;
+}
+
+// ---------- Robustheit: beschädigter Speicher, hängende Abrufe, Fehler beim Anstoßen ----------
+{
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  store.set('rr:v1:rain', 'null'); store.set('rr:v1:climate', '[1,2]'); store.set('rr:v1:favcur', '"x"');
+  check('Speicher: Eintrag in falscher Form -> Vorgabewert', JSON.stringify(storage.read('rain', {})) === '{}' && JSON.stringify(storage.read('climate', {})) === '{}'
+    && storage.read('favcur', null) === 'x' && JSON.stringify(storage.read('missing', [])) === '[]');
+  const place = { lat: 47.1, lon: 9.6 }, key = 'fc:' + placeKey(place);
+  cachePut(key, { raw: { kaputt: true }, fetchedAt: Date.now() });
+  check('Gespeicherte Vorhersage beschädigt: wie nicht gespeichert (kein Absturz)', peekForecast(place) === null);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ hourly: { time: [1, 2] }, daily: { time: [] } }), { status: 200 });
+  const res = await getForecast(place, { force: true }).then(() => 'ok', (e) => e.kind);
+  check('Vorhersage ohne einen Tag: als „keine Daten“ abgelehnt (die Ansichten brauchen Tageswerte)', res === 'empty', res);
+  // Antwortkopf kommt, der Inhalt stockt: das Zeitlimit greift trotzdem
+  globalThis.fetch = async (url, { signal }) => new Response(new ReadableStream({ start(c) { signal.addEventListener('abort', () => c.error(new DOMException('abgebrochen', 'AbortError'))); } }), { status: 200 });
+  const t0 = Date.now();
+  const hang = await fetchJSON('https://example.org/x', { timeout: 200 }).then(() => 'ok', (e) => e.kind);
+  check('Abruf: stockender Inhalt endet nach dem Zeitlimit (statt für immer offen)', hang === 'timeout' && Date.now() - t0 < 2000, `${hang}, ${Date.now() - t0} ms`);
+  globalThis.fetch = realFetch;
+  delete globalThis.localStorage;
+  let err = null;
+  const slot = asyncSlot({ load: () => { throw new Error('kaputt'); }, onError: (_, e) => { err = e; }, onUpdate: () => {} });
+  let v;
+  try { v = slot.get(1, 'a'); } catch { v = 'geworfen'; }
+  await new Promise((r) => setTimeout(r, 0));
+  check('asyncSlot: Fehler beim Anstoßen -> onError, das Zeichnen läuft weiter', v === null && err?.message === 'kaputt');
 }
 
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------

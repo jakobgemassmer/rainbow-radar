@@ -61,19 +61,22 @@ const layers = { rain: saved?.rain !== false, cloud: saved?.cloud === true };
 
 // ---------------- Leaflet laden ----------------
 
+let leafletPromise = null;
+/** Leaflet einmal laden (mehrere Aufrufe teilen sich das Laden); nach einem Fehler beim nächsten Mal erneut */
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
-  return new Promise((resolve, reject) => {
-    const css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = LEAFLET + 'leaflet.css';
-    document.head.append(css);
+  return (leafletPromise ||= new Promise((resolve, reject) => {
+    if (!document.querySelector('link[data-leaflet]')) {
+      const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LEAFLET + 'leaflet.css' });
+      css.dataset.leaflet = '';
+      document.head.append(css);
+    }
     const s = document.createElement('script');
     s.src = LEAFLET + 'leaflet.js';
-    s.onload = () => resolve(window.L);
-    s.onerror = () => reject(new Error('Leaflet konnte nicht geladen werden'));
+    s.onload = () => (window.L ? resolve(window.L) : reject(new Error('Leaflet fehlt')));
+    s.onerror = () => { s.remove(); reject(new Error('Leaflet konnte nicht geladen werden')); };
     document.head.append(s);
-  });
+  }).catch((e) => { leafletPromise = null; throw e; }));
 }
 
 // ---------------- Öffentliche API ----------------
@@ -144,9 +147,9 @@ export function initRadarView(el) {
 }
 
 /** Beim Anzeigen des Radar-Tabs aufrufen */
+let centered = null; // Ort, auf den die Karte zuletzt ausgerichtet wurde
 export async function showRadar(p, zone) {
   visible = true;
-  const moved = !place || !p || place.lat !== p.lat || place.lon !== p.lon;
   place = p;
   tz = zone || tz;
   try {
@@ -155,11 +158,14 @@ export async function showRadar(p, zone) {
     status('Die Kartenbibliothek konnte nicht geladen werden.', 'error');
     return;
   }
+  // inzwischen weggewechselt (oder ein neuerer Aufruf für einen anderen Ort): nichts anstoßen, keine Animation
+  if (!visible || place !== p) return;
   if (!map) createMap();
   map.invalidateSize();
-  if (place && moved) {
+  if (place && (!centered || centered.lat !== place.lat || centered.lon !== place.lon)) {
     map.setView([place.lat, place.lon], RM.zoom, { animate: false });
     marker.setLatLng([place.lat, place.lon]).addTo(map);
+    centered = place;
     model = null;
   } else if (!place) {
     status('Wähle einen Ort, um das Radar zu sehen.', 'info');
@@ -371,7 +377,7 @@ function radarLayer(path) {
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
     l.on('load remove', () => { loadingLayers.delete(l); busy(0); });
-    l.on('tileload', () => snow?.update()); // Schnee-Maske: neue Kacheln einbeziehen
+    l.on('tileload', () => { if (radarErrors) radarErrors--; snow?.update(); }); // Schnee-Maske: neue Kacheln einbeziehen
     l.on('tileerror', () => {
       if (++radarErrors >= RM.errors.radar) status('Radarbilder konnten nicht geladen werden.', 'error');
     });

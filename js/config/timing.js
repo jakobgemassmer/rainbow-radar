@@ -48,6 +48,7 @@ export const TIMEOUT_MS = frozen({
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
+  tile: 15000,         // eine Radar- oder Abdeckungskachel (hängt sie, gälte sie sonst bis zum Neustart als „lädt“)
   store: 2000,         // Datenspeicher (IndexedDB) öffnen, sonst bleibt es in dieser Sitzung bei localStorage
   ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread
   ncAsk: 20000,        // Hochrechnung: einzelnes Bild (ebenso)

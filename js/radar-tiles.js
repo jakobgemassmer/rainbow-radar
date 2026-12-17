@@ -17,6 +17,7 @@ import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
 import { DBZ_CODE, RADAR_PAINT, STORE, NOWCAST } from './config/tuning.js';
 import { lru, smallDevice } from './util.js';
 import { TILE_PX } from './config/sources.js';
+import { TIMEOUT_MS } from './config/timing.js';
 import { frozen } from './config/freeze.js';
 
 /** Marshall-Palmer: Z = a · R^b (Z in mm⁶/m³, R in mm/h); dBZ = 10 · log10(Z) */
@@ -165,9 +166,17 @@ let cv = null, ctx = null;
 
 /** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); Fehler werden geworfen */
 export async function tilePixels(url) {
-  const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const bmp = await createImageBitmap(await r.blob());
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS.tile);
+  let blob;
+  try {
+    const r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    blob = await r.blob();
+  } finally {
+    clearTimeout(timer);
+  }
+  const bmp = await createImageBitmap(blob);
   if (!cv) {
     cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
     ctx = cv.getContext('2d', { willReadFrequently: true });

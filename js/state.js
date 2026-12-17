@@ -23,10 +23,14 @@ const mirror = new Map();   // Schlüssel -> JSON-Text (wie in localStorage: jed
 const dirty = new Map();    // noch nicht geschriebene Änderungen (undefined = löschen)
 let flushing = null, written = Promise.resolve();
 
+/** Gleiche Form wie der Vorgabewert? (Objekt, Liste, Zahl …) – beschädigte Einträge sollen nichts zum Absturz bringen */
+const sameShape = (v, def) => def == null || (typeof v === typeof def && v !== null && Array.isArray(v) === Array.isArray(def));
 function read(key, def) {
   try {
     const raw = db && isBig(key) ? mirror.get(key) : localStorage.getItem(NS + key);
-    return raw == null ? def : JSON.parse(raw);
+    if (raw == null) return def;
+    const v = JSON.parse(raw);
+    return sameShape(v, def) ? v : def;
   } catch {
     return def;
   }
@@ -46,55 +50,86 @@ function write(key, val) {
   }
 }
 
-/** Gesammelte Änderungen in einem Rutsch nach IndexedDB schreiben */
+/** Ein Schreibvorgang; erfüllt mit true, wenn er in IndexedDB steht */
+function put(batch) {
+  return new Promise((done) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite'), os = tx.objectStore(STORE_NAME);
+      for (const [k, v] of batch) if (v === undefined) os.delete(k); else os.put(v, k);
+      tx.oncomplete = () => done(true);
+      tx.onerror = tx.onabort = () => done(false);
+    } catch { done(null); } // Verbindung geschlossen (Safari nach langer Pause, neue Version in anderem Tab)
+  });
+}
+/** Gesammelte Änderungen in einem Rutsch nach IndexedDB schreiben; erfüllt mit true, wenn sie dort stehen */
 function flush() {
   const batch = [...dirty];
   dirty.clear();
   flushing = null;
-  written = written.then(() => new Promise((done) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite'), os = tx.objectStore(STORE_NAME);
-      for (const [k, v] of batch) if (v === undefined) os.delete(k); else os.put(v, k);
-      tx.oncomplete = tx.onerror = tx.onabort = () => done();
-    } catch { done(); }
-  }));
+  written = written.then(async () => {
+    const ok = await put(batch);
+    if (ok !== null) return ok;
+    // geschlossene Verbindung: einmal neu öffnen und wiederholen (der Spiegel hat alle Werte)
+    const idb = await openDb();
+    if (!idb) return false;
+    db = idb;
+    return (await put(batch)) === true;
+  });
   return written;
 }
 /** Wartet, bis alle Änderungen in IndexedDB stehen (vor dem Neuladen, in Tests) */
 export const storeFlush = () => (flushing || Promise.resolve()).then(() => written);
 
 const STORE_NAME = 'kv';
-/** Öffnet IndexedDB, füllt den Spiegel und übernimmt einmalig die großen Einträge aus localStorage */
-function openStore() {
-  if (typeof indexedDB === 'undefined') return Promise.resolve();
+/** Verbindung zur Datenbank öffnen (null bei Fehler oder nach TIMEOUT_MS.store) */
+function openDb() {
   return new Promise((resolve) => {
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    setTimeout(finish, TIMEOUT_MS.store); // hängt IndexedDB, startet die App mit localStorage
+    const finish = (idb) => { if (done) { idb?.close(); return; } done = true; resolve(idb); };
+    setTimeout(() => finish(null), TIMEOUT_MS.store); // hängt IndexedDB, bleibt es bei localStorage
     let req;
-    try { req = indexedDB.open(NS + 'daten', 1); } catch { finish(); return; }
+    try { req = indexedDB.open(NS + 'daten', 1); } catch { finish(null); return; }
     req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
-    req.onerror = req.onblocked = finish;
+    req.onerror = req.onblocked = () => finish(null);
     req.onsuccess = () => {
       const idb = req.result;
-      if (done) { idb.close(); return; }
-      let all;
-      try {
-        all = idb.transaction(STORE_NAME).objectStore(STORE_NAME).openCursor();
-      } catch { idb.close(); finish(); return; }
-      all.onerror = () => { idb.close(); finish(); };
-      all.onsuccess = () => {
-        const cur = all.result;
-        if (cur) { if (typeof cur.value === 'string') mirror.set(cur.key, cur.value); cur.continue(); return; }
-        if (done) { mirror.clear(); idb.close(); return; }
-        db = idb;
-        migrate();
-        finish();
-      };
+      // eine neuere Version der Datenbank (anderer Tab) braucht die Verbindung: freigeben, beim Schreiben neu öffnen
+      idb.onversionchange = () => idb.close();
+      finish(idb);
     };
   });
 }
-/** Große Einträge aus localStorage übernehmen (frühere Versionen) und dort löschen, sobald sie in IndexedDB stehen */
+/** Alle Einträge lesen: Map Schlüssel -> JSON-Text, null bei Fehler */
+function readAll(idb) {
+  return new Promise((resolve) => {
+    const out = new Map();
+    let all;
+    try { all = idb.transaction(STORE_NAME).objectStore(STORE_NAME).openCursor(); } catch { resolve(null); return; }
+    all.onerror = () => resolve(null);
+    all.onsuccess = () => {
+      const cur = all.result;
+      if (!cur) { resolve(out); return; }
+      if (typeof cur.value === 'string') out.set(cur.key, cur.value);
+      cur.continue();
+    };
+  });
+}
+/** Öffnet IndexedDB, füllt den Spiegel und übernimmt einmalig die großen Einträge aus localStorage */
+async function openStore() {
+  if (typeof indexedDB === 'undefined') return;
+  const timeout = new Promise((r) => setTimeout(() => r(null), TIMEOUT_MS.store));
+  const idb = await openDb();
+  const all = idb && (await Promise.race([readAll(idb), timeout]));
+  if (!all) { idb?.close(); return; } // hängt oder scheitert IndexedDB: diese Sitzung mit localStorage
+  for (const [k, v] of all) mirror.set(k, v);
+  db = idb;
+  migrate();
+  dropOrphans();
+}
+/**
+ * Große Einträge aus localStorage übernehmen und dort löschen, sobald sie sicher in IndexedDB stehen. Sie stammen
+ * aus einer früheren Version oder aus einer Sitzung, in der IndexedDB nicht bereit war – sind also neuer.
+ */
 function migrate() {
   const moved = [];
   try {
@@ -102,12 +137,21 @@ function migrate() {
       const full = localStorage.key(i);
       if (!full?.startsWith(NS) || !isBig(full.slice(NS.length))) continue;
       const key = full.slice(NS.length);
-      if (!mirror.has(key)) { mirror.set(key, localStorage.getItem(full)); dirty.set(key, mirror.get(key)); }
+      mirror.set(key, localStorage.getItem(full));
+      dirty.set(key, mirror.get(key));
       moved.push(full);
     }
   } catch { return; }
   if (!moved.length) return;
-  flush().then(() => { try { for (const k of moved) localStorage.removeItem(k); } catch { /* gesperrt */ } });
+  flush().then((ok) => { if (ok) try { for (const k of moved) localStorage.removeItem(k); } catch { /* gesperrt */ } });
+}
+/**
+ * Einträge ohne Verzeichniseintrag löschen: Zwei offene Tabs führen je ein eigenes Verzeichnis (cacheIndex); was
+ * dabei herausfällt, räumte sonst niemand mehr weg und der Speicher wüchse.
+ */
+function dropOrphans() {
+  const idx = new Set(read('cacheIndex', []));
+  for (const k of [...mirror.keys()]) if (k.startsWith('c:') && !idx.has(k.slice(2))) write(k, undefined);
 }
 /** Erfüllt, sobald der Datenspeicher bereit ist (nie abgelehnt: notfalls bleibt es bei localStorage) */
 export const storeReady = openStore();
@@ -123,7 +167,9 @@ function emit(evt, data) {
 }
 
 // ---------- Einstellungen ----------
-let settings = { ...DEFAULT_SETTINGS, ...read('settings', {}) };
+// nur Werte in der Form der Vorgaben übernehmen (beschädigter Speicher, ältere Versionen)
+let settings = { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(read('settings', {}))
+  .filter(([k, v]) => Object.hasOwn(DEFAULT_SETTINGS, k) && sameShape(v, DEFAULT_SETTINGS[k]))) };
 export const getSettings = () => settings;
 export function setSetting(key, value) {
   settings = { ...settings, [key]: value };
@@ -145,7 +191,9 @@ export function distKm(a, b) {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-let favorites = read('favorites', []);
+/** Ort aus dem Speicher brauchbar? (Koordinaten als Zahlen) */
+const validPlace = (p) => !!p && typeof p === 'object' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+let favorites = read('favorites', []).filter(validPlace);
 export const getFavorites = () => favorites;
 export const isFavorite = (p) => !!p && favorites.some((f) => placeKey(f) === placeKey(p));
 
@@ -161,6 +209,8 @@ export function removeFavorite(p) {
   emit('favorites', favorites);
 }
 export function moveFavorite(from, to) {
+  const n = favorites.length;
+  if (!(from >= 0 && from < n && to >= 0 && to < n) || from === to) return;
   const arr = [...favorites];
   const [x] = arr.splice(from, 1);
   arr.splice(to, 0, x);
@@ -175,6 +225,8 @@ function slim(p) {
 }
 
 let selection = read('selection', null);
+if (selection && (typeof selection !== 'object' || (selection.place != null && !validPlace(selection.place))
+  || (selection.type === 'place' && !selection.place))) selection = null;
 export const getSelection = () => selection;
 export function selectPlace(p) {
   selection = { type: 'place', place: slim(p) };
@@ -210,7 +262,11 @@ export function gpsPlace(prev, lat, lon, sameM = GPS_SAME_M) {
     : { moved, place: { ...prev, id: 'gps' } };
 }
 /** Letzter GPS-Ort, auch wenn inzwischen ein anderer Ort gewählt ist (Bezugspunkt gegen GPS-Zittern) */
-export const lastGpsPlace = () => (selection?.type === 'gps' && selection.place) || read('gpsLast', null);
+export const lastGpsPlace = () => {
+  if (selection?.type === 'gps' && selection.place) return selection.place;
+  const p = read('gpsLast', null);
+  return validPlace(p) ? p : null;
+};
 export const currentPlace = () => selection?.place || null;
 
 // ---------- Daten-Cache (Vorhersagen) ----------

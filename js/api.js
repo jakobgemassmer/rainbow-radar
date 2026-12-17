@@ -72,7 +72,7 @@ export function retryAt(err, now = Date.now()) {
 // Gewichtete Open-Meteo-Abrufe je Minute (Minutenindex -> Gewicht), nur die letzte Stunde; überlebt Neustarts.
 const QUOTA_HOST = /(^|\.)open-meteo\.com$/;
 const MIN_PER_HOUR = HOUR_S / 60;
-let quota = storage.read('quota', {});
+let quota = Object.fromEntries(Object.entries(storage.read('quota', {})).filter(([, w]) => Number.isFinite(w)));
 
 /** Gewicht eines Abrufs wie bei Open-Meteo: Orte × Anteil Werte (je Modell) × Anteil Zeitraum; andere Dienste 0 */
 export function callWeight(url) {
@@ -92,14 +92,14 @@ function countCall(url, now) {
   const w = callWeight(url);
   if (!w) return;
   const m = Math.floor(now / MIN_MS);
-  quota = Object.fromEntries(Object.entries(quota).filter(([k]) => +k > m - MIN_PER_HOUR));
+  quota = Object.fromEntries(Object.entries(quota).filter(([k, v]) => +k > m - MIN_PER_HOUR && Number.isFinite(v)));
   quota[m] = (quota[m] || 0) + w;
   storage.write('quota', quota);
 }
 /** Gewichtete Abrufe der letzten Stunde */
 export function quotaUsed(now = Date.now()) {
   const m = Math.floor(now / MIN_MS);
-  return Object.entries(quota).reduce((s, [k, w]) => s + (+k > m - MIN_PER_HOUR ? w : 0), 0);
+  return Object.entries(quota).reduce((s, [k, w]) => s + (+k > m - MIN_PER_HOUR && Number.isFinite(w) ? w : 0), 0);
 }
 const BRAKE = QUOTA.hour * QUOTA.brake;
 /** Ab wann (ms) die Bremse wieder löst: wenn genug Abrufe aus der letzten Stunde herausgefallen sind */
@@ -139,23 +139,28 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
   const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
   const onAbort = () => ctrl.abort('aborted');
   signal?.addEventListener('abort', onAbort, { once: true });
-  let res;
+  // Das Zeitlimit gilt bis die Antwort ganz gelesen ist: ein stockender Inhalt hielte sonst den Abruf (und alle,
+  // die auf ihn warten) für immer offen
+  let res, body = null;
   try {
-    res = await fetch(url, { signal: ctrl.signal });
-  } catch (e) {
-    if (signal?.aborted) throw new ApiError('aborted', 'aborted');
-    if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
-    throw new ApiError('offline', String(e));
+    try {
+      res = await fetch(url, { signal: ctrl.signal });
+    } catch (e) {
+      if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+      if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
+      throw new ApiError('offline', String(e));
+    }
+    try {
+      body = await res.json();
+    } catch {
+      if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+      if (ctrl.signal.aborted) throw new ApiError('timeout', 'timeout');
+      if (res.status === HTTP_TOO_MANY) throw rateLimit('', HTTP_TOO_MANY);
+      if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
+    }
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
-  }
-  let body = null;
-  try {
-    body = await res.json();
-  } catch {
-    if (res.status === HTTP_TOO_MANY) throw rateLimit('', HTTP_TOO_MANY);
-    if (res.ok) throw new ApiError('empty', 'invalid json', res.status);
   }
   if (res.status === HTTP_TOO_MANY) throw rateLimit(body?.reason || '', HTTP_TOO_MANY);
   if (!res.ok || body?.error) {
@@ -317,6 +322,8 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
     hourly,
     daily,
   };
+  // ohne einen einzigen Tag lässt sich nichts zeigen (Heute, Vorschau und Sonne brauchen Tageswerte)
+  if (!daily.time.length) throw new ApiError('empty', 'no daily data');
   // Niederschlag, Risiko und Böen je Tag aus denselben Stunden wie Stundenleiste und Diagramm (0–24 Uhr)
   d.daily = dailyFromHours(d);
   // Tagessymbol aus den Tagesabschnitten (Open-Meteo nimmt die „schlechteste“ Stunde des Tages)
@@ -380,8 +387,12 @@ function stored(key) {
   let m = prepared.get(key);
   if (!m || m.fetchedAt !== cacheStamp(key)) {
     const cached = cacheGet(key);
-    if (!cached) return null;
-    if (m?.fetchedAt !== cached.fetchedAt) prepared.set(key, (m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }));
+    if (!cached || !Number.isFinite(cached.fetchedAt)) return null;
+    if (m?.fetchedAt !== cached.fetchedAt) {
+      // unbrauchbarer Speicherstand (beschädigt, ältere Form): wie nicht gespeichert – dann wird neu geladen
+      try { m = { fetchedAt: cached.fetchedAt, data: normalizeForecast(cached.raw) }; } catch { return null; }
+      prepared.set(key, m);
+    }
   }
   m.data = atNow(m.data);
   return m;

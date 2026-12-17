@@ -112,7 +112,9 @@ export function asyncSlot({ load, initial = () => null, onUpdate, onError }) {
     get(stamp, key, ...args) {
       if (!cur || cur.stamp !== stamp || cur.key !== key || cur.renew) {
         const me = (cur = { stamp, key, value: cur?.key === key ? cur.value : initial(...args), at: Date.now(), busy: false });
-        const p = load(me, ...args);
+        let p;
+        // ein Fehler beim Anstoßen gilt wie ein fehlgeschlagener Abruf (das Zeichnen läuft weiter)
+        try { p = load(me, ...args); } catch (e) { p = Promise.reject(e); }
         if (p) {
           me.busy = true;
           p.then((v) => { if (cur === me && v !== undefined) { me.value = v; onUpdate(); } },
