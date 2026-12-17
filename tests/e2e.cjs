@@ -703,6 +703,31 @@ function watch(page, errors) {
     await p2.screenshot({ path: path.join(OUT, '21-gps-verweigert.png') });
     allErrors.push(...e2.map((e) => 'GPS verweigert: ' + e));
     await ctx2.close();
+
+    // Browser antwortet nie (Firefox: Berechtigungsabfrage weggeklickt): nach der Frist Meldung, neuer Versuch möglich
+    const ctx3 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE' });
+    await routeApis(ctx3);
+    await ctx3.addInitScript(() => {
+      window.__geoCalls = 0;
+      navigator.geolocation.getCurrentPosition = () => { window.__geoCalls++; };
+    });
+    const p3 = await ctx3.newPage();
+    const e3 = []; watch(p3, e3);
+    await p3.clock.install();
+    await p3.goto(BASE);
+    await p3.click('#gps-group .row');
+    // zwei Schritte: der zweite Versuch (GPS genau) startet erst, nachdem der erste aufgegeben hat
+    // (js/config/timing.js GEO_MS: quick + answer, dann precise + answer; je eine Sekunde Luft)
+    const GEO_WAIT = { quick: 8000 + 30000 + 1000, precise: 20000 + 30000 + 1000 };
+    await p3.clock.fastForward(GEO_WAIT.quick); await p3.waitForTimeout(200);
+    await p3.clock.fastForward(GEO_WAIT.precise); await p3.waitForTimeout(200);
+    await p3.waitForSelector('#gps-msg:not([hidden])', { timeout: 5000 }).catch(() => {});
+    const silentMsg = await p3.textContent('#gps-msg');
+    await p3.click('#gps-group .row');
+    const calls = await p3.evaluate(() => window.__geoCalls);
+    check('GPS ohne Antwort des Browsers: nach der Frist Meldung, erneuter Versuch möglich', silentMsg.includes('zu lange') && calls === 3, `${silentMsg} | Aufrufe: ${calls}`);
+    allErrors.push(...e3.map((e) => 'GPS stumm: ' + e));
+    await ctx3.close();
   }
 
   // ---------- 4. Offline (Service Worker + Cache) ----------

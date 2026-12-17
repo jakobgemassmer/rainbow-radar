@@ -487,7 +487,7 @@ export async function searchPlaces(query, { signal } = {}) {
   if (q.length < SEARCH_MIN_CHARS) return [];
   const res = await fetchJSON(geoUrl(q), { signal, timeout: TIMEOUT_MS.search });
   const s = (v, max = LIMITS.name) => clampText(v, max);
-  const results = Array.isArray(res.results) ? res.results : [];
+  const results = Array.isArray(res?.results) ? res.results : [];
   return results
     .filter((r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
       && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180)

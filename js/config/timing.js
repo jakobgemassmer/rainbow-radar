@@ -55,8 +55,9 @@ export const TIMEOUT_MS = frozen({
 });
 
 /** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
- *  mit GPS (precise) */
-export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 20000 });
+ *  mit GPS (precise). answer: Frist über das Zeitlimit hinaus – manche Browser (Firefox: Berechtigungsabfrage
+ *  weggeklickt) antworten nie; ohne Frist bliebe „Standort wird bestimmt …“ stehen und ein neuer Versuch gesperrt. */
+export const GEO_MS = frozen({ quick: 8000, maxAge: 5 * 60 * 1000, precise: 20000, answer: 30000 });
 
 // ---------------- Takt ----------------
 

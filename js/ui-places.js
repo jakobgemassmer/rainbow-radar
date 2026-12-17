@@ -152,26 +152,27 @@ function doSearch(raw) {
 
 async function searchNow(text) {
   searchCtrl?.abort();
-  searchCtrl = new AbortController();
+  const ctrl = (searchCtrl = new AbortController());
   const status = $('#search-status', root);
   const box = $('#search-results', root);
   box.hidden = false;
   box.setAttribute('aria-busy', 'true');
   if (!lastResults.length) box.innerHTML = `<p class="search-empty">Suche …</p>`;
   try {
-    const res = await searchPlaces(text, { signal: searchCtrl.signal });
+    const res = await searchPlaces(text, { signal: ctrl.signal });
+    if (ctrl !== searchCtrl) return; // inzwischen neue Suche: deren Ergebnis zählt
     lastResults = res;
     lastQuery = text;
     showResults(res);
     status.textContent = res.length ? `${res.length} Orte gefunden` : 'Keine Orte gefunden';
   } catch (e) {
-    if (e.kind === 'aborted') return;
+    if (e.kind === 'aborted' || ctrl !== searchCtrl) return;
     lastResults = [];
     lastQuery = '';
     box.innerHTML = `<p class="search-empty">${esc(errorText(e))}</p>`;
     status.textContent = errorText(e);
   } finally {
-    box.removeAttribute('aria-busy');
+    if (ctrl === searchCtrl) box.removeAttribute('aria-busy');
   }
 }
 

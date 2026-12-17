@@ -301,7 +301,11 @@ const geoPermission = async () => {
 
 /** Position holen: erst schnell (Netz/Cache), bei Timeout/Fehler einmal mit GPS (hohe Genauigkeit). */
 function getPosition() {
-  const once = (opts) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, opts));
+  const once = (opts) => new Promise((res, rej) => {
+    // ohne Antwort des Browsers (siehe GEO_MS.answer) wie eine Zeitüberschreitung behandeln
+    const t = setTimeout(() => rej({ code: GEO_ERROR.timeout }), opts.timeout + GEO_MS.answer);
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); res(p); }, (e) => { clearTimeout(t); rej(e); }, opts);
+  });
   return once({ enableHighAccuracy: false, timeout: GEO_MS.quick, maximumAge: GEO_MS.maxAge }).catch(async (err) => {
     // Chrome/Android meldet "verweigert" auch, wenn nur der Geräte-Standort aus ist –
     // dann (und bei Timeout/Fehler) einmal mit GPS erneut versuchen. Echte Ablehnung: sofort aufgeben.
