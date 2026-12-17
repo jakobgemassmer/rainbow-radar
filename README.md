@@ -16,7 +16,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 
 ## Methodik
 
-- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
+- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten 6 Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
 - **Vorschau:** Heute und morgen wie in der Ansicht „Heute“. Ab Tag 3 kommt die Vorschau aus Ensembles: 5 Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel.
   - *Temperatur:* Gewichteter Median der Läufe. Die Spanne umfasst die mittleren 80 %.
   - *Niederschlag:* Das Risiko ist der Anteil der Läufe mit mind. 1 mm. Symbol und Tropfen erscheinen erst ab 40 %. Die Menge ist der Median der Läufe mit Niederschlag.
@@ -37,7 +37,7 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
-- **Deutscher Wetterdienst** und **Bright Sky** (Deutschland): Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland
+- **Deutscher Wetterdienst** und **Bright Sky** (Deutschland): Warnungen und Messwerte (Sonnenschein, Temperatur), nur für Orte in Deutschland
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; die Speicherung im Browser ist für die Funktionen technisch erforderlich (§ 25 Abs. 2 TDDDG). Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
@@ -55,7 +55,7 @@ Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen�
 | Karte | [OpenStreetMap](https://www.openstreetmap.org/copyright), [Leaflet](https://leafletjs.com/) |
 | Ortsname für GPS | [Nominatim](https://nominatim.org/) |
 | Amtliche Warnungen | [Deutscher Wetterdienst](https://www.dwd.de/) |
-| Gemessener Sonnenschein | DWD-Stationen über [Bright Sky](https://brightsky.dev/) |
+| Gemessener Sonnenschein, aktuelle Temperatur | DWD-Stationen über [Bright Sky](https://brightsky.dev/) |
 
 Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst). RainViewer-Daten nach den [API-Bedingungen](https://www.rainviewer.com/api.html) für persönliche und kleine, nicht-kommerzielle Projekte.
 

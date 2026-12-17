@@ -19,6 +19,7 @@ export const TTL_MIN = frozen({
   air: 60,            // Luftqualität und Pollen
   airShow: 12 * 60,   // gespeicherte Luft-/Pollenwerte beim Start noch zeigen
   sunObs: 10,         // gemessener Sonnenschein
+  station: 10,        // aktuelle Temperatur der nächsten DWD-Station (Messwert-Anpassung)
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
   rainPreload: 15,    // Vorladen: eine gespeicherte Hochrechnung so lange nicht neu rechnen
@@ -46,6 +47,7 @@ export const TIMEOUT_MS = frozen({
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
   sunObs: 10000,       // gemessener Sonnenschein
+  station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   warnings: 10000,     // amtliche Warnungen
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur

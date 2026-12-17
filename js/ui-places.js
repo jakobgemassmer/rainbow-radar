@@ -11,7 +11,7 @@ import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY } from './config/thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION } from './config/thresholds.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { NOWCAST } from './config/tuning.js';
 import { TTL_MIN } from './config/timing.js';
@@ -336,7 +336,7 @@ function methodText() {
   const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
   const [lo, hi] = ENSEMBLE.band;
   return `<details class="method"><summary>Methodik</summary>
-      <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
+      <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten ${STATION.decayH} Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
       <p><strong>Vorschau:</strong> Heute und morgen wie in der Ansicht „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} kommt die Vorschau aus Ensembles: ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten, zusammen ${total} Läufe. Jeder Dienst zählt gleich viel.</p>
       <ul>
         <li><em>Temperatur:</em> Gewichteter Median der Läufe. Die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
@@ -371,7 +371,7 @@ function privacyText(a) {
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
         <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder des Kartenausschnitts${pol('https://www.rainviewer.com/privacy.html')}</li>
         <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
-        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und gemessener Sonnenschein, nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>Deutscher Wetterdienst</em> und <em>Bright Sky</em> (Deutschland): amtliche Warnungen und Messwerte (Sonnenschein, Temperatur), nur für Orte in Deutschland${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
         <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
       <p><strong>Ortssuche und Standort:</strong> Der Suchbegriff geht nur an die Ortssuche von Open-Meteo. In der App bleiben nur Orte, die du wählst. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst.</p>

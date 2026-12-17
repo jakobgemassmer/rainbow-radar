@@ -15,6 +15,7 @@ import { todayIndex } from './days.js';
 import { dayKey, HOUR_S } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
+import { fetchStation } from './station.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
@@ -99,10 +100,11 @@ function render() {
   const spread = fc ? spreadFor(fc, ctx.place) : null;
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
+  const obs = fc ? stationFor(fc, ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
-  const vd = fc ? viewData(fc.data, rain, spread) : null;
+  const vd = fc ? viewData(fc.data, rain, spread, obs) : null;
   st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
     warnings: st.warnings, spread, sunObs, rain, air };
@@ -144,6 +146,16 @@ const sunObsSlot = asyncSlot({
   onUpdate: () => render(),
 });
 const sunObsFor = (fc, place) => sunObsSlot.get(stampOf(fc), S.placeKey(place), place, fc);
+
+// Messwert-Anpassung (nur Deutschland): aktuelle Temperatur der nächsten DWD-Station; neu mit jeder Vorhersage
+const stationSlot = asyncSlot({
+  load(slot, place) {
+    if (offline()) return null;
+    return fetchStation(place.lat, place.lon).then((obs) => obs || undefined);
+  },
+  onUpdate: () => render(),
+});
+const stationFor = (fc, place) => stationSlot.get(stampOf(fc), S.placeKey(place), place);
 
 // „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
 // (angestoßen durch das minütliche Neuzeichnen von „Heute“).

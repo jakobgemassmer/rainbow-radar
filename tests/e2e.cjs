@@ -113,6 +113,8 @@ async function routeApis(ctx) {
   // Bright Sky: jede vergangene Stunde voll sonnig gemessen; ein Wert aus der Vorhersage und eine ferne Station werden ignoriert
   await ctx.route('https://api.brightsky.dev/**', (route) => {
     const u = new URL(route.request().url());
+    // aktueller Messwert (Messwert-Anpassung): nur wenn ein Test ihn setzt (api.station), sonst keine Station
+    if (u.pathname.endsWith('/current_weather')) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(api.station ? api.station() : {}) });
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
     const weather = [];
     // gemessen wechselnd sonnig/teils/bewölkt: auch wenn nach Sonnenuntergang der ganze Tag gemessen ist,
@@ -1360,6 +1362,34 @@ function watch(page, errors) {
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Lückenhaft: ' + e));
     await ctx.close();
     api.scenario = 'normal';
+  }
+
+  // ---------- 5d0. Messwert-Anpassung: aktuelle Temperatur der nächsten DWD-Station ----------
+  {
+    const heroTemp = async (station) => {
+      api.station = station;
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+      await routeApis(ctx);
+      await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+      const page = await ctx.newPage();
+      const errors = []; watch(page, errors);
+      await page.goto(BASE + '#heute');
+      await page.waitForSelector('#view-heute .hero-temp', { timeout: 15000 });
+      await page.waitForTimeout(800);
+      const t = await page.$eval('#view-heute .hero-temp', (e) => parseInt(e.textContent.replace('−', '-'), 10));
+      allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Station: ' + e));
+      await ctx.close();
+      return t;
+    };
+    const plain = await heroTemp(null);
+    // Station misst 30 °C (weit über der Vorhersage): Anpassung gedeckelt auf +5 °C
+    const warm = await heroTemp(() => ({ weather: { timestamp: new Date().toISOString(), temperature: 30, source_id: 9 },
+      sources: [{ id: 9, station_name: 'BERLIN-TEMPELHOF', distance: 4000, height: 48, observation_type: 'synop' }] }));
+    // Station zu weit weg: keine Anpassung
+    const far = await heroTemp(() => ({ weather: { timestamp: new Date().toISOString(), temperature: 30, source_id: 9 },
+      sources: [{ id: 9, station_name: 'WEIT WEG', distance: 40000, height: 48, observation_type: 'synop' }] }));
+    api.station = null;
+    check('Messwert-Anpassung: nahe Station hebt „jetzt“ (gedeckelt auf +5 °C), ferne Station zählt nicht', warm - plain === 5 && far === plain, `${plain} / ${warm} / ${far}`);
   }
 
   // ---------- 5d1. Info → Datenschutz: Daten auf diesem Gerät löschen ----------

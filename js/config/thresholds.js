@@ -262,6 +262,12 @@ export const GPS_SAME_M = 500;
 export const CLIMATE_SAME_KM = 10;
 /** km – weiter entfernte DWD-Stationen zählen nicht für die gemessene Sonnenscheindauer. */
 export const SUN_STATION_KM = 25;
+/** Messwert-Anpassung der ersten Stunden (js/station.js, nur Deutschland): aktuelle Temperatur der nächsten
+ *  DWD-Station (Bright Sky). Zählt nur, wenn die Station höchstens maxKm entfernt und höchstens maxDh Meter
+ *  höher oder tiefer als der Ort liegt und der Messwert höchstens maxAgeMin alt ist. Unterschiede unter minDelta °C
+ *  bleiben unberücksichtigt, größere werden auf maxDelta °C gedeckelt. Der Unterschied zählt beim Messwert voll
+ *  und läuft über decayH Stunden linear aus. on: Schalter. */
+export const STATION = frozen({ on: true, maxKm: 15, maxDh: 150, maxAgeMin: 90, minDelta: 0.3, maxDelta: 5, decayH: 6 });
 /** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
 export const DWD_AREA = frozen({ lat: [47.2, 55.1], lon: [5.8, 15.1] });
 /** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */

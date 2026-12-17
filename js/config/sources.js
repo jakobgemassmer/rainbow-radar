@@ -94,6 +94,8 @@ export const DWD_LAYER = 'dwd:Warnungen_Gemeinden';
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
+/** Aktueller Messwert der nächsten DWD-Station (js/station.js), über Bright Sky */
+export const BRIGHTSKY_CURRENT_URL = 'https://api.brightsky.dev/current_weather';
 
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
