@@ -1744,7 +1744,7 @@ function watch(page, errors) {
       snowBars: document.querySelectorAll('.clim-svg .clim-bar-snow').length,
       water: document.querySelectorAll('.clim-svg .clim-water').length,
       legend: document.querySelector('.clim-leg')?.textContent.replace(/\s+/g, ' ').trim(),
-      src: document.querySelector('.clim-src')?.textContent || '',
+      src: [...document.querySelectorAll('.clim-src, .view-src')].map((e) => e.textContent).join(' '),
       overflow: document.documentElement.scrollWidth > innerWidth,
     });
 

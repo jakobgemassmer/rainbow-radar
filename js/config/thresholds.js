@@ -241,9 +241,8 @@ export const MEDIAN_FROM_DAY = 2;
  * Übergang zur Median-Temperatur (js/spread.js: blendForecast). Ohne ihn springt die Stundenkurve um Mitternacht vor
  * Tag MEDIAN_FROM_DAY von der automatischen Modellwahl auf den Median. Mit on: true gleitet sie in den letzten hours
  * Stunden davor linear hinüber (Gewicht des Medians 0 → 1); Tiefst- und Höchstwert des Vortags folgen der Kurve.
- * Aus, bis Messungen zeigen, dass der Übergang die Vorschau verbessert.
  */
-export const BLEND = frozen({ on: false, hours: 12 });
+export const BLEND = frozen({ on: true, hours: 12 });
 /**
  * Ensemble (js/ensemble.js, Schalter on: false = bisheriger Vergleich einzelner Modelle). Ab MEDIAN_FROM_DAY bestimmt
  * es in der Vorschau Temperatur (gewichteter Median), Symbol, Tropfen, Menge und Risiko:
@@ -254,7 +253,7 @@ export const BLEND = frozen({ on: false, hours: 12 });
 export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4, band: [0.1, 0.9] });
 /**
  * Heute und morgen (js/hires.js): Mini-Ensemble aus Feinmodellen (HIRES_MODELS) und den Läufen des Ensembles.
- * - on: Schalter (aus, bis die Prüfung mit echten Daten durch ist), days: so viele Tage ab heute,
+ * - on: Schalter, days: so viele Tage ab heute,
  * - wetMm: ein Modell bzw. Lauf (ENSEMBLE.hourMm) zählt in einer Stunde als nass ab so viel Niederschlag
  *   (wie Open-Meteos Regenrisiko: über 0,1 mm),
  * - Regenrisiko = (1 − weight) · Anteil der Ensembleläufe + weight · Anteil der Feinmodelle; die Feinmodelle zählen
@@ -263,7 +262,7 @@ export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4,
  *   cape[1] bzw. lpi[1]; das Symbol erscheint ab stormLevel, wenn zugleich das Regenrisiko mindestens stormShare ist
  *   (ohne Niederschlag kein Gewitter). Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
  */
-export const HIRES = frozen({ on: false, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
+export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
   cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
 /** Ab so vielen Modellen bleiben der höchste und der tiefste Wert unberücksichtigt (Ausreißer). */
 export const SPREAD_TRIM_FROM = 5;

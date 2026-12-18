@@ -102,6 +102,35 @@ export function computeSpread(raw) {
 export const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_TEMP - SNOW_TEMP)));
 
 /**
+ * Übergang zur Median-Temperatur (js/config/thresholds.js: BLEND): die letzten blend.hours Stunden vor Tag
+ * MEDIAN_FROM_DAY gleiten linear zum Median der Stunde (Gewicht des Medians von 0 bis knapp 1); gefühlte Temperatur
+ * und Feuchte folgen, Tiefst- und Höchstwert des Vortags werden so weit, dass die Kurve hineinpasst. Gilt für „Heute“
+ * und die Vorschau gleichermaßen (js/view-data.js). Gibt eine Kopie zurück (oder d unverändert).
+ */
+export function blendRamp(d, sp, blend = BLEND) {
+  const t0 = d.daily.time[MEDIAN_FROM_DAY];
+  if (!blend.on || !sp?.hourlyMid || t0 == null) return d;
+  const hl = d.hourly, ramp = blend.hours * HOUR_S;
+  const temp = hl.temp.map((v, k) => {
+    const t = hl.time[k], m = t >= t0 - ramp && t < t0 ? sp.hourlyMid.get(t) : null;
+    return m == null || v == null ? v : v + (1 - (t0 - t) / ramp) * (m - v);
+  });
+  if (temp.every((v, k) => v === hl.temp[k])) return d;
+  const dl = d.daily, daily = { ...dl, tmax: [...dl.tmax], tmin: [...dl.tmin], feelsMax: dl.feelsMax && [...dl.feelsMax], feelsMin: dl.feelsMin && [...dl.feelsMin] };
+  const i = MEDIAN_FROM_DAY - 1, idx = dayHours(d)[i]?.hours.map((x) => x.i).filter((k) => temp[k] != null) || [];
+  for (const [k, f, pick] of [['tmax', 'feelsMax', Math.max], ['tmin', 'feelsMin', Math.min]]) {
+    if (!idx.length || daily[k][i] == null) continue;
+    const v = pick(daily[k][i], ...idx.map((j) => temp[j]));
+    if (daily[f]?.[i] != null) daily[f][i] += v - daily[k][i];
+    daily[k][i] = v;
+  }
+  const moved = (k) => temp[k] != null && hl.temp[k] != null && temp[k] !== hl.temp[k];
+  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && moved(k) ? v + temp[k] - hl.temp[k] : v)) : hl.feels,
+    rh: hl.rh && hl.dew ? hl.rh.map((v, k) => (moved(k) && hl.dew[k] != null ? Math.round(relHumidity(temp[k], hl.dew[k])) : v)) : hl.rh };
+  return { ...d, hourly, daily };
+}
+
+/**
  * Vorschau-Daten mit dem Median der Modelle ab Tag MEDIAN_FROM_DAY. Gibt eine Kopie zurück.
  *  - Höchst-/Tiefstwert je Tag: Median der Tageswerte.
  *  - Temperatur je Stunde: Median je Stunde, je Tag so gestreckt, dass die Kurve genau Höchst- und Tiefstwert
@@ -109,11 +138,9 @@ export const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_T
  *  - Gefühlte Temperatur: um dieselbe Differenz verschoben; relative Feuchte aus dem Taupunkt neu berechnet.
  *  - Regen oder Schnee: Schneeanteil der Stunde um so viel verschoben, wie die neue Temperatur den Anteil nach
  *    Temperatur (tempSnow) ändert; Schneemenge, Symbol und Tagessymbol folgen.
- *  - Übergang (blend.on, js/config/thresholds.js: BLEND): die letzten blend.hours Stunden vor Tag MEDIAN_FROM_DAY
- *    gleiten linear zum Median der Stunde; Tiefst- und Höchstwert des Vortags werden so weit, dass die Kurve hineinpasst.
- * Tage und Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl.
+ * Tage und Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl. Den Übergang davor macht blendRamp.
  */
-export function blendForecast(d, sp, blend = BLEND) {
+export function blendForecast(d, sp) {
   if (!sp || d.daily.time.length <= MEDIAN_FROM_DAY) return d;
   const dl = d.daily, hl = d.hourly;
   const daily = { ...dl, tmax: [...dl.tmax], tmin: [...dl.tmin], feelsMax: [...(dl.feelsMax || [])], feelsMin: [...(dl.feelsMin || [])] };
@@ -130,23 +157,10 @@ export function blendForecast(d, sp, blend = BLEND) {
   }
   const t0 = dl.time[MEDIAN_FROM_DAY];
   const temp = [...hl.temp];
-  const ramp = blend.on ? blend.hours * HOUR_S : 0;
   hl.time.forEach((t, k) => {
-    const m = t >= t0 - ramp ? sp.hourlyMid?.get(t) : null;
-    if (m == null || temp[k] == null) return;
-    // ab Tag MEDIAN_FROM_DAY der Median, im Übergang davor gewichtet (Gewicht des Medians von 0 bis knapp 1)
-    temp[k] = t >= t0 ? m : temp[k] + (1 - (t0 - t) / ramp) * (m - temp[k]);
+    const m = t >= t0 ? sp.hourlyMid?.get(t) : null;
+    if (m != null && temp[k] != null) temp[k] = m;
   });
-  if (ramp) {
-    // Vortag: Tagesspanne so weit, dass die übergeleitete Kurve hineinpasst (Höchst-/Tiefstwert passen zu den Stunden)
-    const i = MEDIAN_FROM_DAY - 1, idx = dayHours(d)[i]?.hours.map((x) => x.i).filter((k) => temp[k] != null) || [];
-    for (const [k, f, pick] of [['tmax', 'feelsMax', Math.max], ['tmin', 'feelsMin', Math.min]]) {
-      if (!idx.length || daily[k][i] == null) continue;
-      const v = pick(daily[k][i], ...idx.map((j) => temp[j]));
-      if (daily[f][i] != null) daily[f][i] += v - daily[k][i];
-      daily[k][i] = v;
-    }
-  }
   // Kurve in die Tagesspanne einpassen
   const days = dayHours(d);
   for (const i of fit) {

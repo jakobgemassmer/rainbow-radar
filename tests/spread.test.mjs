@@ -2,7 +2,7 @@
 import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM, BLEND } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
 import { relHumidity } from '../js/math.js';
-import { computeSpread, range, level, median, blendForecast, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
+import { computeSpread, range, level, median, blendForecast, blendRamp, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
 import { SPREAD_MODELS, ENSEMBLE_MODELS } from '../js/config/sources.js';
 import { wQuantile, reduceEnsemble, validEnsemble, ensembleSpread, ensemblePrecip, ensembleUrl } from '../js/ensemble.js';
 import { isPrecipCode } from '../js/wx.js';
@@ -98,11 +98,11 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   check('Ab Tag 3: gefühlt mitverschoben', Math.abs(b.hourly.feels[2 * 24 + 15] - (b.hourly.temp[2 * 24 + 15] - 2)) < 1e-9);
   check('Tag 1–2: Stunden unverändert', b.hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
   {
-    // Übergang (Schalter BLEND.on, aus bis zur Auswertung): letzte 12 Stunden von Tag 2 gleiten zum Median
+    // Übergang (Schalter BLEND): letzte 12 Stunden von Tag 2 gleiten zum Median
     const sp3 = { ...sp, hourlyMid: new Map(time.map((t, k) => [t, curve(k)])) };
-    const g = blendForecast(d, sp3, { on: true, hours: 12 });
+    const g = blendForecast(blendRamp(d, sp3, { on: true, hours: 12 }), sp3);
     const t0 = 2 * 24, w = (k) => 1 - (t0 - k) / 12;
-    check('Übergang aus (Standard): Stunden vor Tag 3 unverändert', BLEND.on === false && blendForecast(d, sp3).hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
+    check('Übergang aus: Stunden vor Tag 3 unverändert', blendRamp(d, sp3, { ...BLEND, on: false }) === d && blendForecast(d, sp3).hourly.temp.slice(0, 48).every((v, k) => v === model[k]));
     check('Übergang an: bis 12 Uhr Modell, danach linear zum Median', g.hourly.temp.slice(0, t0 - 12).every((v, k) => v === model[k])
       && Math.abs(g.hourly.temp[t0 - 6] - (model[t0 - 6] + w(t0 - 6) * (curve(t0 - 6) - model[t0 - 6]))) < 1e-9
       && Math.abs(g.hourly.temp[t0 - 1] - curve(t0 - 1)) < 4 / 12 + 1e-9, g.hourly.temp.slice(t0 - 13, t0 + 1).map((v) => v.toFixed(1)).join(' '));

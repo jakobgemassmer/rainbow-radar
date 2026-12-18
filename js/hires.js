@@ -97,19 +97,21 @@ export function mixShare(ens, hi, n) {
 /**
  * Heute und morgen (vor Tag HIRES.days): Regenrisiko je Stunde aus Ensemble und Feinmodellen, Gewittersymbol ab
  * HIRES.stormLevel, wenn zugleich mindestens HIRES.stormShare Niederschlag bringen; Tagesrisiko und -symbol folgen.
- * ens: Kennzahlen des Ensembles (js/ensemble.js, hours.p) oder null; on: Schalter (Tests). Gibt eine Kopie zurück
- * (oder d unverändert).
+ * ens: Kennzahlen des Ensembles (js/ensemble.js, hours.p) oder null – ohne Ensemble (noch nicht geladen, nicht
+ * erreichbar) mischen die Feinmodelle mit dem Regenrisiko der Vorhersage; on: Schalter (Tests). Gibt eine Kopie
+ * zurück (oder d unverändert).
  */
 export function withHires(d, hires, ens, on = HIRES.on) {
   if (!on || (!hires && !ens?.hours?.p)) return d;
   const end = d.daily.time[HIRES.days] ?? Infinity, h = d.hourly;
   const at = (src, key) => (src ? new Map(src.time.map((t, i) => [t, src[key]?.[i]])) : new Map());
-  const ensP = at(ens?.hours, 'p'), hiP = at(hires, 'p'), hiN = at(hires, 'n'), cape = at(hires, 'cape'), lpi = at(hires, 'lpi');
+  const ensP = ens?.hours?.p ? at(ens.hours, 'p') : null, hiP = at(hires, 'p'), hiN = at(hires, 'n'), cape = at(hires, 'cape'), lpi = at(hires, 'lpi');
   const pop = [...h.pop], code = [...h.code];
   let changed = false;
   h.time.forEach((t, k) => {
     if (t >= end) return;
-    const p = mixShare(ensP.get(t) ?? null, hiP.get(t) ?? null, hiN.get(t) ?? 0);
+    const base = ensP ? ensP.get(t) ?? null : h.pop[k] == null ? null : h.pop[k] / 100;
+    const p = mixShare(base, hiP.get(t) ?? null, hiN.get(t) ?? 0);
     if (p == null) return;
     pop[k] = Math.round(p * 100);
     if (p >= HIRES.stormShare && !isThunder(code[k]) && stormLevel(cape.get(t), lpi.get(t)) >= HIRES.stormLevel) code[k] = WMO.thunder;

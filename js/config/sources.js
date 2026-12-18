@@ -66,6 +66,11 @@ export const ENSEMBLE_MODELS = frozen({
   ukmo_global_ensemble_20km: 18, // UK Met Office MOGREPS-G, 8 Tage
 });
 
+/** Wetterdienste hinter den Modellen (SPREAD_MODELS, ENSEMBLE_MODELS, HIRES_MODELS und Open-Meteos Modellwahl) –
+ *  für die Quellenangaben (Quellenzeile der Ansichten, Info) */
+export const MODEL_PROVIDERS = frozen(['DWD', 'ECMWF', 'NOAA', 'ECCC (Kanada)', 'Météo-France', 'UK Met Office', 'JMA', 'KNMI', 'DMI',
+  'MeteoSchweiz', 'MET Norway']);
+
 /** Feinmodelle für heute und morgen (js/hires.js): Modell -> grobes Gebiet [Süd, West, Nord, Ost] in ° (eher zu groß:
  *  außerhalb liefert Open-Meteo leere Werte). Abgefragt werden nur die, deren Gebiet den Ort enthält. */
 export const HIRES_MODELS = frozen({
@@ -75,7 +80,7 @@ export const HIRES_MODELS = frozen({
   dmi_harmonie_arome_europe: frozen([39, -26, 72, 39]),     // DMI HARMONIE-AROME Europa, 2 km
   ukmo_uk_deterministic_2km: frozen([47, -13, 62, 6]),      // UK Met Office UKV, 2 km
   meteoswiss_icon_ch1: frozen([43, 0, 50, 17]),             // MeteoSchweiz ICON-CH1, 1 km
-  metno_nordic: frozen([52, -6, 73, 38]),                   // MET Norway MEPS, 2,5 km
+  metno_nordic: frozen([53.5, -6, 73, 38]),                 // MET Norway MEPS, 2,5 km
   ncep_hrrr_conus: frozen([21, -135, 53, -60]),             // NOAA HRRR (USA), 3 km
   cmc_gem_hrdps: frozen([27, -153, 71, -40]),               // Kanada HRDPS, 2,5 km
   jma_msm: frozen([22, 120, 48, 150]),                      // Japan MSM, 5 km
