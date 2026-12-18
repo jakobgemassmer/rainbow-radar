@@ -127,7 +127,7 @@ export function renderToday(root, ctx) {
     ${sunTile(d, todayIdx, nowSec, ctx.sunObs)}
     ${windTile(c)}
     <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>
-    ${sourceLine()}`);
+    ${sourceLine('heute', place)}`);
 
   const stripKey = place ? placeKey(place) : '';
   const strip = root.querySelector('.hourly');

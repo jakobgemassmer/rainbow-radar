@@ -66,6 +66,11 @@ export const ENSEMBLE_MODELS = frozen({
   ukmo_global_ensemble_20km: 18, // UK Met Office MOGREPS-G, 8 Tage
 });
 
+/** Wetterdienste hinter den Modellen (SPREAD_MODELS, ENSEMBLE_MODELS, HIRES_MODELS und Open-Meteos Modellwahl) –
+ *  für die Quellenangaben (Quellenzeile der Ansichten, Info) */
+export const MODEL_PROVIDERS = frozen(['DWD', 'ECMWF', 'NOAA', 'ECCC (Kanada)', 'Météo-France', 'UK Met Office', 'JMA', 'KNMI', 'DMI',
+  'MeteoSchweiz', 'MET Norway']);
+
 /** Feinmodelle für heute und morgen (js/hires.js): Modell -> grobes Gebiet [Süd, West, Nord, Ost] in ° (eher zu groß:
  *  außerhalb liefert Open-Meteo leere Werte). Abgefragt werden nur die, deren Gebiet den Ort enthält. */
 export const HIRES_MODELS = frozen({

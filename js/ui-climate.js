@@ -4,7 +4,7 @@ import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorCard, pickPlaceCard } from './ui-parts.js';
+import { errorCard, pickPlaceCard, sourceLine } from './ui-parts.js';
 import { tempColor, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
@@ -133,7 +133,8 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   root.innerHTML = head + seg + hero(ms, d, { is25, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
     + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${is25 ? ' · ' + yr : ''}</h2>
         <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
-    + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from });
+    + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from })
+    + sourceLine('klima', place);
 
   const el = root.querySelector('#clim-chart');
   const draw = () => {
@@ -354,8 +355,8 @@ function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
   const pu = U.precipUnit();
   const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
   const src = is25
-    ? `Quelle: Open-Meteo (ERA5${sea ? ', Marine' : ''}) · Jahr ${yr}`
-    : `Quelle: Open-Meteo (ERA5${sea ? ', Marine' : ''}) · Mittel ${NORMAL_FROM}–${NORMAL_TO}${sea ? ` · Meer: Ø ${seaFrom}–${yr}` : ''}`;
+    ? `Jahr ${yr}`
+    : `Mittel ${NORMAL_FROM}–${NORMAL_TO}${sea ? ` · Meer: Ø ${seaFrom}–${yr}` : ''}`;
   return `<section class="card" id="clim-table" aria-labelledby="clim-table-t">
       <h2 class="card-title" id="clim-table-t">Klimatabelle${is25 ? ' · ' + yr : ''}</h2>
       <div class="clim-tw"><table class="clim-table">

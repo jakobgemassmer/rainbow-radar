@@ -54,7 +54,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
       <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
       <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i])).join('')}</ol>
     </section>
-    ${sourceLine()}`);
+    ${sourceLine('vorschau', place)}`);
 
   const chartEl = root.querySelector('#daychart');
   const draw = () => dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n });

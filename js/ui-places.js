@@ -12,7 +12,7 @@ import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND } from './config/thresholds.js';
-import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
+import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { NOWCAST } from './config/tuning.js';
 import { TTL_MIN } from './config/timing.js';
 import { POLLEN_MAX, SEARCH_MS, SEARCH_MIN_CHARS } from './config/display.js';
@@ -388,7 +388,7 @@ function renderInfo() {
   const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   $('#info', root).innerHTML = `
     <div class="row row-static info-text">
-      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von DWD, ECMWF, NOAA, ECCC (Kanada), Météo-France, UK Met Office, JMA, KNMI, DMI, MeteoSchweiz und MET Norway · Luftqualität und Pollen: Copernicus CAMS · ${a('https://www.dwd.de/', 'Deutscher Wetterdienst')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
+      <p><strong>Daten:</strong> ${a('https://open-meteo.com/', 'Open-Meteo.com')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von ${MODEL_PROVIDERS.join(', ')} · Ortssuche: ${a('https://www.geonames.org/', 'GeoNames')} (${a('https://creativecommons.org/licenses/by/4.0/deed.de', 'CC BY 4.0')}) · Luftqualität und Pollen: ${a('https://atmosphere.copernicus.eu/', 'Copernicus CAMS')} · Klima: ERA5-Reanalyse von ${a('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine · Warnungen und Messwerte: ${a('https://www.dwd.de/', 'Deutscher Wetterdienst')} (Messwerte über ${a('https://brightsky.dev/', 'Bright Sky')}) · Radar: ${a('https://www.rainviewer.com/', 'RainViewer')} · Karte: © ${a('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende, ${a('https://leafletjs.com/', 'Leaflet')}</p>
       <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen.</p>
       ${methodText()}
       ${privacyText(a)}
