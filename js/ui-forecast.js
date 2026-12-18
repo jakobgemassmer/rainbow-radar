@@ -11,7 +11,7 @@ import { esc, placeSubtitle } from './util.js';
 import { precipKind } from './wx.js';
 import { daySunshine } from './sun.js';
 import { morph } from './morph.js';
-import { tile as partTile, errorCard, pickPlaceCard, relDay } from './ui-parts.js';
+import { tile as partTile, errorCard, pickPlaceCard, relDay, sourceLine } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
@@ -53,7 +53,8 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     <section class="card daylist-card" aria-label="Tage im Überblick">
       <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
       <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i])).join('')}</ol>
-    </section>`);
+    </section>
+    ${sourceLine('vorschau', place)}`);
 
   const chartEl = root.querySelector('#daychart');
   const draw = () => dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n });
@@ -126,7 +127,6 @@ function precipBig(dl, i, mm) {
 }
 /** Fußtext: „Risiko: 80 %“, bei Schnee „· 1,5 cm Schnee“ (Zahl und Einheit nicht getrennt) */
 function precipFoot(dl, i) {
-  const NB = '\u00a0';
   const parts = [];
   if (dl.popMax[i] != null) parts.push(`Risiko:${NB}${Math.round(dl.popMax[i])}${NB}%`);
   if ((dl.snow[i] || 0) > 0) parts.push(`${U.fmtNum(dl.snow[i], 1)}${NB}cm${NB}Schnee`);
@@ -195,32 +195,49 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
-const SNOW_MIN_CM = 0.1; // kleinste gezeigte Schneemenge (eine Nachkommastelle: nie „0,0 cm“)
+const NB = '\u00a0';
+const pct = (share) => `${Math.round(share * 100)}${NB}%`;
+/** Spanne zweier Mengen: „1,2 bis 6,6 mm“, gleich gerundet nur ein Wert */
+const mmSpan = ([lo, hi]) => (U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`);
 
 /**
- * Niederschlag in den Modellen (ab MIN_PRECIP) nach der Mehrheit, mit der Spanne ihrer Mengen: „Schnee in 5 von 7
- * Modellen · 0,6 bis 1,9 cm“, „Regen in 4 von 7 Modellen · 0,3 bis 12 mm“. Bei Gleichstand „Regen/Schnee“, ohne
- * Schneeangaben der Modelle „Niederschlag“ – dann mit allen Modellen mit Niederschlag. Ob am Tag beides fällt,
- * zeigen Abschnitte und Stundenverlauf darunter.
+ * Niederschlag in den Modellen, immer als „Niederschlag“ (ob Regen oder Schnee, zeigen Symbol, Abschnitte und
+ * Stundenverlauf – so widerspricht die Zeile nie dem Tagessymbol):
+ *  - Ensemble: „Niederschlag 60 % · 0,4 bis 6 mm“ (gewichteter Anteil der Läufe ab ENSEMBLE.wetMm, Spanne der Mengen
+ *    dieser Läufe; wie gerechnet wird, erklärt der Methodik-Block unter „Info“)
+ *  - einzelne Modelle (Rückfall ohne Ensemble): „Niederschlag in 3 von 7 Modellen · 1,2 bis 6,6 mm“
  */
 function modelRain(ds) {
   if (!ds?.n) return '';
-  if (!ds.wetN) return '<span>in keinem Modell Regen</span>';
+  const e = ds.ens;
+  if (e) return `<span>Niederschlag ${pct(e.p)}${e.wetSpan ? ` · ${mmSpan(e.wetSpan)}` : ''}</span>`;
   const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
-  const span = ([lo, hi], f) => (f(lo, false) === f(hi, false) ? f(hi) : `${f(lo, false)} bis ${f(hi)}`);
-  const cm = (v, unit = true) => U.fmtNum(Math.max(SNOW_MIN_CM, v), 1) + (unit ? ' cm' : '');
-  if (ds.wetKind === 'snow') return `<span>Schnee ${who(ds.kindN)} · ${span(ds.kindRange, cm)}</span>`;
-  if (ds.wetKind === 'rain') return `<span>Regen ${who(ds.kindN)} · ${span(ds.kindRange, U.precip)}</span>`;
-  // Gleichstand oder ohne Schneeangabe der Modelle (älterer gespeicherter Vergleich): nicht „Regen“ behaupten
-  return `<span>${ds.wetKind === 'mix' ? 'Regen/Schnee' : 'Niederschlag'} ${who(ds.wetN)} · ${span(ds.wetMm, U.precip)}</span>`;
+  if (!ds.wetN) return '<span>in keinem Modell Niederschlag</span>';
+  return `<span>Niederschlag ${who(ds.wetN)} · ${mmSpan(ds.wetMm)}</span>`;
 }
 
-/** Hinweis ab MEDIAN_FROM_DAY: Die Temperatur ist der Median der Modelle (js/spread.js: blendForecast) */
+/**
+ * Hinweis ab MEDIAN_FROM_DAY im Rückfall ohne Ensemble: Die Temperatur ist der Median der Modelle, der Niederschlag
+ * nicht (js/spread.js: blendForecast). Mit Ensemble ist alles aus denselben Läufen gewichtet – dann kein Hinweis.
+ */
 function medianChip(i, ds) {
-  if (i < MEDIAN_FROM_DAY || !ds || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
+  if (i < MEDIAN_FROM_DAY || !ds || ds.ens || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
   const full = `Temperatur: Median aus ${ds.nT} Wettermodellen`;
   // sichtbar kurz (Thermometer „als Median“), vorgelesen und beim Darüberfahren vollständig
   return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
+}
+
+/**
+ * Niederschlagskachel. Ab MEDIAN_FROM_DAY mit Ensemble: an einem trockenen Tag das Risiko groß und „ggf. …“
+ * (die Menge der nassen Läufe), sonst die Menge und dazu Risiko und Spanne.
+ */
+function precipTile(dl, i, mm, ds) {
+  const e = i >= MEDIAN_FROM_DAY ? ds?.ens : null;
+  if (e && !(mm >= SHOW_PRECIP)) {
+    return [`${pct(e.p)} <span class="tile-sub">Risiko</span>`, e.wetSpan ? `ggf. ${mmSpan(e.wetSpan)}` : ''];
+  }
+  const foot = precipFoot(dl, i);
+  return [precipBig(dl, i, mm), e?.wetSpan ? `${foot} · ${mmSpan(e.wetSpan)}` : foot];
 }
 
 function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
@@ -261,7 +278,7 @@ function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
 
     <div class="tiles">
       ${tile('Temperatur', `${U.temp(dl.tmax[i])} <span class="tile-sub">/ ${U.temp(dl.tmin[i])}</span>`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`)}
-      ${tile('Niederschlag', precipBig(dl, i, dl.precip[i] ?? agg.precip), precipFoot(dl, i))}
+      ${tile('Niederschlag', ...precipTile(dl, i, dl.precip[i] ?? agg.precip, ds))}
       ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${U.wind(dl.gustMax[i] ?? agg.gust)}${dl.windDir[i] != null ? ` · ${windArrow(dl.windDir[i])} ${U.compass(dl.windDir[i])}` : ''}`)}
       <section class="tile"><h3 class="tile-title">UV-Index</h3>
         <p class="tile-big">${dl.uvMax[i] != null ? U.fmtNum(Math.round(dl.uvMax[i])) : '–'}</p>

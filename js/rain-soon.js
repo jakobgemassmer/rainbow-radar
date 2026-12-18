@@ -90,7 +90,7 @@ export function modelAt(hourly) {
 
 /**
  * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, rate, snow, sure, later }], der erste ≤ jetzt.
- * Mit Modell (modelAt): keine Echos bei klarem Himmel; im unsicheren Bereich (ab +50 min) zählt Radar-
+ * Mit Modell (modelAt): keine Echos bei klarem Himmel; im unsicheren Bereich (ab RADAR_SURE_MIN) zählt Radar-
  * Niederschlag nur, wenn auch das Modell für diese Stunde Niederschlag hat. later: Modell hat Niederschlag.
  */
 export function timeline(nc, now = Date.now() / 1000, model = null) {
@@ -316,7 +316,7 @@ const SURE_MIN = RADAR_HOUR_SURE_MIN / STEP; // so viele verlässliche Punkte br
  * Menge, Regenrisiko und Symbol der Stunden „Jetzt“ und der folgenden Stunde mit der Hochrechnung
  * abgleichen (das Modell rechnet nur alle paar Stunden neu, das Radar misst alle 10 min).
  * Gemischt wird nach Gewicht w = 0,8 × abgedeckter Anteil der (restlichen) Stunde × Verlässlichkeit
- * (Punkte ab +50 min halb): „Jetzt“ ≈ 80 % Radar, die nächste Stunde meist 30–60 %.
+ * (Punkte ab RADAR_SURE_MIN halb): „Jetzt“ ≈ 80 % Radar, die nächste Stunde meist 30–60 %.
  * - Menge: Radar = mm/h am Ort (Stärke × nasser Anteil), gemittelt über die Punkte der Stunde
  * - Regenrisiko: Radar = Anteil der nassen Punkte
  * - Symbol der nächsten Stunde (das von „Jetzt“ bestimmt nowCode): siehe hourCode

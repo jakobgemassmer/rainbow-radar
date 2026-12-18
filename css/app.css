@@ -107,6 +107,7 @@ main { outline: none; }
   min-height: 44px; padding: 0 22px; border-radius: 12px; border: 0; font-weight: 600;
 }
 .btn-primary { background: var(--accent); color: var(--accent-contrast); }
+.btn-danger { background: var(--danger); color: #fff; }
 .btn:active { opacity: 0.75; }
 
 .spinning svg { animation: spin 0.9s linear infinite; }
@@ -413,7 +414,20 @@ button.row:active { background: var(--fill); }
 .seg-opt input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 1px; }
 
 .info-text { display: block; padding: 14px 16px; font-size: 0.875rem; }
-.info-text p + p { margin-top: 8px; color: var(--label2); }
+.info-text p, .info-text .method { color: var(--label2); }
+.info-text p + p, .info-text .method, .info-text .method + p { margin-top: 8px; }
+.info-text .method summary { cursor: pointer; color: var(--label); font-weight: 600; padding: 4px 0; }
+.info-text .method p, .info-text .method ul { margin-top: 6px; }
+.info-text .method ul { list-style: none; padding: 0; margin-bottom: 0; }
+.info-text .method li { padding-left: 1em; text-indent: -1em; }
+.info-text .method li::before { content: '– '; }
+.info-text .wipe { margin-top: 4px; }
+.info-text .wipe-ask { width: 100%; margin-top: 6px; }
+.info-text .wipe-confirm p { color: var(--label); }
+.info-text .wipe-btns { display: flex; gap: 10px; margin-top: 10px; }
+.info-text .wipe-btns .btn { flex: 1; }
+.info-text .wipe-cancel { background: var(--fill2); color: var(--label); }
+.info-text .callout { padding: 10px 12px; border-radius: 10px; background: var(--fill); color: var(--label); }
 
 /* ---------- Tab-Leiste ---------- */
 .tabbar {
@@ -1019,3 +1033,6 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .clim-gap td { padding: 0; height: 4px; }
 .clim-year td, .clim-year th { background: var(--fill); color: var(--label2); font-weight: 600; }
 .clim-src { margin-top: 10px; font-size: 0.8125rem; color: var(--label2); }
+/* Quellenzeile unter Heute und Vorschau (Open-Meteo verlangt einen Link neben den Daten) */
+.view-src { margin: 4px 16px 12px; text-align: center; text-wrap: balance; font-size: 0.8125rem; color: var(--label2); }
+.view-src a { color: inherit; }

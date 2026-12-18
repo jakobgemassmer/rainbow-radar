@@ -3,7 +3,8 @@
 import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient, pointNowcast } from '../js/nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause } from '../js/radar-tiles.js';
+import { TILE_RATE } from '../js/config/sources.js';
 import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
 let fail = 0;
@@ -311,6 +312,19 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   const loadTile = async () => (n++ === 0 ? null : new Uint8Array(256 * 256));
   const r = await pointNowcast({ loadTile, past, lat: 52.5, lon: 13.4, leads: [0, 5] }).then(() => 'ok', (e) => e.message);
   check('Hochrechnung am Ort: fehlende Kachel -> keine Aussage', r === 'Radarkacheln unvollständig', r);
+}
+
+// Abrufgrenze je Kachel-Server (RainViewer: 100 je IP und Minute)
+{
+  const t0 = 1e12, h = 'rate.test';
+  let free = 0;
+  for (let i = 0; i < TILE_RATE.perMin + 5; i++) if (tileWait(h, t0 + i) === 0) free++;
+  const blocked = tileWait(h, t0 + 1000);
+  const later = tileWait(h, t0 + 60000 + 1);
+  tilePause('pause.test', t0);
+  check('Kacheln: höchstens TILE_RATE.perMin Abrufe je Minute, danach wieder frei, Pause nach 429',
+    free === TILE_RATE.perMin && blocked > 0 && later === 0 && tileWait('pause.test', t0 + 1000) > 0 && tileWait('pause.test', t0 + TILE_RATE.pauseS * 1000) === 0,
+    `${free} frei`);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');

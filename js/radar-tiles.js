@@ -16,8 +16,9 @@ import { MIN_ALPHA, rgbaKey, ubToDbz, snowToDbz } from './rv-palette.js';
 import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
 import { DBZ_CODE, RADAR_PAINT, STORE, NOWCAST } from './config/tuning.js';
 import { lru, smallDevice } from './util.js';
-import { TILE_PX } from './config/sources.js';
+import { TILE_PX, TILE_RATE, HTTP_TOO_MANY } from './config/sources.js';
 import { TIMEOUT_MS } from './config/timing.js';
+import { MIN_MS } from './time.js';
 import { frozen } from './config/freeze.js';
 
 /** Marshall-Palmer: Z = a · R^b (Z in mm⁶/m³, R in mm/h); dBZ = 10 · log10(Z) */
@@ -164,13 +165,34 @@ const MAX_TILES = smallDevice(NOWCAST.tiles.smallDevice) ? STORE.tiles / 2 : STO
 const cache = lru(MAX_TILES); // url -> Promise<Uint8Array|null>
 let cv = null, ctx = null;
 
+// Abrufgrenze je Kachel-Server (TILE_RATE): höchstens perMin Abrufe in jeder gleitenden Minute,
+// nach HTTP 429 eine Pause. Wartende Abrufe reihen sich ein; die Zeitgrenze (TIMEOUT_MS.tile) läuft erst ab dem Abruf.
+const sent = new Map();   // Server -> Zeitpunkte (ms) der Abrufe der letzten Minute
+const paused = new Map(); // Server -> Pause bis (ms)
+/** ms bis zum nächsten freien Abruf bei diesem Server (0 = sofort; dann ist der Abruf schon gezählt) */
+export function tileWait(host, now = Date.now()) {
+  const list = (sent.get(host) || []).filter((t) => now - t < MIN_MS);
+  sent.set(host, list);
+  const wait = Math.max((paused.get(host) || 0) - now, list.length >= TILE_RATE.perMin ? list[0] + MIN_MS - now : 0);
+  if (wait <= 0) list.push(now);
+  return Math.max(0, wait);
+}
+/** Server nach HTTP 429 eine Weile schonen */
+export function tilePause(host, now = Date.now()) { paused.set(host, now + TILE_RATE.pauseS * 1000); }
+async function tileSlot(host) {
+  for (let w = tileWait(host); w > 0; w = tileWait(host)) await new Promise((r) => setTimeout(r, w));
+}
+
 /** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); Fehler werden geworfen */
 export async function tilePixels(url) {
+  const host = new URL(url).host;
+  await tileSlot(host);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS.tile);
   let blob;
   try {
     const r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl.signal });
+    if (r.status === HTTP_TOO_MANY) tilePause(host);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     blob = await r.blob();
   } finally {

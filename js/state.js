@@ -22,6 +22,7 @@ let db = null;              // offene IndexedDB, sonst null (dann localStorage)
 const mirror = new Map();   // Schlüssel -> JSON-Text (wie in localStorage: jedes Lesen gibt eine frische Kopie)
 const dirty = new Map();    // noch nicht geschriebene Änderungen (undefined = löschen)
 let flushing = null, written = Promise.resolve();
+let wiped = false;          // nach wipeDevice(): nichts mehr schreiben
 
 /** Gleiche Form wie der Vorgabewert? (Objekt, Liste, Zahl …) – beschädigte Einträge sollen nichts zum Absturz bringen */
 const sameShape = (v, def) => def == null || (typeof v === typeof def && v !== null && Array.isArray(v) === Array.isArray(def));
@@ -36,6 +37,7 @@ function read(key, def) {
   }
 }
 function write(key, val) {
+  if (wiped) return false;
   try {
     if (db && isBig(key)) {
       if (val === undefined) mirror.delete(key);
@@ -153,6 +155,23 @@ function dropOrphans() {
   const idx = new Set(read('cacheIndex', []));
   for (const k of [...mirror.keys()]) if (k.startsWith('c:') && !idx.has(k.slice(2))) write(k, undefined);
 }
+/**
+ * Alles löschen, was die App auf diesem Gerät gespeichert hat (Info → Datenschutz): Einstellungen und Favoriten
+ * (localStorage), Datenspeicher (IndexedDB), App-Dateien (Cache) und Service Worker. Danach lädt der Aufrufer neu.
+ * Einzelne Fehler (gesperrt, nicht vorhanden) halten den Rest nicht auf.
+ */
+export async function wipeDevice() {
+  wiped = true; // ab jetzt nichts mehr schreiben (laufende Abrufe würden sonst Einträge neu anlegen)
+  try { db?.close(); } catch { /* schon zu */ }
+  db = null; mirror.clear(); dirty.clear();
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(NS)) localStorage.removeItem(k); } catch { /* gesperrt */ }
+  await new Promise((done) => {
+    try { const r = indexedDB.deleteDatabase(NS + 'daten'); r.onsuccess = r.onerror = r.onblocked = () => done(); } catch { done(); }
+  });
+  try { await Promise.all((await caches.keys()).map((k) => caches.delete(k))); } catch { /* kein Cache */ }
+  try { await Promise.all((await navigator.serviceWorker.getRegistrations()).map((r) => r.unregister())); } catch { /* kein Service Worker */ }
+}
+
 /** Erfüllt, sobald der Datenspeicher bereit ist (nie abgelehnt: notfalls bleibt es bei localStorage) */
 export const storeReady = openStore();
 

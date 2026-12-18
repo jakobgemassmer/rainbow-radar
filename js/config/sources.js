@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -25,6 +25,8 @@ export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 
 /** Vorhersage (Stunden, Tage, Viertelstunden, „jetzt“) und Modellvergleich */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+/** Ensemble: viele Läufe je Modell (Vorschau: Wahrscheinlichkeit und Spanne, js/ensemble.js) */
+export const ENSEMBLE_URL = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 /** Ortssuche */
 export const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 /** Luftqualität und Pollen */
@@ -52,6 +54,37 @@ export const LANG = 'de';
 
 /** Modelle für die Spannbreite (Modellvergleich, js/spread.js) */
 export const SPREAD_MODELS = frozen(['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'ukmo_seamless', 'meteofrance_seamless']);
+
+/** Ensemble-Modelle mit der Zahl ihrer Läufe (js/ensemble.js). Jede Familie zählt gleich viel, egal wie viele
+ *  Läufe sie hat. Open-Meteo zählt jeden Lauf wie ein eigenes Modell: ein Abruf über FORECAST_DAYS Tage kostet
+ *  darum rund 32 Abrufe des Kontingents (js/api.js: callWeight) – vorgeladen nur für die obersten Favoriten. */
+export const ENSEMBLE_MODELS = frozen({
+  ecmwf_ifs025_ensemble: 51,     // ECMWF ENS, 15 Tage
+  dwd_icon_seamless_eps: 40,     // ICON-EPS (in Mitteleuropa ICON-EU/-D2-EPS), 7,5 Tage
+  ncep_gefs_seamless: 31,        // NOAA GEFS
+  gem_global_ensemble: 21,       // Kanada GEPS
+  ukmo_global_ensemble_20km: 18, // UK Met Office MOGREPS-G, 8 Tage
+});
+
+/** Wetterdienste hinter den Modellen (SPREAD_MODELS, ENSEMBLE_MODELS, HIRES_MODELS und Open-Meteos Modellwahl) –
+ *  für die Quellenangaben (Quellenzeile der Ansichten, Info) */
+export const MODEL_PROVIDERS = frozen(['DWD', 'ECMWF', 'NOAA', 'ECCC (Kanada)', 'Météo-France', 'UK Met Office', 'JMA', 'KNMI', 'DMI',
+  'MeteoSchweiz', 'MET Norway']);
+
+/** Feinmodelle für heute und morgen (js/hires.js): Modell -> grobes Gebiet [Süd, West, Nord, Ost] in ° (eher zu groß:
+ *  außerhalb liefert Open-Meteo leere Werte). Abgefragt werden nur die, deren Gebiet den Ort enthält. */
+export const HIRES_MODELS = frozen({
+  dwd_icon_d2: frozen([43, -4, 58, 21]),                    // DWD ICON-D2, 2 km, mit Blitzpotenzial
+  meteofrance_arome_france_hd: frozen([37, -12, 56, 16]),   // Météo-France AROME HD, 1,5 km
+  knmi_harmonie_arome_europe: frozen([39, -26, 63, 39]),    // KNMI HARMONIE-AROME Europa, 2 km
+  dmi_harmonie_arome_europe: frozen([39, -26, 72, 39]),     // DMI HARMONIE-AROME Europa, 2 km
+  ukmo_uk_deterministic_2km: frozen([47, -13, 62, 6]),      // UK Met Office UKV, 2 km
+  meteoswiss_icon_ch1: frozen([43, 0, 50, 17]),             // MeteoSchweiz ICON-CH1, 1 km
+  metno_nordic: frozen([53.5, -6, 73, 38]),                 // MET Norway MEPS, 2,5 km
+  ncep_hrrr_conus: frozen([21, -135, 53, -60]),             // NOAA HRRR (USA), 3 km
+  cmc_gem_hrdps: frozen([27, -153, 71, -40]),               // Kanada HRDPS, 2,5 km
+  jma_msm: frozen([22, 120, 48, 150]),                      // Japan MSM, 5 km
+});
 
 /** h – Modell-Raster der Radarkarte (js/radar-model.js): Stundenwerte so weit zurück … */
 export const MODEL_PAST_H = 3;
@@ -81,6 +114,8 @@ export const DWD_LAYER = 'dwd:Warnungen_Gemeinden';
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
+/** Aktueller Messwert der nächsten DWD-Station (js/station.js), über Bright Sky */
+export const BRIGHTSKY_CURRENT_URL = 'https://api.brightsky.dev/current_weather';
 
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -100,6 +135,10 @@ export const TILE_PX = 256;
 export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
+/** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
+ *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
+ *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. */
+export const TILE_RATE = frozen({ perMin: 90, pauseS: 60 });
 
 // ---------------- Koordinaten ----------------
 

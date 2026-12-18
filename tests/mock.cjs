@@ -240,7 +240,35 @@ function spread(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1
   return out;
 }
 
+/**
+ * Ensemble (Parameter "models", ensemble-api): je Modell wenige Läufe (die App nimmt, was da ist). Temperatur um die
+ * Vorhersage gestreut, Niederschlag dort, wo die Vorhersage welchen hat – je Lauf mal ja, mal nein (Anteil je nach Tag
+ * verschieden, so gibt es Tage über und unter der Symbolschwelle). ICON-EPS reicht 7, MOGREPS-G 8 Tage.
+ */
+const ENSEMBLE = [['ecmwf_ifs025_ensemble', 15], ['dwd_icon_seamless_eps', 7], ['ncep_gefs_seamless', 14], ['gem_global_ensemble', 14], ['ukmo_global_ensemble_20km', 8]];
+const MEMBERS = 5;
+function ensemble(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1000)) {
+  const f = forecast(lat, lon, scenario, nowTs);
+  const out = { latitude: f.latitude, longitude: f.longitude, timezone: f.timezone, utc_offset_seconds: f.utc_offset_seconds, hourly: { time: f.hourly.time } };
+  ENSEMBLE.forEach(([name, reach], j) => {
+    for (let m = 0; m < MEMBERS; m++) {
+      const sfx = `${m ? `_member${String(m).padStart(2, '0')}` : ''}_${name}`;
+      const dev = (day) => (m - 2) * (0.3 + day * 0.2) + (j - 2) * 0.2;
+      out.hourly[`temperature_2m${sfx}`] = f.hourly.time.map((t, k) => { const day = Math.floor(k / 24); return day < reach ? +(f.hourly.temperature_2m[k] + dev(day)).toFixed(1) : null; });
+      // nass in (Tag + Lauf + Modell) % 5 < 3 Fällen, an Tag 3 (Index 3) nur in einem von fünf
+      out.hourly[`precipitation${sfx}`] = f.hourly.time.map((t, k) => {
+        const day = Math.floor(k / 24);
+        if (day >= reach) return null;
+        const wet = day === 3 ? (m + j) % 5 === 0 : (day + m + j) % 5 < 3;
+        return wet ? +(f.hourly.precipitation[k] * (0.6 + m * 0.2)).toFixed(1) : 0;
+      });
+    }
+  });
+  return out;
+}
+
 module.exports.spread = spread;
+module.exports.ensemble = ensemble;
 module.exports.grid = grid;
 module.exports.rainviewer = rainviewer;
 module.exports.dwd = dwd;

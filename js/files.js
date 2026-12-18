@@ -6,13 +6,13 @@
 self.RR_FILES = {
   // Startpfad: parallel vorgeladen (modulepreload) statt Import für Import
   start: [
-    'js/app.js', 'js/icons.js', 'js/state.js', 'js/api.js', 'js/spread.js', 'js/wx.js', 'js/ui-today.js', 'js/fit.js',
+    'js/app.js', 'js/icons.js', 'js/state.js', 'js/api.js', 'js/spread.js', 'js/ensemble.js', 'js/wx.js', 'js/ui-today.js', 'js/fit.js',
     'js/weathercodes.js', 'js/units.js', 'js/install.js', 'js/sheet.js', 'js/util.js', 'js/share.js', 'js/logo-mark.js',
     'js/fx.js', 'js/time.js', 'js/charts.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js',
     'js/view-data.js', 'js/stats.js', 'js/morph.js', 'js/app-update.js', 'js/radar-tiles.js', 'js/nowcast.js',
     'js/radar-source.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
     'js/radar.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js',
-    'js/radar-model.js', 'js/theme.js', 'js/sunobs.js', 'js/ui-places.js', 'js/ptr.js', 'js/swipe.js', 'js/preload.js',
+    'js/radar-model.js', 'js/theme.js', 'js/sunobs.js', 'js/station.js', 'js/hires.js', 'js/ui-places.js', 'js/ptr.js', 'js/swipe.js', 'js/preload.js',
     'js/math.js', 'js/rv-palette.js', 'js/dials.js', 'js/css-vars.js', 'js/typo.js',
     'js/config/thresholds.js', 'js/config/sources.js', 'js/config/timing.js', 'js/config/freeze.js',
     'js/config/tuning.js', 'js/config/palette.js', 'js/config/display.js',

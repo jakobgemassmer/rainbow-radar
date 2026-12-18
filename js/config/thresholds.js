@@ -237,6 +237,33 @@ export const MONTH_ICON = frozen({
 export const SPREAD_RAIN_MM = 1;
 /** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle statt der automatischen Modellwahl. */
 export const MEDIAN_FROM_DAY = 2;
+/**
+ * Übergang zur Median-Temperatur (js/spread.js: blendForecast). Ohne ihn springt die Stundenkurve um Mitternacht vor
+ * Tag MEDIAN_FROM_DAY von der automatischen Modellwahl auf den Median. Mit on: true gleitet sie in den letzten hours
+ * Stunden davor linear hinüber (Gewicht des Medians 0 → 1); Tiefst- und Höchstwert des Vortags folgen der Kurve.
+ */
+export const BLEND = frozen({ on: true, hours: 12 });
+/**
+ * Ensemble (js/ensemble.js, Schalter on: false = bisheriger Vergleich einzelner Modelle). Ab MEDIAN_FROM_DAY bestimmt
+ * es in der Vorschau Temperatur (gewichteter Median), Symbol, Tropfen, Menge und Risiko:
+ * - wetMm: ein Lauf zählt an einem Tag bzw. in einem Tagesabschnitt als nass ab so viel Niederschlag (WMO: 1 mm),
+ * - minShare: Niederschlagssymbol und Tropfen erst, wenn mindestens dieser Anteil der Läufe nass ist,
+ * - band: Spanne von … bis (Anteil der Läufe darunter: 10 % bis 90 %).
+ */
+export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4, band: [0.1, 0.9] });
+/**
+ * Heute und morgen (js/hires.js): Mini-Ensemble aus Feinmodellen (HIRES_MODELS) und den Läufen des Ensembles.
+ * - on: Schalter, days: so viele Tage ab heute,
+ * - wetMm: ein Modell bzw. Lauf (ENSEMBLE.hourMm) zählt in einer Stunde als nass ab so viel Niederschlag
+ *   (wie Open-Meteos Regenrisiko: über 0,1 mm),
+ * - Regenrisiko = (1 − weight) · Anteil der Ensembleläufe + weight · Anteil der Feinmodelle; die Feinmodelle zählen
+ *   erst ab minModels (sonst nur das Ensemble),
+ * - Gewitter: Stufe 1 (möglich) ab cape[0] J/kg CAPE oder lpi[0] J/kg Blitzpotenzial, Stufe 2 (wahrscheinlich) ab
+ *   cape[1] bzw. lpi[1]; das Symbol erscheint ab stormLevel, wenn zugleich das Regenrisiko mindestens stormShare ist
+ *   (ohne Niederschlag kein Gewitter). Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
+ */
+export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
+  cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
 /** Ab so vielen Modellen bleiben der höchste und der tiefste Wert unberücksichtigt (Ausreißer). */
 export const SPREAD_TRIM_FROM = 5;
 /** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins
@@ -254,6 +281,12 @@ export const GPS_SAME_M = 500;
 export const CLIMATE_SAME_KM = 10;
 /** km – weiter entfernte DWD-Stationen zählen nicht für die gemessene Sonnenscheindauer. */
 export const SUN_STATION_KM = 25;
+/** Messwert-Anpassung der ersten Stunden (js/station.js, nur Deutschland): aktuelle Temperatur der nächsten
+ *  DWD-Station (Bright Sky). Zählt nur, wenn die Station höchstens maxKm entfernt und höchstens maxDh Meter
+ *  höher oder tiefer als der Ort liegt und der Messwert höchstens maxAgeMin alt ist. Unterschiede unter minDelta °C
+ *  bleiben unberücksichtigt, größere werden auf maxDelta °C gedeckelt. Der Unterschied zählt beim Messwert voll
+ *  und läuft über decayH Stunden linear aus. on: Schalter. */
+export const STATION = frozen({ on: true, maxKm: 15, maxDh: 150, maxAgeMin: 90, minDelta: 0.3, maxDelta: 5, decayH: 6 });
 /** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
 export const DWD_AREA = frozen({ lat: [47.2, 55.1], lon: [5.8, 15.1] });
 /** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */

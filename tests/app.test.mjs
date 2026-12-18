@@ -4,9 +4,10 @@
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { LEAFLET_DIR } from '../js/config/sources.js';
+import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.js';
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
+import { ensembleUrl } from '../js/ensemble.js';
 import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
@@ -21,6 +22,8 @@ import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
 import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
+import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
+import { STATION } from '../js/config/thresholds.js';
 import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
@@ -38,7 +41,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   check('Gleicher Tag: fromToday unverändert', fromToday(d, t0) === d && todayIndex(d, t0) === 0);
   check('Nächster Tag: gestern fällt aus den Tageswerten, Stunden bleiben', todayIndex(d, later) === 1 && f.daily.time[0] === d.daily.time[1]
     && f.daily.tmax.length === d.daily.tmax.length - 1 && f.hourly === d.hourly && d.daily.time.length === f.daily.time.length + 1);
-  check('Nächster Tag: viewData zeigt ab heute', viewData(d, null, null, later).shown.daily.time[0] === d.daily.time[1]);
+  check('Nächster Tag: viewData zeigt ab heute', viewData(d, null, null, null, later).shown.daily.time[0] === d.daily.time[1]);
 }
 
 // ---------- Zeitbasis: App bleibt offen ----------
@@ -307,7 +310,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const s = d0.hourIndex;
   const d = { ...d0, hourly: { ...d0.hourly, precip: d0.hourly.precip.map((v, k) => (k === s ? 16 : v)), code: d0.hourly.code.map((c, k) => (k === s ? 82 : c)) } };
   const dry = { t0: nowTs - (nowTs % 300), near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0, rate: 0, peak: 0, snow: false })) };
-  const v = viewData(d, dry, null, nowTs);
+  const v = viewData(d, dry, null, null, nowTs);
   check('Eine Datenbasis: Heute = Radarabgleich, Vorschau = dessen Median-Fassung, Hinweise daraus',
     JSON.stringify(v.today.data) === JSON.stringify(withRadar(d, dry, nowTs).data)
     && JSON.stringify(v.shown) === JSON.stringify(blendForecast(v.today.data, null))
@@ -315,7 +318,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   check('Modell Starkregen jetzt, Radar trocken: kein Starkregen-Hinweis (Heute zeigt keinen Regen)',
     computeWarnings(d).some((w) => w.kind === 'rain') && !v.calc.some((w) => w.kind === 'rain') && !WET_CODES.has(v.today.data.current.code),
     `${v.today.data.hourly.precip[s]} mm`);
-  check('Gleiche Eingaben in derselben Minute: nicht neu gerechnet', viewData(d, dry, null, nowTs + 20) === v && viewData(d, dry, null, nowTs + 60) !== v);
+  check('Gleiche Eingaben in derselben Minute: nicht neu gerechnet', viewData(d, dry, null, null, nowTs + 20) === v && viewData(d, dry, null, null, nowTs + 60) !== v);
 }
 
 // ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
@@ -387,7 +390,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
       rate: kind === 'dry' ? 0 : rate * (0.5 + rnd()), peak: kind === 'dry' ? 0 : rate * 1.5, snow })) };
     if (rain) withRadarN++;
     const spread = rnd() < 0.7 ? computeSpread(mock.spread(52.52, 13.41, 'normal', nowTs)) : null;
-    const v = viewData(d, rain, spread, nowTs);
+    const v = viewData(d, rain, spread, null, nowTs);
     const today = v.today.data, shown = v.shown, i = today.hourIndex;
     const hero = today.current.code;
     if (isPrecipCode(hero)) wetHero++;
@@ -730,6 +733,9 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     callWeight(forecastUrl(52.5, 13.4)) > 1 && callWeight('https://api.open-meteo.com/v1/forecast?latitude=1,2,3&longitude=1,2,3&hourly=precipitation') === 3
     && callWeight('https://api.rainviewer.com/public/weather-maps.json') === 0, String(callWeight(forecastUrl(52.5, 13.4))));
   check('Gewicht: 30 Jahre Tageswerte zählen wie rund 780 Abrufe', Math.round(callWeight(archive)) === 783, String(callWeight(archive)));
+  // Ensemble: jeder Lauf zählt wie ein Modell (161 Läufe × 2 Werte ÷ 10 = rund 32 Abrufe für 14 Tage)
+  const ens = ensembleUrl(ENSEMBLE_URL, 52.5, 13.4, FORECAST_DAYS);
+  check('Gewicht: Ensemble zählt jeden Lauf (rund 32 Abrufe je Ort)', Math.round(callWeight(ens)) === 32, String(callWeight(ens)));
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('{}', { status: 200 });
   const before = quotaUsed();
@@ -740,6 +746,33 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     errorText(e));
   check('Bremse: nach einer Stunde wieder frei', quotaUsed(Date.now() + 3600e3) === 0 && !backgroundPaused(Date.now() + 3600e3 + 1));
   globalThis.fetch = realFetch;
+}
+
+// ---------- Messwert-Anpassung der ersten Stunden (nächste DWD-Station) ----------
+{
+  const t0 = Math.floor(Date.now() / 1000);
+  const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', t0), t0 * 1000);
+  const k = d.hourIndex, tObs = d.hourly.time[k];
+  const raw = (o = {}) => ({ weather: { timestamp: new Date(tObs * 1000).toISOString(), temperature: d.hourly.temp[k] + 2, source_id: 7 },
+    sources: [{ id: 7, station_name: 'Berlin-Tempelhof', distance: 4000, height: (d.elevation ?? 40) + 10, observation_type: 'synop', ...o }] });
+  const obs = parseStation(raw());
+  check('Station: Messwert gelesen, Vorhersage der DWD (observation_type forecast) nicht', obs?.station === 'Berlin-Tempelhof' && obs.km === 4
+    && parseStation(raw({ observation_type: 'forecast' })) === null && parseStation({}) === null);
+  check('Station: URL mit Umkreis', /current_weather\?lat=52\.52.*max_dist=/.test(stationUrl(52.52, 13.41)));
+  const dd = { ...d, elevation: d.elevation ?? 40 };
+  const a = withStation(dd, obs, tObs + 600);
+  const later = d.hourly.time.findIndex((t) => t >= tObs + STATION.decayH * 3600);
+  check('Station: +2 °C beim Messwert voll, nach decayH Stunden 0, „jetzt“ angepasst, Hinweis gesetzt',
+    Math.abs(a.hourly.temp[k] - d.hourly.temp[k] - 2) < 1e-9 && a.hourly.temp[later] === d.hourly.temp[later]
+    && a.hourly.temp[k - 1] === d.hourly.temp[k - 1] && a.current.temp > d.current.temp && Math.abs(a.stationAdj?.delta - 2) < 1e-9,
+    `${d.hourly.temp[k]} → ${a.hourly.temp[k]}`);
+  check('Station: zu alt, zu weit, zu große Höhendifferenz oder kleiner Unterschied: unverändert',
+    withStation(dd, obs, tObs + (STATION.maxAgeMin + 1) * 60) === dd
+    && withStation(dd, { ...obs, km: STATION.maxKm + 1 }, tObs) === dd
+    && withStation(dd, { ...obs, height: dd.elevation + STATION.maxDh + 1 }, tObs) === dd
+    && withStation(dd, { ...obs, temp: d.hourly.temp[k] + STATION.minDelta / 2 }, tObs) === dd);
+  check('Station: großer Unterschied gedeckelt', stationDelta(dd, { ...obs, temp: d.hourly.temp[k] + 20 }, tObs) === STATION.maxDelta);
+  check('Station: viewData nimmt den Messwert für „Heute“', Math.abs(viewData(dd, null, null, { obs }, tObs + 600).today.data.stationAdj?.delta - 2) < 1e-9);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');
