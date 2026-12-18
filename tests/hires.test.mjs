@@ -67,6 +67,8 @@ check('Regenrisiko gemischt; Feinmodelle erst ab minModels', mixShare(0.2, 0.6, 
   check('Labil, aber trocken: kein Gewitter', !isThunder(withHires(d, { ...hires, p: time.map(() => 0), cape: time.map(() => HIRES.cape[1]) }, null, true).hourly.code[5]));
   check('Übermorgen bleibt, Original unverändert', w.hourly.pop[50] === 5 && w.daily.popMax[2] === 5 && w.daily.code[2] === 3 && JSON.stringify(d) === orig);
   check('Nur Ensemble (ohne Feinmodelle): dessen Anteil', withHires(d, null, ens, true).hourly.pop[5] === 20);
+  check('Ohne Ensemble: Feinmodelle mit dem Regenrisiko der Vorhersage gemischt', withHires(d, hires, null, true).hourly.pop[30] === Math.round(((1 - HIRES.weight) * 0.05 + HIRES.weight) * 100)
+    && withHires(d, hires, null, true).hourly.pop[5] === Math.round((1 - HIRES.weight) * 5));
 }
 
 if (fail) { console.log(`\n${fail} Prüfung(en) fehlgeschlagen`); process.exit(1); }
