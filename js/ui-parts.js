@@ -1,4 +1,4 @@
-// Gemeinsame Bausteine der Ansichten: Kachel, Fehlerkarte, „Wähle zuerst einen Ort“, Heute/Morgen/Wochentag.
+// Gemeinsame Bausteine der Ansichten: Kachel, Fehlerkarte, „Wähle zuerst einen Ort“, Quellenzeile, Heute/Morgen/Wochentag.
 import { uiIcon } from './icons.js';
 import { esc } from './util.js';
 import { errorText } from './api.js';
@@ -30,6 +30,10 @@ export function errorCard(err, attr = 'data-action="refresh"') {
 /** Hinweis, solange kein Ort gewählt ist */
 export const pickPlaceCard = () => `<div class="card placeholder-card"><p>Wähle zuerst einen Ort.</p>
       <p><button type="button" class="btn btn-primary" data-action="goto-places">Ort suchen</button></p></div>`;
+
+/** Quellenzeile unter Heute und Vorschau: Open-Meteo verlangt einen Link neben den angezeigten Daten (CC BY 4.0) */
+export const sourceLine = () => `<p class="view-src">Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC\u00a0BY\u00a04.0</a>) · Details unter Orte\u00a0→\u00a0Info</p>`;
 
 /** „Heute“ / „Morgen“ nach dem Datum in Ortszeit, sonst fmt(ts, tz) (Wochentag) */
 export function relDay(ts, tz, fmt, now = Math.floor(Date.now() / 1000)) {

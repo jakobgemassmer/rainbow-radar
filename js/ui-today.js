@@ -13,7 +13,7 @@ import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
-import { tile, errorCard } from './ui-parts.js';
+import { tile, errorCard, sourceLine } from './ui-parts.js';
 import { errorText } from './api.js';
 import { isSnowy, precipKind } from './wx.js';
 import { SNOW_CODES } from './weathercodes.js';
@@ -126,7 +126,8 @@ export function renderToday(root, ctx) {
 
     ${sunTile(d, todayIdx, nowSec, ctx.sunObs)}
     ${windTile(c)}
-    <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>`);
+    <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>
+    ${sourceLine()}`);
 
   const stripKey = place ? placeKey(place) : '';
   const strip = root.querySelector('.hourly');

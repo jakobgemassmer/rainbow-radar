@@ -11,7 +11,7 @@ import { esc, placeSubtitle } from './util.js';
 import { precipKind } from './wx.js';
 import { daySunshine } from './sun.js';
 import { morph } from './morph.js';
-import { tile as partTile, errorCard, pickPlaceCard, relDay } from './ui-parts.js';
+import { tile as partTile, errorCard, pickPlaceCard, relDay, sourceLine } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
@@ -53,7 +53,8 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     <section class="card daylist-card" aria-label="Tage im Überblick">
       <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
       <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i])).join('')}</ol>
-    </section>`);
+    </section>
+    ${sourceLine()}`);
 
   const chartEl = root.querySelector('#daychart');
   const draw = () => dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n });
