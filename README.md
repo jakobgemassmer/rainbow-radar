@@ -23,7 +23,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Einigkeit (●●● bis ●○○):* hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.
   - *Ohne Ensemble* (Dienst nicht erreichbar): Temperatur als Median aus 7 einzelnen Wettermodellen.
 - **Radar:** Die letzten 90 Minuten sind gemessene Radarbilder von RainViewer. Für die nächsten 90 Minuten schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Ab 50 Minuten heißt das „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.
-- **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
+- **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
 **Kontingent:** Open-Meteo zählt jeden Ensemble-Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`, `HIRES`, `BLEND`).
@@ -50,13 +50,11 @@ Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen�
 | Zweck | Quelle |
 |---|---|
 | Vorhersage, Ensemble, Feinmodelle, Ortssuche, Wettermodelle, Wolken | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, von der App aufbereitet); Modelldaten u. a. von DWD, ECMWF, NOAA, ECCC (Kanada), Météo-France, UK Met Office, JMA, KNMI, DMI, MeteoSchweiz und MET Norway; Ortssuche mit Daten von [GeoNames](https://www.geonames.org/) (CC BY 4.0) |
-| Klima (1991–2020, letztes Jahr), Meerestemperatur | [Open-Meteo Historical Weather](https://open-meteo.com/en/docs/historical-weather-api) (ERA5-Reanalyse von Copernicus/ECMWF), [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) (Meerestemperatur erst ab 2023) |
+| Klima (1991–2020, letztes Jahr), Meerestemperatur | [Open-Meteo Historical Weather](https://open-meteo.com/en/docs/historical-weather-api) (ERA5-Reanalyse von Copernicus C3S/ECMWF), [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) (Meerestemperatur erst ab 2023) |
 | Luftqualität, Pollen | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) (Copernicus CAMS); Pollenstufen nach den Belastungsklassen von [MeteoSchweiz](https://www.meteoschweiz.admin.ch/) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
-| Karte | [OpenStreetMap](https://www.openstreetmap.org/copyright), [Leaflet](https://leafletjs.com/) |
-| Ortsname für GPS | [Nominatim](https://nominatim.org/) |
-| Amtliche Warnungen | [Deutscher Wetterdienst](https://www.dwd.de/) |
-| Gemessener Sonnenschein, aktuelle Temperatur | DWD-Stationen über [Bright Sky](https://brightsky.dev/) |
+| Karte, Ortsname beim Standort | [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ([Nominatim](https://nominatim.org/)), [Leaflet](https://leafletjs.com/) |
+| Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur) | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte über [Bright Sky](https://brightsky.dev/) (nur Deutschland) |
 
 Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst). RainViewer-Daten nach den [API-Bedingungen](https://www.rainviewer.com/api.html) für persönliche und kleine, nicht-kommerzielle Projekte.
 
