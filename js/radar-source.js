@@ -10,7 +10,8 @@
 //   maxZoom        höchste Kachelstufe, die die Quelle liefert
 //   due(list)      Bildliste neu laden? (im Takt der Quelle, js/radar-frames.js: frameDue)
 //   key(list, path, z, x, y)   Schlüssel einer Kachel im Zwischenspeicher (js/radar-tiles.js)
-//   load(list, path, z, x, y)  Promise<kodierte dBZ-Kachel|null> (js/radar-tiles.js: enc), Schnee im obersten Bit
+//   load(list, path, z, x, y, urgent)  Promise<kodierte dBZ-Kachel|null> (js/radar-tiles.js: enc), Schnee im obersten Bit;
+//                    urgent: die Karte zeigt sie jetzt (vor dem Vorladen rechnen)
 //   ext(list)      nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
@@ -32,11 +33,11 @@ export const rvTileUrl = (host, path, z, x, y, size = TILE_PX) => `${host}${path
  * Kodierte RainViewer-Kachel. Mit RV_TILE.quad als Viertel der großen Kachel eine Zoomstufe tiefer (doppelte Größe,
  * gleich fein): ein Abruf für vier Kacheln – so reicht die Abrufgrenze (TILE_RATE) für Hochrechnung und Vorladen.
  */
-function rvLoad(l, path, z, x, y) {
-  if (!RV_TILE.quad || z < 1) return loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA);
+function rvLoad(l, path, z, x, y, urgent = false) {
+  if (!RV_TILE.quad || z < 1) return loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA, urgent);
   const bx = x >> 1, by = y >> 1;
   const keys = [0, 1, 2, 3].map((q) => rvTileUrl(l.host, path, z, 2 * bx + (q & 1), 2 * by + (q >> 1)));
-  return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA);
+  return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA, urgent);
 }
 
 const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
@@ -102,10 +103,8 @@ export async function radarList(q) {
   const rv = getRadarList().catch((e) => ({ error: e }));
   try {
     await dwdCoverage();
-    if (dwdFor(q)) {
-      const r = await rv;
-      return await dwdFrames({ view: q.view, lat: q.lat, lon: q.lon, rv: r.error ? null : r, rvSrc: rainViewer });
-    }
+    // DWD-Bilder und RainViewer-Liste zugleich abrufen
+    if (dwdFor(q)) return await dwdFrames({ view: q.view, lat: q.lat, lon: q.lon, rv: rv.then((r) => (r.error ? null : r)), rvSrc: rainViewer });
   } catch { /* weiter mit RainViewer */ }
   const r = await rv;
   if (r.error) throw r.error;

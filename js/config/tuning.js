@@ -105,8 +105,14 @@ export const QUOTA = frozen({ hour: 5000, brake: 0.6, perCallVars: 10, perCallDa
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
 export const STORAGE_NS = 'rr:v1:';
 /** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
+/** Worker für Radarkacheln (js/tile-worker.js): tilePool Worker, wenn das Gerät außerdem spareCores Kerne hat
+ *  (Hauptthread, Hochrechnung); tileJobs Aufgaben zugleich je Worker (eine wartet schon, während er die andere rechnet;
+ *  mehr nicht, sonst entschiede er statt der App, was zuerst dran ist); nach strikes Ausfällen rechnet der Hauptthread */
+export const WORKER = frozen({ tilePool: 2, spareCores: 2, tileJobs: 2, strikes: 2 });
+
 export const STORE = frozen({
   tiles: 500,           // Radarkacheln je Speicher: geladene und selbst gerechnete (DWD), je ~32 MB
+  painted: 320,         // gemalte Radarkacheln (je 256 KB; ein Film des DWD-Radars hat etwa 19 Bilder × 15 Kacheln)
   colors: 20000,        // gemerkte Farbe → dBZ
   images: 80,           // gerechnete Modell- und Wolkenbilder
   coverage: 16,         // Abdeckungskarten

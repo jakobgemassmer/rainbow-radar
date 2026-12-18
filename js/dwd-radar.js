@@ -9,7 +9,7 @@
 // Fällt Bright Sky aus oder ist das neueste Bild zu alt, zeigt die App eine Weile wieder nur RainViewer.
 import { fetchJSON } from './api.js';
 import { lru } from './util.js';
-import { cachedVals, TILE } from './radar-tiles.js';
+import { cachedVals, peekTileVals, cpuRun, hurry, TILE } from './radar-tiles.js';
 import { gridBox, boxCells, boxContains, coverageDist, inCoverage, anyCovered, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
 import { frameDue } from './radar-frames.js';
 import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
@@ -136,7 +136,7 @@ function frameOf(st, t, kind) {
 
 /**
  * Bildliste für einen Kartenausschnitt (view { s, w, n, e }, Rand pad) bzw. einen Ort (lat/lon, ohne view).
- * rv: Bildliste von RainViewer (für außerhalb und Schnee) mit ihrer Quelle rvSrc. Fehler werden geworfen.
+ * rv: Bildliste von RainViewer (für außerhalb und Schnee; auch als Promise, dann lädt beides zugleich) mit ihrer Quelle rvSrc. Fehler werden geworfen.
  * @returns { src, past:[{ time, path }], at, store, rv, rvSrc }
  */
 export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null, now = Date.now() }) {
@@ -150,6 +150,7 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
   const st = storeFor(need, want, view ? RADAR_SPAN_MIN : D.fcMin);
   try {
     if (dwdDue(newestOf(st) || null, st.at, now)) await refresh(st, now / 1000);
+    loadForecast(st).catch(() => {}); // gleich mitladen: die Hochrechnung braucht sie (ext), so wartet sie nicht darauf
   } catch (e) {
     if (!(now / 1000 - newestOf(st) < RADAR_MAX_AGE_MIN * 60)) { failedUntil = now + DWD_POLL.failMin * MIN_MS; throw e; }
   }
@@ -158,18 +159,35 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
     failedUntil = now + DWD_POLL.failMin * MIN_MS;
     throw new Error('keine aktuellen DWD-Radarbilder');
   }
-  return { src: dwdSource, past, at: st.at, store: st, rv, rvSrc };
+  return { src: dwdSource, past, at: st.at, store: st, rv: await rv, rvSrc };
 }
 const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
 
 /** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), vergrößert auf Zoom z */
-async function rvTile(list, t, z, x, y) {
+async function rvTile(list, t, z, x, y, urgent = false) {
   const rv = list.rv, src = list.rvSrc;
   if (!rv?.past?.length || !src) return null;
   const p = [...rv.past].reverse().find((f) => f.time <= t) || rv.past[0];
   const zr = Math.min(z, src.maxZoom), k = 2 ** (z - zr);
-  const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k));
+  const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent);
   return vals && upscaleTile(vals, zr, z, x, y);
+}
+
+/** Vorhersage des DWD für ein Rechteck der Hochrechnung; an Kacheln ausgerichtet Kachel für Kachel (je ein Schritt in
+ *  der Warteschlange, cpuRun; die gemerkte Geometrie teilt sie sich mit den Kacheln der Karte) */
+async function mixExt(r, frame) {
+  const T = TILE, { W, H } = r;
+  if (r.px0 % T || r.py0 % T || W % T || H % T) return cpuRun(() => mixRegion({ ...r, frame, dist, ext: true }));
+  const vals = new Uint8Array(W * H), w = new Uint8Array(W * H), jobs = [];
+  for (let ty = 0; ty < H; ty += T) for (let tx = 0; tx < W; tx += T) jobs.push(cpuRun(() => {
+    const part = mixRegion({ z: r.z, px0: r.px0 + tx, py0: r.py0 + ty, W: T, H: T, frame, dist, ext: true });
+    for (let y = 0; y < T; y++) {
+      const o = (ty + y) * W + tx;
+      vals.set(part.vals.subarray(y * T, (y + 1) * T), o); w.set(part.w.subarray(y * T, (y + 1) * T), o);
+    }
+  }));
+  await Promise.all(jobs);
+  return { vals, w };
 }
 
 /** @type RadarSource – DWD über Bright Sky, außerhalb RainViewer (Liste aus dwdFrames) */
@@ -177,14 +195,17 @@ export const dwdSource = Object.freeze({
   id: 'dwd', name: 'DWD', stepS: STEP, maxZoom: D.maxZoom,
   due: (list, now = Date.now()) => dwdDue(list.past.at(-1)?.time ?? null, list.at, now),
   key: (list, path, z, x, y) => `dwd:${list.store.id}:${path}/${z}/${x}/${y}`,
-  load(list, path, z, x, y) {
-    return cachedVals(dwdSource.key(list, path, z, x, y), async () => {
-      const t = +path.slice(1), st = list.store;
-      // ganz im DWD-Gebiet zählt von RainViewer nur Regen/Schnee: neuestes Bild für alle Zeiten (schont RainViewers
-      // Abrufgrenze, js/radar-tiles.js: TILE_RATE); am Rand und außerhalb das Bild zur selben Zeit (gemischte Regenstärke)
-      const full = fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE);
-      const [frame, rv] = await Promise.all([frameOf(st, t, 'p'), rvTile(list, full ? Infinity : t, z, x, y)]);
-      return mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale: full });
+  load(list, path, z, x, y, urgent = false) {
+    const key = dwdSource.key(list, path, z, x, y), t = +path.slice(1);
+    // ganz im DWD-Gebiet zählt von RainViewer nur Regen/Schnee: neuestes Bild für alle Zeiten (schont RainViewers
+    // Abrufgrenze, js/radar-tiles.js: TILE_RATE); am Rand und außerhalb das Bild zur selben Zeit (gemischte Regenstärke)
+    const rvFor = () => rvTile(list, fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE) ? Infinity : t, z, x, y, urgent);
+    if (urgent && !peekTileVals(key)) { hurry(key); rvFor().catch(() => {}); } // schon im Hintergrund angefragt: vorziehen
+    return cachedVals(key, async () => {
+      const st = list.store;
+      const [frame, rv] = await Promise.all([frameOf(st, t, 'p'), rvFor()]);
+      const stale = fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE);
+      return cpuRun(() => mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale }), { key, urgent });
     });
   },
   /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js) */
@@ -193,7 +214,7 @@ export const dwdSource = Object.freeze({
     return async (lead, r) => {
       await loadForecast(st);
       const frame = await frameOf(st, t0 + lead * 60, 'f');
-      return frame && mixRegion({ ...r, frame, dist, ext: true });
+      return frame && mixExt(r, frame);
     };
   },
 });

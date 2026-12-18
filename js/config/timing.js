@@ -58,6 +58,7 @@ export const TIMEOUT_MS = frozen({
   store: 2000,         // Datenspeicher (IndexedDB) öffnen, sonst bleibt es in dieser Sitzung bei localStorage
   ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread
   ncAsk: 20000,        // Hochrechnung: einzelnes Bild (ebenso)
+  tileWork: 10000,     // Radarkachel dekodieren oder malen im Worker (ebenso)
 });
 
 /** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
@@ -94,7 +95,11 @@ export const PRELOAD_MS = frozen({
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
   ensembleDwell: 3000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
   climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
-  radarDwell: 1000,   // Radar des gewählten Orts (Bilder und Hochrechnung) vorladen, wenn er so lange gewählt bleibt
+  radarWait: 600,     // Radar vorladen: höchstens so lange warten, bis Heute seine Vorhersage hat (erst Heute, dann Radar)
+  paintIdle: 200,     // Radar vorladen: vor jeder Kachel, die vorab gemalt wird, höchstens so lange auf Leerlauf warten
 });
+/** ms – Radarkacheln malen (js/radar-tiles.js): keep: gemalte, die so kurz zuvor gezeigt wurden, nicht verdrängen (eine
+ *  Runde des Films); neighbors: auf noch ladende Nachbarkacheln (weicher Rand) höchstens so lange warten */
+export const PAINT_MS = frozen({ keep: 20000, neighbors: 150 });
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

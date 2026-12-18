@@ -40,13 +40,14 @@ export function createTimeline(els, { show, label, onPlay }) {
     return Promise.resolve(show(f)).catch(() => {});
   }
 
-  /** Nächstes Bild; erst wenn es steht (höchstens TIMELINE.waitMs), läuft seine Anzeigedauer – abzüglich der Wartezeit */
+  /** Nächstes Bild; erst wenn es steht (höchstens TIMELINE.waitMs, Zwischenbild interWaitMs), läuft seine Anzeigedauer – abzüglich der Wartezeit */
   async function tick(r) {
     if (!playing || r !== run) return;
     const i = idx >= frames.length - 1 ? 0 : idx + 1;
     const t0 = performance.now();
     let cap = 0;
-    await Promise.race([select(i), new Promise((res) => { cap = setTimeout(res, TIMELINE.waitMs); })]);
+    const wait = frames[i].kind === 'inter' ? TIMELINE.interWaitMs : TIMELINE.waitMs;
+    await Promise.race([select(i), new Promise((res) => { cap = setTimeout(res, wait); })]);
     clearTimeout(cap);
     if (!playing || r !== run) return;
     // am Ende kurz halten
@@ -61,7 +62,8 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.play.setAttribute('aria-label', 'Pause');
     els.play.innerHTML = uiIcon('pause');
     onPlay?.();
-    if (idx >= frames.length - 1) select(0);
+    // am Ende oder bei „jetzt“ (so öffnet das Radar) von vorn: der ganze Film, erst die Messungen, dann die Hochrechnung
+    if (idx >= frames.length - 1 || idx === nowIdx) select(0);
     clearTimeout(timer);
     const r = ++run;
     timer = setTimeout(() => tick(r), delay(idx));

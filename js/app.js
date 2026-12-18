@@ -284,15 +284,15 @@ const PRELOAD_STEPS = [
 ];
 
 // Radar des gewählten Orts (Messungen und Hochrechnung) bereitlegen, damit es beim Öffnen sofort flüssig abspielt
-// (js/radar.js: prepareRadar) – sobald der Ort PRELOAD_MS.radarDwell gewählt ist und Heute seine Vorhersage hat;
-// solange die App offen ist, regelmäßig (lädt nur, wenn ein neues Radarbild fällig ist).
+// (js/radar.js: prepareRadar) – gleich nach dem Start bzw. der Wahl des Orts: erst Heute (höchstens PRELOAD_MS.radarWait
+// darauf warten), dann das Radar; solange die App offen ist, regelmäßig (lädt nur, wenn ein neues Radarbild fällig ist).
 let radarPrepTimer = 0;
 function prepRadar() {
   clearTimeout(radarPrepTimer);
   const p = S.currentPlace();
   if (!p || view.current === 'radar' || document.visibilityState !== 'visible') return;
-  const left = selectedAt + PRELOAD_MS.radarDwell - Date.now();
-  if (left > 0 || st.loading || st.gpsBusy) { radarPrepTimer = setTimeout(prepRadar, Math.max(left, PRELOAD_MS.readyPoll)); return; }
+  const left = selectedAt + PRELOAD_MS.radarWait - Date.now();
+  if (left > 0 && st.loading) { radarPrepTimer = setTimeout(prepRadar, Math.min(left, PRELOAD_MS.readyPoll)); return; }
   prepareRadar(p);
 }
 

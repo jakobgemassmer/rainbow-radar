@@ -68,6 +68,7 @@ export const TIMELINE = frozen({
   frameMs: 650,        // ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände schneller, höchstens doppelt)
   endPause: 3,         // am letzten Bild so viele Bildlängen stehen bleiben
   waitMs: 4000,        // Abspielen: höchstens so lange auf ein Bild warten, das noch lädt (dann weiter)
+  interWaitMs: 400,    // … auf ein Zwischenbild nur so lange (es ist nur Zugabe; die Hochrechnung rechnet es erst, wenn sie steht)
   radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
   modelSlackS: 60,     // s – Modell-Viertelstunden ohne Hochrechnung: so viel über RADAR_SPAN_MIN hinaus
 });

@@ -109,15 +109,6 @@ export function inCoverage(dist, lat, lon, minKm = 1) {
 
 // ---------------- Mischen ----------------
 
-/** Regenstärke (mm/h) eines DWD-Bildes an einer Rasterposition, bilinear; null, wenn der Ausschnitt dort nicht reicht */
-function rateAt(frame, c, r) {
-  const { box, vals } = frame;
-  const c0 = Math.floor(c), r0 = Math.floor(r);
-  if (c0 < box.left || r0 < box.top || c0 + 1 > box.right || r0 + 1 > box.bottom) return null;
-  const bw = box.right - box.left + 1, i = (r0 - box.top) * bw + (c0 - box.left), ax = c - c0, ay = r - r0;
-  return ((vals[i] * (1 - ax) + vals[i + 1] * ax) * (1 - ay) + (vals[i + bw] * (1 - ax) + vals[i + bw + 1] * ax) * ay) * D.unit;
-}
-
 /** Exakt projizierte Stützpunkte eines Web-Mercator-Rechtecks im Abstand projStep (dazwischen wird bilinear gerechnet) */
 function lattice(z, px0, py0, W, H) {
   const S = D.projStep, nx = Math.ceil(W / S) + 1, ny = Math.ceil(H / S) + 1;
@@ -140,6 +131,57 @@ export function fullyDwd(dist, z, px0, py0, W, H) {
   return true;
 }
 
+/** c0 dieses Werts: Pixel liegt außerhalb des DWD-Rasters */
+const OFF = -1;
+const AX = 256; // Lage in der Rasterzelle in 1/AX
+const W8 = 255;  // Gewicht des DWD in 1/W8
+const geoCache = new Map(); // `${z}|${px0}|${py0}|${W}|${H}` -> Geometrie, zuletzt benutzt am Ende
+let geoPx = 0;
+
+/**
+ * Zeitunabhängiger Teil von mixRegion, je Rechteck gemerkt (höchstens DWD_RADAR.geoPx Pixel zusammen): je Pixel die
+ * Rasterzelle (c0/r0, links oben), die Lage darin (ax/ay in 1/AX) und das Gewicht des DWD (w in 1/W8). So rechnet jedes
+ * weitere Bild derselben Kachel nur noch die Regenstärke (Projektion und Randabstand nur einmal). Die Hochrechnung
+ * mischt Kachel für Kachel (js/dwd-radar.js: mixExt) und teilt sich so die Geometrie mit der Karte.
+ */
+function geometry(dist, z, px0, py0, W, H) {
+  const key = `${z}|${px0}|${py0}|${W}|${H}`;
+  let g = geoCache.get(key);
+  if (g) geoCache.delete(key);
+  if (!g || g.dist !== dist) {
+    if (g) geoPx -= g.n;
+    const { lc, lr, nx, ny } = lattice(z, px0, py0, W, H), S = D.projStep, n = W * H;
+    g = { dist, n, c0: new Int16Array(n), r0: new Int16Array(n), ax: new Uint8Array(n), ay: new Uint8Array(n), w: new Uint8Array(n) };
+    for (let k = 0; k < n; k++) {
+      const x = k % W, y = (k / W) | 0;
+      const fy = (y + 0.5) / S, j = Math.min(ny - 2, Math.floor(fy)), ty = fy - j;
+      const fx = (x + 0.5) / S, i = Math.min(nx - 2, Math.floor(fx)), tx = fx - i, q0 = j * nx + i;
+      const c = (lc[q0] * (1 - tx) + lc[q0 + 1] * tx) * (1 - ty) + (lc[q0 + nx] * (1 - tx) + lc[q0 + nx + 1] * tx) * ty;
+      const r = (lr[q0] * (1 - tx) + lr[q0 + 1] * tx) * (1 - ty) + (lr[q0 + nx] * (1 - tx) + lr[q0 + nx + 1] * tx) * ty;
+      g.w[k] = Math.round(weightAt(distAt(dist, c, r)) * W8);
+      const ci = Math.floor(c), ri = Math.floor(r);
+      if (ci < 0 || ri < 0 || ci >= G.w || ri >= G.h) { g.c0[k] = OFF; continue; }
+      g.c0[k] = ci; g.r0[k] = ri;
+      g.ax[k] = Math.min(AX - 1, Math.round((c - ci) * AX)); g.ay[k] = Math.min(AX - 1, Math.round((r - ri) * AX));
+    }
+    geoPx += n;
+  }
+  geoCache.set(key, g);
+  for (const [k, old] of geoCache) {
+    if (geoPx <= D.geoPx || old === g) break;
+    geoCache.delete(k); geoPx -= old.n;
+  }
+  return g;
+}
+
+/** Regenstärke (mm/h) eines DWD-Bildes am Pixel k der Geometrie g, bilinear; null, wenn der Ausschnitt dort nicht reicht */
+function rateOfPixel(frame, g, k) {
+  const { box, vals } = frame, c0 = g.c0[k], r0 = g.r0[k];
+  if (c0 === OFF || c0 < box.left || r0 < box.top || c0 + 1 > box.right || r0 + 1 > box.bottom) return null;
+  const bw = box.right - box.left + 1, i = (r0 - box.top) * bw + (c0 - box.left), ax = g.ax[k] / AX, ay = g.ay[k] / AX;
+  return ((vals[i] * (1 - ax) + vals[i + 1] * ax) * (1 - ay) + (vals[i + bw] * (1 - ax) + vals[i + bw + 1] * ax) * ay) * D.unit;
+}
+
 /**
  * Rechteck der Web-Mercator-Karte (Zoom z, Weltpixel px0/py0, W × H) aus DWD-Werten.
  * @param o.frame  { box, vals: Uint16Array } DWD-Bild (0,01 mm/5 min) oder null
@@ -151,17 +193,12 @@ export function fullyDwd(dist, z, px0, py0, W, H) {
  * @returns gemessen: kodierte Werte (Uint8Array W×H); ext (Vorhersage): { vals, w } mit Gewicht 0–255
  */
 export function mixRegion({ z, px0, py0, W, H, frame, dist, rv = null, ext = false, stale = false }) {
-  const { lc, lr, nx, ny } = lattice(z, px0, py0, W, H), S = D.projStep;
+  const g = geometry(dist, z, px0, py0, W, H);
   const n = W * H, vals = new Uint8Array(n), w8 = ext ? new Uint8Array(n) : null;
   const snow = rv && !ext ? snowGrid(rv, W, H) : null, SC = NOWCAST.snowCell;
   for (let k = 0; k < n; k++) {
-    const x = k % W, y = (k / W) | 0;
-    const fy = (y + 0.5) / S, j = Math.min(ny - 2, Math.floor(fy)), ty = fy - j;
-    const fx = (x + 0.5) / S, i = Math.min(nx - 2, Math.floor(fx)), tx = fx - i, q0 = j * nx + i;
-    const c = (lc[q0] * (1 - tx) + lc[q0 + 1] * tx) * (1 - ty) + (lc[q0 + nx] * (1 - tx) + lc[q0 + nx + 1] * tx) * ty;
-    const r = (lr[q0] * (1 - tx) + lr[q0 + 1] * tx) * (1 - ty) + (lr[q0 + nx] * (1 - tx) + lr[q0 + nx + 1] * tx) * ty;
-    let w = weightAt(distAt(dist, c, r));
-    const rb = w > 0 && frame ? rateAt(frame, c, r) : null;
+    let w = g.w[k] / W8;
+    const rb = w > 0 && frame ? rateOfPixel(frame, g, k) : null;
     if (rb == null) {
       if (stale && w > 0) continue;
       w = 0;
@@ -169,7 +206,7 @@ export function mixRegion({ z, px0, py0, W, H, frame, dist, rv = null, ext = fal
     if (ext) {
       if (!w) continue;
       vals[k] = enc(rateToDbz(rb));
-      w8[k] = Math.round(w * 255);
+      w8[k] = g.w[k];
       continue;
     }
     const rvv = rv ? rv[k] : 0;
@@ -177,6 +214,7 @@ export function mixRegion({ z, px0, py0, W, H, frame, dist, rv = null, ext = fal
     const rate = w * rb + (1 - w) * rateOf(rvv);
     const v = rate > 0 ? enc(rateToDbz(rate)) : 0;
     if (!v) continue;
+    const x = k % W, y = (k / W) | 0;
     const q = snow ? snow.f[((y / SC) | 0) * snow.sw + ((x / SC) | 0)] : -1;
     vals[k] = v | ((q >= 0 ? snowMostly(q) : rvv >= SNOW) ? SNOW : 0);
   }

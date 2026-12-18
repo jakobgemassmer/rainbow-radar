@@ -1150,6 +1150,15 @@ function watch(page, errors) {
       check(`${label}: Flocken wandern beim Verschieben mit der Karte`, Math.abs(r0 - r1 - 96) < 6, `${r0} → ${r1}`);
     }
     await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
+    // Play bei „jetzt“ (so öffnet das Radar): der ganze Film ab dem ältesten Bild
+    const vNow = await page.evaluate(() => +document.querySelector('.tl').value);
+    await page.click('[data-map="play"]');
+    await page.waitForTimeout(100);
+    const vStart = await page.evaluate(() => +document.querySelector('.tl').value);
+    await page.click('[data-map="play"]');
+    check(`${label}: Play bei „jetzt“ beginnt beim ältesten Bild`, vNow > 0 && vStart === 0, `${vNow} → ${vStart}`);
+    const tileWorker = page.workers().find((w) => w.url().endsWith('/js/tile-worker.js'));
+    check(`${label}: Radarkacheln im Web Worker`, !!tileWorker && await tileWorker.evaluate(() => typeof self.onmessage === 'function').catch(() => false), page.workers().map((w) => w.url()).join(' '));
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(500);
     const kind1 = await page.textContent('.tl-kind');

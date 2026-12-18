@@ -22,7 +22,7 @@ import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
 import { radarList, radarListFits, radarListKey } from './radar-source.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer } from './radar-tiles.js';
+import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
@@ -32,7 +32,7 @@ import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
-import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
+import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN, PRELOAD_MS } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
@@ -213,21 +213,40 @@ function expectedQuery(p) {
   return { view: { s: px2lat(cy + h / 2, z), n: px2lat(cy - h / 2, z), w: px2lon(cx - w / 2, z), e: px2lon(cx + w / 2, z) }, zoom: z, lat: p.lat, lon: p.lon };
 }
 
-/** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden, gezeichnet wird beim Zeigen. Ältestes zuerst:
- *  so läuft das Abspielen nach der Hochrechnung (sie hat das neueste Bild schon geladen) weiter, auch wenn die Abrufgrenze
- *  von RainViewer (TILE_RATE) noch nicht alle Kacheln erlaubt hat */
-async function warmTiles(list, q, still = () => true) {
+/** Leerlauf abwarten (höchstens PRELOAD_MS.paintIdle): Malen im Hintergrund stört Wischen und Zeichnen nicht */
+const idle = () => new Promise((res) => (typeof requestIdleCallback === 'function'
+  ? requestIdleCallback(() => res(), { timeout: PRELOAD_MS.paintIdle }) : setTimeout(res, 0)));
+
+/** Kachelquelle eines Bildes der Bildliste (wie die Kachelebenen der Karte) */
+const frameTiles = (list, path) => ({
+  key: (z, x, y) => list.src.key(list, path, z, x, y), load: (z, x, y) => list.src.load(list, path, z, x, y),
+});
+
+/** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden und vorab malen (wie die Karte sie zeigt).
+ *  Ältestes zuerst: in dieser Reihenfolge spielt der Film sie ab (Play beginnt bei −RADAR_PAST_MIN).
+ *  then: sobald das erste Bild geladen ist (dann darf anderes, z. B. die Hochrechnung, mitladen) */
+async function warmTiles(list, q, still = () => true, then = null) {
   const { src } = list, v = q.view;
   const z = Math.min(src.maxZoom, Math.max(RM.minZoom, Math.round(q.zoom))), n = 2 ** z;
   const x0 = Math.floor(lon2px(v.w, z) / TILE), x1 = Math.floor(lon2px(v.e, z) / TILE);
   const y0 = Math.max(0, Math.floor(lat2px(v.n, z) / TILE)), y1 = Math.min(n - 1, Math.floor(lat2px(v.s, z) / TILE));
+  const xy = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) xy.push([((x % n) + n) % n, y]);
   const { frames } = radarFrames(list.past, { now: Math.floor(Date.now() / 1000), stepS: src.stepS });
+  let paint = true;
   for (const f of frames.filter((fr) => fr.kind === 'radar')) {
     if (!still()) return false;
-    const jobs = [];
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(src.load(list, f.path, z, ((x % n) + n) % n, y));
-    await Promise.all(jobs); // Fehler liefern null (js/radar-tiles.js)
+    const tiles = frameTiles(list, f.path);
+    await Promise.all(xy.map(([x, y]) => tiles.load(z, x, y))); // Fehler liefern null (js/radar-tiles.js)
+    then?.();
+    then = null;
+    for (const [x, y] of paint ? xy : []) {
+      if (!still()) return false;
+      await idle();
+      if (!(await prepaintTile(tiles, z, x, y).catch(() => true))) paint = false; // Speicher voll: nur noch laden
+    }
   }
+  then?.();
   return true;
 }
 
@@ -244,16 +263,21 @@ export function prepareRadar(p) {
   const at = `${p.lat},${p.lon}`, key = (l) => `${radarListKey(l)}|${l?.past.at(-1)?.time}|${at}`;
   // läuft schon für diesen Ort, oder alles liegt bereit; ein anderer Ort löst ein laufendes Vorladen ab
   if (prepAt === at || (rv && !listDue(q) && nowcastCovers(q) && prepDone === key(rv))) return;
-  const run = ++prepRun, still = () => run === prepRun && !visible;
+  const run = ++prepRun, still = () => run === prepRun;
   prepAt = at;
   (async () => {
     if (listDue(q)) await (rvPromise ||= loadRadarList(q).finally(() => { rvPromise = null; }));
     if (!rv || !still()) return;
     if (ncPromise) await ncPromise.catch(() => {}); // läuft noch eine für einen anderen Ausschnitt: abwarten
     if (!still()) return;
-    if (!nowcastCovers(q) && rv.past.length >= 2) await loadNowcast(q).catch(() => {});
+    // Messbilder (Kacheln laden und malen), ab dem ersten zugleich die Hochrechnung (rechnet meist im Web Worker): der
+    // Film beginnt mit den Messbildern, bis er bei „jetzt“ ist, steht meist die Hochrechnung
     const list = rv;
-    if (await warmTiles(list, q, still) && rv === list) prepDone = key(list);
+    let nc = null;
+    const startNc = () => { if (still() && !nowcastCovers(q) && list.past.length >= 2) nc = loadNowcast(q).catch(() => {}); };
+    const warm = await warmTiles(list, q, () => still() && rv === list, startNc);
+    await nc;
+    if (warm && rv === list) prepDone = key(list);
   })().catch(() => {}).finally(() => { if (run === prepRun) prepAt = ''; });
 }
 
@@ -472,8 +496,11 @@ function showFrame(f) {
 /** Vor dem Abspielen: Daten für alle Bilder anstoßen, damit es flüssig läuft */
 function preparePlay() {
   if (tl.frames.some((f) => f.kind === 'model')) loadModel().catch(() => {});
-  if (tl.frames.some((f) => f.kind === 'nowcast' || f.kind === 'inter')) loadNowcast().catch(() => {});
-  if (rv && mode === 'radar') warmTiles(rv, mapQuery(), () => visible).catch(() => {});
+  const nc = () => { if (tl.frames.some((f) => f.kind === 'nowcast' || f.kind === 'inter')) loadNowcast().catch(() => {}); };
+  const list = rv;
+  // erst die ersten Messbilder (damit beginnt der Film), dann die Hochrechnung
+  if (list && mode === 'radar') warmTiles(list, mapQuery(), () => visible && rv === list, nc).catch(nc);
+  else nc();
 }
 
 function frameLabel(f, newest) {
@@ -491,7 +518,7 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     const list = rv, { src } = list;
-    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y) => src.load(list, path, z, x, y) }, {
+    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y, urgent) => src.load(list, path, z, x, y, urgent) }, {
       pane: 'wx', opacity: 0, maxNativeZoom: src.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
@@ -517,7 +544,6 @@ let cleanupT = 0;
 /** Gemessenes Bild zeigen; owner: das Bild der Zeitachse, für das es steht (ein Zwischenbild zeigt ersatzweise die vorige Messung) */
 function showRadarFrame(f, owner = f) {
   if (map.hasLayer(overlay)) overlay.remove();
-  if (map.hasLayer(ncOverlay)) ncOverlay.remove();
   const cur = radarLayer(f.path);
   if (!map.hasLayer(cur)) cur.addTo(map);
   cur.setOpacity(RADAR_OPACITY);
@@ -528,8 +554,10 @@ function showRadarFrame(f, owner = f) {
     if (!map.hasLayer(next)) next.setOpacity(0).addTo(map);
   }
   // vorige Bilder erst ausblenden, wenn das aktuelle geladen ist (kein Flackern)
+  // Zwischenbild bzw. Hochrechnung darüber erst wegnehmen, wenn das Messbild ganz gemalt ist (sonst wirkt es abgeschnitten)
   const hideOthers = () => {
     if (tl.current !== owner) return;
+    if (map.hasLayer(ncOverlay)) ncOverlay.remove();
     for (const l of radarLayers.values()) if (l !== cur && map.hasLayer(l)) l.setOpacity(0);
     clearTimeout(cleanupT);
     cleanupT = setTimeout(cleanupRadar, RM.cleanupMs);

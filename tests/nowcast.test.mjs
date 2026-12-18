@@ -1,9 +1,10 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient, pointNowcast } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, pointNowcast } from '../js/nowcast.js';
+import { workerClient } from '../js/worker-client.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause, quarter, TILE } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause, quarter, cpuRun, hurry, TILE } from '../js/radar-tiles.js';
 import { TILE_RATE } from '../js/config/sources.js';
 import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
@@ -337,6 +338,20 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
       && t.every((v) => (v & 3) === q) && t[5 * TILE + 9] === big[(y0 + 5) * S + x0 + 9];
   });
   check('Große Kachel: vier Viertel in der Reihenfolge links oben, rechts oben, links unten, rechts unten', ok);
+}
+
+// ---------- Rechenzeit: Sichtbares zuerst ----------
+{
+  const order = [];
+  const jobs = [cpuRun(() => order.push('a')), cpuRun(() => order.push('b'), { key: 'b' }), cpuRun(() => order.push('c')),
+    cpuRun(() => order.push('d'), { urgent: true })];
+  hurry('b'); // die Karte zeigt b jetzt
+  hurry('e'); // e kommt erst noch: sobald es kommt, eilig
+  jobs.push(cpuRun(() => order.push('f')), cpuRun(() => order.push('e'), { key: 'e' }));
+  const failing = cpuRun(() => { throw new Error('x'); }).then(() => 'ok', () => 'abgelehnt');
+  await Promise.all(jobs);
+  check('Warteschlange: eilige und vorgezogene Aufgaben vor dem Hintergrund, Fehler lehnen nur die eigene ab',
+    order.join('') === 'adbecf' && await failing === 'abgelehnt', order.join(''));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');

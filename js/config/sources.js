@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.7.2';
+export const APP_VERSION = '1.7.3';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -133,10 +133,11 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
  *  fcMin: Vorhersage des DWD für „Regen in X Minuten“ so weit (Bright Sky liefert bis +2 h; die Karte braucht
  *  nur RADAR_SPAN_MIN, das spart bei großen Ausschnitten Daten);
  *  unit: Wert 1 = 0,01 mm in 5 min = 0,12 mm/h; projStep: px zwischen genau projizierten Stützpunkten einer Kachel;
- *  stores: Ausschnitte im Speicher (Karte und Orte); frames: entpackte Bilder im Speicher */
+ *  stores: Ausschnitte im Speicher (Karte und Orte); frames: entpackte Bilder im Speicher;
+ *  geoPx: Pixel, deren Lage im DWD-Raster gemerkt wird (je Kachel, 7 Byte je Pixel) */
 export const DWD_RADAR = frozen({
   minZoom: 7, maxZoom: 10, bandKm: 30, pad: 1 / 6, maxCells: 700000, pointKm: 60,
-  pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300,
+  pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
 });
 
 /** Kartenkacheln (OpenStreetMap) */
