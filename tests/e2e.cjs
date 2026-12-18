@@ -242,6 +242,16 @@ function watch(page, errors) {
       await page.waitForTimeout(200);
       const left = await page.$eval('.hourly', (e) => e.scrollLeft);
       check('Stundenleiste behält den Scrollstand beim Neuzeichnen', before > 100 && Math.abs(left - before) < 2, `${before} -> ${left}`);
+      // Neuzeichnen, bevor das scroll-Ereignis kommt (Daten kommen genau beim Wischen): Leiste bleibt trotzdem stehen
+      const race = await page.evaluate(async () => {
+        const e = document.querySelector('.hourly');
+        e.scrollLeft = 600;
+        const set = e.scrollLeft;
+        window.dispatchEvent(new Event('offline'));
+        await new Promise((r) => setTimeout(r, 300));
+        return { set, left: document.querySelector('.hourly').scrollLeft };
+      });
+      check('Stundenleiste: Neuzeichnen vor dem scroll-Ereignis setzt sie nicht zurück', race.set > 400 && Math.abs(race.left - race.set) < 2, JSON.stringify(race));
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
