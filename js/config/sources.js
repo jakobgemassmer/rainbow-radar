@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.7.1';
+export const APP_VERSION = '1.7.2';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -150,11 +150,13 @@ export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 export const RV_DEFAULT_HOST = 'https://tilecache.rainviewer.com';
 /** s – RainViewer liefert alle 10 min ein Bild */
 export const RV_STEP_S = 600;
-/** px – Kantenlänge einer Kartenkachel (Web-Mercator; auch Größe der abgefragten RainViewer-Kacheln) */
+/** px – Kantenlänge einer Kartenkachel (Web-Mercator) */
 export const TILE_PX = 256;
 /** Kacheln: höchster echter Zoom, Farbschema 2 (Universal Blue), geglättet, Schnee in eigenen Farben
- *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema); Größe: TILE_PX */
-export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
+ *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema); Größe: TILE_PX.
+ *  quad: stattdessen 2 × TILE_PX eine Zoomstufe tiefer abrufen – gleich fein (nachgeprüft: Regengebiet zu 99 % gleich,
+ *  weniger Kachelnähte), aber ein Abruf für vier Kacheln (Abrufgrenze, TILE_RATE) */
+export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1, quad: true });
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute

@@ -14,7 +14,7 @@
 //   ext(list)      nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
-import { decodeRGBA, loadDbzTile } from './radar-tiles.js';
+import { decodeRGBA, loadDbzTile, loadQuarter } from './radar-tiles.js';
 import { frameDue } from './radar-frames.js';
 import { dwdFrames, dwdCoverage, dwdWants, dwdFits, dwdDue } from './dwd-radar.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM, DWD_RADAR } from './config/sources.js';
@@ -24,9 +24,20 @@ import { MIN_MS } from './time.js';
 // Antwortfelder nur in erwarteter Form übernehmen (Kacheln nur von RainViewer)
 export const RV_HOST = /^https:\/\/([a-z0-9-]+\.)*rainviewer\.com$/;
 export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
-/** Kachel im Farbschema aus RV_TILE (radar-tiles.js rechnet Regen- und Schneefarben zurück) */
+/** Kachel im Farbschema aus RV_TILE (radar-tiles.js rechnet Regen- und Schneefarben zurück); size: Pixel je Seite */
 const { scheme, smooth, snow } = RV_TILE;
-export const rvTileUrl = (host, path, z, x, y) => `${host}${path}/${TILE_PX}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
+export const rvTileUrl = (host, path, z, x, y, size = TILE_PX) => `${host}${path}/${size}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
+
+/**
+ * Kodierte RainViewer-Kachel. Mit RV_TILE.quad als Viertel der großen Kachel eine Zoomstufe tiefer (doppelte Größe,
+ * gleich fein): ein Abruf für vier Kacheln – so reicht die Abrufgrenze (TILE_RATE) für Hochrechnung und Vorladen.
+ */
+function rvLoad(l, path, z, x, y) {
+  if (!RV_TILE.quad || z < 1) return loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA);
+  const bx = x >> 1, by = y >> 1;
+  const keys = [0, 1, 2, 3].map((q) => rvTileUrl(l.host, path, z, 2 * bx + (q & 1), 2 * by + (q >> 1)));
+  return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA);
+}
 
 const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
 // RainViewer liefert alle RV_STEP s ein Bild, meist schon unter einer Minute nach seiner Uhrzeit (js/config/timing.js: RV_POLL)
@@ -71,7 +82,7 @@ const rainViewer = Object.freeze({
   frames: getRadarList,
   due: (l, now = Date.now()) => radarDue(l.past.at(-1)?.time, l.at, now),
   key: (l, path, z, x, y) => rvTileUrl(l.host, path, z, x, y),
-  load: (l, path, z, x, y) => loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA),
+  load: rvLoad,
   coverageZoom: RV_COVERAGE_ZOOM,
   coverageUrl: (l, z, x, y) => coverageUrl(l.host, z, x, y),
 });

@@ -655,7 +655,9 @@ export function pickPairs(past) {
     .map((p) => ({ ...p, ago: (last.time - p.time) / 60 }));
 }
 
-async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal) {
+/** Kacheln eines Bildes für den Bereich laden; part { i0, i1, j0, j1 } (Kachelindizes im Bereich, einschließlich): nur
+ *  diese, der Rest bleibt trocken */
+async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal, part = null) {
   const W = nx * TILE, H = ny * TILE;
   const vals = new Uint8Array(W * H);
   const n = 2 ** z;
@@ -663,7 +665,7 @@ async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal) {
   const jobs = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const ty = ty0 + j;
-    if (ty < 0 || ty >= n) continue;
+    if (ty < 0 || ty >= n || (part && (i < part.i0 || i > part.i1 || j < part.j0 || j > part.j1))) continue;
     const tx = (((tx0 + i) % n) + n) % n;
     jobs.push(loadTile(path, z, tx, ty).then((t) => {
       if (!t) return;
@@ -688,7 +690,7 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext
   const [tx0, tx1] = tileSpan(lon2px(view.w, z) - margin, lon2px(view.e, z) + margin, maxTiles);
   const [ty0, ty1] = tileSpan(lat2px(view.n, z) - margin, lat2px(view.s, z) + margin, maxTiles, 2 ** z);
   const nx = tx1 - tx0, ny = ty1 - ty0;
-  const load = (p) => loadRegion(loadTile, p.path, z, tx0, ty0, nx, ny, signal);
+  const load = (p, part = null) => loadRegion(loadTile, p.path, z, tx0, ty0, nx, ny, signal, part);
   const [cur, ...olds] = await Promise.all([load(last), ...pairs.map(load)]);
   if (!cur.loaded) throw new Error('Radarkacheln nicht lesbar');
   const { W, H } = cur;
@@ -701,7 +703,7 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext
     return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
-  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, load, complete: cur.loaded === cur.total };
+  return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, nx, ny, load, complete: cur.loaded === cur.total };
 }
 
 /**
@@ -744,7 +746,14 @@ export async function pointNowcast(o, retry = true) {
  * @param o.ext      fremde Vorhersage (DWD, js/dwd-radar.js: ext) oder null: im DWD-Gebiet gilt sie
  */
 export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, maxTiles = maxNowcastTiles(), ext = null }) {
-  const { engine, z, last, W, H, px0, py0, load } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
+  const { engine, z, last, W, H, px0, py0, nx, ny, load } = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
+  /** Kacheln des Bereichs, die der Ausschnitt v berührt (wie die Kachelebenen der Karte) */
+  const partOf = (v) => {
+    const cl = (k, m) => Math.max(0, Math.min(m - 1, k));
+    const i0 = cl(Math.floor(lon2px(v.w, z) / TILE) - px0 / TILE, nx), i1 = cl(Math.floor(lon2px(v.e, z) / TILE) - px0 / TILE, nx);
+    const j0 = cl(Math.floor(lat2px(v.n, z) / TILE) - py0 / TILE, ny), j1 = cl(Math.floor(lat2px(v.s, z) / TILE) - py0 / TILE, ny);
+    return { i0, i1, j0, j1 };
+  };
   const bounds = [[px2lat(py0 + H, z), px2lon(px0, z)], [px2lat(py0, z), px2lon(px0 + W, z)]];
   const urls = new Map(), masks = new Map(); // Schlüssel: Vorlaufzeit (Minuten) oder 'i:<Pfad a>' (Zwischenbild)
   return {
@@ -762,17 +771,18 @@ export async function buildNowcast({ loadTile, past, view, zoom, leads, signal, 
       return u;
     },
     /**
-     * Blob-URL des Zwischenbildes 5 min nach dem Radarbild a ({ time, path }), vor b (10 min später);
-     * lädt beide Bilder für den Ausschnitt (Kacheln meist schon im Zwischenspeicher)
+     * Blob-URL des Zwischenbildes 5 min nach dem Radarbild a ({ time, path }), vor b (10 min später), für den Ausschnitt
+     * v (Vorgabe: der, für den die Hochrechnung gebaut ist); lädt dafür nur die Kacheln, die v berührt – nicht den Rand
+     * der Hochrechnung (schont die Abrufgrenze von RainViewer; meist liegen sie schon im Zwischenspeicher)
      */
-    between(a, b) {
-      const key = 'i:' + a.path;
+    between(a, b, v = view) {
+      const part = partOf(v), key = `i:${a.path}|${part.i0},${part.i1},${part.j0},${part.j1}`;
       let u = urls.get(key);
       if (!u) {
-        u = Promise.all([load(a), load(b)]).then(([ra, rb]) => {
+        u = Promise.all([load(a, part), load(b, part)]).then(([ra, rb]) => {
           if (!ra.loaded || !rb.loaded) return null;
           return engine.inter(ra.vals, rb.vals);
-        }).then((r) => { if (!r) return null; masks.set(key, r.mask); return r.url; });
+        }).then((r) => { if (!r) return null; masks.set(key, r.mask); masks.set('i:' + a.path, r.mask); return r.url; });
         u.catch(() => urls.delete(key));
         urls.set(key, u);
       }

@@ -94,6 +94,7 @@ export const PRELOAD_MS = frozen({
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
   ensembleDwell: 3000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
   climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
+  radarDwell: 1000,   // Radar des gewählten Orts (Bilder und Hochrechnung) vorladen, wenn er so lange gewählt bleibt
 });
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

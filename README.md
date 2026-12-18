@@ -38,10 +38,10 @@ Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einste
 Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
 
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
-- **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“) und des Kartenausschnitts
+- **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar, auch schon vor dem Öffnen) und des Kartenausschnitts
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland, und Radarbilder des DWD für den Kartenausschnitt bzw. ein Gebiet von etwa 120 km um den Ort (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort (auch schon vor dem Öffnen des Radars) und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.

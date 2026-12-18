@@ -7,7 +7,7 @@ import { ensembleSpread } from './ensemble.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz, prepareRadar } from './radar.js';
 import { sourceDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
@@ -32,7 +32,7 @@ import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
 import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
-import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS } from './config/timing.js';
+import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS, RADAR_REFRESH_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS } from './config/display.js';
 import { GEO_ERROR } from './config/sources.js';
@@ -283,6 +283,19 @@ const PRELOAD_STEPS = [
   climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
 ];
 
+// Radar des gewählten Orts (Messungen und Hochrechnung) bereitlegen, damit es beim Öffnen sofort flüssig abspielt
+// (js/radar.js: prepareRadar) – sobald der Ort PRELOAD_MS.radarDwell gewählt ist und Heute seine Vorhersage hat;
+// solange die App offen ist, regelmäßig (lädt nur, wenn ein neues Radarbild fällig ist).
+let radarPrepTimer = 0;
+function prepRadar() {
+  clearTimeout(radarPrepTimer);
+  const p = S.currentPlace();
+  if (!p || view.current === 'radar' || document.visibilityState !== 'visible') return;
+  const left = selectedAt + PRELOAD_MS.radarDwell - Date.now();
+  if (left > 0 || st.loading || st.gpsBusy) { radarPrepTimer = setTimeout(prepRadar, Math.max(left, PRELOAD_MS.readyPoll)); return; }
+  prepareRadar(p);
+}
+
 /** Gewählter Ort zuerst, dann alle Favoriten */
 function preloadAll() {
   preload([S.currentPlace(), ...S.getFavorites()], { key: S.placeKey });
@@ -518,7 +531,7 @@ function init() {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
     if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); clearTimeout(ensembleTimer); view.scroll = {}; }
-    load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
+    load(); preload([S.currentPlace()], { first: true, key: S.placeKey }); prepRadar();
     if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   });
   S.on('settings', render);
@@ -542,7 +555,9 @@ function init() {
   const newDay = () => st.fc && todayIndex(st.fc.data) > 0 && dayKey(lastTry / 1000, st.fc.data.tz) !== dayKey(Date.now() / 1000, st.fc.data.tz);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
+    prepRadar();
   });
+  setInterval(prepRadar, RADAR_REFRESH_MS.check);
   // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
   // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
   setInterval(() => {
@@ -559,6 +574,7 @@ function init() {
   } else {
     go(VIEWS.includes(initial) ? initial : 'heute', { replace: true });
     load();
+    prepRadar();
     if (sel.type === 'gps') relocateOnStart();
   }
   preloadAll();

@@ -8,7 +8,7 @@ import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.j
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpreadRaw, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -705,6 +705,26 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const again = await getSpreadRaw(place);
   check('Modellvergleich: Gespeichertes aus älterer Abfrage (ohne Schneemenge) wird neu geladen, danach aus dem Speicher',
     calls === 1 && Object.keys(raw.daily).some((k) => k.startsWith('snowfall_sum_')) && JSON.stringify(again) === JSON.stringify(raw), `${calls} Abrufe`);
+  globalThis.fetch = realFetch;
+  delete globalThis.localStorage;
+}
+
+// ---------- Verdichtete Werte (Ensemble, Feinmodelle): nach einem App-Update neu rechnen ----------
+{
+  const realFetch = globalThis.fetch;
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ x: 1 }), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  const opts = { ttl: 60000, valid: (r) => !!r, reduce: (r) => ({ ...r, neu: true }), sameUrl: true };
+  // frisch gespeichert, aber von einer älteren App-Version verdichtet
+  cachePut('vt', { raw: { alt: true }, fetchedAt: Date.now(), url: 'u', v: '0.0.0' });
+  const a = await cachedRaw('vt', 'u', opts), b = await cachedRaw('vt', 'u', opts);
+  globalThis.fetch = async () => { throw new TypeError('offline'); };
+  cachePut('vt2', { raw: { alt: true }, fetchedAt: Date.now(), url: 'u' });
+  const c = await cachedRaw('vt2', 'u', opts);
+  check('Verdichtet: Werte einer älteren App-Version werden neu geholt (danach aus dem Speicher), bei Fehlern nicht mehr gezeigt',
+    calls === 1 && a.neu && b.neu && c === null, `${calls} Abrufe`);
   globalThis.fetch = realFetch;
   delete globalThis.localStorage;
 }

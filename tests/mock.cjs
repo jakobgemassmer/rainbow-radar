@@ -288,8 +288,8 @@ function png(W, H, rgba) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 const RAIN_SPEED = 6; // Pixel (Zoom 7) je 10-min-Bild
-function radarTile(k, z, tx, ty) {
-  const N = 256, buf = Buffer.alloc(N * N * 4), sc = 2 ** (7 - z);
+function radarTile(k, z, tx, ty, N = 256) {
+  const buf = Buffer.alloc(N * N * 4), sc = (2 ** (7 - z) * 256) / N; // N = 512: so fein wie 256 eine Stufe höher
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const X = (tx * N + x) * sc - k * RAIN_SPEED, Y = (ty * N + y) * sc;
     const u = (((X + 0.35 * Y) % 420) + 420) % 420;           // schräge Bänder, Abstand 420 px

@@ -190,8 +190,8 @@ async function tileSlot(host) {
   for (let w = tileWait(host); w > 0; w = tileWait(host)) await new Promise((r) => setTimeout(r, w));
 }
 
-/** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); Fehler werden geworfen */
-export async function tilePixels(url) {
+/** Kachelbild laden und seine Pixel lesen (RGBA, size×size); Fehler werden geworfen */
+export async function tilePixels(url, size = TILE) {
   const host = new URL(url).host;
   await tileSlot(host);
   const ctrl = new AbortController();
@@ -206,14 +206,14 @@ export async function tilePixels(url) {
     clearTimeout(timer);
   }
   const bmp = await createImageBitmap(blob);
-  if (!cv) {
-    cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
+  if (!cv || cv.width !== size) {
+    cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
     ctx = cv.getContext('2d', { willReadFrequently: true });
   }
-  ctx.clearRect(0, 0, TILE, TILE);
-  ctx.drawImage(bmp, 0, 0, TILE, TILE);
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(bmp, 0, 0, size, size);
   bmp.close?.();
-  return ctx.getImageData(0, 0, TILE, TILE).data;
+  return ctx.getImageData(0, 0, size, size).data;
 }
 
 /**
@@ -222,6 +222,34 @@ export async function tilePixels(url) {
  */
 export function loadDbzTile(url, decode = decodeRGBA) {
   return remember(cache, url, () => tilePixels(url).then((px) => decode(px)));
+}
+
+/** Viertel q (0 links oben, 1 rechts oben, 2 links unten, 3 rechts unten) einer kodierten Kachel mit 2×TILE Pixeln */
+export function quarter(big, q) {
+  const S = 2 * TILE, x0 = (q & 1) * TILE, y0 = (q >> 1) * TILE, out = new Uint8Array(TILE * TILE);
+  for (let r = 0; r < TILE; r++) out.set(big.subarray((y0 + r) * S + x0, (y0 + r) * S + x0 + TILE), r * TILE);
+  return out;
+}
+
+const quads = new Map(); // große Kachel, deren Abruf läuft -> Promise<kodierte Pixel|null>
+/**
+ * Eine Kachel aus einer großen (2×TILE Pixel, eine Zoomstufe tiefer, gleich fein): ein Abruf liefert vier Kacheln.
+ * Alle vier werden unter ihren Schlüsseln keys (Reihenfolge wie quarter) gemerkt; geliefert wird keys[q].
+ */
+export function loadQuarter(bigUrl, keys, q, decode = decodeRGBA) {
+  return remember(cache, keys[q], () => {
+    let p = quads.get(bigUrl);
+    if (!p) {
+      p = tilePixels(bigUrl, 2 * TILE).then((px) => {
+        const big = decode(px);
+        // die anderen drei gleich mit merken (sonst lädt eine Nachbarkachel die große erneut)
+        keys.forEach((k, i) => { if (i !== q) remember(cache, k, () => quarter(big, i)); });
+        return big;
+      }).finally(() => quads.delete(bigUrl));
+      quads.set(bigUrl, p);
+    }
+    return p.then((big) => quarter(big, q));
+  });
 }
 
 /**

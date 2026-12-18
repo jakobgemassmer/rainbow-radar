@@ -3,7 +3,7 @@
 import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient, pointNowcast } from '../js/nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause, quarter, TILE } from '../js/radar-tiles.js';
 import { TILE_RATE } from '../js/config/sources.js';
 import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
@@ -327,5 +327,18 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
     `${free} frei`);
 }
 
+// ---------- Große RainViewer-Kachel (2×TILE, eine Zoomstufe tiefer) in vier Kacheln teilen ----------
+{
+  const S = 2 * TILE, big = new Uint8Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) big[y * S + x] = (x >= TILE) + 2 * (y >= TILE) + 4 * ((x + y) % 7);
+  const ok = [0, 1, 2, 3].every((q) => {
+    const t = quarter(big, q), x0 = (q & 1) * TILE, y0 = (q >> 1) * TILE;
+    return t.length === TILE * TILE && t[0] === big[y0 * S + x0] && t[TILE * TILE - 1] === big[(y0 + TILE - 1) * S + x0 + TILE - 1]
+      && t.every((v) => (v & 3) === q) && t[5 * TILE + 9] === big[(y0 + 5) * S + x0 + 9];
+  });
+  check('Große Kachel: vier Viertel in der Reihenfolge links oben, rechts oben, links unten, rechts unten', ok);
+}
+
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');
 process.exit(fail ? 1 : 0);
+

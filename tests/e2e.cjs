@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { rvFrames: new Set(), now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -104,8 +104,9 @@ async function routeApis(ctx) {
     route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.rainviewer((api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) }));
   await ctx.route(/https:\/\/(tilecache\.rainviewer\.com|tile\.openstreetmap\.org)\/.*/, (route) => {
     // Radarkacheln: ziehende Regenbänder (für die Hochrechnung), Karte: leeres PNG
-    const m = route.request().url().match(/\/radar\/mock(\d+)\/256\/(\d+)\/(\d+)\/(\d+)\//);
-    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[2], +m[3], +m[4])) : PNG;
+    const m = route.request().url().match(/\/radar\/mock(\d+)\/(256|512)\/(\d+)\/(\d+)\/(\d+)\//);
+    if (m) api.rvFrames.add(+m[1]);
+    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : PNG;
     route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
   });
   await ctx.route('https://maps.dwd.de/**', (route) =>
@@ -884,7 +885,7 @@ function watch(page, errors) {
     });
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
-    api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0;
+    api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0; api.rvFrames.clear();
 
     if (tag === 'i') {
       // Dunkelmodus: kurzer Rauchtest der Ansichten (Logik und Gesten prüft der helle Durchlauf)
@@ -1067,7 +1068,8 @@ function watch(page, errors) {
       check(`${label}: Sheet schließen und gleich wieder öffnen: bleibt offen, danach sauber zu`, reopened.open && reopened.state && !after.open && after.hash === '#vorschau' && !after.state, JSON.stringify({ reopened, after }));
     }
 
-    // Radar
+    // Radar: im Hintergrund vorgeladen (Kacheln aller gemessenen Bilder, nicht nur die vier für „Regen in X Minuten“)
+    check(`${label}: Radar vorgeladen, bevor es offen ist`, api.rvFrames.size >= 9, `${api.rvFrames.size} Bilder`);
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForSelector('.leaflet-container');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });

@@ -8,7 +8,7 @@ import { dayCode, dailyFromHours } from './days.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
-  FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
@@ -545,16 +545,19 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
  * Rohdaten einer optionalen Zusatzabfrage (Modellvergleich, Luft): gespeicherte nehmen, solange jünger als ttl,
  * sonst abrufen und prüfen (valid). Fehler -> lieber ältere Werte als keine, ohne gespeicherte null.
  * sameUrl: nur Gespeichertes derselben Abfrage gilt (sonst fehlen z. B. nach einem Update neu abgefragte Werte).
- * reduce: Antwort vor dem Prüfen und Speichern verdichten (gespeichert und zurückgegeben wird das Ergebnis).
+ * reduce: Antwort vor dem Prüfen und Speichern verdichten (gespeichert und zurückgegeben wird das Ergebnis). Das
+ *   Ergebnis gehört zur App-Version, die es gerechnet hat: Nach einem Update gilt es als nicht gespeichert, damit eine
+ *   geänderte Rechnung sofort greift und nicht erst, wenn die alten Werte ablaufen.
  */
 export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal, reduce = null } = {}) {
-  const cached = cacheGet(key);
+  const c = cacheGet(key);
+  const cached = c && (!reduce || c.v === APP_VERSION) ? c : null;
   if (cached && (!sameUrl || cached.url === url) && !force && Date.now() - cached.fetchedAt < ttl) return cached.raw;
   try {
     const res = await fetchJSON(url, { signal });
     const raw = reduce ? reduce(res) : res;
     if (!valid(raw)) throw new ApiError('empty', 'invalid data');
-    cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}) });
+    cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}), ...(reduce ? { v: APP_VERSION } : {}) });
     return raw;
   } catch (err) {
     if (err.kind === 'aborted') throw err;
@@ -580,5 +583,7 @@ export const getEnsemble = (place, { force = false, signal } = {}) => cachedRaw(
 /** Ein noch frisches Ensemble liegt gespeichert vor (dann kostet es nichts) */
 export function ensembleFresh(place, now = Date.now()) {
   const key = ensembleKey(place), at = cacheStamp(key);
-  return at != null && now - at < ENSEMBLE_TTL && cacheGet(key)?.url === ensembleAddr(place);
+  if (at == null || now - at >= ENSEMBLE_TTL) return false;
+  const c = cacheGet(key);
+  return c?.url === ensembleAddr(place) && c.v === APP_VERSION;
 }

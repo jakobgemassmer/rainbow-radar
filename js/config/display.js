@@ -61,11 +61,13 @@ export const RADAR_MAP = frozen({
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
   cleanupMs: 400,           // ausgeblendete Radarbilder danach entfernen
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
+  chromePx: 190,            // Vorladen vor dem ersten Öffnen: Karte so viel niedriger als das Fenster (Zeitleiste, Tableiste)
 });
 /** Zeitleiste der Radarkarte */
 export const TIMELINE = frozen({
   frameMs: 650,        // ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände schneller, höchstens doppelt)
   endPause: 3,         // am letzten Bild so viele Bildlängen stehen bleiben
+  waitMs: 4000,        // Abspielen: höchstens so lange auf ein Bild warten, das noch lädt (dann weiter)
   radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
   modelSlackS: 60,     // s – Modell-Viertelstunden ohne Hochrechnung: so viel über RADAR_SPAN_MIN hinaus
 });
