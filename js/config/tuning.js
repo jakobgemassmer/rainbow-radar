@@ -106,7 +106,7 @@ export const QUOTA = frozen({ hour: 5000, brake: 0.6, perCallVars: 10, perCallDa
 export const STORAGE_NS = 'rr:v1:';
 /** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
 export const STORE = frozen({
-  tiles: 500,           // Radarkacheln (~32 MB)
+  tiles: 500,           // Radarkacheln je Speicher: geladene und selbst gerechnete (DWD), je ~32 MB
   colors: 20000,        // gemerkte Farbe → dBZ
   images: 80,           // gerechnete Modell- und Wolkenbilder
   coverage: 16,         // Abdeckungskarten

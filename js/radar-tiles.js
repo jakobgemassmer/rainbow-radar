@@ -165,7 +165,11 @@ export const rateOf = (v) => RATE[v & DBZ_BITS];
 
 // Auf schwächeren Geräten (wie bei der Hochrechnung: NOWCAST.tiles.smallDevice) halb so viele Kacheln im Speicher
 const MAX_TILES = smallDevice(NOWCAST.tiles.smallDevice) ? STORE.tiles / 2 : STORE.tiles;
+// Zwei getrennte Speicher: geladene Kacheln der Server (Abrufgrenze, TILE_RATE) und selbst gerechnete (DWD-Mischung,
+// js/dwd-radar.js). Sonst verdrängen die vielen gerechneten Kacheln die geladenen, und dieselbe Kachel wird erneut
+// abgerufen. Je Modus füllt sich fast nur einer (DWD: wenige RainViewer-Kacheln), der Speicherbedarf bleibt ähnlich.
 const cache = lru(MAX_TILES); // url -> Promise<Uint8Array|null>
+const made = lru(MAX_TILES);  // eigener Schlüssel -> Promise<Uint8Array|null>
 let cv = null, ctx = null;
 
 // Abrufgrenze je Kachel-Server (TILE_RATE): höchstens perMin Abrufe in jeder gleitenden Minute,
@@ -217,26 +221,27 @@ export async function tilePixels(url) {
  * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js)
  */
 export function loadDbzTile(url, decode = decodeRGBA) {
-  return cachedVals(url, () => tilePixels(url).then((px) => decode(px)));
+  return remember(cache, url, () => tilePixels(url).then((px) => decode(px)));
 }
 
 /**
- * Kodierte Kachel unter einem Schlüssel (URL oder selbst gerechnet, js/dwd-radar.js) einmal erzeugen und merken.
+ * Selbst gerechnete kodierte Kachel (js/dwd-radar.js) unter einem Schlüssel einmal erzeugen und merken.
  * Fehler oder null werden nicht gemerkt (beim nächsten Mal neu).
  */
-export function cachedVals(key, make) {
-  let p = cache.get(key);
+export const cachedVals = (key, make) => remember(made, key, make);
+function remember(store, key, make) {
+  let p = store.get(key);
   if (p) return p;
   p = Promise.resolve().then(make).catch(() => null)
-    .then((v) => { if (!v && cache.peek(key) === p) cache.delete(key); return v; });
+    .then((v) => { if (!v && store.peek(key) === p) store.delete(key); return v; });
   p.then((v) => { p.value = v; });
-  return cache.set(key, p);
+  return store.set(key, p);
 }
 
 /** Bereits angefragte Kachel (ohne neue Anfrage) oder null */
-const peekDbzTile = (key) => cache.peek(key) || null;
+const peekDbzTile = (key) => cache.peek(key) || made.peek(key) || null;
 /** Bereits geladene, dekodierte Kachel (synchron) oder null */
-export const peekTileVals = (key) => cache.peek(key)?.value || null;
+export const peekTileVals = (key) => peekDbzTile(key)?.value || null;
 
 /**
  * Kachel mit Rand aus den Nachbarkacheln (für die Glättung). Nachbarn werden nur genommen, wenn sie
