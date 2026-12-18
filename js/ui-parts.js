@@ -5,6 +5,7 @@ import { errorText } from './api.js';
 import { dayKey, DAY_S } from './time.js';
 import { inGermany } from './math.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
+import { CLIMATE_ANOMALY } from './config/thresholds.js';
 import { dwdCovers } from './dwd-radar.js';
 
 /**
@@ -55,7 +56,7 @@ export function sourceLine(view, place) {
     heute: [`Daten: ${OPEN_METEO} – ${MODELS}; Luft und Pollen: ${link('https://atmosphere.copernicus.eu/', 'Copernicus CAMS')}`, rad,
       de && `Warnungen und Messwerte: ${DWD} (Messwerte über ${BRIGHTSKY})`],
     vorschau: [`Daten: ${OPEN_METEO} – ${MODELS}`, rad, de && `Messwerte: ${DWD} über ${BRIGHTSKY}`],
-    klima: [`Daten: ${OPEN_METEO} – Klima aus der ERA5-Reanalyse von ${link('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine; Ausblick: ${MODELS}`],
+    klima: [`Daten: ${OPEN_METEO} – Klima aus der ERA5-Reanalyse von ${link('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
   return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
 }

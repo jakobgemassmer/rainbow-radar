@@ -671,6 +671,18 @@ function watch(page, errors) {
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     check('System-Modus folgt Wechsel am Gerät ohne Neuladen', true);
     await page.emulateMedia({ colorScheme: 'dark' });
+    // Stunde aufgeklappt, dann zu einem schon geladenen Ort wechseln (Tokio): Heute ohne aufgeklappte Stunde
+    await page.click('[data-action="pick-fav"] >> nth=0');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
+    await page.waitForSelector('#view-heute .hr-btn');
+    await page.click('.hr-btn >> nth=3');
+    await page.waitForSelector('#hour-detail:not([hidden])');
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.click('[data-action="pick-fav"] >> nth=1');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Tokio');
+    await page.waitForSelector('#view-heute .hr-btn');
+    await page.waitForTimeout(300);
+    check('Ortswechsel: keine Stunde aufgeklappt', await page.evaluate(() => document.querySelector('#hour-detail')?.hidden !== false && !document.querySelector('.hr-btn[aria-expanded="true"]')));
     allErrors.push(...errors.map((e) => 'iPhone dunkel: ' + e));
     await ctx.close();
   }

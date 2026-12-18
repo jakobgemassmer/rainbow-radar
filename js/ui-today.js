@@ -131,7 +131,8 @@ export function renderToday(root, ctx) {
 
   const stripKey = place ? placeKey(place) : '';
   const strip = root.querySelector('.hourly');
-  if (stripPos.place !== stripKey) Object.assign(stripPos, { place: stripKey, left: 0 });
+  // anderer Ort: Stundenleiste von vorn, keine Stunde aufgeklappt
+  if (stripPos.place !== stripKey) { Object.assign(stripPos, { place: stripKey, left: 0 }); openHour = null; }
   if (strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left; // neu angelegt oder anderer Ort
 
   const chartEl = root.querySelector('#chart24');
