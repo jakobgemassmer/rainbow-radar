@@ -16,8 +16,8 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 
 ## Methodik
 
-- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten 6 Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
-- **Vorschau:** Heute und morgen wie in der Ansicht „Heute“. Ab Tag 3 kommt die Vorschau aus Ensembles: 5 Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel.
+- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Das Regenrisiko für heute und morgen ist zu 50 % der Anteil der Ensemble-Läufe mit Regen und zu 50 % der Anteil fein aufgelöster Modelle (1–5 km, Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten 6 Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
+- **Vorschau:** Heute und morgen wie in der Ansicht „Heute“. Ab Tag 3 kommt die Vorschau aus Ensembles: 5 Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend vom Wettermodell zum Median über.
   - *Temperatur:* Gewichteter Median der Läufe. Die Spanne umfasst die mittleren 80 %.
   - *Niederschlag:* Das Risiko ist der Anteil der Läufe mit mind. 1 mm. Symbol und Tropfen erscheinen erst ab 40 %. Die Menge ist der Median der Läufe mit Niederschlag.
   - *Einigkeit (●●● bis ●○○):* hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.
@@ -26,7 +26,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
-**Kontingent:** Open-Meteo zählt jeden Ensemble-Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`).
+**Kontingent:** Open-Meteo zählt jeden Ensemble-Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`, `HIRES`, `BLEND`).
 
 ## Datenschutz
 

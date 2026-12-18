@@ -4,7 +4,7 @@
 import { withRadar } from './rain-soon.js';
 import { withStation } from './station.js';
 import { withHires } from './hires.js';
-import { blendForecast } from './spread.js';
+import { blendForecast, blendRamp } from './spread.js';
 import { ensemblePrecip } from './ensemble.js';
 import { computeWarnings } from './warnings.js';
 import { fromToday } from './days.js';
@@ -20,7 +20,7 @@ let last = null; // { data, rain, spread, obs, hires, minute, out } – Neuzeich
  * @param extra   { obs, hires } oder null: obs aktueller Messwert der nächsten Station (js/station.js),
  *                hires Kennzahlen der Feinmodelle für heute und morgen (js/hires.js)
  * @returns { today, shown, calc }
- *   today: withRadar(withHires(withStation(data, obs), hires, Ensemble), rain) – { data, p }: Heute (Hero, Stundenleiste, Kacheln), Favorit
+ *   today: withRadar(withHires(blendRamp(withStation(data, obs), spread), hires, Ensemble), rain) – { data, p }: Heute (Hero, Stundenleiste, Kacheln), Favorit
  *   shown: today.data mit dem Median der Modelle ab MEDIAN_FROM_DAY (mit Ensemble auch dessen Niederschlag) – Vorschau, Klima-Abweichung
  *   calc:  berechnete Hinweise aus shown – passen zu dem, was die Ansichten zeigen
  */
@@ -31,7 +31,8 @@ export function viewData(data, rain, spread, extra = null, now = Date.now() / 10
   if (last && last.data === data && last.rain === rain && last.spread === spread && last.obs === obs && last.hires === hires && last.minute === minute) return last.out;
   // ab heute: nach Mitternacht steht „gestern“ nicht mehr in der Vorschau, auch wenn noch nicht neu geladen ist
   // heute und morgen: Regenrisiko und Gewitter aus Ensemble und Feinmodellen; das Radar gilt für die nächsten Minuten zuletzt
-  const today = withRadar(withHires(withStation(fromToday(data, now), obs, now), hires, spread?.ens), rain, now);
+  // morgen Abend: Übergang zum Median ab übermorgen (BLEND) – in „Heute“ und Vorschau gleich
+  const today = withRadar(withHires(blendRamp(withStation(fromToday(data, now), obs, now), spread), hires, spread?.ens), rain, now);
   const shown = ensemblePrecip(blendForecast(today.data, spread), spread, today.data);
   const out = { today, shown, calc: computeWarnings(shown) };
   last = { data, rain, spread, obs, hires, minute, out };

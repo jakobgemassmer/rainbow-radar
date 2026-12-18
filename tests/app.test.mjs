@@ -764,7 +764,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const later = d.hourly.time.findIndex((t) => t >= tObs + STATION.decayH * 3600);
   check('Station: +2 °C beim Messwert voll, nach decayH Stunden 0, „jetzt“ angepasst, Hinweis gesetzt',
     Math.abs(a.hourly.temp[k] - d.hourly.temp[k] - 2) < 1e-9 && a.hourly.temp[later] === d.hourly.temp[later]
-    && a.hourly.temp[k - 1] === d.hourly.temp[k - 1] && a.current.temp > d.current.temp && a.stationAdj?.delta === 2,
+    && a.hourly.temp[k - 1] === d.hourly.temp[k - 1] && a.current.temp > d.current.temp && Math.abs(a.stationAdj?.delta - 2) < 1e-9,
     `${d.hourly.temp[k]} → ${a.hourly.temp[k]}`);
   check('Station: zu alt, zu weit, zu große Höhendifferenz oder kleiner Unterschied: unverändert',
     withStation(dd, obs, tObs + (STATION.maxAgeMin + 1) * 60) === dd
@@ -772,7 +772,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     && withStation(dd, { ...obs, height: dd.elevation + STATION.maxDh + 1 }, tObs) === dd
     && withStation(dd, { ...obs, temp: d.hourly.temp[k] + STATION.minDelta / 2 }, tObs) === dd);
   check('Station: großer Unterschied gedeckelt', stationDelta(dd, { ...obs, temp: d.hourly.temp[k] + 20 }, tObs) === STATION.maxDelta);
-  check('Station: viewData nimmt den Messwert für „Heute“', viewData(dd, null, null, { obs }, tObs + 600).today.data.stationAdj?.delta === 2);
+  check('Station: viewData nimmt den Messwert für „Heute“', Math.abs(viewData(dd, null, null, { obs }, tObs + 600).today.data.stationAdj?.delta - 2) < 1e-9);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');

@@ -59,7 +59,7 @@ check('Regenrisiko gemischt; Feinmodelle erst ab minModels', mixShare(0.2, 0.6, 
   const orig = JSON.stringify(d);
   const ens = { hours: { time, p: time.map(() => 0.2) } };
   const hires = { time, n: time.map(() => 3), p: time.map((_, k) => (k === 30 ? 1 : 0)), cape: time.map((_, k) => (k === 30 ? HIRES.cape[1] : 0)), lpi: time.map(() => null) };
-  check('Feinmodelle aus (Standard): unverändert', HIRES.on === false && withHires(d, hires, ens) === d);
+  check('Feinmodelle aus: unverändert', withHires(d, hires, ens, false) === d);
   const w = withHires(d, hires, ens, true);
   check('Regenrisiko heute: Ensemble und Feinmodelle gemischt', w.hourly.pop[5] === Math.round(((1 - HIRES.weight) * 0.2) * 100), String(w.hourly.pop[5]));
   check('Morgen 6 Uhr: nass und labil -> Gewitter, Tagessymbol und Tagesrisiko folgen', isThunder(w.hourly.code[30]) && isThunder(w.daily.code[1])

@@ -75,7 +75,7 @@ export const HIRES_MODELS = frozen({
   dmi_harmonie_arome_europe: frozen([39, -26, 72, 39]),     // DMI HARMONIE-AROME Europa, 2 km
   ukmo_uk_deterministic_2km: frozen([47, -13, 62, 6]),      // UK Met Office UKV, 2 km
   meteoswiss_icon_ch1: frozen([43, 0, 50, 17]),             // MeteoSchweiz ICON-CH1, 1 km
-  metno_nordic: frozen([52, -6, 73, 38]),                   // MET Norway MEPS, 2,5 km
+  metno_nordic: frozen([53.5, -6, 73, 38]),                 // MET Norway MEPS, 2,5 km
   ncep_hrrr_conus: frozen([21, -135, 53, -60]),             // NOAA HRRR (USA), 3 km
   cmc_gem_hrdps: frozen([27, -153, 71, -40]),               // Kanada HRDPS, 2,5 km
   jma_msm: frozen([22, 120, 48, 150]),                      // Japan MSM, 5 km

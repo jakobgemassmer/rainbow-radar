@@ -11,7 +11,7 @@ import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION } from './config/thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND } from './config/thresholds.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
 import { NOWCAST } from './config/tuning.js';
 import { TTL_MIN } from './config/timing.js';
@@ -336,8 +336,8 @@ function methodText() {
   const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
   const [lo, hi] = ENSEMBLE.band;
   return `<details class="method"><summary>Methodik</summary>
-      <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten ${STATION.decayH} Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
-      <p><strong>Vorschau:</strong> Heute und morgen wie in der Ansicht „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} kommt die Vorschau aus Ensembles: ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten, zusammen ${total} Läufe. Jeder Dienst zählt gleich viel.</p>
+      <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. ${HIRES.on ? `Das Regenrisiko für heute und morgen ist zu ${pct(1 - HIRES.weight)} der Anteil der Ensemble-Läufe mit Regen und zu ${pct(HIRES.weight)} der Anteil fein aufgelöster Modelle (1–5\u00a0km, Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. ` : ''}Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten ${STATION.decayH} Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
+      <p><strong>Vorschau:</strong> Heute und morgen wie in der Ansicht „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} kommt die Vorschau aus Ensembles: ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten, zusammen ${total} Läufe. Jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend vom Wettermodell zum Median über.` : ''}</p>
       <ul>
         <li><em>Temperatur:</em> Gewichteter Median der Läufe. Die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
         <li><em>Niederschlag:</em> Das Risiko ist der Anteil der Läufe mit mind. ${U.precip(ENSEMBLE.wetMm)}. Symbol und Tropfen erscheinen erst ab ${pct(ENSEMBLE.minShare)}. Die Menge ist der Median der Läufe mit Niederschlag.</li>
