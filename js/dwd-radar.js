@@ -33,8 +33,8 @@ export function dwdCoverage() {
     return (dist = coverageDist(DWD_COVERAGE));
   })().catch((e) => { distP = null; throw e; }));
 }
-/** Liegt der Ort im DWD-Gebiet? (Abdeckung muss geladen sein, sonst nein) */
-const dwdCovers = (lat, lon) => !!dist && inCoverage(dist, lat, lon);
+/** Liegt der Ort im DWD-Gebiet? (Abdeckung muss geladen sein, sonst nein; auch für die Quellenzeile) */
+export const dwdCovers = (lat, lon) => !!dist && inCoverage(dist, lat, lon);
 
 /** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß) nehmen? Nach einem Ausfall eine Weile nicht. */
 export function dwdWants({ view = null, lat, lon, now = Date.now() }) {

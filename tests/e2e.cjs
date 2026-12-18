@@ -1333,6 +1333,8 @@ function watch(page, errors) {
       title: document.querySelector('#rain-soon strong')?.textContent || '',
       src: Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src })), () => null);
     check('DWD: „Regen in X Minuten“ aus dem DWD-Radar', rain && /Regen|Schauer/.test(rain.title) && rain.src === 'dwd' && api.dwdRadarCalls > 0, JSON.stringify(rain));
+    const srcLine = await page.waitForFunction(() => { const t = document.querySelector('#view-heute .view-src')?.textContent || ''; return /Datenbasis: Deutscher Wetterdienst/.test(t) && t; }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => page.evaluate(() => document.querySelector('#view-heute .view-src')?.textContent || ''));
+    check('DWD: Quellenzeile in Heute nennt das DWD-Radar', /Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben \(über Bright Sky\), und RainViewer/.test(srcLine), srcLine.slice(0, 160));
     await page.goto(BASE + '#radar');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
     const attr = () => page.evaluate(() => document.querySelector('.leaflet-control-attribution')?.textContent || '');
