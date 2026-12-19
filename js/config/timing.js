@@ -101,5 +101,7 @@ export const PRELOAD_MS = frozen({
 /** ms – Radarkacheln malen (js/radar-tiles.js): keep: gemalte, die so kurz zuvor gezeigt wurden, nicht verdrängen (eine
  *  Runde des Films); neighbors: auf noch ladende Nachbarkacheln (weicher Rand) höchstens so lange warten */
 export const PAINT_MS = frozen({ keep: 20000, neighbors: 150 });
+/** ms – neue App-Version wartet nach 'activate' noch (js/app-update.js): so lange danach erneut bitten */
+export const SW_ACTIVATE_RETRY_MS = 1000;
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;

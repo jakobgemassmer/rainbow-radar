@@ -593,7 +593,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     upd.includes('sw.js?v=${encodeURIComponent(v)}') && upd.includes("import(`./config/sources.js?probe=")
     && !/rr-shell-v\d/.test(sw) && /searchParams/.test(sw) && sw.includes("url.searchParams.has('probe')) return;"));
   check('Service Worker: neue Version wartet, bis die App sie übernehmen lässt',
-    !sw.includes('skipWaiting();\n  e.waitUntil') && sw.includes("if (e.data === 'activate') self.skipWaiting();") && upd.includes("postMessage('activate')"));
+    !sw.includes('skipWaiting();\n  e.waitUntil') && sw.includes("if (e.data === 'activate') e.waitUntil(self.skipWaiting());") && upd.includes("postMessage('activate')"));
 }
 
 // ---------- Tagessymbol folgt den Abschnitten ----------

@@ -54,7 +54,7 @@ export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near, src } (siehe pointNowcast; src: Kennung der Radarquelle)
  */
-export async function rainSoon(place, { signal } = {}) {
+export async function rainSoon(place, { signal, urgent = false } = {}) {
   // im DWD-Gebiet DWD (mit seiner Vorhersage), sonst RainViewer (Liste gemeinsam mit der Radar-Ansicht und den übrigen Orten)
   const list = await radarList({ lat: place.lat, lon: place.lon });
   const { past, src } = list;
@@ -62,8 +62,8 @@ export async function rainSoon(place, { signal } = {}) {
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
   if (src === RADAR && !(await covered(list, place.lat, place.lon))) return null;
   const nc = await pointNowcast({
-    loadTile: (path, z, x, y) => src.load(list, path, z, x, y),
-    past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list) : null,
+    loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),
+    past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list, urgent) : null,
   });
   return nc && { ...nc, src: src.id }; // Quelle: bestimmt, wann neu gerechnet wird (js/radar-source.js: sourceDue)
 }

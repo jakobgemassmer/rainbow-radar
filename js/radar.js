@@ -256,8 +256,9 @@ let prepRun = 0, prepAt = '', prepDone = ''; // laufendes Vorladen: Ort; fertig:
  * Kacheln der Messungen (-RADAR_PAST_MIN … +RADAR_SPAN_MIN). Öffnet man das Radar danach, läuft Abspielen sofort.
  * Mehrfach aufrufbar (js/app.js: bei Ortswechsel und regelmäßig): tut nur etwas, wenn ein neues Bild fällig ist
  * oder der Ort gewechselt hat. Kein Vorladen offline, mit Datensparmodus oder im Modus „Morgen“.
+ * ncAfter: () => Promise – die Hochrechnung erst danach anstoßen (js/app.js: erst „Regen in X Minuten“ für Heute)
  */
-export function prepareRadar(p) {
+export function prepareRadar(p, { ncAfter = null } = {}) {
   if (!p || !root || visible || mode !== 'radar' || isOffline() || navigator.connection?.saveData === true) return;
   const q = expectedQuery(p);
   const at = `${p.lat},${p.lon}`, key = (l) => `${radarListKey(l)}|${l?.past.at(-1)?.time}|${at}`;
@@ -274,7 +275,12 @@ export function prepareRadar(p) {
     // Film beginnt mit den Messbildern, bis er bei „jetzt“ ist, steht meist die Hochrechnung
     const list = rv;
     let nc = null;
-    const startNc = () => { if (still() && !nowcastCovers(q) && list.past.length >= 2) nc = loadNowcast(q).catch(() => {}); };
+    const startNc = () => {
+      nc = (async () => {
+        await ncAfter?.();
+        if (still() && !nowcastCovers(q) && list.past.length >= 2) await loadNowcast(q);
+      })().catch(() => {});
+    };
     const warm = await warmTiles(list, q, () => still() && rv === list, startNc);
     await nc;
     if (warm && rv === list) prepDone = key(list);

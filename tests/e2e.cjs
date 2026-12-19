@@ -210,18 +210,23 @@ function watch(page, errors) {
     {
       // Eine Spalte „Jetzt“: Kopf, Stundenleiste, Stundendetail, Diagramm und Wind-Karte zeigen dieselben Werte
       // (Testdaten: Augenblickswerte weichen von der Stundenspalte ab)
-      await page.click('.hr-btn >> nth=0');
-      await page.waitForSelector('#hour-detail:not([hidden])');
-      const box = await page.locator('#chart24 svg').boundingBox();
-      await page.mouse.move(box.x + 31, box.y + box.height / 2);
-      await page.waitForSelector('#chart24 .chart-tip:not([hidden])');
-      const v = await page.evaluate(() => {
-        const t = (sel) => document.querySelector(sel)?.textContent.trim();
-        const cells = Object.fromEntries([...document.querySelectorAll('#hour-detail .hd-cell')].map((c) => [c.querySelector('.hd-k').textContent.trim(), c.querySelector('.hd-v').textContent.trim()]));
-        const wind = [...document.querySelectorAll('.wind-card .wind-row .tile-big')].map((e) => e.textContent.trim());
-        return { hero: t('.hero-temp'), feels: t('.hero-sub').replace('Gefühlt ', ''), strip: t('.hourly .hr-temp'), detailTitle: t('#hour-detail .hd-title'),
-          detailTemp: cells.Temperatur, detailWind: cells['Wind/Böen'], tip: t('#chart24 .chart-tip'), windTile: wind };
-      });
+      // Heute kann währenddessen neu zeichnen (z. B. kommt „Regen in X Minuten“): dann noch einmal zeigen
+      let box = null, v = null;
+      for (let i = 0; i < 3 && !(v?.tip && v.detailTitle); i++) {
+        if (!(await page.$('#hour-detail:not([hidden])'))) await page.click('.hr-btn >> nth=0');
+        await page.waitForSelector('#hour-detail:not([hidden])');
+        box = await page.locator('#chart24 svg').boundingBox();
+        if (!box) { await page.waitForTimeout(300); continue; }
+        await page.mouse.move(box.x + 31, box.y + box.height / 2);
+        await page.waitForSelector('#chart24 .chart-tip:not([hidden])', { timeout: 3000 }).catch(() => {});
+        v = await page.evaluate(() => {
+          const t = (sel) => document.querySelector(sel)?.textContent.trim();
+          const cells = Object.fromEntries([...document.querySelectorAll('#hour-detail .hd-cell')].map((c) => [c.querySelector('.hd-k').textContent.trim(), c.querySelector('.hd-v').textContent.trim()]));
+          const wind = [...document.querySelectorAll('.wind-card .wind-row .tile-big')].map((e) => e.textContent.trim());
+          return { hero: t('.hero-temp'), feels: t('.hero-sub').replace('Gefühlt ', ''), strip: t('.hourly .hr-temp'), detailTitle: t('#hour-detail .hd-title'),
+            detailTemp: cells.Temperatur, detailWind: cells['Wind/Böen'], tip: t('#chart24 .chart-tip'), windTile: wind };
+        });
+      }
       const [dTemp, dFeels] = /^(\S+)\s+\(gef\. (\S+)\)$/.exec(v.detailTemp)?.slice(1) || [];
       const [dWind, dGust] = (v.detailWind || '').split(/[/\s]/);
       check('„Jetzt“ überall gleich: Temperatur in Kopf, Leiste, Detail und Diagramm', v.detailTitle.startsWith('Jetzt') && v.strip === v.hero

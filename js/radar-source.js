@@ -12,7 +12,7 @@
 //   key(list, path, z, x, y)   Schlüssel einer Kachel im Zwischenspeicher (js/radar-tiles.js)
 //   load(list, path, z, x, y, urgent)  Promise<kodierte dBZ-Kachel|null> (js/radar-tiles.js: enc), Schnee im obersten Bit;
 //                    urgent: die Karte zeigt sie jetzt (vor dem Vorladen rechnen)
-//   ext(list)      nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
+//   ext(list, urgent)  nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
 import { decodeRGBA, loadDbzTile, loadQuarter } from './radar-tiles.js';

@@ -175,9 +175,9 @@ async function rvTile(list, t, z, x, y, urgent = false) {
 
 /** Vorhersage des DWD für ein Rechteck der Hochrechnung; an Kacheln ausgerichtet Kachel für Kachel (je ein Schritt in
  *  der Warteschlange, cpuRun; die gemerkte Geometrie teilt sie sich mit den Kacheln der Karte) */
-async function mixExt(r, frame) {
+async function mixExt(r, frame, urgent = false) {
   const T = TILE, { W, H } = r;
-  if (r.px0 % T || r.py0 % T || W % T || H % T) return cpuRun(() => mixRegion({ ...r, frame, dist, ext: true }));
+  if (r.px0 % T || r.py0 % T || W % T || H % T) return cpuRun(() => mixRegion({ ...r, frame, dist, ext: true }), { urgent });
   const vals = new Uint8Array(W * H), w = new Uint8Array(W * H), jobs = [];
   for (let ty = 0; ty < H; ty += T) for (let tx = 0; tx < W; tx += T) jobs.push(cpuRun(() => {
     const part = mixRegion({ z: r.z, px0: r.px0 + tx, py0: r.py0 + ty, W: T, H: T, frame, dist, ext: true });
@@ -185,7 +185,7 @@ async function mixExt(r, frame) {
       const o = (ty + y) * W + tx;
       vals.set(part.vals.subarray(y * T, (y + 1) * T), o); w.set(part.w.subarray(y * T, (y + 1) * T), o);
     }
-  }));
+  }, { urgent }));
   await Promise.all(jobs);
   return { vals, w };
 }
@@ -208,13 +208,14 @@ export const dwdSource = Object.freeze({
       return cpuRun(() => mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale }), { key, urgent });
     });
   },
-  /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js) */
-  ext(list) {
+  /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js);
+   *  urgent: für die sichtbare Ansicht (vor dem Vorladen rechnen) */
+  ext(list, urgent = false) {
     const st = list.store, t0 = list.past.at(-1).time;
     return async (lead, r) => {
       await loadForecast(st);
       const frame = await frameOf(st, t0 + lead * 60, 'f');
-      return frame && mixExt(r, frame);
+      return frame && mixExt(r, frame, urgent);
     };
   },
 });

@@ -185,11 +185,16 @@ function saveRain(key, data) {
 }
 const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
-  load: (slot, place) => (offline() ? null : rainSoon(place).then((data) => { saveRain(slot.key, data); return data; })),
+  // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
+  load: (slot, place) => (offline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
+    .then((data) => { saveRain(slot.key, data); return data; })),
   onUpdate: () => render(),
   // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
   onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * 60) { slot.value = null; render(); } },
 });
+let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
+/** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
+const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
   if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
@@ -293,7 +298,7 @@ function prepRadar() {
   if (!p || view.current === 'radar' || document.visibilityState !== 'visible') return;
   const left = selectedAt + PRELOAD_MS.radarWait - Date.now();
   if (left > 0 && st.loading) { radarPrepTimer = setTimeout(prepRadar, Math.min(left, PRELOAD_MS.readyPoll)); return; }
-  prepareRadar(p);
+  prepareRadar(p, { ncAfter: () => rainDone(p) }); // die Hochrechnung des Radars erst nach der für Heute (ein Worker)
 }
 
 /** Gewählter Ort zuerst, dann alle Favoriten */
