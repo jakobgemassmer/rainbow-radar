@@ -23,7 +23,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Einigkeit (●●● bis ●○○):* hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.
   - *Ohne Ensemble* (Dienst nicht erreichbar): Temperatur als gewichteter Median aus 7 einzelnen Wettermodellen.
 - **Radar:** Gezeigt werden die letzten 90 Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten 90 Minuten. Ab 50 Minuten heißt sie „Prognose · unsicher“. Der Reiter „Morgen“ zeigt das Wettermodell.
-  - *Deutschland und Umgebung:* Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle 5 Minuten und auf 1 km genau. „Regen in X Minuten“ nutzt sie immer, die Karte ab Zoomstufe 7.
+  - *Deutschland und Umgebung:* Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle 5 Minuten und auf 1 km genau. „Regen in X Minuten“ nutzt sie immer, die Karte ab Zoomstufe 7 (beim Herauszoomen auch noch bei 6).
   - *Übrige Welt:* Radarbilder von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).

@@ -326,6 +326,13 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   check('Kacheln: höchstens TILE_RATE.perMin Abrufe je Minute, danach wieder frei, Pause nach 429',
     free === TILE_RATE.perMin && blocked > 0 && later === 0 && tileWait('pause.test', t0 + 1000) > 0 && tileWait('pause.test', t0 + TILE_RATE.pauseS * 1000) === 0,
     `${free} frei`);
+  // Hintergrund nur bis perMin − reserve, die Karte darüber hinaus
+  const hb = 'reserve.test';
+  let bg = 0, fg = 0;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hb, t0 + i, false) === 0) bg++;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hb, t0 + 100 + i, true) === 0) fg++;
+  check('Kacheln: Vorladen lässt TILE_RATE.reserve Abrufe je Minute für die sichtbare Karte frei',
+    bg === TILE_RATE.perMin - TILE_RATE.reserve && fg === TILE_RATE.reserve && tileWait(hb, t0 + 200, false) > 0, `${bg} / ${fg}`);
 }
 
 // ---------- Große RainViewer-Kachel (2×TILE, eine Zoomstufe tiefer) in vier Kacheln teilen ----------
@@ -354,6 +361,21 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
     order.join('') === 'adbecf' && await failing === 'abgelehnt', order.join(''));
 }
 
+// Herauszoomen: RainViewer-Kachel aus den vier schon geladenen Kindern, ohne Abruf
+{
+  const { RADAR, rvTileUrl } = await import('../js/radar-source.js');
+  const { cachedVals } = await import('../js/radar-tiles.js');
+  const l = { host: 'https://kids.rainviewer.com', past: [] }, path = '/v2/radar/kids', z = 5, x = 10, y = 7;
+  await Promise.all([0, 1, 2, 3].map((q) => cachedVals(rvTileUrl(l.host, path, z + 1, 2 * x + (q & 1), 2 * y + (q >> 1)), () => new Uint8Array(TILE * TILE).fill(10 + q))));
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; throw new Error('kein Netz im Test'); };
+  const v = await RADAR.load(l, path, z, x, y);
+  globalThis.fetch = realFetch;
+  const H = TILE / 2;
+  check('RainViewer: Kachel aus vier geladenen Kindern zusammengesetzt (kein Abruf)', fetched === 0 && !!v
+    && v[0] === 10 && v[H] === 11 && v[H * TILE] === 12 && v[H * TILE + H] === 13, `${fetched} Abrufe`);
+}
+
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');
 process.exit(fail ? 1 : 0);
-

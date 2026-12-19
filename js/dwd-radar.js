@@ -16,7 +16,7 @@ import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js
 import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
 import { RADAR_MAX_AGE_MIN, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { MIN_MS } from './time.js';
-import { EARTH_CIRCUMFERENCE_KM } from './math.js';
+import { EARTH_CIRCUMFERENCE_KM, px2lat, px2lon } from './math.js';
 
 const STEP = D.stepS;
 const POLL = Object.freeze({ ...DWD_POLL, stepS: STEP, ttl: TTL_MIN.radarList * MIN_MS });
@@ -36,13 +36,19 @@ export function dwdCoverage() {
 /** Liegt der Ort im DWD-Gebiet? (Abdeckung muss geladen sein, sonst nein; auch für die Quellenzeile) */
 export const dwdCovers = (lat, lon) => !!dist && inCoverage(dist, lat, lon);
 
-/** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß) nehmen? Nach einem Ausfall eine Weile nicht. */
+/** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß, oder schon geladen) nehmen? Nach einem Ausfall eine Weile nicht. */
 export function dwdWants({ view = null, lat, lon, now = Date.now() }) {
   if (now < failedUntil || !dist) return false;
   if (!view) return dwdCovers(lat, lon);
   // Karte: sobald der Ausschnitt das DWD-Gebiet berührt (auch wenn die Mitte draußen liegt: Übergang am Rand)
   const want = gridBox(view, D.pad), need = gridBox(view);
-  return !!want && boxCells(want) <= D.maxCells && anyCovered(dist, need);
+  return !!need && anyCovered(dist, need) && (dwdHolds(view) || (!!want && boxCells(want) <= D.maxCells));
+}
+
+/** Liegt der Kartenausschnitt ganz in einem schon geladenen DWD-Ausschnitt (dann lädt er nichts nach)? */
+export function dwdHolds(view) {
+  const need = gridBox(view);
+  return !!need && stores.some((s) => boxContains(s.box, need));
 }
 
 /** Reicht der geladene Ausschnitt der Bildliste noch für den Kartenausschnitt? */
@@ -146,7 +152,7 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
   // Karte: gebraucht wird der sichtbare Ausschnitt, geladen mit Rand (so lädt leichtes Verschieben/Zoomen nichts nach)
   const area = view || { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon };
   const need = gridBox(area), want = view ? gridBox(area, D.pad) : need;
-  if (!need || boxCells(want) > D.maxCells) throw new Error('Ausschnitt zu groß für das DWD-Radar');
+  if (!need || (boxCells(want) > D.maxCells && !stores.some((s) => boxContains(s.box, need)))) throw new Error('Ausschnitt zu groß für das DWD-Radar');
   const st = storeFor(need, want, view ? RADAR_SPAN_MIN : D.fcMin);
   try {
     if (dwdDue(newestOf(st) || null, st.at, now)) await refresh(st, now / 1000);
@@ -190,11 +196,25 @@ async function mixExt(r, frame, urgent = false) {
   return { vals, w };
 }
 
+/**
+ * Liegt die Kachel samt Nachbarzellen ganz im Ausschnitt des Speichers? Dann rechnet sie in jedem Ausschnitt, der sie
+ * enthält, gleich – ihr Schlüssel gilt über Ausschnitte hinweg (nach Verschieben oder Zoomen nichts neu rechnen)
+ */
+function tileInside(st, z, x, y) {
+  const k = `${z}/${x}/${y}`, memo = (st.inside ||= new Map());
+  let v = memo.get(k);
+  if (v === undefined) {
+    const b = gridBox({ n: px2lat(y * TILE, z), s: px2lat((y + 1) * TILE, z), w: px2lon(x * TILE, z), e: px2lon((x + 1) * TILE, z) });
+    memo.set(k, (v = !!b && boxContains(st.box, b)));
+  }
+  return v;
+}
+
 /** @type RadarSource – DWD über Bright Sky, außerhalb RainViewer (Liste aus dwdFrames) */
 export const dwdSource = Object.freeze({
   id: 'dwd', name: 'DWD', stepS: STEP, maxZoom: D.maxZoom,
   due: (list, now = Date.now()) => dwdDue(list.past.at(-1)?.time ?? null, list.at, now),
-  key: (list, path, z, x, y) => `dwd:${list.store.id}:${path}/${z}/${x}/${y}`,
+  key: (list, path, z, x, y) => `dwd:${tileInside(list.store, z, x, y) ? '' : list.store.id}:${path}/${z}/${x}/${y}`,
   load(list, path, z, x, y, urgent = false) {
     const key = dwdSource.key(list, path, z, x, y), t = +path.slice(1);
     // ganz im DWD-Gebiet zählt von RainViewer nur Regen/Schnee: neuestes Bild für alle Zeiten (schont RainViewers

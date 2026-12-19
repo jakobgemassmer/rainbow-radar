@@ -15,9 +15,9 @@
 //   ext(list, urgent)  nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 import { fetchJSON } from './api.js';
-import { decodeRGBA, loadDbzTile, loadQuarter } from './radar-tiles.js';
+import { decodeRGBA, loadDbzTile, loadQuarter, peekTileVals, cachedVals } from './radar-tiles.js';
 import { frameDue } from './radar-frames.js';
-import { dwdFrames, dwdCoverage, dwdWants, dwdFits, dwdDue } from './dwd-radar.js';
+import { dwdFrames, dwdCoverage, dwdWants, dwdHolds, dwdFits, dwdDue } from './dwd-radar.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM, DWD_RADAR } from './config/sources.js';
 import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
@@ -29,12 +29,30 @@ export const RV_PATH = new RegExp(`^/[\\w/.-]{1,${LIMITS.rvPath}}$`);
 const { scheme, smooth, snow } = RV_TILE;
 export const rvTileUrl = (host, path, z, x, y, size = TILE_PX) => `${host}${path}/${size}/${z}/${x}/${y}/${scheme}/${smooth}_${snow}.png`;
 
+/** Kachel aus ihren vier schon geladenen Kindern eine Zoomstufe höher (jedes zweite Pixel), sonst null */
+function fromChildren(l, path, z, x, y) {
+  const kids = [0, 1, 2, 3].map((q) => peekTileVals(rvTileUrl(l.host, path, z + 1, 2 * x + (q & 1), 2 * y + (q >> 1))));
+  if (kids.some((k) => !k)) return null;
+  const T = TILE_PX, H = T / 2, out = new Uint8Array(T * T);
+  kids.forEach((k, q) => {
+    const ox = (q & 1) * H, oy = (q >> 1) * H;
+    for (let j = 0; j < H; j++) for (let i = 0; i < H; i++) out[(oy + j) * T + ox + i] = k[2 * j * T + 2 * i];
+  });
+  return out;
+}
+
 /**
  * Kodierte RainViewer-Kachel. Mit RV_TILE.quad als Viertel der großen Kachel eine Zoomstufe tiefer (doppelte Größe,
  * gleich fein): ein Abruf für vier Kacheln – so reicht die Abrufgrenze (TILE_RATE) für Hochrechnung und Vorladen.
+ * Liegen die vier Kinder eine Stufe höher schon vor (Herauszoomen), daraus ohne Abruf.
  */
 function rvLoad(l, path, z, x, y, urgent = false) {
-  if (!RV_TILE.quad || z < 1) return loadDbzTile(rvTileUrl(l.host, path, z, x, y), decodeRGBA, urgent);
+  const url = rvTileUrl(l.host, path, z, x, y);
+  if (!peekTileVals(url)) {
+    const kids = fromChildren(l, path, z, x, y);
+    if (kids) return cachedVals(url, () => kids);
+  }
+  if (!RV_TILE.quad || z < 1) return loadDbzTile(url, decodeRGBA, urgent);
   const bx = x >> 1, by = y >> 1;
   const keys = [0, 1, 2, 3].map((q) => rvTileUrl(l.host, path, z, 2 * bx + (q & 1), 2 * by + (q >> 1)));
   return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA, urgent);
@@ -91,8 +109,12 @@ const rainViewer = Object.freeze({
 /** Die weltweite Radarquelle (Abdeckungskarte, außerhalb des DWD-Gebiets) */
 export const RADAR = rainViewer;
 
-/** Die Quelle für einen Ort bzw. Kartenausschnitt: DWD (Karte erst ab DWD_RADAR.minZoom), sonst RainViewer */
-const dwdFor = ({ view = null, zoom = null, ...o }) => (!view || zoom >= DWD_RADAR.minZoom) && dwdWants({ view, ...o });
+/**
+ * Die Quelle für einen Ort bzw. Kartenausschnitt: DWD (Karte erst ab DWD_RADAR.minZoom; herausgezoomt bis
+ * DWD_RADAR.keepZoom, solange der geladene Ausschnitt reicht), sonst RainViewer
+ */
+const dwdFor = ({ view = null, zoom = null, ...o }) =>
+  (!view || zoom >= DWD_RADAR.minZoom || (zoom >= DWD_RADAR.keepZoom && dwdHolds(view))) && dwdWants({ view, ...o });
 
 /**
  * Bildliste der passenden Quelle (js/dwd-radar.js: DWD über Bright Sky, wo er misst; sonst RainViewer).

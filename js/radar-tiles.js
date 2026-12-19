@@ -173,33 +173,52 @@ const cache = lru(MAX_TILES); // url -> Promise<Uint8Array|null>
 const made = lru(MAX_TILES);  // eigener Schlüssel -> Promise<Uint8Array|null>
 let cv = null, ctx = null;
 
-// Abrufgrenze je Kachel-Server (TILE_RATE): höchstens perMin Abrufe in jeder gleitenden Minute,
-// nach HTTP 429 eine Pause. Wartende Abrufe reihen sich ein; die Zeitgrenze (TIMEOUT_MS.tile) läuft erst ab dem Abruf.
+// Abrufgrenze je Kachel-Server (TILE_RATE): höchstens perMin Abrufe in jeder gleitenden Minute, Abrufe im Hintergrund
+// nur bis perMin − reserve (der Rest bleibt für die sichtbare Karte); nach HTTP 429 eine Pause. Wartende Abrufe
+// reihen sich ein; die Zeitgrenze (TIMEOUT_MS.tile) läuft erst ab dem Abruf.
 const sent = new Map();   // Server -> Zeitpunkte (ms) der Abrufe der letzten Minute
 const paused = new Map(); // Server -> Pause bis (ms)
-/** ms bis zum nächsten freien Abruf bei diesem Server (0 = sofort; dann ist der Abruf schon gezählt) */
-export function tileWait(host, now = Date.now()) {
+/** ms bis zum nächsten freien Abruf bei diesem Server (0 = sofort; dann ist der Abruf schon gezählt); urgent: für die Karte */
+export function tileWait(host, now = Date.now(), urgent = true) {
   const list = (sent.get(host) || []).filter((t) => now - t < MIN_MS);
   sent.set(host, list);
-  const wait = Math.max((paused.get(host) || 0) - now, list.length >= TILE_RATE.perMin ? list[0] + MIN_MS - now : 0);
+  const max = urgent ? TILE_RATE.perMin : TILE_RATE.perMin - TILE_RATE.reserve;
+  const wait = Math.max((paused.get(host) || 0) - now, list.length >= max ? list[list.length - max] + MIN_MS - now : 0);
   if (wait <= 0) list.push(now);
   return Math.max(0, wait);
 }
 /** Server nach HTTP 429 eine Weile schonen */
 export function tilePause(host, now = Date.now()) { paused.set(host, now + TILE_RATE.pauseS * 1000); }
-async function tileSlot(host) {
-  for (let w = tileWait(host); w > 0; w = tileWait(host)) await new Promise((r) => setTimeout(r, w));
+const slots = new Map(); // Kachel-URL, die auf die Abrufgrenze wartet -> { urgent, wake }
+/** Auf einen freien Abruf warten; das Warten kann eilig werden (urgeSlot). Liefert, ob der Abruf eilig ist */
+async function tileSlot(host, url, urgent) {
+  const s = { urgent, wake: null };
+  slots.set(url, s);
+  try {
+    for (let w = tileWait(host, Date.now(), s.urgent); w > 0; w = tileWait(host, Date.now(), s.urgent)) {
+      await new Promise((r) => { s.wake = r; setTimeout(r, w); });
+    }
+  } finally {
+    if (slots.get(url) === s) slots.delete(url);
+  }
+  return s.urgent;
+}
+/** Wartet der Abruf dieser Kachel noch als Hintergrundabruf (Vorladen, Hochrechnung), die Karte braucht sie aber jetzt:
+ *  ab sofort als eilig behandeln (sonst wartet die sichtbare Kachel auf das Kontingent des Hintergrunds) */
+function urgeSlot(url) {
+  const s = slots.get(url);
+  if (s && !s.urgent) { s.urgent = true; s.wake?.(); }
 }
 
 /** Kachelbild laden (Abrufgrenze, Zeitlimit); urgent: vor den Abrufen im Hintergrund. Fehler werden geworfen */
 async function tileBlob(url, urgent = false) {
   const host = new URL(url).host;
-  await tileSlot(host);
+  const fast = await tileSlot(host, url, urgent);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS.tile);
   let blob;
   try {
-    const r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl.signal, priority: urgent ? 'high' : 'low' });
+    const r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctrl.signal, priority: fast ? 'high' : 'low' });
     if (r.status === HTTP_TOO_MANY) tilePause(host);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     blob = await r.blob();
@@ -242,7 +261,7 @@ async function tileVals(url, size, decode, urgent) {
  * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js); urgent: die Karte zeigt sie jetzt
  */
 export function loadDbzTile(url, decode = decodeRGBA, urgent = false) {
-  if (urgent && !peekTileVals(url)) workQueue.hurry(url);
+  if (urgent && !peekTileVals(url)) { urgeSlot(url); workQueue.hurry(url); }
   return remember(cache, url, () => tileVals(url, TILE, decode, urgent));
 }
 
@@ -259,7 +278,7 @@ const quads = new Map(); // große Kachel, deren Abruf läuft -> Promise<kodiert
  * Alle vier werden unter ihren Schlüsseln keys (Reihenfolge wie quarter) gemerkt; geliefert wird keys[q].
  */
 export function loadQuarter(bigUrl, keys, q, decode = decodeRGBA, urgent = false) {
-  if (urgent && !peekTileVals(keys[q])) workQueue.hurry(bigUrl);
+  if (urgent && !peekTileVals(keys[q])) { urgeSlot(bigUrl); workQueue.hurry(bigUrl); }
   return remember(cache, keys[q], () => {
     let p = quads.get(bigUrl);
     if (!p) {

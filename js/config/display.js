@@ -60,6 +60,7 @@ export const RADAR_MAP = frozen({
   errors: { base: 4, radar: 3 }, // so viele Kachelfehler, bis ein Hinweis erscheint
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
   cleanupMs: 400,           // ausgeblendete Radarbilder danach entfernen
+  loadingDelayMs: 350,      // „Lädt …“ erst, wenn das Sichtbare länger lädt (Bilder aus dem Speicher: kein Aufblitzen)
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
   chromePx: 190,            // Vorladen vor dem ersten Öffnen: Karte so viel niedriger als das Fenster (Zeitleiste, Tableiste)
 });

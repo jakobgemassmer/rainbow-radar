@@ -166,7 +166,10 @@ const full = (v) => new Uint8Array(G.w * G.h).fill(v);
   const rvSrc = { maxZoom: 7, load: async (l, path) => { rvCalls++; rvPaths.push(path); return new Uint8Array(TILE * TILE).fill(enc(20, true)); } };
   const list = { src: dwdSource, past: [{ time: T0 - 1200, path: 'd' + (T0 - 1200) }, { time: T0, path: 'd' + T0 }], at: Date.now(), store,
     rv: { past: [{ time: T0 - 1200, path: '/a' }, { time: T0 - 600, path: '/x' }] }, rvSrc };
-  check('Quelle: Schlüssel je Ausschnitt und Bild', dwdSource.key(list, 'd' + T0, Z, t.x, t.y) === `dwd:test:d${T0}/${Z}/${t.x}/${t.y}`);
+  // ganz im Ausschnitt: gleicher Schlüssel in jedem Ausschnitt (nichts neu rechnen); ragt sie hinaus: je Ausschnitt
+  const kIn = dwdSource.key(list, 'd' + T0, Z, t.x, t.y), kOut = dwdSource.key(list, 'd' + T0, Z, t.x + 9, t.y);
+  check('Quelle: Schlüssel je Bild, über Ausschnitte hinweg nur ganz innen', kIn === `dwd::d${T0}/${Z}/${t.x}/${t.y}`
+    && kOut === `dwd:test:d${T0}/${Z}/${t.x + 9}/${t.y}`, `${kIn} ${kOut}`);
   const vals = await dwdSource.load(list, 'd' + T0, Z, t.x, t.y);
   check('Quelle: Kachel aus DWD, Schnee aus RainViewer (Zoom 7 vergrößert)', vals && vals[0] === (enc(rateToDbz(3)) | SNOW) && rvCalls === 1);
   await dwdSource.load(list, 'd' + (T0 - 1200), Z, t.x, t.y);
@@ -175,6 +178,23 @@ const full = (v) => new Uint8Array(G.w * G.h).fill(v);
   const f = await ext(10, { z: Z, px0: t.px0, py0: t.py0, W: 4, H: 4 });
   check('Quelle: Vorhersage des DWD für +10 min, volles Gewicht', f && f.vals[0] === enc(rateToDbz(3)) && f.w[0] === 255);
   check('Quelle: ohne Vorhersage für +15 min -> null', (await ext(15, { z: Z, px0: t.px0, py0: t.py0, W: 4, H: 4 })) === null);
+}
+
+// ---------- Karte: herausgezoomt beim schon geladenen DWD-Ausschnitt bleiben ----------
+{
+  const { radarList, radarListFits } = await import('../js/radar-source.js');
+  const now = Date.now(), t0 = Math.floor(now / 300000) * 300;
+  const radar = [0, 1, 2].map((k) => { const ts = new Date((t0 - k * 300) * 1000).toISOString().replace('.000', ''); return { timestamp: ts, source: `x::${ts}`, precipitation_5: 'AAAA' }; });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => (String(u).includes('brightsky') ? new Response(JSON.stringify({ radar })) : new Response('{}', { status: 404 }));
+  // Berlin auf dem Handy: Zoom 7 zeigt etwa 3,7° × 6,4°
+  const view = { s: 49.3, n: 55.7, w: 11.55, e: 15.25 }, grow = (f) => ({ s: 52.5 - (52.5 - view.s) * f, n: 52.5 + (view.n - 52.5) * f, w: 13.4 - (13.4 - view.w) * f, e: 13.4 + (view.e - 13.4) * f });
+  const list = await radarList({ view, zoom: 7, lat: 52.5, lon: 13.4 }).catch((e) => ({ error: e }));
+  globalThis.fetch = realFetch;
+  check('Karte: Zoom 7 nimmt den DWD', list.src?.id === 'dwd', list.error?.message);
+  check('Karte: halbe Stufe heraus bleibt beim geladenen DWD-Ausschnitt (kein Abruf)', !!list.src && radarListFits(list, { view: grow(1.4), zoom: 6.5, lat: 52.5, lon: 13.4 }));
+  check('Karte: ganze Stufe heraus reicht der Ausschnitt nicht -> neu fragen', !!list.src && !radarListFits(list, { view: grow(2), zoom: 6, lat: 52.5, lon: 13.4 }));
+  check('Karte: unter DWD_RADAR.keepZoom nie DWD', !!list.src && !radarListFits(list, { view: grow(1.1), zoom: D.keepZoom - 0.1, lat: 52.5, lon: 13.4 }));
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle DWD-Prüfungen bestanden');

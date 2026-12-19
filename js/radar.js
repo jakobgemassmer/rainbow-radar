@@ -48,7 +48,9 @@ let mode = 'radar';
 let place = null, tz = 'UTC';
 let rv = null;           // Bildliste { src, past:[{time,path}], at, … } der Quelle des Ausschnitts (js/radar-source.js)
 let listChanged = false; // Quelle oder DWD-Ausschnitt gewechselt: Bilder neu zeigen, auch wenn die Zeiten gleich sind
-let ncKey = '';          // Bildliste, aus der die Hochrechnung gebaut ist (radarListKey)
+let ncKey = '';          // Quelle und neuestes Bild der Bildliste, aus der die Hochrechnung gebaut ist (ncListKey)
+/** Wozu eine Hochrechnung gehört: Quelle und neuestes Bild (nicht der geladene DWD-Ausschnitt) */
+const ncListKey = (l) => (l ? `${l.src.id}|${l.past.at(-1)?.time}` : '');
 let rvPromise = null;
 let tl = null;           // Zeitleiste: Bilderfolge, gewähltes Bild, Abspielen (js/radar-timeline.js)
 const radarLayers = new Map();
@@ -225,7 +227,7 @@ const frameTiles = (list, path) => ({
 /** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden und vorab malen (wie die Karte sie zeigt).
  *  Ältestes zuerst: in dieser Reihenfolge spielt der Film sie ab (Play beginnt bei −RADAR_PAST_MIN).
  *  then: sobald das erste Bild geladen ist (dann darf anderes, z. B. die Hochrechnung, mitladen) */
-async function warmTiles(list, q, still = () => true, then = null) {
+async function warmTiles(list, q, still = () => true, then = null, from = 0) {
   const { src } = list, v = q.view;
   const z = Math.min(src.maxZoom, Math.max(RM.minZoom, Math.round(q.zoom))), n = 2 ** z;
   const x0 = Math.floor(lon2px(v.w, z) / TILE), x1 = Math.floor(lon2px(v.e, z) / TILE);
@@ -233,8 +235,10 @@ async function warmTiles(list, q, still = () => true, then = null) {
   const xy = [];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) xy.push([((x % n) + n) % n, y]);
   const { frames } = radarFrames(list.past, { now: Math.floor(Date.now() / 1000), stepS: src.stepS });
+  // ab dem Bild zur Zeit from (so läuft der Film weiter), die älteren danach
+  const radar = frames.filter((fr) => fr.kind === 'radar'), i0 = Math.max(0, radar.findIndex((fr) => fr.t >= from));
   let paint = true;
-  for (const f of frames.filter((fr) => fr.kind === 'radar')) {
+  for (const f of [...radar.slice(i0), ...radar.slice(0, i0)]) {
     if (!still()) return false;
     const tiles = frameTiles(list, f.path);
     await Promise.all(xy.map(([x, y]) => tiles.load(z, x, y))); // Fehler liefern null (js/radar-tiles.js)
@@ -361,7 +365,9 @@ function snowAtLatLng(lat, lng) {
 
 function onMoveEnd() {
   // anderer Ausschnitt: andere Quelle, oder der geladene DWD-Ausschnitt reicht nicht mehr
-  if (mode === 'radar' && rv && !radarListFits(rv, mapQuery())) refresh({ auto: true });
+  const moved = mode === 'radar' && rv && !radarListFits(rv, mapQuery()) ? refresh({ auto: true }) : null;
+  // läuft der Film, die Bilder des neuen Ausschnitts gleich vorladen (sonst lädt jedes erst, wenn es dran ist)
+  if (tl.playing) (moved || Promise.resolve()).then(() => { if (tl.playing) preparePlay(); }, () => {});
   const f = tl.current;
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => tl.select(tl.idx)).catch(() => {});
   if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) tl.select(tl.idx);
@@ -430,13 +436,17 @@ async function loadRadarList(q = mapQuery()) {
     const list = await radarList(q);
     if (!list.past.length) throw Object.assign(new Error('leer'), { kind: 'empty' });
     if (radarListKey(list) !== radarListKey(rv)) {
-      // andere Quelle bzw. anderer DWD-Ausschnitt: Kacheln und Hochrechnung gehören zur alten Liste
+      // andere Quelle bzw. anderer DWD-Ausschnitt: die Kachelebenen gehören zur alten Liste (Kacheln ganz im alten
+      // wie im neuen Ausschnitt rechnen gleich und kommen aus dem Speicher, js/dwd-radar.js). Die Hochrechnung gilt
+      // weiter, solange Quelle und neuestes Bild gleich sind und sie den Ausschnitt abdeckt (nowcastCovers)
       clearRadarLayers();
       radarLayers.clear();
-      ncAbort?.abort();
-      nowcast?.dispose();
-      nowcast = null;
-      ncFailed = false;
+      if (ncListKey(list) !== ncListKey(rv)) {
+        ncAbort?.abort();
+        nowcast?.dispose();
+        nowcast = null;
+        ncFailed = false;
+      }
       listChanged = true;
       setAttribution(list.src.id);
     }
@@ -499,13 +509,19 @@ function showFrame(f) {
   return ready;
 }
 
-/** Vor dem Abspielen: Daten für alle Bilder anstoßen, damit es flüssig läuft */
+let playRun = 0;
+/**
+ * Vor dem Abspielen und, während der Film läuft, nach jedem Verschieben oder Zoomen: Daten für alle Bilder des
+ * Ausschnitts anstoßen, damit es flüssig läuft – erst die Messbilder ab dem, mit dem der Film weiterläuft, dann die
+ * Hochrechnung. Ein neuer Aufruf löst den alten ab.
+ */
 function preparePlay() {
   if (tl.frames.some((f) => f.kind === 'model')) loadModel().catch(() => {});
   const nc = () => { if (tl.frames.some((f) => f.kind === 'nowcast' || f.kind === 'inter')) loadNowcast().catch(() => {}); };
-  const list = rv;
-  // erst die ersten Messbilder (damit beginnt der Film), dann die Hochrechnung
-  if (list && mode === 'radar') warmTiles(list, mapQuery(), () => visible && rv === list, nc).catch(nc);
+  const list = rv, run = ++playRun;
+  // Play bei „jetzt“ oder am Ende beginnt beim ältesten Bild (js/radar-timeline.js)
+  const from = tl.idx === tl.nowIdx || tl.idx >= tl.frames.length - 1 ? 0 : tl.current?.t || 0;
+  if (list && mode === 'radar') warmTiles(list, mapQuery(), () => visible && rv === list && run === playRun, nc, from).catch(nc);
   else nc();
 }
 
@@ -553,6 +569,7 @@ function showRadarFrame(f, owner = f) {
   const cur = radarLayer(f.path);
   if (!map.hasLayer(cur)) cur.addTo(map);
   cur.setOpacity(RADAR_OPACITY);
+  busy(0);
   // nächstes gemessenes Bild beim Abspielen unsichtbar vorladen (dazwischen liegt meist ein Zwischenbild)
   const nf = nextRadar(tl.idx);
   if (tl.playing && nf) {
@@ -565,6 +582,7 @@ function showRadarFrame(f, owner = f) {
     if (tl.current !== owner) return;
     if (map.hasLayer(ncOverlay)) ncOverlay.remove();
     for (const l of radarLayers.values()) if (l !== cur && map.hasLayer(l)) l.setOpacity(0);
+    busy(0);
     clearTimeout(cleanupT);
     cleanupT = setTimeout(cleanupRadar, RM.cleanupMs);
   };
@@ -638,7 +656,7 @@ function viewOfMap() {
 
 /** Deckt die Hochrechnung den Ausschnitt q ab (Vorgabe: die Karte) und gehört sie zur aktuellen Bildliste? */
 function nowcastCovers(q = viewOfMap()) {
-  if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time || ncKey !== radarListKey(rv)) return false;
+  if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time || ncKey !== ncListKey(rv)) return false;
   if (nowcastZoom(q.zoom) !== nowcast.z) return false;
   const v = q.view, inside = (r) => v.s >= r.s && v.n <= r.n && v.w >= r.w && v.e <= r.e;
   // Sehr große Ausschnitte deckt die Hochrechnung nicht ganz ab (begrenzte Kachelzahl):
@@ -661,7 +679,7 @@ function loadNowcast(q = viewOfMap()) {
     if (signal.aborted) { nc.dispose(); throw new DOMException('abgebrochen', 'AbortError'); }
     nowcast?.dispose();
     nowcast = nc;
-    ncKey = radarListKey(list);
+    ncKey = ncListKey(list);
     // alle Bilder im Hintergrund vorbereiten, damit das Abspielen flüssig läuft
     const pre = (k) => { if (nowcast === nc && k < NC_LEADS.length) nc.frame(NC_LEADS[k]).then(() => setTimeout(() => pre(k + 1), 0), () => {}); };
     pre(0);
@@ -728,7 +746,7 @@ function showInterFrame(f) {
     ncOverlay.setUrl(url);
     if (!map.hasLayer(ncOverlay)) ncOverlay.addTo(map);
     snow?.update();
-    const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); };
+    const drop = () => { if (tl.current === f) for (const l of radarLayers.values()) if (map.hasLayer(l)) l.setOpacity(0); busy(0); };
     const shown = imageShown(ncOverlay.getElement()).then(drop);
     // nächste Messung schon laden, damit der Wechsel nicht flackert
     const nf = nextRadar(tl.idx);
@@ -779,14 +797,14 @@ function loadModel(what = 'Modell-Prognose') {
 
 // ---------------- Status ----------------
 
-let statusKind = '';
+let statusKind = '', loadingT = 0;
 function status(msg, kind = 'info') {
   if (!els.status) return;
   statusKind = msg ? kind : '';
   els.status.innerHTML = msg ? esc(msg) : '';
   els.status.className = `map-status ${kind}`;
-  els.status.hidden = !msg && !loading && !loadingLayers.size;
-  if (!msg && (loading || loadingLayers.size)) showLoading();
+  els.status.hidden = !msg;
+  if (!msg) busy(0);
 }
 function showLoading() {
   if (statusKind === 'error') return;
@@ -794,8 +812,15 @@ function showLoading() {
   els.status.innerHTML = '<span class="dot-spin" aria-hidden="true"></span>Lädt …';
   els.status.hidden = false;
 }
+// lädt etwas Sichtbares? (das nächste Bild lädt beim Abspielen unsichtbar vor: zählt nicht)
+const isBusy = () => loading > 0 || [...loadingLayers].some((l) => l.options.opacity > 0);
+/** „Lädt …“ erst nach RADAR_MAP.loadingDelayMs zeigen (Bilder aus dem Speicher sind schneller gemalt: kein Aufblitzen) */
 function busy(delta) {
   loading = Math.max(0, loading + delta);
-  if (loading || loadingLayers.size) showLoading();
-  else if (statusKind !== 'error' && els.status.classList.contains('loading')) { els.status.hidden = true; els.status.innerHTML = ''; }
+  if (isBusy()) {
+    if (!loadingT && !els.status.classList.contains('loading')) loadingT = setTimeout(() => { loadingT = 0; if (isBusy()) showLoading(); }, RM.loadingDelayMs);
+    return;
+  }
+  clearTimeout(loadingT); loadingT = 0;
+  if (statusKind !== 'error' && els.status.classList.contains('loading')) { els.status.hidden = true; els.status.innerHTML = ''; els.status.className = 'map-status'; }
 }
