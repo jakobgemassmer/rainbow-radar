@@ -615,17 +615,24 @@ async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal, part = nu
 }
 
 /** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, NOWCAST.margin) laden und das Rechenwerk vorbereiten */
-async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext = null }) {
-  const last = past.at(-1);
-  if (!last) throw new Error('keine Radarbilder');
-  const pairs = pickPairs(past);
+/**
+ * Kacheln, die die Hochrechnung für den Ausschnitt view braucht: Zoomstufe z, Bereich (Ausschnitt mit Rand)
+ * tx0 … tx0 + nx − 1, ty0 … ty0 + ny − 1, Bilder [neuestes, …pickPairs]
+ */
+export function nowcastRegion(past, view, zoom, maxTiles = maxNowcastTiles()) {
   const z = nowcastZoom(zoom);
   const latC = (view.s + view.n) / 2, kmPx = kmPerPx(latC, z);
   const { km, minPx, maxPx } = NOWCAST.margin;
   const margin = Math.min(maxPx, Math.max(minPx, Math.round(km / kmPx)));
   const [tx0, tx1] = tileSpan(lon2px(view.w, z) - margin, lon2px(view.e, z) + margin, maxTiles);
   const [ty0, ty1] = tileSpan(lat2px(view.n, z) - margin, lat2px(view.s, z) + margin, maxTiles, 2 ** z);
-  const nx = tx1 - tx0, ny = ty1 - ty0;
+  return { z, kmPx, tx0, ty0, nx: tx1 - tx0, ny: ty1 - ty0, pairs: pickPairs(past) };
+}
+
+async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext = null }) {
+  const last = past.at(-1);
+  if (!last) throw new Error('keine Radarbilder');
+  const { z, kmPx, tx0, ty0, nx, ny, pairs } = nowcastRegion(past, view, zoom, maxTiles);
   const load = (p, part = null) => loadRegion(loadTile, p.path, z, tx0, ty0, nx, ny, signal, part);
   const [cur, ...olds] = await Promise.all([load(last), ...pairs.map(load)]);
   if (!cur.loaded) throw new Error('Radarkacheln nicht lesbar');

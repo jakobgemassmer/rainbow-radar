@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.7.6';
+export const APP_VERSION = '1.7.7';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -127,6 +127,8 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
  *  keepZoom: herausgezoomt bis zu diesem Zoom beim DWD bleiben, solange der geladene Ausschnitt reicht (kein Abruf);
  *  maxZoom: so fein werden die 1-km-Werte noch selbst gezeichnet (darüber vergrößert);
  *  bandKm: am Rand des DWD-Gebiets werden die Werte über so viele km zu RainViewer gemischt;
+ *  rvCoarser: RainViewer dafür so viele Zoomstufen gröber laden (liefert hier nur Regen/Schnee – ohnehin auf grobem
+ *  Raster – und den Randstreifen; ein Abruf deckt so viermal so viel Fläche, das schont die Abrufgrenze für die übrige Karte);
  *  pad: geladener Ausschnitt rund um den sichtbaren (Anteil je Seite: 1/3 = in Breite und Höhe zwei Drittel mehr;
  *  so lädt Verschieben um bis zu ein Drittel der Karte nichts nach);
  *  maxCells: größere Ausschnitte (Tablet bei Zoom 7) zeigen RainViewer;
@@ -138,7 +140,7 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
  *  stores: Ausschnitte im Speicher (Karte und Orte); frames: entpackte Bilder im Speicher;
  *  geoPx: Pixel, deren Lage im DWD-Raster gemerkt wird (je Kachel, 7 Byte je Pixel) */
 export const DWD_RADAR = frozen({
-  minZoom: 7, keepZoom: 6, maxZoom: 10, bandKm: 30, pad: 1 / 3, maxCells: 700000, pointKm: 60,
+  minZoom: 7, keepZoom: 6, maxZoom: 10, bandKm: 30, rvCoarser: 1, pad: 1 / 3, maxCells: 700000, pointKm: 60,
   pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
 });
 
@@ -168,6 +170,9 @@ export const RV_COVERAGE_ZOOM = 6;
  *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. Wartende Abrufe sehen spätestens alle
  *  recheckMs nach, ob ihre Kachel noch gebraucht wird (sonst verfallen sie, js/radar-tiles.js: want). */
 export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60, recheckMs: 1000 });
+/** Eigener Speicher für geladene Radarkacheln (Cache-Speicher des Browsers, js/radar-tiles.js): ein Treffer zählt nicht
+ *  für die Abrufgrenze. Bilder, die aus der Bildliste gefallen sind, werden gelöscht; höchstens max Kacheln (je 13–40 KB) */
+export const TILE_STORE = frozen({ name: 'rr-radar-tiles', max: 600 });
 
 // ---------------- Koordinaten ----------------
 

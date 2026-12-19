@@ -169,12 +169,13 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
 }
 const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
 
-/** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), vergrößert auf Zoom z */
+/** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), D.rvCoarser Stufen gröber
+ *  geladen und auf Zoom z vergrößert */
 async function rvTile(list, t, z, x, y, urgent = false, alive = null) {
   const rv = list.rv, src = list.rvSrc;
   if (!rv?.past?.length || !src) return null;
   const p = [...rv.past].reverse().find((f) => f.time <= t) || rv.past[0];
-  const zr = Math.min(z, src.maxZoom), k = 2 ** (z - zr);
+  const zr = Math.max(0, Math.min(z, src.maxZoom) - D.rvCoarser), k = 2 ** (z - zr);
   const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent, alive);
   return vals && upscaleTile(vals, zr, z, x, y);
 }

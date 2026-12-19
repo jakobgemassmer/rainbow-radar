@@ -24,7 +24,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Ohne Ensemble* (Dienst nicht erreichbar): Temperatur als gewichteter Median aus 7 einzelnen Wettermodellen.
 - **Radar:** Gezeigt werden die letzten 90 Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten 90 Minuten. Ab 50 Minuten heißt sie „Prognose · unsicher“. Der Reiter „Morgen“ zeigt das Wettermodell.
   - *Deutschland und Umgebung:* Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle 5 Minuten und auf 1 km genau. „Regen in X Minuten“ nutzt sie immer, die Karte ab Zoomstufe 7 (beim Herauszoomen auch noch bei 6).
-  - *Übrige Welt:* Radarbilder von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter.
+  - *Übrige Welt:* Radarbilder von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
@@ -46,7 +46,7 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
 
-Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz): Einstellungen, Favoriten, Datenspeicher, App-Dateien und Service Worker. Die vollständige Datenschutzerklärung mit Widerspruchsrecht steht ebenfalls dort. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
+Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz): Einstellungen, Favoriten, Datenspeicher, Radarbilder, App-Dateien und Service Worker. Die vollständige Datenschutzerklärung mit Widerspruchsrecht steht ebenfalls dort. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
 
 ## Datenquellen
 

@@ -14,10 +14,10 @@
 // 0 = kein Niederschlag (js/config/tuning.js).
 import { MIN_ALPHA, rgbaKey, ubToDbz, snowToDbz } from './rv-palette.js';
 import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
-import { DBZ_CODE, RADAR_PAINT, STORE, NOWCAST, WORKER } from './config/tuning.js';
+import { DBZ_CODE, RADAR_PAINT, RADAR_COARSE, STORE, NOWCAST, WORKER } from './config/tuning.js';
 import { lru, smallDevice } from './util.js';
 import { workerClient } from './worker-client.js';
-import { TILE_PX, TILE_RATE, HTTP_TOO_MANY } from './config/sources.js';
+import { TILE_PX, TILE_RATE, TILE_STORE, HTTP_TOO_MANY } from './config/sources.js';
 import { TIMEOUT_MS, PAINT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
 import { frozen } from './config/freeze.js';
@@ -189,6 +189,12 @@ export function tileWait(host, now = Date.now(), urgent = true) {
 }
 /** Server nach HTTP 429 eine Weile schonen */
 export function tilePause(host, now = Date.now()) { paused.set(host, now + TILE_RATE.pauseS * 1000); }
+/** Abrufe, die das Vorladen bei diesem Server jetzt sofort machen darf (ohne zu warten) */
+export function tileBudget(host, now = Date.now()) {
+  if ((paused.get(host) || 0) > now) return 0;
+  const n = (sent.get(host) || []).filter((t) => now - t < MIN_MS).length;
+  return Math.max(0, TILE_RATE.perMin - TILE_RATE.reserve - n);
+}
 // Bedarf je ausstehendem Abruf: Wer eine Kachel will, meldet sich mit alive (noch gebraucht? – z. B. „die Kachel ist noch
 // auf der Karte“, „das Vorladen läuft noch“); ohne alive gilt der Bedarf immer. Braucht sie keiner mehr, verfällt der
 // Abruf, solange er noch auf die Abrufgrenze wartet – so verbraucht Durchzoomen das Kontingent nicht für Zwischenstufen.
@@ -202,23 +208,49 @@ function want(url, alive) {
 const wanted = (url) => { const s = wants.get(url); return !s || [...s].some((f) => f()); };
 class Unwanted extends Error {}
 
-const slots = new Map(); // Kachel-URL, die auf die Abrufgrenze wartet -> { urgent, wake }
-/** Auf einen freien Abruf warten; das Warten kann eilig werden (urgeSlot). Liefert, ob der Abruf eilig ist; wirft
- *  Unwanted, wenn die Kachel währenddessen keiner mehr braucht (nachgesehen spätestens alle TILE_RATE.recheckMs) */
+// Reihenfolge der wartenden Abrufe je Server: erst „grob zuerst“ (favorTile: wenige Abrufe, mit denen der ganze Film
+// läuft; dürfen wie die Karte in die Reserve), dann die Karte (eilig), dann das übrige Vorladen; sonst wer zuerst kam
+const slots = new Map(); // Kachel-URL, die auf die Abrufgrenze wartet -> { host, urgent, seq, wake }
+const favored = new Set();
+const MAX_FAVORED = STORE.painted;
+let slotSeq = 0;
+/** Abruf dieser Adresse vor allen anderen (js/radar.js: grobe Kacheln, solange die Abrufgrenze knapp ist) */
+export function favorTile(url) {
+  if (favored.size >= MAX_FAVORED) favored.clear();
+  favored.add(url);
+  slots.get(url)?.wake?.();
+}
+const rank = (url, s) => (favored.has(url) ? 2 : s.urgent ? 1 : 0);
+/** Wartet beim selben Server ein Abruf, der vorgeht? */
+function behind(url, s) {
+  const r = rank(url, s);
+  for (const [u, o] of slots) if (o !== s && o.host === s.host && (rank(u, o) > r || (rank(u, o) === r && o.seq < s.seq))) return true;
+  return false;
+}
+/** Den wartenden Abruf wecken, der bei diesem Server als Nächster dran ist */
+function wakeNext(host) {
+  let best = null;
+  for (const [u, o] of slots) if (o.host === host && (!best || rank(u, o) > rank(...best) || (rank(u, o) === rank(...best) && o.seq < best[1].seq))) best = [u, o];
+  best?.[1].wake?.();
+}
+/** Auf einen freien Abruf warten (der Reihe nach, s. oben); das Warten kann eilig werden (urgeSlot). Liefert, ob der
+ *  Abruf eilig ist; wirft Unwanted, wenn die Kachel währenddessen keiner mehr braucht (nachgesehen spätestens alle
+ *  TILE_RATE.recheckMs) */
 async function tileSlot(host, url, urgent) {
-  const s = { urgent, wake: null };
+  const s = { host, urgent, seq: slotSeq++, wake: null };
   slots.set(url, s);
   try {
     for (;;) {
       if (!wanted(url)) throw new Unwanted(url);
-      const w = tileWait(host, Date.now(), s.urgent);
+      const w = behind(url, s) ? TILE_RATE.recheckMs : tileWait(host, Date.now(), s.urgent || favored.has(url));
       if (w <= 0) break;
       await new Promise((r) => { s.wake = r; setTimeout(r, Math.min(w, TILE_RATE.recheckMs)); });
     }
   } finally {
     if (slots.get(url) === s) slots.delete(url);
+    wakeNext(host);
   }
-  return s.urgent;
+  return s.urgent || favored.has(url);
 }
 /** Wartet der Abruf dieser Kachel noch als Hintergrundabruf (Vorladen, Hochrechnung), die Karte braucht sie aber jetzt:
  *  ab sofort als eilig behandeln (sonst wartet die sichtbare Kachel auf das Kontingent des Hintergrunds) */
@@ -227,8 +259,43 @@ function urgeSlot(url) {
   if (s && !s.urgent) { s.urgent = true; s.wake?.(); }
 }
 
-/** Kachelbild laden (Abrufgrenze, Zeitlimit); urgent: vor den Abrufen im Hintergrund. Fehler werden geworfen */
-async function tileBlob(url, urgent = false) {
+// Eigener Kachel-Speicher (TILE_STORE): Ein Radarbild ändert sich nie (jedes hat seinen eigenen Pfad). Der Browser hält
+// die Kacheln zwar auch selbst vor, die Abrufgrenze zählte aber jeden Abruf – auch einen, der gar nicht ins Netz geht.
+// Darum legt die App geladene Kacheln selbst ab (nur auf dem Gerät; „Daten auf diesem Gerät löschen“ leert ihn mit) und
+// sieht vor jedem Abruf nach: Ein Treffer kostet keinen Abruf. Wer die App nach kurzer Zeit wieder öffnet, hat so fast
+// das ganze Kontingent für den Kartenausschnitt frei. Bilder, die aus der Bildliste fallen, löscht pruneTileStore.
+let tileStore = null;
+const openTileStore = () => (tileStore ||= typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(TILE_STORE.name).catch(() => null));
+async function storedBlob(url) {
+  try {
+    const r = await (await openTileStore())?.match(url);
+    return r ? await r.blob() : null;
+  } catch { return null; } // Speicher gesperrt oder voll: dann eben abrufen
+}
+function storeBlob(url, blob) {
+  openTileStore().then((c) => c?.put(url, new Response(blob, { headers: { 'Content-Type': blob.type } }))).catch(() => {});
+}
+/** Liegt die Kachel im eigenen Speicher (kostet dann keinen Abruf)? */
+export async function tileStored(url) {
+  try { return !!(await (await openTileStore())?.match(url)); } catch { return false; }
+}
+/** Abgelegte Kacheln löschen, deren Adresse keinen der Bildpfade keep enthält; dazu die ältesten über TILE_STORE.max */
+export async function pruneTileStore(keep) {
+  try {
+    const c = await openTileStore();
+    if (!c) return;
+    const all = await c.keys(); // in der Reihenfolge des Ablegens
+    const old = all.filter((r) => !keep.some((p) => r.url.includes(`${p}/`)));
+    const rest = all.filter((r) => !old.includes(r));
+    await Promise.all([...old, ...rest.slice(0, Math.max(0, rest.length - TILE_STORE.max))].map((r) => c.delete(r)));
+  } catch { /* nicht schlimm: beim nächsten Mal */ }
+}
+
+/** Kachelbild laden (Abrufgrenze, Zeitlimit); urgent: vor den Abrufen im Hintergrund; keep: im eigenen Speicher
+ *  nachsehen und ablegen (unveränderliche Radarbilder). Fehler werden geworfen */
+async function tileBlob(url, urgent = false, keep = false) {
+  const hit = keep && await storedBlob(url);
+  if (hit) { favored.delete(url); return hit; }
   const host = new URL(url).host;
   const fast = await tileSlot(host, url, urgent);
   const ctrl = new AbortController();
@@ -242,6 +309,8 @@ async function tileBlob(url, urgent = false) {
   } finally {
     clearTimeout(timer);
   }
+  if (keep) storeBlob(url, blob);
+  favored.delete(url);
   return blob;
 }
 
@@ -267,7 +336,7 @@ export async function tilePixels(url, size = TILE) {
 async function tileVals(url, size, decode, urgent) {
   let blob;
   try {
-    blob = await tileBlob(url, urgent);
+    blob = await tileBlob(url, urgent, true);
   } finally {
     wants.delete(url);
   }
@@ -296,6 +365,32 @@ export function quarter(big, q) {
   const S = 2 * TILE, x0 = (q & 1) * TILE, y0 = (q >> 1) * TILE, out = new Uint8Array(TILE * TILE);
   for (let r = 0; r < TILE; r++) out.set(big.subarray((y0 + r) * S + x0, (y0 + r) * S + x0 + TILE), r * TILE);
   return out;
+}
+
+// „Grob zuerst“ (RADAR_COARSE): Eine Kachel eine Zoomstufe tiefer deckt vier Kacheln ab. Ihr Viertel, auf die doppelte
+// Größe gezogen und etwas schwächer, steht für die feine Kachel, bis diese geladen ist – ein Abruf statt vier
+/** Schlüssel der groben Fassung einer Kachel im Zwischenspeicher */
+export const coarseKey = (key) => `${key}#grob`;
+const WEAKER = Uint8Array.from({ length: 2 * SNOW }, (_, v) => (v ? enc(dec(v) - RADAR_COARSE.dbzShift, isSnow(v)) : 0));
+/** Viertel q (wie bei quarter) einer kodierten Kachel, auf TILE×TILE vergrößert und um RADAR_COARSE.dbzShift schwächer */
+export function coarseQuarter(parent, q) {
+  const H = TILE / 2, x0 = (q & 1) * H, y0 = (q >> 1) * H, out = new Uint8Array(TILE * TILE);
+  for (let j = 0; j < TILE; j++) {
+    const row = (y0 + (j >> 1)) * TILE + x0, o = j * TILE;
+    for (let i = 0; i < TILE; i++) out[o + i] = WEAKER[parent[row + (i >> 1)]];
+  }
+  return out;
+}
+/** Kodierte Kachel um RADAR_COARSE.dbzShift schwächer (grobe Hochrechnung, js/radar.js) */
+export const weakened = (vals) => vals.map((v) => WEAKER[v]);
+/** Ist Viertel q einer kodierten Kachel ganz trocken? */
+export function quarterDry(parent, q) {
+  const H = TILE / 2, x0 = (q & 1) * H, y0 = (q >> 1) * H;
+  for (let j = 0; j < H; j++) {
+    const row = (y0 + j) * TILE + x0;
+    for (let i = 0; i < H; i++) if (parent[row + i]) return false;
+  }
+  return true;
 }
 
 const quads = new Map(); // große Kachel, deren Abruf läuft -> Promise<kodierte Pixel|null>
@@ -476,12 +571,13 @@ function takePainted(key) {
 }
 
 /**
- * Kodierte Kachel einfärben (geglättet, Rand aus Nachbarkacheln, paddedTile); urgent: für die sichtbare Karte.
+ * Kodierte Kachel einfärben (geglättet, Rand aus Nachbarkacheln, paddedTile); urgent: für die sichtbare Karte;
+ * wait: fehlende Nachbarn abwarten (paddedTile, wie urgent).
  * @returns { img: ImageBitmap (vom Worker) oder ImageData (Hauptthread), complete }
  */
-async function paintTile(tiles, z, x, y, vals, urgent = false, alive = null) {
+async function paintTile(tiles, z, x, y, vals, urgent = false, alive = null, wait = urgent) {
   const S = TILE + 2 * SMOOTH_PAD, crop = { x: SMOOTH_PAD, y: SMOOTH_PAD, w: TILE, h: TILE };
-  const { big, complete } = await paddedTile(tiles, z, x, y, vals, urgent, alive);
+  const { big, complete } = await paddedTile(tiles, z, x, y, vals, wait, alive);
   const r = await offload({ type: 'paint', vals: big, S, crop }, [], { urgent });
   const img = r?.bmp || await cpuRun(() => new ImageData(paintSmooth(big, S, S, crop), TILE, TILE), { urgent });
   return { img, complete };
@@ -505,10 +601,13 @@ export async function prepaintTile(tiles, z, x, y) {
 /**
  * Leaflet-Ebene, die Radarkacheln selbst einfärbt (geglättet, mit Rand aus Nachbarkacheln).
  * @param L        Leaflet
- * @param tiles    { key(z, x, y), load(z, x, y, urgent) } – Schlüssel im Zwischenspeicher und kodierte Kachel
- *                 (js/radar-source.js; urgent: die Karte zeigt sie jetzt)
+ * @param tiles    { key(z, x, y), load(z, x, y, urgent, alive), coarse?(z, x, y) } – Schlüssel im Zwischenspeicher und
+ *                 kodierte Kachel (js/radar-source.js; urgent: die Karte zeigt sie jetzt); coarse: grobe Fassung
+ *                 (synchron, coarseKey) oder null – steht nach RADAR_COARSE.waitMs da, bis die feine geladen ist
  */
 export function radarGridLayer(L, tiles, opts) {
+  // grobe Fassungen der Nachbarn für den Rand (nur, was schon da ist)
+  const coarse = tiles.coarse && { key: (z, x, y) => { tiles.coarse(z, x, y); return coarseKey(tiles.key(z, x, y)); } };
   const Layer = L.GridLayer.extend({
     createTile(c, done) {
       const tile = document.createElement('canvas');
@@ -522,19 +621,38 @@ export function radarGridLayer(L, tiles, opts) {
       }
       // gebraucht, solange die Kachel auf der Karte liegt (Leaflet hängt sie gleich nach createTile ein; nimmt sie beim
       // Zoomen oder Verschieben wieder heraus, verfällt ein noch wartender Abruf)
-      let added = false;
+      let added = false, ready = false; // ready: Leaflet weiß schon, dass die Kachel steht (done)
       queueMicrotask(() => { added = true; });
       const alive = () => !added || tile.isConnected;
+      const finish = (err) => { if (!ready) { ready = true; done(err, tile); } };
+      const draw = (img) => {
+        const g = tile.getContext('2d');
+        if (isBitmap(img)) { g.clearRect(0, 0, TILE, TILE); g.drawImage(img, 0, 0); } else g.putImageData(img, 0, 0);
+      };
       const shown = { ...tiles, shows: (z, x, y) => z === c.z && !!this._tiles?.[`${x}:${y}:${z}`] };
-      tiles.load(c.z, c.x, c.y, true, alive).then(async (vals) => {
-        if (!vals) return done(new Error('Radarkachel nicht ladbar'), tile);
+      const fine = tiles.load(c.z, c.x, c.y, true, alive);
+      let fineDone = false;
+      // braucht die feine Kachel länger, solange die grobe zeigen (der Film läuft damit schon weiter); kommt die Kachel
+      // eine Stufe tiefer erst noch, alle RADAR_COARSE.retryMs nachsehen
+      const tryCoarse = async () => {
+        if (fineDone || !alive()) return;
+        const vals = tiles.coarse(c.z, c.x, c.y);
+        if (!vals) { setTimeout(() => tryCoarse().catch(() => {}), RADAR_COARSE.retryMs); return; }
+        const { img } = await paintTile(coarse, c.z, c.x, c.y, vals, true, null, false);
+        if (!fineDone) { draw(img); finish(null); }
+        if (isBitmap(img)) img.close();
+      };
+      if (coarse && !peekTileVals(key)) setTimeout(() => tryCoarse().catch(() => {}), RADAR_COARSE.waitMs);
+      fine.then(async (vals) => {
+        if (!vals) { fineDone = true; return finish(new Error('Radarkachel nicht ladbar')); } // eine schon gezeigte grobe bleibt
         const { img, complete } = await paintTile(shown, c.z, c.x, c.y, vals, true, alive);
-        if (isBitmap(img)) tile.getContext('2d').drawImage(img, 0, 0);
-        else tile.getContext('2d').putImageData(img, 0, 0);
-        done(null, tile);
+        fineDone = true;
+        draw(img);
+        if (ready) this.fire('tileload', { tile, coords: c }); // ersetzt die grobe (Schnee-Maske neu)
+        finish(null);
         if (!complete) { if (isBitmap(img)) img.close(); } // Rand unvollständig: beim nächsten Mal neu malen
         else if (typeof createImageBitmap === 'function') Promise.resolve(toBitmap(img)).then((b) => keepPainted(key, b), () => {});
-      }).catch((e) => done(e, tile)); // sonst gälte die Kachel für Leaflet ewig als „lädt“
+      }).catch((e) => { fineDone = true; finish(e); }); // sonst gälte die Kachel für Leaflet ewig als „lädt“
       return tile;
     },
   });

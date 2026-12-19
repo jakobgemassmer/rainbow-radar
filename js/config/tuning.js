@@ -91,6 +91,12 @@ export const DBZ_CODE = frozen({ scale: 1.5, snowBit: 128 });
  *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist */
 export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
 
+/** „Grob zuerst“ (RainViewer, js/radar-tiles.js): Bis die feine Kachel da ist, zeigt die Karte nach waitMs die eine Stufe
+ *  gröbere, vergrößert und um dbzShift dBZ schwächer (grobe Kacheln zeigen Regen etwas zu breit und zu stark; so passt
+ *  die Fläche im Mittel); ist die gröbere noch nicht da, sieht sie alle retryMs nach. Ist sie ganz trocken, ist es die
+ *  feine auch (wird nicht abgerufen) */
+export const RADAR_COARSE = frozen({ dbzShift: 3, waitMs: 120, retryMs: 300 });
+
 // ---------------- Kontingent (Open-Meteo, frei: 5000 Abrufe je Stunde) ----------------
 
 /**

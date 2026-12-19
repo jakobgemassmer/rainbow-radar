@@ -19,10 +19,10 @@ import { uiIcon } from './icons.js';
 import { errorText } from './api.js';
 import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
-import { buildNowcast, nowcastZoom } from './nowcast.js';
+import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
 import { radarList, radarListFits, radarListKey } from './radar-source.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile } from './radar-tiles.js';
+import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
@@ -43,6 +43,7 @@ const AUTO_REBUILD = RADAR_REFRESH_MS.rebuild; // sonst (und im Morgen-Modus) re
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
 let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false, ncZoom = -1;
+let ncCoarse = -1;        // „grob zuerst“ läuft (warmTiles) für diese Zoomstufe der Hochrechnung: sie eine Stufe gröber bauen
 let root = null, els = {};
 let mode = 'radar';
 let place = null, tz = 'UTC';
@@ -224,9 +225,35 @@ const frameTiles = (list, path, alive = null) => ({
   key: (z, x, y) => list.src.key(list, path, z, x, y), load: (z, x, y) => list.src.load(list, path, z, x, y, false, alive),
 });
 
+/** Abrufe für Kachelgruppen [{ paths, z, xy }] (gemeinsame zählen einmal), ohne die im eigenen Speicher; host: Server */
+async function fetchCount(list, groups) {
+  const urls = new Set();
+  for (const { paths, z, xy } of groups) for (const p of paths) for (const [x, y] of xy) { const u = list.src.fetches(list, p, z, x, y); if (u) urls.add(u); }
+  const stored = await Promise.all([...urls].map(tileStored));
+  return { n: stored.filter((s) => !s).length, host: urls.size ? new URL([...urls][0]).host : '' };
+}
+/** Kacheln der Hochrechnung für den Ausschnitt q, gebaut für zoom (js/nowcast.js: nowcastRegion) */
+function nowcastTiles(list, q, zoom) {
+  const r = nowcastRegion(list.past, q.view, zoom), n = 2 ** r.z, xy = [];
+  for (let j = 0; j < r.ny; j++) for (let i = 0; i < r.nx; i++) if (r.ty0 + j >= 0 && r.ty0 + j < n) xy.push([(((r.tx0 + i) % n) + n) % n, r.ty0 + j]);
+  return { paths: [list.past.at(-1).path, ...r.pairs.map((p) => p.path)], z: r.z, xy };
+}
+/** „Grob zuerst“ (nur RainViewer: src.coarse)? Wenn die feinen Kacheln (Messbilder und Hochrechnung) mehr Abrufe
+ *  brauchen, als das Vorladen jetzt sofort darf (js/radar-tiles.js: tileBudget): Das Kontingent wird nur nach und nach
+ *  wieder frei (so, wie die Abrufe der letzten Minute kamen) – mit den groben läuft der ganze Film viel früher */
+async function coarseFirst(list, q, frames, z, xy) {
+  if (!list.src.coarse || z < 1) return false;
+  const fine = await fetchCount(list, [{ paths: frames.map((f) => f.path), z, xy }, ...(list.past.length >= 2 ? [nowcastTiles(list, q, q.zoom)] : [])]);
+  return fine.n > tileBudget(fine.host);
+}
+
 /** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden und vorab malen (wie die Karte sie zeigt).
  *  Ältestes zuerst: in dieser Reihenfolge spielt der Film sie ab (Play beginnt bei −RADAR_PAST_MIN).
- *  then: sobald das erste Bild geladen ist (dann darf anderes, z. B. die Hochrechnung, mitladen) */
+ *  Reicht die Abrufgrenze nicht für alle (weiter Ausschnitt), erst alle Bilder grob (src.coarse: eine Zoomstufe tiefer,
+ *  ein Abruf für viermal so viel Fläche) – der Film läuft damit schon; die feinen ersetzen sie nach und nach, ganz
+ *  trockene braucht es dann nicht. then: sobald das erste Bild geladen ist bzw. alle grob (dann darf anderes, z. B. die
+ *  Hochrechnung, mitladen) – steht der Film schon dahinter (from), gleich; nach „grob zuerst“ noch einmal, wenn alle
+ *  fein geladen sind (Hochrechnung jetzt fein) */
 async function warmTiles(list, q, still = () => true, then = null, from = 0) {
   const { src } = list, v = q.view;
   const z = Math.min(src.maxZoom, Math.max(RM.minZoom, Math.round(q.zoom))), n = 2 ** z;
@@ -237,20 +264,43 @@ async function warmTiles(list, q, still = () => true, then = null, from = 0) {
   const { frames } = radarFrames(list.past, { now: Math.floor(Date.now() / 1000), stepS: src.stepS });
   // ab dem Bild zur Zeit from (so läuft der Film weiter), die älteren danach
   const radar = frames.filter((fr) => fr.kind === 'radar'), i0 = Math.max(0, radar.findIndex((fr) => fr.t >= from));
+  const order = [...radar.slice(i0), ...radar.slice(0, i0)];
+  const coarse = await coarseFirst(list, q, order, z, xy);
+  if (!still()) return false;
+  ncCoarse = coarse ? nowcastZoom(q.zoom) : -1;
+  // steht der Film schon in der Hochrechnung, sie zuerst
+  let ncDue = !(from > (radar.at(-1)?.t ?? Infinity));
+  if (!ncDue) then?.();
+  if (coarse) {
+    const up = [...new Map(xy.map(([x, y]) => [`${x >> 1}:${y >> 1}`, [x >> 1, y >> 1]])).values()]; // eine Stufe tiefer
+    // alle zugleich anmelden: sie gehen in dieser Reihenfolge vor allen anderen Abrufen (js/radar-tiles.js: favorTile)
+    await Promise.all(order.flatMap((f) => {
+      const tiles = frameTiles(list, f.path, still);
+      return up.map(([x, y]) => {
+        const url = src.fetches(list, f.path, z - 1, x, y);
+        if (url) favorTile(url);
+        return tiles.load(z - 1, x, y);
+      });
+    }));
+    if (!still()) return false;
+    if (ncDue) then?.();
+    ncDue = false;
+  }
   let paint = true;
-  for (const f of [...radar.slice(i0), ...radar.slice(0, i0)]) {
+  for (const f of order) {
     if (!still()) return false;
     const tiles = frameTiles(list, f.path, still); // abgelöstes Vorladen: noch wartende Abrufe verfallen
     await Promise.all(xy.map(([x, y]) => tiles.load(z, x, y))); // Fehler liefern null (js/radar-tiles.js)
-    then?.();
-    then = null;
+    if (ncDue) then?.();
+    ncDue = false;
     for (const [x, y] of paint ? xy : []) {
       if (!still()) return false;
       await idle();
       if (!(await prepaintTile(tiles, z, x, y).catch(() => true))) paint = false; // Speicher voll: nur noch laden
     }
   }
-  then?.();
+  if (coarse) ncCoarse = -1;
+  if (coarse || ncDue) then?.(); // Hochrechnung jetzt fein bzw. keine Messbilder
   return true;
 }
 
@@ -282,7 +332,7 @@ export function prepareRadar(p, { ncAfter = null } = {}) {
     const startNc = () => {
       nc = (async () => {
         await ncAfter?.();
-        if (still() && !nowcastCovers(q) && list.past.length >= 2) await loadNowcast(q);
+        if (still() && !nowcastCovers(q, true) && list.past.length >= 2) await loadNowcast(q);
       })().catch(() => {});
     };
     const warm = await warmTiles(list, q, () => still() && rv === list, startNc);
@@ -540,7 +590,10 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     const list = rv, { src } = list;
-    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y, urgent, alive) => src.load(list, path, z, x, y, urgent, alive) }, {
+    l = radarGridLayer(L, {
+      key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y, urgent, alive) => src.load(list, path, z, x, y, urgent, alive),
+      coarse: src.coarse && ((z, x, y) => src.coarse(list, path, z, x, y)),
+    }, {
       pane: 'wx', opacity: 0, maxNativeZoom: src.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
@@ -659,34 +712,44 @@ function viewOfMap() {
   return { view: { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }, zoom: map.getZoom() };
 }
 
-/** Deckt die Hochrechnung den Ausschnitt q ab (Vorgabe: die Karte) und gehört sie zur aktuellen Bildliste? */
-function nowcastCovers(q = viewOfMap()) {
+/** Deckt die Hochrechnung den Ausschnitt q ab (Vorgabe: die Karte) und gehört sie zur aktuellen Bildliste? Eine grobe
+ *  (eine Zoomstufe tiefer, solange „grob zuerst“ läuft) gilt auch – außer mit fine */
+function nowcastCovers(q = viewOfMap(), fine = false) {
   if (!nowcast || !rv || nowcast.t0 !== rv.past.at(-1)?.time || ncKey !== ncListKey(rv)) return false;
-  if (nowcastZoom(q.zoom) !== nowcast.z) return false;
+  if (nowcastZoom(q.zoom) !== nowcast.z + (nowcast.coarse ? 1 : 0) || (fine && nowcast.coarse)) return false;
   const v = q.view, inside = (r) => v.s >= r.s && v.n <= r.n && v.w >= r.w && v.e <= r.e;
   // Sehr große Ausschnitte deckt die Hochrechnung nicht ganz ab (begrenzte Kachelzahl):
   // dann gilt der Ausschnitt, für den sie gebaut wurde (sonst würde sie endlos neu gebaut)
   return inside(nowcast.region) || inside(nowcast.view);
 }
 
-/** Hochrechnung für den Ausschnitt q (Vorgabe: die Karte) bauen; alle Bilder danach im Hintergrund vorbereiten */
+/** Hochrechnung für den Ausschnitt q (Vorgabe: die Karte) bauen; alle Bilder danach im Hintergrund vorbereiten.
+ *  Solange „grob zuerst“ läuft (ncCoarse), eine Zoomstufe gröber aus den groben Kacheln (schon geladen, ebenso
+ *  schwächer, js/radar-tiles.js: weakened); danach fein */
 function loadNowcast(q = viewOfMap()) {
-  if (nowcastCovers(q)) return Promise.resolve(nowcast);
+  const zf = nowcastZoom(q.zoom), coarse = !!rv?.src.coarse && ncCoarse === zf && nowcastZoom(q.zoom - 1) < zf;
+  if (nowcastCovers(q, !coarse)) return Promise.resolve(nowcast);
   // läuft schon eine: dieselbe Zoomstufe abwarten; eine für eine andere (beim Durchzoomen) abbrechen – ihre noch
   // wartenden Kachelabrufe verfallen, statt das Kontingent vor der jetzt gebrauchten aufzubrauchen
-  if (ncPromise && ncZoom === nowcastZoom(q.zoom)) return ncPromise;
+  const zn = coarse ? zf - 1 : zf;
+  if (ncPromise && ncZoom === zn) return ncPromise;
   ncAbort?.abort();
   ncAbort = new AbortController();
-  ncZoom = nowcastZoom(q.zoom);
+  ncZoom = zn;
   busy(+1);
   const list = rv, { src } = list, signal = ncAbort.signal, alive = () => !signal.aborted;
+  const load = (path, z, x, y) => src.load(list, path, z, x, y, false, alive);
   const mine = buildNowcast({
-    loadTile: (path, z, x, y) => src.load(list, path, z, x, y, false, alive), past: list.past, zoom: q.zoom, leads: NC_LEADS, signal,
-    view: q.view, ext: src.ext ? src.ext(list) : null,
+    loadTile: coarse ? (path, z, x, y) => {
+      const url = src.fetches(list, path, z, x, y);
+      if (url) favorTile(url); // wie die groben Kacheln vor allen anderen
+      return load(path, z, x, y).then((v) => v && weakened(v));
+    } : load,
+    past: list.past, zoom: coarse ? q.zoom - 1 : q.zoom, leads: NC_LEADS, signal, view: q.view, ext: src.ext ? src.ext(list) : null,
   }).then((nc) => {
     if (signal.aborted) { nc.dispose(); throw new DOMException('abgebrochen', 'AbortError'); }
     nowcast?.dispose();
-    nowcast = nc;
+    nowcast = Object.assign(nc, { coarse });
     ncKey = ncListKey(list);
     // alle Bilder im Hintergrund vorbereiten, damit das Abspielen flüssig läuft
     const pre = (k) => { if (nowcast === nc && k < NC_LEADS.length) nc.frame(NC_LEADS[k]).then(() => setTimeout(() => pre(k + 1), 0), () => {}); };

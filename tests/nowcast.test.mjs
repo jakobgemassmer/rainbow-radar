@@ -377,5 +377,70 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
     && v[0] === 10 && v[H] === 11 && v[H * TILE] === 12 && v[H * TILE + H] === 13, `${fetched} Abrufe`);
 }
 
+// „Grob zuerst“: Viertel der Kachel eine Stufe tiefer, vergrößert und etwas schwächer; trocken -> kein Abruf
+{
+  const { RADAR, rvTileUrl } = await import('../js/radar-source.js');
+  const { cachedVals, coarseQuarter } = await import('../js/radar-tiles.js');
+  const { RADAR_COARSE } = await import('../js/config/tuning.js');
+  const H = TILE / 2, parent = new Uint8Array(TILE * TILE);
+  // rechts oben (Viertel 1): Regen 30 dBZ, ein Pixel Schnee 20 dBZ, ein Pixel knapp über der Grenze; links unten trocken
+  for (let j = 0; j < H; j++) for (let i = H; i < TILE; i++) parent[j * TILE + i] = enc(30);
+  parent[5 * TILE + H + 7] = enc(20, true);
+  parent[6 * TILE + H + 9] = enc(4);
+  parent[0] = enc(40);
+  const c = coarseQuarter(parent, 1), at = (j, i) => c[j * TILE + i];
+  check('Grob: Viertel auf doppelte Größe, um RADAR_COARSE.dbzShift schwächer, Schnee bleibt, Schwaches fällt weg',
+    at(0, 0) === enc(30 - RADAR_COARSE.dbzShift) && at(TILE - 1, TILE - 1) === enc(30 - RADAR_COARSE.dbzShift)
+    && at(10, 14) === enc(20 - RADAR_COARSE.dbzShift, true) && at(11, 15) === at(10, 14) && at(12, 18) === 0,
+    `${dec(at(0, 0))} dBZ`);
+  const l = { host: 'https://coarse.rainviewer.com', past: [] }, path = '/v2/radar/grob', z = 6;
+  await cachedVals(rvTileUrl(l.host, path, z - 1, 10, 7), () => parent);
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; throw new Error('kein Netz im Test'); };
+  // (20, 14) liegt links oben in (10, 7): Regen nur im Pixel 0 -> nicht trocken; (20, 15) links unten: trocken
+  const dry = await RADAR.load(l, path, z, 20, 15);
+  globalThis.fetch = realFetch;
+  check('Grob: Kachel ohne Abruf, wenn ihr Viertel eine Stufe tiefer ganz trocken ist', fetched === 0 && !!dry && dry.every((v) => v === 0)
+    && RADAR.fetches(l, path, z, 20, 15) === null && RADAR.fetches(l, path, z, 20, 14) !== null, `${fetched} Abrufe`);
+  const g = RADAR.coarse(l, path, z, 21, 14);
+  check('Grob: Quelle liefert die grobe Fassung, solange die Kachel eine Stufe tiefer geladen ist',
+    g?.[0] === enc(30 - RADAR_COARSE.dbzShift) && RADAR.coarse(l, path, z, 40, 40) === null);
+}
+
+// Eigener Kachel-Speicher (TILE_STORE): ein Treffer kostet weder Abruf noch Abrufgrenze; alte Bilder werden gelöscht
+{
+  const { loadDbzTile, pruneTileStore } = await import('../js/radar-tiles.js');
+  const shelf = new Map(), puts = [];
+  globalThis.caches = { open: async () => ({
+    match: async (u) => shelf.get(u)?.clone() || undefined,
+    put: async (u, r) => { puts.push(u); shelf.set(u, r); },
+    keys: async () => [...shelf.keys()].map((url) => ({ url })),
+    delete: async (r) => shelf.delete(r.url),
+  }) };
+  // Bild lesen ohne Browser: jede Kachel gilt als gleichmäßig 7
+  globalThis.createImageBitmap = async () => ({});
+  globalThis.OffscreenCanvas = class { constructor(w) { this.width = w; } getContext() { return { clearRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; } };
+  const seven = () => new Uint8Array(TILE * TILE).fill(7);
+  const host = 'https://store.rainviewer.test', url = (p, n) => `${host}/v2/radar/${p}/256/5/${n}/3/2/1_1.png`;
+  shelf.set(url('alt', 1), new Response(new Blob(['png'], { type: 'image/png' })));
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; return new Response(new Blob(['png'], { type: 'image/png' })); };
+  const hit = await loadDbzTile(url('alt', 1), seven);
+  const hitFetches = fetched;
+  const miss = await loadDbzTile(url('neu', 2), seven);
+  globalThis.fetch = realFetch;
+  await new Promise((r) => setTimeout(r, 10));
+  let free = 0;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(new URL(host).host, Date.now(), false) === 0) free++;
+  check('Kachel-Speicher: Treffer ohne Abruf, neue Kachel wird abgelegt, nur der echte Abruf zählt für die Grenze',
+    hit?.[0] === 7 && hitFetches === 0 && miss?.[0] === 7 && fetched === 1 && puts.includes(url('neu', 2))
+    && free === TILE_RATE.perMin - TILE_RATE.reserve - 1, `${hitFetches}/${fetched} Abrufe, ${free} frei`);
+  await pruneTileStore(['/v2/radar/neu']);
+  check('Kachel-Speicher: Kacheln von Bildern außerhalb der Bildliste gelöscht', !shelf.has(url('alt', 1)) && shelf.has(url('neu', 2)));
+  delete globalThis.caches; delete globalThis.createImageBitmap; delete globalThis.OffscreenCanvas;
+}
+
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');
 process.exit(fail ? 1 : 0);

@@ -14,8 +14,10 @@
 //                    urgent: die Karte zeigt sie jetzt (vor dem Vorladen rechnen)
 //   ext(list, urgent)  nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
+//   coarse(list, path, z, x, y)  nur RainViewer: grobe Fassung aus der Kachel eine Stufe tiefer (synchron) oder null
+//   fetches(list, path, z, x, y)  nur RainViewer: Adresse, die load abrufen müsste, oder null (liegt vor)
 import { fetchJSON } from './api.js';
-import { decodeRGBA, loadDbzTile, loadQuarter, peekTileVals, cachedVals } from './radar-tiles.js';
+import { decodeRGBA, loadDbzTile, loadQuarter, peekTileVals, cachedVals, pruneTileStore, coarseKey, coarseQuarter, quarterDry } from './radar-tiles.js';
 import { frameDue } from './radar-frames.js';
 import { dwdFrames, dwdCoverage, dwdWants, dwdHolds, dwdFits, dwdDue } from './dwd-radar.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM, DWD_RADAR } from './config/sources.js';
@@ -41,16 +43,43 @@ function fromChildren(l, path, z, x, y) {
   return out;
 }
 
+/** Die Kachel eine Zoomstufe tiefer, die (z, x, y) enthält, falls geladen; q: welches Viertel */
+function parentOf(l, path, z, x, y) {
+  const vals = z >= 1 ? peekTileVals(rvTileUrl(l.host, path, z - 1, x >> 1, y >> 1)) : null;
+  return vals && { vals, q: (x & 1) + 2 * (y & 1) };
+}
+/** Grobe Fassung (radar-tiles.js: coarseQuarter) aus der geladenen Kachel eine Stufe tiefer, sonst null */
+function rvCoarse(l, path, z, x, y) {
+  const key = coarseKey(rvTileUrl(l.host, path, z, x, y)), have = peekTileVals(key);
+  if (have) return have;
+  const p = parentOf(l, path, z, x, y);
+  if (!p) return null;
+  const vals = coarseQuarter(p.vals, p.q);
+  cachedVals(key, () => vals);
+  return vals;
+}
+/** Ganz trocken laut der Kachel eine Stufe tiefer (dann auch fein trocken: kein Abruf nötig) */
+const rvDry = (l, path, z, x, y) => { const p = parentOf(l, path, z, x, y); return !!p && quarterDry(p.vals, p.q); };
+const kidsLoaded = (l, path, z, x, y) => [0, 1, 2, 3].every((q) => peekTileVals(rvTileUrl(l.host, path, z + 1, 2 * x + (q & 1), 2 * y + (q >> 1))));
+/** Adresse, die rvLoad für diese Kachel abrufen müsste, oder null (geladen, aus Kindern, trocken) */
+function rvFetches(l, path, z, x, y) {
+  const url = rvTileUrl(l.host, path, z, x, y);
+  if (peekTileVals(url) || kidsLoaded(l, path, z, x, y) || rvDry(l, path, z, x, y)) return null;
+  return RV_TILE.quad && z >= 1 ? rvTileUrl(l.host, path, z - 1, x >> 1, y >> 1, 2 * TILE_PX) : url;
+}
+
 /**
  * Kodierte RainViewer-Kachel. Mit RV_TILE.quad als Viertel der großen Kachel eine Zoomstufe tiefer (doppelte Größe,
  * gleich fein): ein Abruf für vier Kacheln – so reicht die Abrufgrenze (TILE_RATE) für Hochrechnung und Vorladen.
- * Liegen die vier Kinder eine Stufe höher schon vor (Herauszoomen), daraus ohne Abruf.
+ * Liegen die vier Kinder eine Stufe höher schon vor (Herauszoomen), daraus ohne Abruf; ist sie laut der Kachel eine
+ * Stufe tiefer ganz trocken („grob zuerst“ hat sie geladen), ebenso.
  */
 function rvLoad(l, path, z, x, y, urgent = false, alive = null) {
   const url = rvTileUrl(l.host, path, z, x, y);
   if (!peekTileVals(url)) {
     const kids = fromChildren(l, path, z, x, y);
     if (kids) return cachedVals(url, () => kids);
+    if (rvDry(l, path, z, x, y)) return cachedVals(url, () => new Uint8Array(TILE_PX * TILE_PX));
   }
   if (!RV_TILE.quad || z < 1) return loadDbzTile(url, decodeRGBA, urgent, alive);
   const bx = x >> 1, by = y >> 1;
@@ -86,7 +115,8 @@ function getRadarList() {
       // nach Uhrzeit geordnet (das neueste Bild ist überall das letzte)
       const past = (Array.isArray(raw) ? raw : []).filter((f) => RV_PATH.test(f?.path) && Number.isFinite(f.time)).sort((a, b) => a.time - b.time);
       const res = { src: rainViewer, host: RV_HOST.test(j?.host) ? j.host : RV_DEFAULT_HOST, past, at: Date.now() };
-      if (past.length) list = res; // leere Liste nicht merken: beim nächsten Mal gleich wieder fragen
+      // leere Liste nicht merken (beim nächsten Mal gleich wieder fragen); abgelegte Kacheln älterer Bilder löschen
+      if (past.length) { list = res; pruneTileStore(past.map((f) => f.path)); }
       return res;
     })
     .finally(() => { pending = null; }));
@@ -102,6 +132,8 @@ const rainViewer = Object.freeze({
   due: (l, now = Date.now()) => radarDue(l.past.at(-1)?.time, l.at, now),
   key: (l, path, z, x, y) => rvTileUrl(l.host, path, z, x, y),
   load: rvLoad,
+  coarse: rvCoarse,
+  fetches: rvFetches,
   coverageZoom: RV_COVERAGE_ZOOM,
   coverageUrl: (l, z, x, y) => coverageUrl(l.host, z, x, y),
 });

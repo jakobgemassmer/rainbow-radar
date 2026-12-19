@@ -347,7 +347,7 @@ function methodText() {
       <p><strong>Radar:</strong> Gezeigt werden die letzten ${RADAR_SPAN_MIN} Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten ${RADAR_SPAN_MIN} Minuten. Ab ${RADAR_SURE_MIN} Minuten heißt sie „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.</p>
       <ul>
         <li><em>Deutschland und Umgebung:</em> Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten und auf 1\u00a0km genau. „Regen in X Minuten“ nutzt sie immer, die Karte beim Hineinzoomen.</li>
-        <li><em>Übrige Welt:</em> Radarbilder von RainViewer, alle ${RV_STEP_S / 60} Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter.</li>
+        <li><em>Übrige Welt:</em> Radarbilder von RainViewer, alle ${RV_STEP_S / 60} Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.</li>
         <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.</li>
       </ul>
       <p><strong>Klima:</strong> Die Mittelwerte ${NORMAL_FROM}–${NORMAL_TO} und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab ${SEA_FROM}).</p>
