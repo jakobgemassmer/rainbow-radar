@@ -189,14 +189,31 @@ export function tileWait(host, now = Date.now(), urgent = true) {
 }
 /** Server nach HTTP 429 eine Weile schonen */
 export function tilePause(host, now = Date.now()) { paused.set(host, now + TILE_RATE.pauseS * 1000); }
+// Bedarf je ausstehendem Abruf: Wer eine Kachel will, meldet sich mit alive (noch gebraucht? – z. B. „die Kachel ist noch
+// auf der Karte“, „das Vorladen läuft noch“); ohne alive gilt der Bedarf immer. Braucht sie keiner mehr, verfällt der
+// Abruf, solange er noch auf die Abrufgrenze wartet – so verbraucht Durchzoomen das Kontingent nicht für Zwischenstufen.
+const wants = new Map(); // Kachel-URL -> Set<() => boolean>
+const ALWAYS = () => true;
+function want(url, alive) {
+  let s = wants.get(url);
+  if (!s) wants.set(url, (s = new Set()));
+  s.add(alive || ALWAYS);
+}
+const wanted = (url) => { const s = wants.get(url); return !s || [...s].some((f) => f()); };
+class Unwanted extends Error {}
+
 const slots = new Map(); // Kachel-URL, die auf die Abrufgrenze wartet -> { urgent, wake }
-/** Auf einen freien Abruf warten; das Warten kann eilig werden (urgeSlot). Liefert, ob der Abruf eilig ist */
+/** Auf einen freien Abruf warten; das Warten kann eilig werden (urgeSlot). Liefert, ob der Abruf eilig ist; wirft
+ *  Unwanted, wenn die Kachel währenddessen keiner mehr braucht (nachgesehen spätestens alle TILE_RATE.recheckMs) */
 async function tileSlot(host, url, urgent) {
   const s = { urgent, wake: null };
   slots.set(url, s);
   try {
-    for (let w = tileWait(host, Date.now(), s.urgent); w > 0; w = tileWait(host, Date.now(), s.urgent)) {
-      await new Promise((r) => { s.wake = r; setTimeout(r, w); });
+    for (;;) {
+      if (!wanted(url)) throw new Unwanted(url);
+      const w = tileWait(host, Date.now(), s.urgent);
+      if (w <= 0) break;
+      await new Promise((r) => { s.wake = r; setTimeout(r, Math.min(w, TILE_RATE.recheckMs)); });
     }
   } finally {
     if (slots.get(url) === s) slots.delete(url);
@@ -248,7 +265,12 @@ export async function tilePixels(url, size = TILE) {
 
 /** Kachelbild laden und dekodieren (decodeRGBA im Worker, wenn es geht) */
 async function tileVals(url, size, decode, urgent) {
-  const blob = await tileBlob(url, urgent);
+  let blob;
+  try {
+    blob = await tileBlob(url, urgent);
+  } finally {
+    wants.delete(url);
+  }
   if (decode === decodeRGBA) {
     const r = await offload({ type: 'decode', blob, size }, [], { urgent, key: url });
     if (r?.vals) return r.vals;
@@ -258,10 +280,14 @@ async function tileVals(url, size, decode, urgent) {
 
 /**
  * Kachel laden und dekodieren; gemeinsam genutzt von Karte und Hochrechnung (jede Kachel nur einmal laden).
- * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js); urgent: die Karte zeigt sie jetzt
+ * decode: Pixel -> kodierte dBZ (RadarSource.decode, js/radar-source.js); urgent: die Karte zeigt sie jetzt;
+ * alive: () => boolean, ob sie noch gebraucht wird (fehlt es: immer; sonst verfällt ein noch wartender Abruf, s. want)
  */
-export function loadDbzTile(url, decode = decodeRGBA, urgent = false) {
-  if (urgent && !peekTileVals(url)) { urgeSlot(url); workQueue.hurry(url); }
+export function loadDbzTile(url, decode = decodeRGBA, urgent = false, alive = null) {
+  if (!peekTileVals(url)) {
+    want(url, alive);
+    if (urgent) { urgeSlot(url); workQueue.hurry(url); }
+  }
   return remember(cache, url, () => tileVals(url, TILE, decode, urgent));
 }
 
@@ -277,8 +303,11 @@ const quads = new Map(); // große Kachel, deren Abruf läuft -> Promise<kodiert
  * Eine Kachel aus einer großen (2×TILE Pixel, eine Zoomstufe tiefer, gleich fein): ein Abruf liefert vier Kacheln.
  * Alle vier werden unter ihren Schlüsseln keys (Reihenfolge wie quarter) gemerkt; geliefert wird keys[q].
  */
-export function loadQuarter(bigUrl, keys, q, decode = decodeRGBA, urgent = false) {
-  if (urgent && !peekTileVals(keys[q])) { urgeSlot(bigUrl); workQueue.hurry(bigUrl); }
+export function loadQuarter(bigUrl, keys, q, decode = decodeRGBA, urgent = false, alive = null) {
+  if (!peekTileVals(keys[q])) {
+    want(bigUrl, alive);
+    if (urgent) { urgeSlot(bigUrl); workQueue.hurry(bigUrl); }
+  }
   return remember(cache, keys[q], () => {
     let p = quads.get(bigUrl);
     if (!p) {
@@ -390,7 +419,7 @@ export const peekTileVals = (key) => peekDbzTile(key)?.value || null;
  * urgent (die Karte zeigt sie jetzt): Nachbarn, die noch laden, vorziehen und höchstens PAINT_MS.neighbors abwarten
  * (sie können hinter dem Vorladen stehen); complete: false, wenn einer dabei fehlte (dann das Bild nicht merken).
  */
-async function paddedTile(tiles, z, x, y, vals, urgent = false) {
+async function paddedTile(tiles, z, x, y, vals, urgent = false, alive = null) {
   const P = SMOOTH_PAD, S = TILE + 2 * P, n = 2 ** z;
   let complete = true;
   const nb = await Promise.all([-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => {
@@ -398,9 +427,12 @@ async function paddedTile(tiles, z, x, y, vals, urgent = false) {
     const ty = y + dy, tx = (((x + dx) % n) + n) % n;
     if (ty < 0 || ty >= n) return null;
     const p = peekDbzTile(tiles.key(z, tx, ty));
-    if (!p || 'value' in p || !urgent) return p;
-    tiles.load(z, tx, ty, true);
-    return Promise.race([p, new Promise((res) => setTimeout(() => { complete = false; res(null); }, PAINT_MS.neighbors))]);
+    if ((p && 'value' in p) || !urgent) return p;
+    // Nachbarn nur abwarten, wenn die Karte sie ohnehin zeigt (tiles.shows); außerhalb nicht eigens abrufen (das kostete
+    // Abrufe für einen Rand von wenigen Pixeln am Kartenrand)
+    if (!p && !tiles.shows?.(z, tx, ty)) return null;
+    tiles.load(z, tx, ty, true, alive);
+    return Promise.race([peekDbzTile(tiles.key(z, tx, ty)), new Promise((res) => setTimeout(() => { complete = false; res(null); }, PAINT_MS.neighbors))]);
   })));
   const out = new Uint8Array(S * S);
   for (let py = 0; py < S; py++) {
@@ -447,9 +479,9 @@ function takePainted(key) {
  * Kodierte Kachel einfärben (geglättet, Rand aus Nachbarkacheln, paddedTile); urgent: für die sichtbare Karte.
  * @returns { img: ImageBitmap (vom Worker) oder ImageData (Hauptthread), complete }
  */
-async function paintTile(tiles, z, x, y, vals, urgent = false) {
+async function paintTile(tiles, z, x, y, vals, urgent = false, alive = null) {
   const S = TILE + 2 * SMOOTH_PAD, crop = { x: SMOOTH_PAD, y: SMOOTH_PAD, w: TILE, h: TILE };
-  const { big, complete } = await paddedTile(tiles, z, x, y, vals, urgent);
+  const { big, complete } = await paddedTile(tiles, z, x, y, vals, urgent, alive);
   const r = await offload({ type: 'paint', vals: big, S, crop }, [], { urgent });
   const img = r?.bmp || await cpuRun(() => new ImageData(paintSmooth(big, S, S, crop), TILE, TILE), { urgent });
   return { img, complete };
@@ -488,9 +520,15 @@ export function radarGridLayer(L, tiles, opts) {
         Promise.resolve().then(() => done(null, tile));
         return tile;
       }
-      tiles.load(c.z, c.x, c.y, true).then(async (vals) => {
+      // gebraucht, solange die Kachel auf der Karte liegt (Leaflet hängt sie gleich nach createTile ein; nimmt sie beim
+      // Zoomen oder Verschieben wieder heraus, verfällt ein noch wartender Abruf)
+      let added = false;
+      queueMicrotask(() => { added = true; });
+      const alive = () => !added || tile.isConnected;
+      const shown = { ...tiles, shows: (z, x, y) => z === c.z && !!this._tiles?.[`${x}:${y}:${z}`] };
+      tiles.load(c.z, c.x, c.y, true, alive).then(async (vals) => {
         if (!vals) return done(new Error('Radarkachel nicht ladbar'), tile);
-        const { img, complete } = await paintTile(tiles, c.z, c.x, c.y, vals, true);
+        const { img, complete } = await paintTile(shown, c.z, c.x, c.y, vals, true, alive);
         if (isBitmap(img)) tile.getContext('2d').drawImage(img, 0, 0);
         else tile.getContext('2d').putImageData(img, 0, 0);
         done(null, tile);

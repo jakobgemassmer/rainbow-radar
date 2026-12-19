@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.7.5';
+export const APP_VERSION = '1.7.6';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -165,8 +165,9 @@ export const RV_COVERAGE_ZOOM = 6;
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
  *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
  *  reserve: so viele davon nur für Kacheln, die die Karte gerade zeigt (Vorladen und Hochrechnung warten dann).
- *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. */
-export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60 });
+ *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. Wartende Abrufe sehen spätestens alle
+ *  recheckMs nach, ob ihre Kachel noch gebraucht wird (sonst verfallen sie, js/radar-tiles.js: want). */
+export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60, recheckMs: 1000 });
 
 // ---------------- Koordinaten ----------------
 

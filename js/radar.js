@@ -42,7 +42,7 @@ const AUTO_REFRESH = RADAR_REFRESH_MS.check;   // Prüfabstand, solange das Rada
 const AUTO_REBUILD = RADAR_REFRESH_MS.rebuild; // sonst (und im Morgen-Modus) regelmäßig auffrischen
 
 let L = null, map = null, base = null, marker = null, overlay = null, ncOverlay = null;
-let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false;
+let nowcast = null, ncPromise = null, ncAbort = null, ncFailed = false, ncZoom = -1;
 let root = null, els = {};
 let mode = 'radar';
 let place = null, tz = 'UTC';
@@ -220,8 +220,8 @@ const idle = () => new Promise((res) => (typeof requestIdleCallback === 'functio
   ? requestIdleCallback(() => res(), { timeout: PRELOAD_MS.paintIdle }) : setTimeout(res, 0)));
 
 /** Kachelquelle eines Bildes der Bildliste (wie die Kachelebenen der Karte) */
-const frameTiles = (list, path) => ({
-  key: (z, x, y) => list.src.key(list, path, z, x, y), load: (z, x, y) => list.src.load(list, path, z, x, y),
+const frameTiles = (list, path, alive = null) => ({
+  key: (z, x, y) => list.src.key(list, path, z, x, y), load: (z, x, y) => list.src.load(list, path, z, x, y, false, alive),
 });
 
 /** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden und vorab malen (wie die Karte sie zeigt).
@@ -240,7 +240,7 @@ async function warmTiles(list, q, still = () => true, then = null, from = 0) {
   let paint = true;
   for (const f of [...radar.slice(i0), ...radar.slice(0, i0)]) {
     if (!still()) return false;
-    const tiles = frameTiles(list, f.path);
+    const tiles = frameTiles(list, f.path, still); // abgelöstes Vorladen: noch wartende Abrufe verfallen
     await Promise.all(xy.map(([x, y]) => tiles.load(z, x, y))); // Fehler liefern null (js/radar-tiles.js)
     then?.();
     then = null;
@@ -540,7 +540,7 @@ function radarLayer(path) {
   let l = radarLayers.get(path);
   if (!l) {
     const list = rv, { src } = list;
-    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y, urgent) => src.load(list, path, z, x, y, urgent) }, {
+    l = radarGridLayer(L, { key: (z, x, y) => src.key(list, path, z, x, y), load: (z, x, y, urgent, alive) => src.load(list, path, z, x, y, urgent, alive) }, {
       pane: 'wx', opacity: 0, maxNativeZoom: src.maxZoom, maxZoom: RM.maxZoom, updateWhenIdle: true, keepBuffer: 0, tileSize: TILE,
       className: 'radar-tiles',
     });
@@ -562,13 +562,16 @@ function nextRadar(i) {
   return null;
 }
 
-let cleanupT = 0;
+let cleanupT = 0, shownLayer = null; // shownLayer: zuletzt fertig gezeigtes Messbild
 /** Gemessenes Bild zeigen; owner: das Bild der Zeitachse, für das es steht (ein Zwischenbild zeigt ersatzweise die vorige Messung) */
 function showRadarFrame(f, owner = f) {
   if (map.hasLayer(overlay)) overlay.remove();
   const cur = radarLayer(f.path);
   if (!map.hasLayer(cur)) cur.addTo(map);
   cur.setOpacity(RADAR_OPACITY);
+  // bis es steht, bleibt nur das zuletzt fertig gezeigte Bild darunter sichtbar (sonst lägen bei langsamem Laden die
+  // Bilder mehrerer Zeiten übereinander)
+  for (const l of radarLayers.values()) if (l !== cur && l !== shownLayer && map.hasLayer(l)) l.setOpacity(0);
   busy(0);
   // nächstes gemessenes Bild beim Abspielen unsichtbar vorladen (dazwischen liegt meist ein Zwischenbild)
   const nf = nextRadar(tl.idx);
@@ -580,6 +583,7 @@ function showRadarFrame(f, owner = f) {
   // Zwischenbild bzw. Hochrechnung darüber erst wegnehmen, wenn das Messbild ganz gemalt ist (sonst wirkt es abgeschnitten)
   const hideOthers = () => {
     if (tl.current !== owner) return;
+    shownLayer = cur;
     if (map.hasLayer(ncOverlay)) ncOverlay.remove();
     for (const l of radarLayers.values()) if (l !== cur && map.hasLayer(l)) l.setOpacity(0);
     busy(0);
@@ -600,6 +604,7 @@ function cleanupRadar() {
 }
 
 function clearRadarLayers() {
+  shownLayer = null;
   for (const l of radarLayers.values()) if (map?.hasLayer(l)) l.remove();
   if (ncOverlay && map?.hasLayer(ncOverlay)) ncOverlay.remove();
   if (rv && rv.src.due(rv)) radarLayers.clear();
@@ -667,13 +672,16 @@ function nowcastCovers(q = viewOfMap()) {
 /** Hochrechnung für den Ausschnitt q (Vorgabe: die Karte) bauen; alle Bilder danach im Hintergrund vorbereiten */
 function loadNowcast(q = viewOfMap()) {
   if (nowcastCovers(q)) return Promise.resolve(nowcast);
-  if (ncPromise) return ncPromise;
+  // läuft schon eine: dieselbe Zoomstufe abwarten; eine für eine andere (beim Durchzoomen) abbrechen – ihre noch
+  // wartenden Kachelabrufe verfallen, statt das Kontingent vor der jetzt gebrauchten aufzubrauchen
+  if (ncPromise && ncZoom === nowcastZoom(q.zoom)) return ncPromise;
   ncAbort?.abort();
   ncAbort = new AbortController();
+  ncZoom = nowcastZoom(q.zoom);
   busy(+1);
-  const list = rv, { src } = list, signal = ncAbort.signal;
-  ncPromise = buildNowcast({
-    loadTile: (path, z, x, y) => src.load(list, path, z, x, y), past: list.past, zoom: q.zoom, leads: NC_LEADS, signal,
+  const list = rv, { src } = list, signal = ncAbort.signal, alive = () => !signal.aborted;
+  const mine = buildNowcast({
+    loadTile: (path, z, x, y) => src.load(list, path, z, x, y, false, alive), past: list.past, zoom: q.zoom, leads: NC_LEADS, signal,
     view: q.view, ext: src.ext ? src.ext(list) : null,
   }).then((nc) => {
     if (signal.aborted) { nc.dispose(); throw new DOMException('abgebrochen', 'AbortError'); }
@@ -688,8 +696,9 @@ function loadNowcast(q = viewOfMap()) {
     const preI = (k) => { if (nowcast === nc && k < inters.length) nc.between(inters[k].a, inters[k].b).then(() => setTimeout(() => preI(k + 1), 0), () => {}); };
     preI(0);
     return nc;
-  }).finally(() => { ncPromise = null; busy(-1); });
-  return ncPromise;
+  }).finally(() => { if (ncPromise === mine) ncPromise = null; busy(-1); });
+  ncPromise = mine;
+  return mine;
 }
 
 /** Bild der Hochrechnung zeigen; Promise erfüllt, sobald es steht */

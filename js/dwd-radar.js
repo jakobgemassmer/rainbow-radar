@@ -170,12 +170,12 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
 const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
 
 /** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), vergrößert auf Zoom z */
-async function rvTile(list, t, z, x, y, urgent = false) {
+async function rvTile(list, t, z, x, y, urgent = false, alive = null) {
   const rv = list.rv, src = list.rvSrc;
   if (!rv?.past?.length || !src) return null;
   const p = [...rv.past].reverse().find((f) => f.time <= t) || rv.past[0];
   const zr = Math.min(z, src.maxZoom), k = 2 ** (z - zr);
-  const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent);
+  const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent, alive);
   return vals && upscaleTile(vals, zr, z, x, y);
 }
 
@@ -215,15 +215,19 @@ export const dwdSource = Object.freeze({
   id: 'dwd', name: 'DWD', stepS: STEP, maxZoom: D.maxZoom,
   due: (list, now = Date.now()) => dwdDue(list.past.at(-1)?.time ?? null, list.at, now),
   key: (list, path, z, x, y) => `dwd:${tileInside(list.store, z, x, y) ? '' : list.store.id}:${path}/${z}/${x}/${y}`,
-  load(list, path, z, x, y, urgent = false) {
+  load(list, path, z, x, y, urgent = false, alive = null) {
     const key = dwdSource.key(list, path, z, x, y), t = +path.slice(1);
     // ganz im DWD-Gebiet zählt von RainViewer nur Regen/Schnee: neuestes Bild für alle Zeiten (schont RainViewers
     // Abrufgrenze, js/radar-tiles.js: TILE_RATE); am Rand und außerhalb das Bild zur selben Zeit (gemischte Regenstärke)
-    const rvFor = () => rvTile(list, fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE) ? Infinity : t, z, x, y, urgent);
-    if (urgent && !peekTileVals(key)) { hurry(key); rvFor().catch(() => {}); } // schon im Hintergrund angefragt: vorziehen
+    let rvP = null;
+    const rvFor = () => (rvP ||= rvTile(list, fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE) ? Infinity : t, z, x, y, urgent, alive));
+    // schon angefragt: den eigenen Bedarf an der RainViewer-Kachel anmelden (und eilig vorziehen)
+    if (!peekTileVals(key)) { if (urgent) hurry(key); rvFor().catch(() => {}); }
     return cachedVals(key, async () => {
       const st = list.store;
       const [frame, rv] = await Promise.all([frameOf(st, t, 'p'), rvFor()]);
+      // RainViewer-Abruf verfallen (keiner braucht die Kachel mehr): nicht ohne ihn mischen und merken
+      if (!rv && alive && !alive()) return null;
       const stale = fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE);
       return cpuRun(() => mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale }), { key, urgent });
     });

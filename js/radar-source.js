@@ -46,16 +46,16 @@ function fromChildren(l, path, z, x, y) {
  * gleich fein): ein Abruf für vier Kacheln – so reicht die Abrufgrenze (TILE_RATE) für Hochrechnung und Vorladen.
  * Liegen die vier Kinder eine Stufe höher schon vor (Herauszoomen), daraus ohne Abruf.
  */
-function rvLoad(l, path, z, x, y, urgent = false) {
+function rvLoad(l, path, z, x, y, urgent = false, alive = null) {
   const url = rvTileUrl(l.host, path, z, x, y);
   if (!peekTileVals(url)) {
     const kids = fromChildren(l, path, z, x, y);
     if (kids) return cachedVals(url, () => kids);
   }
-  if (!RV_TILE.quad || z < 1) return loadDbzTile(url, decodeRGBA, urgent);
+  if (!RV_TILE.quad || z < 1) return loadDbzTile(url, decodeRGBA, urgent, alive);
   const bx = x >> 1, by = y >> 1;
   const keys = [0, 1, 2, 3].map((q) => rvTileUrl(l.host, path, z, 2 * bx + (q & 1), 2 * by + (q >> 1)));
-  return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA, urgent);
+  return loadQuarter(rvTileUrl(l.host, path, z - 1, bx, by, 2 * TILE_PX), keys, (x & 1) + 2 * (y & 1), decodeRGBA, urgent, alive);
 }
 
 const RV_TTL = TTL_MIN.radarList * MIN_MS; // Radarliste höchstens so alt
