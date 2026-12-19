@@ -1162,6 +1162,25 @@ function watch(page, errors) {
     const vStart = await page.evaluate(() => +document.querySelector('.tl').value);
     await page.click('[data-map="play"]');
     check(`${label}: Play bei „jetzt“ beginnt beim ältesten Bild`, vNow > 0 && vStart === 0, `${vNow} → ${vStart}`);
+    {
+      // beim Abspielen bleibt „jetzt“ länger stehen (TIMELINE.nowPause), dann geht es mit der Hochrechnung weiter
+      await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v - 2; r.dispatchEvent(new Event('input', { bubbles: true })); }, vNow);
+      await page.waitForTimeout(300);
+      await page.click('[data-map="play"]');
+      const seen = await page.evaluate(async (v) => {
+        const r = document.querySelector('.tl'), t0 = performance.now();
+        let from = null, to = null;
+        while (performance.now() - t0 < 5000 && to == null) {
+          await new Promise((res) => setTimeout(res, 25));
+          const now = +r.value === v;
+          if (now && from == null) from = performance.now();
+          if (!now && from != null) to = performance.now();
+        }
+        return { stay: from != null && to != null ? Math.round(to - from) : null, after: +r.value };
+      }, vNow);
+      await page.click('[data-map="play"]');
+      check(`${label}: Abspielen hält bei „jetzt“ länger an`, seen.stay > 1800 && seen.stay < 3500 && seen.after > vNow, JSON.stringify(seen));
+    }
     const tileWorker = page.workers().find((w) => w.url().endsWith('/js/tile-worker.js'));
     check(`${label}: Radarkacheln im Web Worker`, !!tileWorker && await tileWorker.evaluate(() => typeof self.onmessage === 'function').catch(() => false), page.workers().map((w) => w.url()).join(' '));
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });

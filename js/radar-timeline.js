@@ -50,8 +50,8 @@ export function createTimeline(els, { show, label, onPlay }) {
     await Promise.race([select(i), new Promise((res) => { cap = setTimeout(res, wait); })]);
     clearTimeout(cap);
     if (!playing || r !== run) return;
-    // am Ende kurz halten
-    const d = i >= frames.length - 1 ? FRAME_MS * TIMELINE.endPause : delay(i);
+    // am Ende und bei „jetzt“ kurz halten
+    const d = i >= frames.length - 1 ? FRAME_MS * TIMELINE.endPause : i === nowIdx ? Math.round(FRAME_MS * TIMELINE.nowPause) : delay(i);
     timer = setTimeout(() => tick(r), Math.max(0, d - (performance.now() - t0)));
   }
 
