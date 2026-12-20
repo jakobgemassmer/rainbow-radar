@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.8.1';
+export const APP_VERSION = '1.8.2';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -111,6 +111,17 @@ export const REVERSE_ZOOM = 10;
 export const DWD_URL = 'https://maps.dwd.de/geoserver/dwd/ows';
 /** … Ebene: Warnungen je Gemeinde */
 export const DWD_LAYER = 'dwd:Warnungen_Gemeinden';
+
+/** Wolken der Radarkarte: Satellitenbild Meteosat des DWD (Geodienst, WMS; Open Data alle 3 h, tagsüber Farbbild,
+ *  nachts Infrarot), Europa und Umgebung (area, Grad) */
+export const SAT = frozen({
+  url: 'https://maps.dwd.de/geoserver/dwd/wms',
+  layer: 'dwd:Satellite_meteosat_1km_euat_rgb_day_hrv_and_night_ir108_3h',
+  caps: 'https://maps.dwd.de/geoserver/dwd/Satellite_meteosat_1km_euat_rgb_day_hrv_and_night_ir108_3h/ows?service=WMS&version=1.3.0&request=GetCapabilities',
+  area: { w: -54, e: 54, s: 23, n: 77 },
+});
+/** Höhenwind (700 hPa) für das Mitziehen des Satellitenbilds: so viele Stunden zurück und voraus */
+export const SAT_WIND_H = frozen({ past: 6, ahead: 6 });
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';

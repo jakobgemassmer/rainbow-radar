@@ -7,8 +7,10 @@
 //                 DWD-Gebiet mit der Vorhersage des DWD). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
-// Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
-// interpoliert) lassen sich unabhängig ein- und ausschalten; die Auswahl bleibt gespeichert.
+// Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken lassen sich unabhängig ein- und ausschalten; die Auswahl
+// bleibt gespeichert. Wolken im Modus „Radar“: Satellitenbild des DWD, mit dem Höhenwind mitgezogen, nachts mit der
+// Bedeckung des Modells gemischt (js/radar-satellite.js); sonst, bei „Morgen“ und außerhalb Europas die
+// Open-Meteo-Bedeckung (stündlich, zeitlich interpoliert).
 // Hinweis: RainViewer bietet seit 2026 im freien Zugang keinen Nowcast mehr und Kacheln nur bis Zoom 7
 // (darüber wird hochskaliert); der DWD liefert 1-km-Raster (Kacheln bis DWD_RADAR.maxZoom).
 // Aufteilung: hier Karte, Ebenen und was ein Bild zeigt; Bilderfolge in js/radar-frames.js, Regler und
@@ -20,7 +22,7 @@ import { errorText } from './api.js';
 import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
-import { lon2px, lat2px, px2lon, px2lat } from './math.js';
+import { lon2px, lat2px, px2lon, px2lat, KM_PER_DEG } from './math.js';
 import { radarList, radarListFits, radarListKey } from './radar-source.js';
 import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
@@ -30,11 +32,12 @@ import { createTimeline } from './radar-timeline.js';
 import { openRadarInfo } from './radar-info.js';
 import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
+import { satArea, satCovers, loadSat, renderSat, drift } from './radar-satellite.js';
 import { storage } from './state.js';
 import { isDark, onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
-import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN, PRELOAD_MS } from './config/timing.js';
-import { MODEL_GRID, STORE } from './config/tuning.js';
+import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN, PRELOAD_MS, SAT_MS } from './config/timing.js';
+import { MODEL_GRID, SAT_CLOUDS, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
 const RADAR_OPACITY = RM.opacity;
@@ -58,6 +61,9 @@ let tl = null;           // Zeitleiste: Bilderfolge, gewähltes Bild, Abspielen 
 const radarLayers = new Map();
 let model = null;        // { at, zoom, bounds:{s,w,n,e}, nx, ny, minutely:{t[], v[][]}, hourly:{t[], v[][]} }
 let modelPromise = null;
+let sat = null;          // Satellitenbild der Wolken { id, t, region, W, H, zoom, wind, cov, at } (js/radar-satellite.js)
+let satPromise = null, satFailedAt = 0;
+let cloudSrc = '';       // was die Wolkenebene gerade zeigt: 'sat', 'mix' (Satellit + Modell), 'model'
 const imgs = imageCache(STORE.images); // Modell- und Wolkenbilder (Blob-URLs)
 let baseErrors = 0, radarErrors = 0, loading = 0;
 const loadingLayers = new Set();
@@ -439,7 +445,7 @@ function onMoveEnd() {
   const f = tl.current;
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => tl.select(tl.idx)).catch(() => {});
   if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) tl.select(tl.idx);
-  if (f && f.kind !== 'model' && layers.cloud && !modelCovers()) showClouds(f);
+  if (f && f.kind !== 'model' && layers.cloud && !(mode === 'radar' && satUsable() ? satFits(f) : modelCovers())) showClouds(f);
 }
 
 // ---------------- Ebenen ----------------
@@ -597,8 +603,8 @@ function frameLabel(f, newest) {
   const now = Math.floor(Date.now() / 1000);
   const sameDay = dayKey(f.t, tz) === dayKey(now, tz);
   const time = `${sameDay ? '' : fmtWeekdayShort(f.t, tz) + ' '}${fmtTime(f.t, tz)}`;
-  // Wolken sind immer Modell (Hinweis neben den Ebenen-Schaltern)
-  if (!layers.rain) return { time, kind: layers.cloud ? 'Wolken · Modell' : '', model: true };
+  // ohne Regen: woher die Wolken kommen (wie der Hinweis neben den Ebenen-Schaltern)
+  if (!layers.rain) return { time, kind: layers.cloud ? (cloudSrc === 'sat' || cloudSrc === 'mix' ? 'Wolken · Satellit' : 'Wolken · Modell') : '', model: true };
   if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
   if (f.kind === 'nowcast') return { time, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
   return { time, kind: 'Prognose · Modell', model: true };
@@ -708,8 +714,59 @@ function showModelFrame(f) {
 
 function showClouds(f) {
   if (!layers.cloud) { if (map.hasLayer(cloudOverlay)) cloudOverlay.remove(); return; }
+  if (mode === 'radar' && satUsable()) showSatClouds(f);
+  else showModelClouds(f);
+}
+
+/** Wolken aus dem Satellitenbild: Ausschnitt im Gebiet und kein Fehler in letzter Zeit */
+const satUsable = () => Date.now() - satFailedAt > SAT_MS.retry && satArea(viewOfMap().view);
+
+/** Satellitenbild (sat) für den Ausschnitt laden; ein Fehler schaltet für SAT_MS.retry auf das Modell */
+function loadSatView() {
+  if (satPromise) return satPromise;
+  const { view, zoom } = viewOfMap(), ts = tl.frames.length ? [tl.frames[0].t, tl.frames.at(-1).t] : [Date.now() / 1000];
+  busy(+1);
+  satPromise = loadSat(view, zoom, ts, sat)
+    .then((s) => { sat = s; return s; })
+    .catch((err) => { satFailedAt = Date.now(); throw err; })
+    .finally(() => { satPromise = null; busy(-1); });
+  return satPromise;
+}
+
+/** Deckt das Satellitenbild, für das Bild f verschoben, die Karte (bei passendem Zoom, nicht zu lange her)? */
+function satFits(f) {
+  if (!sat || Math.abs(map.getZoom() - sat.zoom) >= 1 || Date.now() - sat.at > SAT_MS.caps) return false;
+  return satCovers(sat, viewOfMap().view, drift(sat.wind, sat.t, f.t));
+}
+
+function showSatClouds(f) {
+  if (!satFits(f)) {
+    loadSatView().then(() => { if (tl.current === f) showClouds(f); }, () => { if (tl.current === f) showModelClouds(f); });
+    if (!sat || !satCovers(sat, viewOfMap().view, drift(sat.wind, sat.t, f.t))) return;
+  }
+  const s = sat, d = drift(s.wind, s.t, f.t), dark = isDark();
+  // nachts (Infrarot) kommt das Modell dazu – mit dem gröberen Raster, ein feineres (Regen) tut es auch
+  const night = s.cov.nightShare >= SAT_CLOUDS.nightMin;
+  const need = SAT_CLOUDS.nightPoints;
+  if (night && !modelCovers(need)) loadModel('Wolken', need).then(() => { if (tl.current === f) showClouds(f); }).catch(() => {});
+  const m = night && modelCovers(need) ? model : null, c = m ? cloudAt(m.hourly, f.t) : null;
+  const step = Math.round(f.t / (NOWCAST_STEP_MIN * 60));
+  // tagsüber ein Bild für alle Zeiten (nur die Lage wandert), mit Modell eines je Zeitpunkt
+  const key = `sat|${s.id}|${dark ? 1 : 0}|${m && c ? `${m.at}|${step}` : 'day'}`;
+  imgs.get(key, () => renderSat(s, d, dark, m, c)).then((img) => {
+    if (tl.current !== f || sat !== s || !layers.cloud || isDark() !== dark || !img?.url) return;
+    const b = s.region, dd = drift(s.wind, s.t, f.t), lat = (b.s + b.n) / 2;
+    const dLat = dd.n / KM_PER_DEG, dLon = dd.e / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+    cloudOverlay.setBounds(L.latLngBounds([b.s + dLat, b.w + dLon], [b.n + dLat, b.e + dLon]));
+    cloudOverlay.setUrl(img.url);
+    if (!map.hasLayer(cloudOverlay)) cloudOverlay.addTo(map);
+    setCloudSource(m && c ? 'mix' : 'sat');
+  }, () => {});
+}
+
+function showModelClouds(f) {
   if (!model || !modelCovers()) {
-    loadModel('Wolken').then(() => { if (tl.current === f) showClouds(f); }).catch(() => {});
+    loadModel('Wolken').then(() => { if (tl.current === f) showModelClouds(f); }).catch(() => {});
     if (!model) return;
   }
   const m = model, c = cloudAt(m.hourly, f.t);
@@ -721,7 +778,22 @@ function showClouds(f) {
     cloudOverlay.setBounds(L.latLngBounds([b.s, b.w], [b.n, b.e]));
     cloudOverlay.setUrl(img.url);
     if (!map.hasLayer(cloudOverlay)) cloudOverlay.addTo(map);
+    setCloudSource('model');
   }, () => {});
+}
+
+const ATTR_SAT = 'Wolken: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, EUMETSAT';
+/** Woher die gezeigten Wolken kommen: Hinweis neben den Ebenen, Zeitleiste ohne Regen, Quellenangabe */
+function setCloudSource(src) {
+  if (src === cloudSrc && (src === 'model' || els.note.dataset.t === String(sat?.t))) return;
+  const was = cloudSrc;
+  cloudSrc = src;
+  els.note.dataset.t = String(sat?.t ?? '');
+  els.note.textContent = src === 'model' ? 'Wolken: Modell' : `Wolken: Satellit ${fmtTime(sat.t, tz)}${src === 'mix' ? ' + Modell' : ''}`;
+  const usesSat = (x) => x === 'sat' || x === 'mix';
+  if (usesSat(src) && !usesSat(was)) map.attributionControl.addAttribution(ATTR_SAT);
+  if (!usesSat(src) && usesSat(was)) map.attributionControl.removeAttribution(ATTR_SAT);
+  if (!layers.rain && tl.current) els.kind.textContent = frameLabel(tl.current, tl.idx === tl.nowIdx).kind;
 }
 
 // ---------------- Radar-Hochrechnung ----------------
@@ -862,22 +934,23 @@ function nowcastFailed() {
 
 // ---------------- Modell-Raster (Open-Meteo, ein Aufruf mit Mehrfachkoordinaten) ----------------
 
-function modelCovers() {
-  if (!model || Date.now() - model.at > MODEL_TTL) return false;
+/** Deckt das Modell-Raster die Karte ab, mit mindestens need Punkten (die Wolken nachts kommen mit weniger aus)? */
+function modelCovers(need = MAX_GRID_POINTS) {
+  if (!model || Date.now() - model.at > MODEL_TTL || model.points < need) return false;
   const b = map.getBounds();
   const m = model.bounds;
   const z = map.getZoom();
   return b.getSouth() >= m.s && b.getNorth() <= m.n && b.getWest() >= m.w && b.getEast() <= m.e && Math.abs(z - model.zoom) < 1;
 }
 
-function loadModel(what = 'Modell-Prognose') {
-  if (modelCovers()) return Promise.resolve(model);
+function loadModel(what = 'Modell-Prognose', points = MAX_GRID_POINTS) {
+  if (modelCovers(points)) return Promise.resolve(model);
   if (modelPromise) return modelPromise;
   const b = map.getBounds().pad(RM.modelPad);
   busy(+1);
-  modelPromise = modelFor({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, MAX_GRID_POINTS, map.getZoom())
+  modelPromise = modelFor({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, points, map.getZoom())
     .then((m) => {
-      model = m;
+      model = Object.assign(m, { points });
       imgs.clear();
       if (/^(Modell|Wolken)/.test(els.status.textContent)) status('');
       return model;

@@ -211,6 +211,7 @@ check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 
   check('Infoknopf: Schnee in cm je Stunde', /Spuren \(max\. einzelne Flocken\) unter 0,1/.test(txt) && /Leichter Schneefall 0,1–0,7/.test(txt)
     && /Schneefall 0,7–2,8/.test(txt) && /Starker Schneefall ab 2,8/.test(txt), txt.slice(300, 600));
   check('Infoknopf: Farbproben je Zeile (9)', (h.match(/class="ri-sw"/g) || []).length === 9);
+  check('Infoknopf: nur Regen und Schnee, kein Zeit-Abschnitt', !/Zeit|Hochrechnung|Wettermodell/.test(txt), txt);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zu „Regen in X Minuten“ bestanden');

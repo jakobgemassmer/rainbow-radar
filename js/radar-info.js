@@ -1,10 +1,9 @@
 // „Was zeigt die Karte?“ (Infoknopf unten rechts in der Radarkarte): Farben der Karte mit ihren Wörtern und Mengen,
-// genau wie „Regen in X Minuten“ sie nennt, und was gemessen, hochgerechnet oder Modell ist. Alle Grenzen kommen aus
-// der Konfiguration (Schwellen der Regenzeile, Farbskala der Karte) – so passen Sheet, Karte und Banner zusammen.
+// genau wie „Regen in X Minuten“ sie nennt. Alle Grenzen kommen aus der Konfiguration (Schwellen der Regenzeile, Farbskala der Karte) – so passen Sheet, Karte und Banner zusammen.
 import { openSheet } from './sheet.js';
 import { dbzColor, dbzToRate, rateToDbz } from './radar-tiles.js';
 import { fmtNumShort } from './units.js';
-import { WET_DBZ, RAIN_RATE, SNOW_RATE, SNOW_CM_PER_MM, RADAR_SPAN_MIN, RADAR_SURE_MIN } from './config/thresholds.js';
+import { WET_DBZ, RAIN_RATE, SNOW_RATE, SNOW_CM_PER_MM } from './config/thresholds.js';
 import { RADAR_THUNDER_DBZ, RADAR_RAIN } from './config/palette.js';
 
 /** Menge lesbar: unter 10 mit einer Nachkommastelle (0,2 · 2,5 · 7,6), darüber ganz (36) */
@@ -45,11 +44,7 @@ const head = (title, unit) => `<div class="ri-head"><h3 class="tile-title">${tit
 export function radarInfoHtml() {
   const { rain, snow } = rows();
   return `${head('Regen', 'mm pro Stunde')}${list(rain, false)}
-    ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}
-    ${head('Zeit', '')}
-    <p class="ri-text"><strong>Radar</strong>: gemessen, die letzten ${RADAR_SPAN_MIN}\u00a0Min.</p>
-    <p class="ri-text"><strong>Hochrechnung</strong>: nächste ${RADAR_SPAN_MIN}\u00a0Min.<span class="ri-opt">, ab ${RADAR_SURE_MIN}\u00a0Min. unsicher</span></p>
-    <p class="ri-text"><strong>Morgen</strong> und <strong>Wolken</strong>: Wettermodell</p>`;
+    ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}`;
 }
 
 export function openRadarInfo() {

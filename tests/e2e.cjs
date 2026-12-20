@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, wind: 0 };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -63,6 +63,10 @@ async function routeApis(ctx) {
     if (u.searchParams.get('minutely_15')?.includes('precipitation')) { // Radar-Modellpunkte (die Vorhersage fragt nur Sonnenschein ab)
       api.grid++; api.gridPoints += lats.length;
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
+    }
+    if (u.searchParams.get('hourly') === 'wind_speed_700hPa,wind_direction_700hPa') { // Höhenwind für die Satellitenwolken
+      api.wind++;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.wind(api.now?.() ?? Date.now() / 1000)) });
     }
     if (u.searchParams.has('models')) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.spread(lats[0], lons[0], api.scenario, api.now?.())) });
@@ -112,8 +116,19 @@ async function routeApis(ctx) {
     const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : cov ? BLACK_PNG : PNG;
     route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
   });
-  await ctx.route('https://maps.dwd.de/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwd(api.dwd)) }));
+  await ctx.route('https://maps.dwd.de/**', (route) => {
+    const u = new URL(route.request().url());
+    // Satellitenbild der Wolken: Capabilities (neuestes Bild vor gut einer Stunde) und das Bild selbst
+    if (/Satellite/.test(u.pathname + u.search)) {
+      if (api.satFail) return route.fulfill({ status: 503, contentType: 'text/plain', headers: CORS, body: '' });
+      const now = api.now?.() ?? Math.floor(Date.now() / 1000);
+      if (/GetCapabilities/i.test(u.search)) return route.fulfill({ status: 200, contentType: 'application/xml', headers: CORS, body: mock.satCaps(Math.floor((now - 3600) / 10800) * 10800) });
+      api.sat++;
+      const W = Math.min(1024, +u.searchParams.get('width') || 64), H = Math.min(1024, +u.searchParams.get('height') || 64);
+      return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body: mock.satImage(W, H) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwd(api.dwd)) });
+  });
   // Bright Sky: jede vergangene Stunde voll sonnig gemessen; ein Wert aus der Vorhersage und eine ferne Station werden ignoriert
   await ctx.route('https://api.brightsky.dev/**', (route) => {
     const u = new URL(route.request().url());
@@ -426,6 +441,27 @@ function watch(page, errors) {
       check('Regen in X Minuten: Abdeckungskarte ohne Radar und keine Echos -> keine Aussage', dry === null, JSON.stringify(dry)?.slice(0, 120));
       await ctx2.close();
       api.rvNoCoverage = false;
+    }
+    // Satellitenbild nicht zu haben: die Wolken kommen wie früher aus dem Modell, so gekennzeichnet, ohne Satellit-Quelle
+    {
+      api.satFail = true;
+      const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx2);
+      await ctx2.addInitScript(() => {
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 13.41 } }));
+        localStorage.setItem('rr:v1:mapLayers', JSON.stringify({ rain: true, cloud: true }));
+      });
+      const p2 = await ctx2.newPage(), satErrors = [];
+      watch(p2, satErrors);
+      await p2.goto(BASE);
+      await p2.click('.tabbar a[data-view="radar"]');
+      await p2.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && /Modell/.test(document.querySelector('.layer-note').textContent); }, null, { timeout: 25000 }).catch(() => {});
+      const fb = await p2.evaluate(() => ({ note: document.querySelector('.layer-note').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 5) || '',
+        attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' }));
+      check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr), JSON.stringify(fb));
+      allErrors.push(...satErrors.filter((e) => !/503/.test(e)).map((e) => 'Ohne Satellit: ' + e));
+      await ctx2.close();
+      api.satFail = false;
     }
     await page.screenshot({ path: path.join(OUT, '03-heute-android-hell.png') });
     await page.screenshot({ path: path.join(OUT, '03b-heute-android-hell-voll.png'), fullPage: true });
@@ -1128,13 +1164,13 @@ function watch(page, errors) {
       const info = await page.waitForSelector('.sheet.show', { timeout: 3000 }).then(() => page.evaluate(() => ({
         title: document.querySelector('.sheet-title')?.textContent, rows: document.querySelectorAll('.ri-list li').length,
         text: document.querySelector('.sheet-body')?.textContent.replace(/\s+/g, ' ') || '',
-        // jede Zeile (Wort und Zeit-Text) einzeilig: verschiedene Oberkanten der Textstücke zählen
-        wrapped: [...document.querySelectorAll('.ri-word, .ri-text')].filter((e) => {
+        // jede Zeile einzeilig: verschiedene Oberkanten der Textstücke zählen
+        wrapped: [...document.querySelectorAll('.ri-word')].filter((e) => {
           const r = document.createRange(); r.selectNodeContents(e);
           return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom))).size > 1;
         }).map((e) => e.textContent) })), () => null);
       check(`${label}: Infoknopf öffnet Farben und Mengen (mm/h)`, info && info.title === 'Was zeigt die Karte?' && info.rows === 9 && /Leichter Regen\s*0,2–2,5/.test(info.text), JSON.stringify(info)?.slice(0, 200));
-      check(`${label}: Infoblatt: jede Zeile passt in eine Zeile`, info && info.wrapped.length === 0 && /Hochrechnung: nächste/.test(info.text), JSON.stringify(info?.wrapped));
+      check(`${label}: Infoblatt: jede Zeile passt in eine Zeile, kein Zeit-Abschnitt`, info && info.wrapped.length === 0 && !/Hochrechnung|Wettermodell/.test(info.text), JSON.stringify(info?.wrapped));
       await page.click('.sheet-close');
       await page.waitForTimeout(500);
     }
@@ -1278,6 +1314,7 @@ function watch(page, errors) {
     // Ebenen: Wolken zuschalten, Regen ausschalten (Auswahl bleibt gespeichert)
     await page.click('label:has(input[name="map-mode"][value="radar"])');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    const gridBefore = api.grid;
     await page.click('[data-layer="cloud"]');
     await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
     const cl = await page.evaluate(() => {
@@ -1287,10 +1324,13 @@ function watch(page, errors) {
       const g = c.getContext('2d'); g.drawImage(i, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data; let on = 0;
       for (let k = 3; k < d.length; k += 4) if (d[k] > 20) on++;
-      return { share: on / (d.length / 4), note: !document.querySelector('.layer-note').hidden, saved: localStorage.getItem('rr:v1:mapLayers') };
+      const n = document.querySelector('.layer-note');
+      return { share: on / (d.length / 4), note: n.hidden ? '' : n.textContent, saved: localStorage.getItem('rr:v1:mapLayers'),
+        attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' };
     });
     check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
-    check(`${label}: Wolken als Modell gekennzeichnet`, cl?.note === true);
+    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Deutscher Wetterdienst, EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
+    check(`${label}: Tagsüber Satellit allein: kein Modellraster, ein Höhenwind-Punkt`, api.grid === gridBefore && api.sat >= 1 && api.wind >= 1, JSON.stringify({ grid: api.grid - gridBefore, sat: api.sat, wind: api.wind }));
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -1298,11 +1338,21 @@ function watch(page, errors) {
     await page.waitForTimeout(400);
     const clFut = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 15) || '' }));
     check(`${label}: Wolken auch in der Hochrechnung`, clFut.kind === 'Prognose · unsicher' && clFut.src.startsWith('blob:'), JSON.stringify(clFut));
+    // mit dem Höhenwind (aus West) liegt das Bild bei +90 min weiter östlich als jetzt
+    const east = await page.evaluate(async () => {
+      const r = document.querySelector('.tl'), img = () => document.querySelector('.cloud-overlay').getBoundingClientRect().left;
+      const a = img(); r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((ok) => setTimeout(ok, 600));
+      const b = img(); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((ok) => setTimeout(ok, 600));
+      return { future: a, now: b };
+    });
+    check(`${label}: Satellitenbild zieht mit dem Höhenwind (+90 min weiter östlich)`, east.future > east.now + 5, JSON.stringify(east));
     await page.click('[data-layer="rain"]');
     await page.waitForTimeout(300);
     const noRain = await page.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.leaflet-wx-pane')).display, scale: document.querySelector('.scale').hidden,
       kind: document.querySelector('.tl-kind').textContent, note: document.querySelector('.layer-note').hidden, pressed: document.querySelector('[data-layer="rain"]').getAttribute('aria-pressed') }));
-    check(`${label}: Regen ausschaltbar`, noRain.pane === 'none' && noRain.scale && noRain.kind === 'Wolken · Modell' && noRain.note && noRain.pressed === 'false', JSON.stringify(noRain));
+    check(`${label}: Regen ausschaltbar`, noRain.pane === 'none' && noRain.scale && noRain.kind === 'Wolken · Satellit' && noRain.note && noRain.pressed === 'false', JSON.stringify(noRain));
     await page.click('[data-layer="rain"]');
     await page.click('[data-layer="cloud"]');
     await page.waitForTimeout(300);

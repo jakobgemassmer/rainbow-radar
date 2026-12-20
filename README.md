@@ -8,7 +8,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 
 - **Heute:** aktuelles Wetter, Information zu Regen/Schnee in nächsten 90 Minuten, Stundenansicht für 24 Stunden, Sonnenbogen mit Sonnenschein, Wind, Detailkacheln zu Luftfeuchtigkeit, UV, Luftqualität und Pollen (nur Europa), Niederschlag und Luftdruck
 - **Vorschau:** 14 Tage mit Diagramm und Tagesabschnitten; Niederschlagsrisiko, Spannen und Einigkeit aus rund 160 Ensemble-Läufen von 5 Wetterdiensten
-- **Radar:** Niederschlag der letzten 90 Minuten und Hochrechnung für die nächsten 90 Minuten (in Deutschland und Umgebung vom DWD, sonst eigene), lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell, Infoknopf mit Farben und Mengen (mm/h)
+- **Radar:** Niederschlag der letzten 90 Minuten und Hochrechnung für die nächsten 90 Minuten (in Deutschland und Umgebung vom DWD, sonst eigene), lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell, Wolken aus dem Satellitenbild, Infoknopf mit Farben und Mengen (mm/h)
 - **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm und Klimatabelle (Temperatur, Tage mit Regen und Schnee, Sonnenstunden und Wassertemperatur) – Mittel 1991–2020 sowie das letzte volle Jahr
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
 - **Orte:** Suche, Favoriten, GPS-Standort
@@ -27,6 +27,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Übrige Welt:* Radarbilder von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.
   - *Farben:* Hell-, Mittel- und Dunkelblau stehen für leichten Regen, Regen und starken Regen, wie in „Regen in X Minuten“; Schnee ist violett, Gewitterkerne gelb. Weniger als etwa 0,2 mm/h zeigt die Karte nur als blassen Schleier, das zählt nicht als Regen.
+  - *Wolken:* Satellitenbild (Meteosat) vom Deutschen Wetterdienst, alle 3 Stunden, für Europa und Umgebung. Bis zur gezeigten Zeit zieht es mit dem Höhenwind weiter. Nachts sieht der Satellit tiefe Wolken kaum, dann zählt auch die Bedeckung aus dem Wettermodell (zu 70 %, der stärkere Wert gilt). Bei „Morgen“, außerhalb Europas und wenn das Bild fehlt, kommen die Wolken nur aus dem Wettermodell.
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
@@ -39,7 +40,7 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar) und des Kartenausschnitts
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
-- **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
+- **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland, und Satellitenbilder für die Wolken auf der Radarkarte (Kartenausschnitt)
 - **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur) und seine Stationsvorhersage, nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
@@ -51,15 +52,16 @@ Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen�
 
 | Zweck | Quelle |
 |---|---|
-| Vorhersage, Ensemble, Feinmodelle, Ortssuche, Wettermodelle, Wolken | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, von der App aufbereitet); Modelldaten u. a. von DWD, ECMWF, NOAA, ECCC (Kanada), Météo-France, UK Met Office, JMA, KNMI, DMI, MeteoSchweiz und MET Norway; Ortssuche mit Daten von [GeoNames](https://www.geonames.org/) (CC BY 4.0) |
+| Vorhersage, Ensemble, Feinmodelle, Ortssuche, Wettermodelle, Wolken nachts und außerhalb Europas | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, von der App aufbereitet); Modelldaten u. a. von DWD, ECMWF, NOAA, ECCC (Kanada), Météo-France, UK Met Office, JMA, KNMI, DMI, MeteoSchweiz und MET Norway; Ortssuche mit Daten von [GeoNames](https://www.geonames.org/) (CC BY 4.0) |
 | Klima (1991–2020, letztes Jahr), Meerestemperatur | [Open-Meteo Historical Weather](https://open-meteo.com/en/docs/historical-weather-api) (ERA5-Reanalyse von Copernicus C3S/ECMWF), [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) (Meerestemperatur erst ab 2023) |
 | Luftqualität, Pollen | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) (Copernicus CAMS); Pollenstufen nach den Belastungsklassen von [MeteoSchweiz](https://www.meteoschweiz.admin.ch/) |
 | Radar in Deutschland und Umgebung, mit Hochrechnung | [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) |
 | Radar weltweit, Regen oder Schnee | [RainViewer](https://www.rainviewer.com/api.html) |
+| Wolken (Satellitenbild Meteosat, Europa) | [Deutscher Wetterdienst](https://www.dwd.de/) (Geodienst, Open Data), Satellitendaten von EUMETSAT |
 | Karte, Ortsname beim Standort | [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ([Nominatim](https://nominatim.org/)), [Leaflet](https://leafletjs.com/) |
 | Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur), Stationsvorhersage | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte und Stationsvorhersage über [Bright Sky](https://brightsky.dev/) (nur Deutschland) |
 
-Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“).
+Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“; Wolken: „Deutscher Wetterdienst, EUMETSAT“).
 
 ## Struktur
 

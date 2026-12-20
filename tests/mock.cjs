@@ -307,6 +307,30 @@ function radarTile(k, z, tx, ty, N = 256) {
 }
 module.exports.radarTile = radarTile;
 
+/** Satellitenbild (Farbbild am Tag, nie grau – gilt unabhängig von der Uhrzeit des Testlaufs als Tag): helle,
+ *  gelblich-weiße Wolkenbänder über grünem Land, etwa 40 % bedeckt */
+function satImage(W, H) {
+  const buf = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const v = Math.sin(x / 23 + y / 41) + 0.6 * Math.sin(y / 17 - x / 53);
+    const c = v > 0.35 ? [242, 236, 205] : v > 0.1 ? [175, 170, 140] : [72, 96, 52];
+    const o = (y * W + x) * 4;
+    buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
+  }
+  return png(W, H, buf);
+}
+module.exports.satImage = satImage;
+/** WMS-Capabilities der Satellitenebene: neuestes Bild zur Zeit t (s) */
+module.exports.satCaps = (t) => {
+  const iso = (x) => new Date(x * 1000).toISOString();
+  return `<?xml version="1.0"?><WMS_Capabilities><Capability><Layer><Layer queryable="1"><Name>Satellite</Name><Dimension name="time" default="current" units="ISO8601">${iso(t - 86400)}/${iso(t)}/PT3H</Dimension></Layer></Layer></Capability></WMS_Capabilities>`;
+};
+/** Höhenwind (700 hPa) an einem Punkt: 40 km/h aus West, stündlich um t (s) */
+module.exports.wind = (t) => {
+  const t0 = Math.floor(t / 3600) * 3600 - 6 * 3600, time = Array.from({ length: 13 }, (_, i) => t0 + i * 3600);
+  return { latitude: 52, longitude: 13, hourly: { time, wind_speed_700hPa: time.map(() => 40), wind_direction_700hPa: time.map(() => 270) } };
+};
+
 /** Luftqualität (Open-Meteo Air Quality): EAQI „mäßig“ durch Ozon; Pollen heute Gräser mittel, Birke gering, Erle keine.
  *  Südlich von 30° N (außerhalb des europäischen Pollenmodells) fehlen die Pollenwerte. */
 function airQuality(lat, lon, nowTs = Math.floor(Date.now() / 1000)) {

@@ -70,6 +70,25 @@ export const MODEL_CLOUDS = frozen({
   minPx: 32,
 });
 
+/** Wolken aus dem Satellitenbild (js/radar-satellite.js): Helligkeit -> Bedeckung 0…1, getrennt für das Farbbild
+ *  (Tag: helle Wolken über dunklem Land) und das Infrarotbild (Nacht, grau: kalte Wolken hell). Nachts sieht der
+ *  Satellit tiefe Wolken kaum: dann zählt auch das Modell, zu modelShare, der stärkere Wert gewinnt. */
+export const SAT_CLOUDS = frozen({
+  lum: [0.3, 0.59, 0.11], // Helligkeit aus Rot, Grün, Blau
+  day: { lo: 120, hi: 230 }, // Farbbild: darunter klar, darüber dicht
+  night: { lo: 85, hi: 165 }, // Infrarotbild
+  greyMax: 12,          // Farbunterschied (max − min) darunter: grau – Infrarotbild, wenn die Sonne …
+  dayElev: 5,           // … tiefer als so viele Grad steht (sonst eine weiße Wolke am Tag)
+  cell: 16,             // px – Sonnenhöhe je Feld dieser Größe
+  gamma: 1.1,
+  modelShare: 0.7,      // nachts: Modell-Bedeckung zu 70 %
+  nightMin: 0.01,       // Anteil Nachtpixel, ab dem das Modell dazukommt
+  nightPoints: 120,     // Rasterpunkte des Modells dafür (statt MODEL_GRID.maxPoints)
+  scale: 2,             // Bild in 1/scale der Kartenauflösung (der Browser glättet)
+  maxPx: 1024, minPx: 64,
+  pad: 0.15,            // Rand um den Ausschnitt (Anteil), Verschieben und Zoomen ohne neues Bild
+});
+
 /** Gitter der Modell-Abfrage: wie dicht die Punkte im Kartenausschnitt liegen und wie viele abgefragt werden */
 export const MODEL_GRID = frozen({
   spacing: 8,           // Weltpixel – engstes Gitter; gröber in Stufen von √2

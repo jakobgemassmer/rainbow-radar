@@ -53,6 +53,7 @@ export const TIMEOUT_MS = frozen({
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   mosmix: 10000,       // DWD-Stationsvorhersage über Bright Sky
   warnings: 10000,     // amtliche Warnungen
+  satellite: 20000,    // Satellitenbild der Wolken (ein Ausschnitt)
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
@@ -85,6 +86,9 @@ export const DWD_POLL = frozen({ grace: 270, retryMs: 20000, late: 15 * 60, safe
 /** ms – Radarkarte, solange sie offen ist: so oft prüfen, ob ein neues Bild fällig ist (check; lädt nur
  *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Morgen“) */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });
+/** ms – Satellitenbild der Wolken (js/radar-satellite.js): caps – so lange gilt die bekannte neueste Uhrzeit;
+ *  wind – Höhenwind je Gegend; retry – nach einem Fehler so lange das Modell zeigen; maxAge – älteres Bild nicht zeigen */
+export const SAT_MS = frozen({ caps: 10 * 60 * 1000, wind: 30 * 60 * 1000, retry: 5 * 60 * 1000, maxAge: 6 * 3600 * 1000 });
 /** ms – Modell-Raster höchstens so oft neu abfragen */
 export const MODEL_MIN_INTERVAL_MS = 15000;
 /** ms – App offen: so oft „Heute“ neu zeichnen und prüfen, ob die Vorhersage abgelaufen ist */
