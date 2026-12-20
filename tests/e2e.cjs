@@ -1127,8 +1127,14 @@ function watch(page, errors) {
       await page.click('.map-info');
       const info = await page.waitForSelector('.sheet.show', { timeout: 3000 }).then(() => page.evaluate(() => ({
         title: document.querySelector('.sheet-title')?.textContent, rows: document.querySelectorAll('.ri-list li').length,
-        text: document.querySelector('.sheet-body')?.textContent.replace(/\s+/g, ' ') || '' })), () => null);
+        text: document.querySelector('.sheet-body')?.textContent.replace(/\s+/g, ' ') || '',
+        // jede Zeile (Wort und Zeit-Text) einzeilig: verschiedene Oberkanten der Textstücke zählen
+        wrapped: [...document.querySelectorAll('.ri-word, .ri-text')].filter((e) => {
+          const r = document.createRange(); r.selectNodeContents(e);
+          return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom))).size > 1;
+        }).map((e) => e.textContent) })), () => null);
       check(`${label}: Infoknopf öffnet Farben und Mengen (mm/h)`, info && info.title === 'Was zeigt die Karte?' && info.rows === 9 && /Leichter Regen\s*0,2–2,5/.test(info.text), JSON.stringify(info)?.slice(0, 200));
+      check(`${label}: Infoblatt: jede Zeile passt in eine Zeile`, info && info.wrapped.length === 0 && /Hochrechnung: nächste/.test(info.text), JSON.stringify(info?.wrapped));
       await page.click('.sheet-close');
       await page.waitForTimeout(500);
     }
