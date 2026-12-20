@@ -23,7 +23,8 @@ import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
-import { STATION } from '../js/config/thresholds.js';
+import { STATION, MOSMIX } from '../js/config/thresholds.js';
+import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
 import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
@@ -793,6 +794,44 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
     && withStation(dd, { ...obs, temp: d.hourly.temp[k] + STATION.minDelta / 2 }, tObs) === dd);
   check('Station: großer Unterschied gedeckelt', stationDelta(dd, { ...obs, temp: d.hourly.temp[k] + 20 }, tObs) === STATION.maxDelta);
   check('Station: viewData nimmt den Messwert für „Heute“', Math.abs(viewData(dd, null, null, { obs }, tObs + 600).today.data.stationAdj?.delta - 2) < 1e-9);
+}
+
+// ---------- Stationsvorhersage (DWD-MOSMIX über Bright Sky, Entwurf) ----------
+{
+  const t0 = Math.floor(Date.now() / 1000);
+  const d = { ...normalizeForecast(mock.forecast(52.52, 13.41, 'normal', t0), t0 * 1000) };
+  d.elevation ??= 40;
+  const k = d.hourIndex, now = d.hourly.time[k] + 600;
+  // MOSMIX überall 2 °C kälter als das Modell; dazu Messwerte einer Station (dürfen nicht zählen)
+  const weather = d.hourly.time.map((t, i) => ({ timestamp: new Date(t * 1000).toISOString(), source_id: 9, temperature: d.hourly.temp[i] - 2 }))
+    .concat([{ timestamp: new Date(d.hourly.time[k] * 1000).toISOString(), source_id: 3, temperature: 99 }]);
+  const raw = (o = {}) => ({ weather, sources: [
+    { id: 3, station_name: 'Messung', distance: 1000, height: 40, observation_type: 'synop' },
+    { id: 9, station_name: 'BERLIN-ALEX.', distance: 2600, height: 37, observation_type: 'forecast', ...o }] });
+  const mos = parseMosmix(raw());
+  check('MOSMIX: nur die Vorhersage-Quelle gelesen', mos?.station === 'BERLIN-ALEX.' && mos.km === 2.6 && ![...mos.temps.values()].includes(99)
+    && parseMosmix({ weather, sources: [] }) === null && parseMosmix({}) === null);
+  check('MOSMIX: URL mit Zeitraum und Umkreis', /\/weather\?lat=52\.52.*date=.*last_date=.*max_dist=/.test(mosmixUrl(52.52, 13.41, t0)));
+  const m = withMosmix(d, mos, now);
+  const at = (h) => d.hourly.time.findIndex((t) => t >= now + h * 3600);
+  const iFull = at(MOSMIX.fullH - 1), iEnd = at(MOSMIX.endH + 1);
+  check('MOSMIX: Anteil weight bis fullH, danach auslaufend, nach endH 0, Vergangenheit unverändert',
+    Math.abs(m.hourly.temp[k] - (d.hourly.temp[k] - 2 * MOSMIX.weight)) < 1e-9
+    && Math.abs(m.hourly.temp[iFull] - (d.hourly.temp[iFull] - 2 * MOSMIX.weight)) < 1e-9
+    && (iEnd < 0 || m.hourly.temp[iEnd] === d.hourly.temp[iEnd]) && m.hourly.temp[k - 1] === d.hourly.temp[k - 1]
+    && m.current.temp < d.current.temp && Math.abs(m.mosmixAdj.max + 2 * MOSMIX.weight) < 1e-9,
+    `${d.hourly.temp[k]} → ${m.hourly.temp[k]}`);
+  check('MOSMIX: Anteil fällt stetig', mosmixWeight(0) === MOSMIX.weight && mosmixWeight(MOSMIX.endH * 3600) === 0
+    && mosmixWeight((MOSMIX.fullH + MOSMIX.endH) / 2 * 3600) > 0 && mosmixWeight((MOSMIX.fullH + MOSMIX.endH) / 2 * 3600) < MOSMIX.weight);
+  check('MOSMIX: zu weit oder zu große Höhendifferenz: unverändert',
+    withMosmix(d, { ...mos, km: MOSMIX.maxKm + 1 }, now) === d && withMosmix(d, { ...mos, height: d.elevation + MOSMIX.maxDh + 1 }, now) === d
+    && withMosmix(d, null, now) === d);
+  const big = parseMosmix({ weather: weather.map((w) => ({ ...w, temperature: w.temperature - 20 })), sources: raw().sources });
+  check('MOSMIX: großer Unterschied gedeckelt', Math.abs(withMosmix(d, big, now).mosmixAdj.max + MOSMIX.maxDelta * MOSMIX.weight) < 1e-9);
+  check('MOSMIX: ausgeschaltet kein Abruf', MOSMIX.on || (await fetchMosmix(52.52, 13.41)) === null);
+  const v = viewData(d, null, null, { mos }, now).today.data;
+  check('MOSMIX: viewData mischt vor der Messwert-Anpassung', Math.abs(v.hourly.temp[k + 1] - (d.hourly.temp[k + 1] - 2 * MOSMIX.weight)) < 1e-9
+    && v.current.temp < d.current.temp && !!v.mosmixAdj);
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Zusammenspiel bestanden');

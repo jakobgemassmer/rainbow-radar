@@ -287,6 +287,12 @@ export const SUN_STATION_KM = 25;
  *  bleiben unberücksichtigt, größere werden auf maxDelta °C gedeckelt. Der Unterschied zählt beim Messwert voll
  *  und läuft über decayH Stunden linear aus. on: Schalter. */
 export const STATION = frozen({ on: true, maxKm: 15, maxDh: 150, maxAgeMin: 90, minDelta: 0.3, maxDelta: 5, decayH: 6 });
+/** Stationsvorhersage (js/mosmix.js, nur Deutschland; Entwurf): Temperatur der DWD-Stationsvorhersage MOSMIX
+ *  (statistisch an Messungen angepasst, über Bright Sky) mit dem Modell mischen. Anteil weight bis fullH Stunden
+ *  voraus, danach linear bis endH Stunden auf 0. Nur, wenn der Vorhersagepunkt höchstens maxKm entfernt und höchstens
+ *  maxDh Meter höher oder tiefer als der Ort liegt; der Unterschied zum Modell zählt höchstens bis ±maxDelta °C.
+ *  on: Schalter (aus, bis ein Vergleich mit Messwerten über mehrere Tage den Nutzen zeigt). */
+export const MOSMIX = frozen({ on: false, weight: 0.5, fullH: 36, endH: 60, maxKm: 15, maxDh: 100, maxDelta: 4 });
 /** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
 export const DWD_AREA = frozen({ lat: [47.2, 55.1], lon: [5.8, 15.1] });
 /** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */

@@ -20,6 +20,7 @@ export const TTL_MIN = frozen({
   airShow: 12 * 60,   // gespeicherte Luft-/Pollenwerte beim Start noch zeigen
   sunObs: 10,         // gemessener Sonnenschein
   station: 10,        // aktuelle Temperatur der nächsten DWD-Station (Messwert-Anpassung)
+  mosmix: 60,         // DWD-Stationsvorhersage (MOSMIX rechnet alle paar Stunden neu)
   hires: 60,          // Feinmodelle für heute und morgen (rechnen stündlich bis dreistündlich neu)
   warnings: 10,       // amtliche Warnungen
   radarList: 5,       // Liste der Radarbilder (höchstens so alt; sonst richtet sich das Neuladen nach dem Takt)
@@ -50,6 +51,7 @@ export const TIMEOUT_MS = frozen({
   dwdRadar: 20000,     // DWD-Radar über Bright Sky (ein Ausschnitt, alle Bilder auf einmal)
   sunObs: 10000,       // gemessener Sonnenschein
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
+  mosmix: 10000,       // DWD-Stationsvorhersage über Bright Sky
   warnings: 10000,     // amtliche Warnungen
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
