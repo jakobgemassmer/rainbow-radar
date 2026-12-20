@@ -29,8 +29,6 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
-**Kontingent:** Open-Meteo zählt jeden Ensemble-Lauf wie ein eigenes Modell (rund 32 Abrufe je Ort). Darum wird das Ensemble nur für die obersten 2 Favoriten vorgeladen; Schwellen und Schalter stehen in `js/config/thresholds.js` (`ENSEMBLE`, `HIRES`, `BLEND`).
-
 ## Datenschutz
 
 Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Browser.
@@ -38,10 +36,10 @@ Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einste
 Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
 
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
-- **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar, auch schon vor dem Öffnen) und des Kartenausschnitts
+- **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar) und des Kartenausschnitts
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur) und seine Stationsvorhersage, nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort (auch schon vor dem Öffnen des Radars) und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur) und seine Stationsvorhersage, nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
