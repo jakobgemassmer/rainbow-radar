@@ -134,13 +134,14 @@ const WORDS = {
   snow: { n: 'Schnee', shower: 'Kurzer Schneeschauer' },
 };
 const GAP = RAIN_GAP_MIN / STEP; // so viele trockene Punkte braucht ein Ende; kürzere Lücken gehören dazu
-/** Ende einer nassen Phase ab Index i: erster Punkt einer Lücke von mind. 20 min (oder bis zum Ende), sonst -1 */
+/** Ende einer nassen Phase ab Index i: erster Punkt einer Lücke von mind. RAIN_GAP_MIN, sonst -1. Auch am Ende der
+ *  Hochrechnung zählt nur eine so lange Lücke – sonst hieße es „hört gegen 11:00 auf, danach trocken bis mind. 11:00“ */
 function dryFrom(p, i) {
   for (let k = i; k < p.length; k++) {
     if (p[k].wet) continue;
     let n = 0;
     while (k + n < p.length && !p[k + n].wet) n++;
-    if (n >= GAP || k + n === p.length) return k;
+    if (n >= GAP) return k;
     k += n - 1;
   }
   return -1;
@@ -179,6 +180,7 @@ export function rainText(p, tz, now = null) {
   const end = p.at(-1).t;
   const wets = p.filter((x) => x.wet);
   if (!wets.length) return null;
+  const lastWet = wets.at(-1).t; // „mindestens bis“: der letzte nasse Punkt (danach höchstens eine kurze Lücke)
   // Regen oder Schnee nach der Mehrheit der nassen Punkte eines Abschnitts
   const snowy = (pts) => { const w = pts.filter((x) => x.wet); return snowMajority(w.filter((x) => x.snow).length, w.length); };
   const phaseOf = (a) => { const b = dryFrom(p, a + 1); return p.slice(a, b < 0 ? undefined : b); };
@@ -198,7 +200,7 @@ export function rainText(p, tz, now = null) {
       const more = strong(p[0]) ? null : p.find(strong);
       const less = strong(p[0]) ? p.findIndex((x, k) => k > 0 && p.slice(k).every((y) => !strong(y))) : -1;
       const sub = turn > 0 ? `${at(p[turn])}${WORDS[p[turn].snow ? 'snow' : 'rain'].n}`
-        : more ? `${at(more)}stärker` : less > 0 ? `${at(p[less])}schwächer` : `Mindestens bis ${hm(end)}`;
+        : more ? `${at(more)}stärker` : less > 0 ? `${at(p[less])}schwächer` : `Mindestens bis ${hm(lastWet)}`;
       return { code, title: `${what} hält an`, sub };
     }
     const again = p.findIndex((x, k) => k > stop && x.wet);
@@ -206,10 +208,11 @@ export function rainText(p, tz, now = null) {
       // nächste Phase stark: so benennen („wieder starker Regen“); „wieder“ nur, wenn es dasselbe ist wie jetzt
       const next = phaseOf(again), sn = snowy(next);
       const word = next.some(strong) ? wxText((sn ? RATE_ROWS.snow : RATE_ROWS.rain).at(-1)).replace(/^./, (c) => c.toLowerCase()) : WORDS[sn ? 'snow' : 'rain'].n;
-      return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}${sn === snowy(phaseOf(0)) ? 'wieder ' : ''}${word}` };
+      // „wieder“ nur, wenn die nächste Phase dasselbe ist wie im Titel (Regen bzw. Schnee)
+      return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: `${at(p[again])}${sn === SNOW_CODES.has(code) ? 'wieder ' : ''}${word}` };
     }
     // danach nur das Modell (ohne Regen/Schnee): weiter wie zuletzt
-    if (goesOn(stop)) return { code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${WORDS[p[stop - 1].snow ? 'snow' : 'rain'].n}` };
+    if (goesOn(stop)) return { code, title: `${what} lässt gegen ${hm(p[stop].t)} nach`, sub: `Später zeitweise wieder ${WORDS[SNOW_CODES.has(code) ? 'snow' : 'rain'].n}` };
     return { code, title: `${what} hört gegen ${hm(p[stop].t)} auf`, sub: end - p[stop].t >= RAIN_LONG_MIN * 60 ? `Danach über ${LONG} trocken` : `Danach trocken bis mind. ${hm(end)}` };
   }
   const start = p.findIndex((x) => x.wet);
@@ -226,7 +229,7 @@ export function rainText(p, tz, now = null) {
   return {
     code,
     title: `${what} ab ca. ${hm(p[start].t)}`,
-    sub: dur == null ? `Hält mindestens bis ${hm(end)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
+    sub: dur == null ? `Hält mindestens bis ${hm(lastWet)} an` : goesOn(stop) ? `${duration(dur)}, später zeitweise mehr` : `${duration(dur)}, danach trocken`,
   };
 }
 
