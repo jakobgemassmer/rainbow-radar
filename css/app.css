@@ -778,6 +778,12 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .ri-word { flex: 1; font-size: 0.9375rem; }
 .ri-val { color: var(--label2); font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 380px) { .ri-word { font-size: 0.875rem; } .ri-list li { gap: 10px; } } /* schmale Handys: jede Zeile einzeilig */
+/* breite Systemschrift: js/radar-info.js verkleinert stufenweise, bis keine Zeile mehr umbricht */
+.ri.ri-tight .ri-word { font-size: 0.875rem; }
+.ri.ri-tight .ri-list li { gap: 10px; }
+.ri.ri-tighter .ri-word { font-size: 0.8125rem; }
+.ri.ri-tighter .ri-list li { gap: 8px; }
+.ri.ri-tighter .ri-sw { width: 28px; }
 .map-status {
   position: absolute; z-index: 500; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 62px);
   max-width: calc(100% - 140px); padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; font-weight: 500;

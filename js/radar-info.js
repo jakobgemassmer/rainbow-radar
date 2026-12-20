@@ -47,6 +47,24 @@ export function radarInfoHtml() {
     ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}`;
 }
 
+/** Bricht der Text des Elements um? (verschiedene Unterkanten seiner Textstücke) */
+function wraps(e) {
+  const r = document.createRange();
+  r.selectNodeContents(e);
+  return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom))).size > 1;
+}
+
+/** Jede Zeile einzeilig, auch mit breiter Systemschrift: so lange eine Stufe kleiner, bis nichts mehr umbricht */
+function fitRows(box) {
+  for (const step of ['ri-tight', 'ri-tighter']) {
+    if (![...box.querySelectorAll('.ri-word')].some(wraps)) return;
+    box.classList.add(step);
+  }
+}
+
 export function openRadarInfo() {
-  openSheet({ title: 'Was zeigt die Karte?', render: (body) => { body.innerHTML = radarInfoHtml(); } });
+  openSheet({ title: 'Was zeigt die Karte?', render: (body) => {
+    body.innerHTML = `<div class="ri">${radarInfoHtml()}</div>`;
+    requestAnimationFrame(() => fitRows(body.firstElementChild));
+  } });
 }
