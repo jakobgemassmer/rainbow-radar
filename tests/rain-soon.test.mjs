@@ -206,9 +206,9 @@ check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 
 {
   const { radarInfoHtml } = await import('../js/radar-info.js');
   const h = radarInfoHtml(), txt = h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  check('Infoknopf: Regen in mm/h mit den Grenzen der Regenzeile', /Spuren \(höchstens einzelne Tropfen\) unter 0,2/.test(txt) && /Leichter Regen 0,2–2,5/.test(txt)
+  check('Infoknopf: Regen in mm/h mit den Grenzen der Regenzeile', /Spuren \(max\. einzelne Tropfen\) unter 0,2/.test(txt) && /Leichter Regen 0,2–2,5/.test(txt)
     && /Regen 2,5–7,6/.test(txt) && /Starker Regen 7,6–36/.test(txt) && /Gewitterkern, sehr starker Regen ab 36/.test(txt), txt.slice(0, 300));
-  check('Infoknopf: Schnee in cm je Stunde', /Spuren \(höchstens einzelne Flocken\) unter 0,1/.test(txt) && /Leichter Schneefall 0,1–0,7/.test(txt)
+  check('Infoknopf: Schnee in cm je Stunde', /Spuren \(max\. einzelne Flocken\) unter 0,1/.test(txt) && /Leichter Schneefall 0,1–0,7/.test(txt)
     && /Schneefall 0,7–2,8/.test(txt) && /Starker Schneefall ab 2,8/.test(txt), txt.slice(300, 600));
   check('Infoknopf: Farbproben je Zeile (9)', (h.match(/class="ri-sw"/g) || []).length === 9);
 }
