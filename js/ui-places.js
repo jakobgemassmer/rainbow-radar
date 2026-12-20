@@ -11,7 +11,8 @@ import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX } from './config/thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ } from './config/thresholds.js';
+import { dbzToRate } from './radar-tiles.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FROM, NORMAL_TO, SEA_FROM, DWD_RADAR, RV_STEP_S } from './config/sources.js';
 import { NOWCAST } from './config/tuning.js';
 import { TTL_MIN } from './config/timing.js';
@@ -349,6 +350,7 @@ function methodText() {
         <li><em>Deutschland und Umgebung:</em> Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten und auf 1\u00a0km genau. „Regen in X Minuten“ nutzt sie immer, die Karte beim Hineinzoomen.</li>
         <li><em>Übrige Welt:</em> Radarbilder von RainViewer, alle ${RV_STEP_S / 60} Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.</li>
         <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.</li>
+        <li><em>Farben:</em> Hell-, Mittel- und Dunkelblau stehen für leichten Regen, Regen und starken Regen, wie in „Regen in X Minuten“; Schnee ist violett, Gewitterkerne gelb. Weniger als etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h zeigt die Karte nur als blassen Schleier, das zählt nicht als Regen.</li>
       </ul>
       <p><strong>Klima:</strong> Die Mittelwerte ${NORMAL_FROM}–${NORMAL_TO} und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab ${SEA_FROM}).</p>
       <p><strong>Warnungen:</strong> Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.</p>

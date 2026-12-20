@@ -26,6 +26,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Deutschland und Umgebung:* Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle 5 Minuten und auf 1 km genau. „Regen in X Minuten“ nutzt sie immer, die Karte ab Zoomstufe 7 (beim Herauszoomen auch noch bei 6).
   - *Übrige Welt:* Radarbilder von RainViewer, alle 10 Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.
+  - *Farben:* Hell-, Mittel- und Dunkelblau stehen für leichten Regen, Regen und starken Regen, wie in „Regen in X Minuten“; Schnee ist violett, Gewitterkerne gelb. Weniger als etwa 0,2 mm/h zeigt die Karte nur als blassen Schleier, das zählt nicht als Regen.
 - **Klima:** Die Mittelwerte 1991–2020 und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab 2023).
 - **Warnungen:** Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.
 
