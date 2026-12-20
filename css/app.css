@@ -780,6 +780,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .ri-text { font-size: 0.875rem; color: var(--label2); line-height: 1.45; margin: 4px 0 0; }
 .ri-text strong { color: var(--label); }
 @media (max-width: 380px) { .ri-word { font-size: 0.875rem; } .ri-list li { gap: 10px; } .ri-text { font-size: 0.8125rem; } } /* schmale Handys: jede Zeile einzeilig */
+@media (max-width: 389px) { .ri-opt { display: none; } } /* „ab … Min. unsicher“ nur, wenn es in die Zeile passt */
 .map-status {
   position: absolute; z-index: 500; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 62px);
   max-width: calc(100% - 140px); padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; font-weight: 500;

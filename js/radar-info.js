@@ -48,7 +48,7 @@ export function radarInfoHtml() {
     ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}
     ${head('Zeit', '')}
     <p class="ri-text"><strong>Radar</strong>: gemessen, die letzten ${RADAR_SPAN_MIN}\u00a0Min.</p>
-    <p class="ri-text"><strong>Hochrechnung</strong>: nächste ${RADAR_SPAN_MIN}\u00a0Min., ab ${RADAR_SURE_MIN} unsicher</p>
+    <p class="ri-text"><strong>Hochrechnung</strong>: nächste ${RADAR_SPAN_MIN}\u00a0Min.<span class="ri-opt">, ab ${RADAR_SURE_MIN}\u00a0Min. unsicher</span></p>
     <p class="ri-text"><strong>Morgen</strong> und <strong>Wolken</strong>: Wettermodell</p>`;
 }
 
