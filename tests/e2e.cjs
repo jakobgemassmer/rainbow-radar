@@ -1116,6 +1116,23 @@ function watch(page, errors) {
     check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
     check(`${label}: Hochrechnung in 5-min-Schritten`, await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 19; r.dispatchEvent(new Event('input', { bubbles: true })); const t = document.querySelector('.tl-time').textContent; r.value = 18; r.dispatchEvent(new Event('input', { bubbles: true })); return t; }).then((t) => /:\d5$/.test(t)), '');
     {
+      // Infoknopf unten rechts in der Karte, über der Quellenzeile: öffnet „Was zeigt die Karte?“
+      const pos = await page.evaluate(() => {
+        const b = document.querySelector('.map-info'), a = document.querySelector('.leaflet-control-attribution'), m = document.querySelector('#map');
+        if (!b || !a) return null;
+        const rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect(), rm = m.getBoundingClientRect();
+        return { above: rb.bottom <= ra.top + 1, right: rm.right - rb.right < 30, size: Math.round(rb.width) };
+      });
+      check(`${label}: Infoknopf unten rechts über der Quellenzeile`, pos && pos.above && pos.right && pos.size >= 44, JSON.stringify(pos));
+      await page.click('.map-info');
+      const info = await page.waitForSelector('.sheet.show', { timeout: 3000 }).then(() => page.evaluate(() => ({
+        title: document.querySelector('.sheet-title')?.textContent, rows: document.querySelectorAll('.ri-list li').length,
+        text: document.querySelector('.sheet-body')?.textContent.replace(/\s+/g, ' ') || '' })), () => null);
+      check(`${label}: Infoknopf öffnet Farben und Mengen (mm/h)`, info && info.title === 'Was zeigt die Karte?' && info.rows === 9 && /Leichter Regen\s*0,2–2,5/.test(info.text), JSON.stringify(info)?.slice(0, 200));
+      await page.click('.sheet-close');
+      await page.waitForTimeout(500);
+    }
+    {
       // Sheet schließen zeichnet die Ansicht nicht neu (Merkmal: gewählte Radarzeit bleibt; das Sheet wird dafür künstlich geöffnet)
       const kept = await page.evaluate(async () => {
         const r = document.querySelector('.tl'); r.value = 10; r.dispatchEvent(new Event('input', { bubbles: true }));

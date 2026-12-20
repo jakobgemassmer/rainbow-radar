@@ -27,6 +27,7 @@ import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
+import { openRadarInfo } from './radar-info.js';
 import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { storage } from './state.js';
@@ -349,6 +350,20 @@ function createMap() {
     zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: RM.wheelPx, tapTolerance: RM.tapTolerance, center: place ? [place.lat, place.lon] : RM.center, zoom: RM.zoom,
   });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  // Infoknopf unten rechts, über der Quellenzeile (Leaflet stapelt spätere Steuerelemente unten darüber)
+  const Info = L.Control.extend({
+    options: { position: 'bottomright' },
+    onAdd() {
+      const b = L.DomUtil.create('button', 'map-btn map-info');
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Was zeigt die Karte?');
+      b.innerHTML = uiIcon('info');
+      L.DomEvent.disableClickPropagation(b);
+      L.DomEvent.on(b, 'click', openRadarInfo);
+      return b;
+    },
+  });
+  new Info().addTo(map);
   base = L.tileLayer(OSM_URL, {
     maxZoom: OSM_MAX_ZOOM, className: 'base-tiles', updateWhenIdle: true, keepBuffer: 1,
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',

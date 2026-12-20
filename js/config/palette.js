@@ -28,12 +28,14 @@ export const TEMP_GRADIENT_STOPS = frozen({ legend: 10, line: 14, climate: 12 })
  *  als Regen (verdunstet meist oder ist kaum messbar). Darüber je Wort der Regenzeile ein eigener Farbbereich mit
  *  Stufe an der Grenze: „Leichter Regen“ Hellblau, „Regen“ Mittelblau (ab RAIN_RATE.moderate 2,5 mm/h ≈ 29,4 dBZ),
  *  „Starker Regen“ Dunkelblau (ab RAIN_RATE.heavy 7,6 mm/h ≈ 37,1 dBZ); tests/nowcast.test.mjs prüft die Grenzen. */
+/** dBZ – ab hier Gelb: Gewitterkerne (≈ 36 mm/h) */
+export const RADAR_THUNDER_DBZ = 48;
 export const RADAR_RAIN = frozen([
   [3, [160, 205, 245, 0.1]], [11.9, [150, 198, 243, 0.22]],
   [12, [125, 186, 242, 0.9]], [29.3, [70, 148, 230, 1]],
   [29.4, [30, 108, 210, 1]], [37, [18, 80, 180, 1]],
   [37.1, [6, 50, 130, 1]], [47.9, [0, 28, 78, 1]],
-  [48, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
+  [RADAR_THUNDER_DBZ, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
 ]);
 /** Schnee: eigene Violett-Skala, deutlich vom Regen-Blau abgesetzt; Schleier und Stufen wie beim Regen:
  *  „Leichter Schneefall“, „Schneefall“ (ab SNOW_RATE.moderate 1 mm/h ≈ 23,0 dBZ), „Starker Schneefall“ (ab 4 mm/h ≈ 32,6 dBZ) */
