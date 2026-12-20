@@ -1,10 +1,11 @@
-// „Regen in X Minuten“ auf „Heute“: die eigene Radar-Hochrechnung (js/nowcast.js) am gewählten Ort,
+// „Regen in X Minuten“ auf „Heute“: die eigene Radar-Hochrechnung (js/nowcast.js) am gewählten Ort – im DWD-Gebiet
+// aus DWD-Messungen mit der Vorhersage des DWD (js/dwd-radar.js), sonst aus RainViewer,
 // als kurzer Satz und Balken für die nächsten RADAR_SPAN_MIN Minuten. Bis RADAR_SURE_MIN (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
 import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
-import { loadDbzTile, tilePixels, TILE } from './radar-tiles.js';
+import { tilePixels, TILE } from './radar-tiles.js';
 import { pointNowcast } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
 import { fmtTime, HOUR_S, MIN_S } from './time.js';
@@ -12,7 +13,7 @@ import { lru } from './util.js';
 import { fmtNumShort } from './units.js';
 import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, dayCode, dailyFromHours, nowColumn } from './days.js';
-import { RADAR } from './radar-source.js';
+import { RADAR, radarList } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
@@ -51,18 +52,20 @@ export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(
 
 /**
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
- * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near } (siehe pointNowcast)
+ * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near, src } (siehe pointNowcast; src: Kennung der Radarquelle)
  */
-export async function rainSoon(place, { signal } = {}) {
-  const list = await RADAR.frames(); // gemeinsam mit der Radar-Ansicht und den übrigen Orten
-  const { past } = list;
+export async function rainSoon(place, { signal, urgent = false } = {}) {
+  // im DWD-Gebiet DWD (mit seiner Vorhersage), sonst RainViewer (Liste gemeinsam mit der Radar-Ansicht und den übrigen Orten)
+  const list = await radarList({ lat: place.lat, lon: place.lon });
+  const { past, src } = list;
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
-  if (!(await covered(list, place.lat, place.lon))) return null;
-  return pointNowcast({
-    loadTile: (path, z, x, y) => loadDbzTile(RADAR.tileUrl(list, path, z, x, y), RADAR.decode),
-    past, lat: place.lat, lon: place.lon, leads: LEADS, signal,
+  if (src === RADAR && !(await covered(list, place.lat, place.lon))) return null;
+  const nc = await pointNowcast({
+    loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),
+    past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list, urgent) : null,
   });
+  return nc && { ...nc, src: src.id }; // Quelle: bestimmt, wann neu gerechnet wird (js/radar-source.js: sourceDue)
 }
 
 // ---------------- Auswertung (rein, ohne Browser testbar) ----------------

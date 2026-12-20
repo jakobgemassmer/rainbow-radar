@@ -31,7 +31,7 @@ const finePointer = () => matchMedia('(any-pointer: fine)').matches;
 let stopResize = null;
 // Scrollstand der Stundenleiste: Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu gezeichnet,
 // die Leiste soll dabei nicht an den Anfang springen (nur bei einem anderen Ort)
-const stripPos = { place: null, left: 0 };
+const stripPos = { place: null, left: 0, el: null }; // el: die Leiste, für die left gilt
 
 export function renderToday(root, ctx) {
   stopResize?.();
@@ -131,8 +131,15 @@ export function renderToday(root, ctx) {
 
   const stripKey = place ? placeKey(place) : '';
   const strip = root.querySelector('.hourly');
-  if (stripPos.place !== stripKey) Object.assign(stripPos, { place: stripKey, left: 0 });
-  if (strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left; // neu angelegt oder anderer Ort
+  // anderer Ort: Stundenleiste von vorn, keine Stunde aufgeklappt
+  const moved = stripPos.place !== stripKey;
+  if (moved) { Object.assign(stripPos, { place: stripKey, left: 0 }); openHour = null; }
+  // Stand setzen, wenn die Leiste neu angelegt ist, der Ort gewechselt hat oder sie ihn verloren hat (ausgeblendete
+  // Ansicht). Sonst kennt die Leiste ihren Stand selbst: stripPos.left folgt ihr erst mit dem nächsten scroll-Ereignis,
+  // ein Neuzeichnen dazwischen setzte sie sonst zurück
+  const lost = !strip.scrollLeft && stripPos.left > 0;
+  if ((moved || lost || stripPos.el !== strip) && strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left;
+  stripPos.el = strip;
 
   const chartEl = root.querySelector('#chart24');
   const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });

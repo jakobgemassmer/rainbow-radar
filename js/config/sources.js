@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -117,6 +117,33 @@ export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
 /** Aktueller Messwert der nächsten DWD-Station (js/station.js), über Bright Sky */
 export const BRIGHTSKY_CURRENT_URL = 'https://api.brightsky.dev/current_weather';
 
+/** DWD-Radar (Komposit RV: 1 km, alle 5 min, mit Vorhersage bis +2 h) über Bright Sky; Datenbasis: Deutscher Wetterdienst */
+export const BRIGHTSKY_RADAR_URL = 'https://api.brightsky.dev/radar';
+/** Raster des DWD-Komposits: polar-stereographisch (WGS84, wahre Länge bei 60° N, Mittelmeridian 10° O), Zellen à cell m.
+ *  Zelle (0, 0) liegt im Nordwesten; Werte laut Bright Sky (api.brightsky.dev/openapi.json) und DWD (HDF5 „where“). */
+export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 10, x0: 543196.83521776402, y0: 3622588.8619310018, a: 6378137, b: 6356752.3142451802 });
+/** DWD-Radar in der App (js/dwd-radar.js):
+ *  minZoom: Karte erst ab diesem Zoom mit DWD (darunter ist ein Kartenpixel gröber als 1 km, RainViewer reicht);
+ *  keepZoom: herausgezoomt bis zu diesem Zoom beim DWD bleiben, solange der geladene Ausschnitt reicht (kein Abruf);
+ *  maxZoom: so fein werden die 1-km-Werte noch selbst gezeichnet (darüber vergrößert);
+ *  bandKm: am Rand des DWD-Gebiets werden die Werte über so viele km zu RainViewer gemischt;
+ *  rvCoarser: RainViewer dafür so viele Zoomstufen gröber laden (liefert hier nur Regen/Schnee – ohnehin auf grobem
+ *  Raster – und den Randstreifen; ein Abruf deckt so viermal so viel Fläche, das schont die Abrufgrenze für die übrige Karte);
+ *  pad: geladener Ausschnitt rund um den sichtbaren (Anteil je Seite: 1/3 = in Breite und Höhe zwei Drittel mehr;
+ *  so lädt Verschieben um bis zu ein Drittel der Karte nichts nach);
+ *  maxCells: größere Ausschnitte (Tablet bei Zoom 7) zeigen RainViewer;
+ *  pointKm: „Regen in X Minuten“: DWD-Werte so weit um den Ort (Rest der Hochrechnung aus RainViewer);
+ *  pastMin: so weit zurück laden (Radarkarte RADAR_PAST_MIN plus Spiel, bis das neueste Bild da ist);
+ *  fcMin: Vorhersage des DWD für „Regen in X Minuten“ so weit (Bright Sky liefert bis +2 h; die Karte braucht
+ *  nur RADAR_SPAN_MIN, das spart bei großen Ausschnitten Daten);
+ *  unit: Wert 1 = 0,01 mm in 5 min = 0,12 mm/h; projStep: px zwischen genau projizierten Stützpunkten einer Kachel;
+ *  stores: Ausschnitte im Speicher (Karte und Orte); frames: entpackte Bilder im Speicher;
+ *  geoPx: Pixel, deren Lage im DWD-Raster gemerkt wird (je Kachel, 7 Byte je Pixel) */
+export const DWD_RADAR = frozen({
+  minZoom: 7, keepZoom: 6, maxZoom: 10, bandKm: 30, rvCoarser: 1, pad: 1 / 3, maxCells: 700000, pointKm: 60,
+  pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
+});
+
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 /** Höchster Zoom, den OpenStreetMap liefert */
@@ -128,17 +155,24 @@ export const RV_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 export const RV_DEFAULT_HOST = 'https://tilecache.rainviewer.com';
 /** s – RainViewer liefert alle 10 min ein Bild */
 export const RV_STEP_S = 600;
-/** px – Kantenlänge einer Kartenkachel (Web-Mercator; auch Größe der abgefragten RainViewer-Kacheln) */
+/** px – Kantenlänge einer Kartenkachel (Web-Mercator) */
 export const TILE_PX = 256;
 /** Kacheln: höchster echter Zoom, Farbschema 2 (Universal Blue), geglättet, Schnee in eigenen Farben
- *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema); Größe: TILE_PX */
-export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1 });
+ *  (js/radar-tiles.js rechnet Farbe → dBZ zurück und braucht genau dieses Schema); Größe: TILE_PX.
+ *  quad: stattdessen 2 × TILE_PX eine Zoomstufe tiefer abrufen – gleich fein (nachgeprüft: Regengebiet zu 99 % gleich,
+ *  weniger Kachelnähte), aber ein Abruf für vier Kacheln (Abrufgrenze, TILE_RATE) */
+export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1, quad: true });
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
  *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
- *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. */
-export const TILE_RATE = frozen({ perMin: 90, pauseS: 60 });
+ *  reserve: so viele davon nur für Kacheln, die die Karte gerade zeigt (Vorladen und Hochrechnung warten dann).
+ *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. Wartende Abrufe sehen spätestens alle
+ *  recheckMs nach, ob ihre Kachel noch gebraucht wird (sonst verfallen sie, js/radar-tiles.js: want). */
+export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60, recheckMs: 1000 });
+/** Eigener Speicher für geladene Radarkacheln (Cache-Speicher des Browsers, js/radar-tiles.js): ein Treffer zählt nicht
+ *  für die Abrufgrenze. Bilder, die aus der Bildliste gefallen sind, werden gelöscht; höchstens max Kacheln (je 13–40 KB) */
+export const TILE_STORE = frozen({ name: 'rr-radar-tiles', max: 600 });
 
 // ---------------- Koordinaten ----------------
 
@@ -163,4 +197,6 @@ export const LIMITS = frozen({
   warnShort: 200,        // Warnung: Kennung, Titel, Absender
   warnText: 2000,        // Warnung: Beschreibung, Handlungsempfehlung
   rvPath: 200,           // Pfad eines Radarbildes
+  dwdFrames: 120,        // Bilder einer Bright-Sky-Radarantwort
+  dwdB64: 4000000,       // Länge eines gepackten Bildes (Base64)
 });

@@ -6,23 +6,38 @@
 // und die Seite lädt dann einmal neu. So laufen nie alte und neue Dateien gemischt.
 
 import { APP_VERSION } from './config/sources.js';
-import { TTL_MIN } from './config/timing.js';
+import { SW_ACTIVATE_RETRY_MS, TTL_MIN } from './config/timing.js';
 import { MIN_MS } from './time.js';
 
 let reg = null;
 let registered = null;  // Version, mit der sw.js zuletzt registriert wurde
 let used = false;       // seit dem Laden angetippt oder getippt: nicht mehr ungefragt neu laden
 let lastCheck = 0;
+let retry = 0;          // erneute Bitte um Übernahme (activate)
 
 const swUrl = (v) => `./sw.js?v=${encodeURIComponent(v)}`;
 
-/** Wartende neue Version übernehmen lassen (sw.js: 'activate'); die Seite lädt dann neu (controllerchange) */
-function activate() {
-  reg?.waiting?.postMessage('activate');
+const idle = () => !used || document.visibilityState === 'hidden';
+
+/**
+ * Wartende neue Version übernehmen lassen (sw.js: 'activate'); die Seite lädt dann neu (controllerchange).
+ * Startet die alte Version dabei für Anfragen der Seite neu, wechselt Chrome erst, nachdem sie wieder ein Ereignis
+ * abgearbeitet hat – kommt keins, bleibt die neue liegen. Darum, solange die App nicht bedient wird: der alten eine
+ * Nachricht schicken (sw.js ignoriert sie) und erneut bitten
+ */
+function activate(w = reg?.waiting) {
+  if (!w) return;
+  w.postMessage('activate');
+  clearTimeout(retry);
+  retry = setTimeout(() => {
+    if (reg?.waiting !== w || !idle()) return;
+    navigator.serviceWorker.controller?.postMessage('nudge');
+    activate(w);
+  }, SW_ACTIVATE_RETRY_MS);
 }
 
-function activateIfIdle() {
-  if (!used || document.visibilityState === 'hidden') activate();
+function activateIfIdle(w) {
+  if (idle()) activate(w);
 }
 
 const versionOf = (w) => new URL(w.scriptURL).searchParams.get('v');
@@ -32,7 +47,8 @@ function watch(r) {
   reg = r;
   r.addEventListener('updatefound', () => {
     const w = r.installing;
-    w?.addEventListener('statechange', () => { if (w.state === 'installed' && r.waiting === w) activateIfIdle(); });
+    // „installed“ heißt wartend; r.waiting ist dann in Chromium nicht immer schon gesetzt – also w selbst nehmen
+    w?.addEventListener('statechange', () => { if (w.state === 'installed') activateIfIdle(w); });
   });
 }
 

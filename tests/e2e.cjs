@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { now: null, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { rvFrames: new Set(), now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -104,8 +104,10 @@ async function routeApis(ctx) {
     route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.rainviewer((api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) }));
   await ctx.route(/https:\/\/(tilecache\.rainviewer\.com|tile\.openstreetmap\.org)\/.*/, (route) => {
     // Radarkacheln: ziehende Regenbänder (für die Hochrechnung), Karte: leeres PNG
-    const m = route.request().url().match(/\/radar\/mock(\d+)\/256\/(\d+)\/(\d+)\/(\d+)\//);
-    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[2], +m[3], +m[4])) : PNG;
+    const m = route.request().url().match(/\/radar\/mock(\d+)\/(256|512)\/(\d+)\/(\d+)\/(\d+)\//);
+    if (m && api.rvTiles === 'fail') return route.fulfill({ status: 503, contentType: 'text/plain', headers: CORS, body: '' });
+    if (m) api.rvFrames.add(+m[1]);
+    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : PNG;
     route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
   });
   await ctx.route('https://maps.dwd.de/**', (route) =>
@@ -113,6 +115,15 @@ async function routeApis(ctx) {
   // Bright Sky: jede vergangene Stunde voll sonnig gemessen; ein Wert aus der Vorhersage und eine ferne Station werden ignoriert
   await ctx.route('https://api.brightsky.dev/**', (route) => {
     const u = new URL(route.request().url());
+    // DWD-Radar: nur wenn ein Test es einschaltet (api.dwdRadar)
+    if (u.pathname === '/radar') {
+        // aus: keine Bilder (die App nimmt RainViewer); 'fail': Serverfehler
+      if (api.dwdRadar === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' });
+      if (!api.dwdRadar) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '{"radar":[]}' });
+      api.dwdRadarCalls++;
+      const q = (k) => Date.parse(u.searchParams.get(k)) / 1000;
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwdRadar(u.searchParams.get('bbox'), q('date'), q('last_date'), (api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) });
+    }
     // aktueller Messwert (Messwert-Anpassung): nur wenn ein Test ihn setzt (api.station), sonst keine Station
     if (u.pathname.endsWith('/current_weather')) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(api.station ? api.station() : {}) });
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
@@ -200,18 +211,23 @@ function watch(page, errors) {
     {
       // Eine Spalte „Jetzt“: Kopf, Stundenleiste, Stundendetail, Diagramm und Wind-Karte zeigen dieselben Werte
       // (Testdaten: Augenblickswerte weichen von der Stundenspalte ab)
-      await page.click('.hr-btn >> nth=0');
-      await page.waitForSelector('#hour-detail:not([hidden])');
-      const box = await page.locator('#chart24 svg').boundingBox();
-      await page.mouse.move(box.x + 31, box.y + box.height / 2);
-      await page.waitForSelector('#chart24 .chart-tip:not([hidden])');
-      const v = await page.evaluate(() => {
-        const t = (sel) => document.querySelector(sel)?.textContent.trim();
-        const cells = Object.fromEntries([...document.querySelectorAll('#hour-detail .hd-cell')].map((c) => [c.querySelector('.hd-k').textContent.trim(), c.querySelector('.hd-v').textContent.trim()]));
-        const wind = [...document.querySelectorAll('.wind-card .wind-row .tile-big')].map((e) => e.textContent.trim());
-        return { hero: t('.hero-temp'), feels: t('.hero-sub').replace('Gefühlt ', ''), strip: t('.hourly .hr-temp'), detailTitle: t('#hour-detail .hd-title'),
-          detailTemp: cells.Temperatur, detailWind: cells['Wind/Böen'], tip: t('#chart24 .chart-tip'), windTile: wind };
-      });
+      // Heute kann währenddessen neu zeichnen (z. B. kommt „Regen in X Minuten“): dann noch einmal zeigen
+      let box = null, v = null;
+      for (let i = 0; i < 3 && !(v?.tip && v.detailTitle); i++) {
+        if (!(await page.$('#hour-detail:not([hidden])'))) await page.click('.hr-btn >> nth=0');
+        await page.waitForSelector('#hour-detail:not([hidden])');
+        box = await page.locator('#chart24 svg').boundingBox();
+        if (!box) { await page.waitForTimeout(300); continue; }
+        await page.mouse.move(box.x + 31, box.y + box.height / 2);
+        await page.waitForSelector('#chart24 .chart-tip:not([hidden])', { timeout: 3000 }).catch(() => {});
+        v = await page.evaluate(() => {
+          const t = (sel) => document.querySelector(sel)?.textContent.trim();
+          const cells = Object.fromEntries([...document.querySelectorAll('#hour-detail .hd-cell')].map((c) => [c.querySelector('.hd-k').textContent.trim(), c.querySelector('.hd-v').textContent.trim()]));
+          const wind = [...document.querySelectorAll('.wind-card .wind-row .tile-big')].map((e) => e.textContent.trim());
+          return { hero: t('.hero-temp'), feels: t('.hero-sub').replace('Gefühlt ', ''), strip: t('.hourly .hr-temp'), detailTitle: t('#hour-detail .hd-title'),
+            detailTemp: cells.Temperatur, detailWind: cells['Wind/Böen'], tip: t('#chart24 .chart-tip'), windTile: wind };
+        });
+      }
       const [dTemp, dFeels] = /^(\S+)\s+\(gef\. (\S+)\)$/.exec(v.detailTemp)?.slice(1) || [];
       const [dWind, dGust] = (v.detailWind || '').split(/[/\s]/);
       check('„Jetzt“ überall gleich: Temperatur in Kopf, Leiste, Detail und Diagramm', v.detailTitle.startsWith('Jetzt') && v.strip === v.hero
@@ -232,6 +248,16 @@ function watch(page, errors) {
       await page.waitForTimeout(200);
       const left = await page.$eval('.hourly', (e) => e.scrollLeft);
       check('Stundenleiste behält den Scrollstand beim Neuzeichnen', before > 100 && Math.abs(left - before) < 2, `${before} -> ${left}`);
+      // Neuzeichnen, bevor das scroll-Ereignis kommt (Daten kommen genau beim Wischen): Leiste bleibt trotzdem stehen
+      const race = await page.evaluate(async () => {
+        const e = document.querySelector('.hourly');
+        e.scrollLeft = 600;
+        const set = e.scrollLeft;
+        window.dispatchEvent(new Event('offline'));
+        await new Promise((r) => setTimeout(r, 300));
+        return { set, left: document.querySelector('.hourly').scrollLeft };
+      });
+      check('Stundenleiste: Neuzeichnen vor dem scroll-Ereignis setzt sie nicht zurück', race.set > 400 && Math.abs(race.left - race.set) < 2, JSON.stringify(race));
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
@@ -662,6 +688,18 @@ function watch(page, errors) {
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     check('System-Modus folgt Wechsel am Gerät ohne Neuladen', true);
     await page.emulateMedia({ colorScheme: 'dark' });
+    // Stunde aufgeklappt, dann zu einem schon geladenen Ort wechseln (Tokio): Heute ohne aufgeklappte Stunde
+    await page.click('[data-action="pick-fav"] >> nth=0');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
+    await page.waitForSelector('#view-heute .hr-btn');
+    await page.click('.hr-btn >> nth=3');
+    await page.waitForSelector('#hour-detail:not([hidden])');
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.click('[data-action="pick-fav"] >> nth=1');
+    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Tokio');
+    await page.waitForSelector('#view-heute .hr-btn');
+    await page.waitForTimeout(300);
+    check('Ortswechsel: keine Stunde aufgeklappt', await page.evaluate(() => document.querySelector('#hour-detail')?.hidden !== false && !document.querySelector('.hr-btn[aria-expanded="true"]')));
     allErrors.push(...errors.map((e) => 'iPhone dunkel: ' + e));
     await ctx.close();
   }
@@ -863,7 +901,7 @@ function watch(page, errors) {
     });
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
-    api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0;
+    api.scenario = 'normal'; api.dwd = false; api.grid = 0; api.gridPoints = 0; api.rvFrames.clear();
 
     if (tag === 'i') {
       // Dunkelmodus: kurzer Rauchtest der Ansichten (Logik und Gesten prüft der helle Durchlauf)
@@ -1046,7 +1084,8 @@ function watch(page, errors) {
       check(`${label}: Sheet schließen und gleich wieder öffnen: bleibt offen, danach sauber zu`, reopened.open && reopened.state && !after.open && after.hash === '#vorschau' && !after.state, JSON.stringify({ reopened, after }));
     }
 
-    // Radar
+    // Radar: im Hintergrund vorgeladen (Kacheln aller gemessenen Bilder, nicht nur die vier für „Regen in X Minuten“)
+    check(`${label}: Radar vorgeladen, bevor es offen ist`, api.rvFrames.size >= 9, `${api.rvFrames.size} Bilder`);
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForSelector('.leaflet-container');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
@@ -1117,6 +1156,34 @@ function watch(page, errors) {
       check(`${label}: Flocken wandern beim Verschieben mit der Karte`, Math.abs(r0 - r1 - 96) < 6, `${r0} → ${r1}`);
     }
     await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
+    // Play bei „jetzt“ (so öffnet das Radar): der ganze Film ab dem ältesten Bild
+    const vNow = await page.evaluate(() => +document.querySelector('.tl').value);
+    await page.click('[data-map="play"]');
+    await page.waitForTimeout(100);
+    const vStart = await page.evaluate(() => +document.querySelector('.tl').value);
+    await page.click('[data-map="play"]');
+    check(`${label}: Play bei „jetzt“ beginnt beim ältesten Bild`, vNow > 0 && vStart === 0, `${vNow} → ${vStart}`);
+    {
+      // beim Abspielen bleibt „jetzt“ länger stehen (TIMELINE.nowPause), dann geht es mit der Hochrechnung weiter
+      await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v - 2; r.dispatchEvent(new Event('input', { bubbles: true })); }, vNow);
+      await page.waitForTimeout(300);
+      await page.click('[data-map="play"]');
+      const seen = await page.evaluate(async (v) => {
+        const r = document.querySelector('.tl'), t0 = performance.now();
+        let from = null, to = null;
+        while (performance.now() - t0 < 5000 && to == null) {
+          await new Promise((res) => setTimeout(res, 25));
+          const now = +r.value === v;
+          if (now && from == null) from = performance.now();
+          if (!now && from != null) to = performance.now();
+        }
+        return { stay: from != null && to != null ? Math.round(to - from) : null, after: +r.value };
+      }, vNow);
+      await page.click('[data-map="play"]');
+      check(`${label}: Abspielen hält bei „jetzt“ länger an`, seen.stay > 1300 && seen.stay < 2600 && seen.after > vNow, JSON.stringify(seen));
+    }
+    const tileWorker = page.workers().find((w) => w.url().endsWith('/js/tile-worker.js'));
+    check(`${label}: Radarkacheln im Web Worker`, !!tileWorker && await tileWorker.evaluate(() => typeof self.onmessage === 'function').catch(() => false), page.workers().map((w) => w.url()).join(' '));
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(500);
     const kind1 = await page.textContent('.tl-kind');
@@ -1307,6 +1374,99 @@ function watch(page, errors) {
     }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5b1. DWD-Radar über Bright Sky (Deutschland): Karte im 5-min-Takt, Quellenangabe, Hochrechnung, Rückfall ----------
+  {
+    api.dwdRadar = true; api.dwdRadarCalls = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    // Ort mit Regenband (Testdaten: Band bei 10,34° O), mitten im DWD-Gebiet
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 10.34, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    const rain = await page.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => page.evaluate(async () => ({
+      title: document.querySelector('#rain-soon strong')?.textContent || '',
+      src: Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src })), () => null);
+    check('DWD: „Regen in X Minuten“ aus dem DWD-Radar', rain && /Regen|Schauer/.test(rain.title) && rain.src === 'dwd' && api.dwdRadarCalls > 0, JSON.stringify(rain));
+    const srcLine = await page.waitForFunction(() => { const t = document.querySelector('#view-heute .view-src')?.textContent || ''; return /Datenbasis: Deutscher Wetterdienst/.test(t) && t; }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => page.evaluate(() => document.querySelector('#view-heute .view-src')?.textContent || ''));
+    check('DWD: Quellenzeile in Heute nennt das DWD-Radar', /Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben \(über Bright Sky\), und RainViewer/.test(srcLine), srcLine.slice(0, 160));
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    const attr = () => page.evaluate(() => document.querySelector('.leaflet-control-attribution')?.textContent || '');
+    await page.waitForFunction(() => /Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    const a1 = await attr();
+    check('DWD: Quellenvermerk „Datenbasis: Deutscher Wetterdienst“ und Bright Sky', /Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben/.test(a1) && /Bright Sky/.test(a1) && /RainViewer/.test(a1), a1);
+    const frames = await page.evaluate(async () => {
+      const r = document.querySelector('.tl'), out = [];
+      for (let v = 0; v <= +r.max; v++) {
+        r.value = v; r.dispatchEvent(new Event('input', { bubbles: true }));
+        out.push({ time: document.querySelector('.tl-time').textContent, kind: document.querySelector('.tl-kind').textContent });
+      }
+      return out;
+    });
+    const newest = frames.findIndex((f) => f.kind === 'Radar · neuestes Bild');
+    const mins = (t) => { const [h, m] = t.slice(-5).split(':').map(Number); return h * 60 + m; }; // „Sa 23:55“ kurz nach Mitternacht
+    const gap = newest > 0 ? (mins(frames[newest].time) - mins(frames[newest - 1].time) + 1440) % 1440 : -1;
+    check('DWD: gemessene Bilder alle 5 min, ohne Zwischenbilder', gap === 5 && frames.slice(0, newest).every((f) => f.kind === 'Radar · gemessen'), `${gap} min, ${newest} Bilder`);
+    await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, newest);
+    await page.waitForFunction(() => [...document.querySelectorAll('.radar-tiles canvas.leaflet-tile')].some((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
+      return false;
+    }), null, { timeout: 15000 }).then(() => true, () => false).then((ok) => check('DWD: Radarkacheln mit Regen gezeichnet', ok));
+    await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, newest + 3);
+    const nc = await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 0; }, null, { timeout: 20000 }).then(() => true, () => false);
+    const ncInfo = await page.evaluate(() => ({ kind: document.querySelector('.tl-kind').textContent, img: document.querySelector('.nowcast-overlay')?.src.slice(0, 10), status: document.querySelector('.map-status')?.textContent }));
+    check('DWD: Hochrechnung (mit DWD-Vorhersage) sichtbar', nc && ncInfo.kind === 'Hochrechnung' && api.dwdRadarCalls >= 2, JSON.stringify({ ...ncInfo, calls: api.dwdRadarCalls }));
+    // herauszoomen (unter DWD_RADAR.minZoom): RainViewer, Quellenangabe wechselt
+    await page.click('[data-map="out"]');
+    await page.waitForFunction(() => !/Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    const a2 = await attr();
+    check('DWD: herausgezoomt RainViewer', /RainViewer/.test(a2) && !/Deutscher Wetterdienst/.test(a2), a2);
+    allErrors.push(...errors.map((e) => 'DWD-Radar: ' + e));
+    await ctx.close();
+  }
+  // DWD-Radar fällt aus: RainViewer, ohne Fehlermeldung
+  {
+    api.dwdRadar = 'fail'; api.dwdRadarCalls = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'DE', lat: 52.52, lon: 10.34, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#radar');
+    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 }).catch(() => {});
+    const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
+    check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
+    allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'DWD-Ausfall: ' + e));
+    api.dwdRadar = false;
+    await ctx.close();
+  }
+  // Radarkacheln fallen aus und kommen wieder: der rote Hinweis verschwindet, sobald wieder Kacheln laden
+  {
+    api.rvTiles = 'fail';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'ES', lat: 40.4, lon: -3.7, tz: 'Europe/Madrid' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#radar');
+    const shown = await page.waitForFunction(() => /Radarbilder konnten nicht geladen/.test(document.querySelector('.map-status')?.textContent || ''),
+      null, { timeout: 20000 }).then(() => true, () => false);
+    api.rvTiles = false;
+    // Karte verschieben: neue Kacheln laden (wie beim Wechsel an einen anderen Ort)
+    const box = await page.locator('#map').boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy); await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(cx - 40 * k, cy, { steps: 2 });
+    await page.mouse.up();
+    const gone = await page.waitForFunction(() => !/Radarbilder konnten nicht geladen/.test(document.querySelector('.map-status')?.textContent || ''),
+      null, { timeout: 20000 }).then(() => true, () => false);
+    check('Radarkacheln wieder da: roter Hinweis verschwindet', shown && gone, JSON.stringify({ shown, gone }));
+    allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'Kachelausfall: ' + e));
     await ctx.close();
   }
 

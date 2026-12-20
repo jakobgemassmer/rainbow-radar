@@ -17,7 +17,8 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('message', (e) => {
-  if (e.data === 'activate') self.skipWaiting();
+  // waitUntil: sonst kann der Worker beendet werden, bevor skipWaiting ankommt (er bleibt dann wartend liegen)
+  if (e.data === 'activate') e.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (e) => {

@@ -1,9 +1,10 @@
 // Rechenkern der Radar-Hochrechnung: Bewegung schätzen und Bild verschieben (ohne Browser).
 // Aufruf: node tests/nowcast.test.mjs
-import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, workerClient, pointNowcast } from '../js/nowcast.js';
+import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNOW_MASK, prepareNowcast, nowcastFrame, renderNowcastFrame, interpolateFrame, renderInterFrame, pointSeries, shortWeight, tileSpan, pickPairs, CELL, pointNowcast } from '../js/nowcast.js';
+import { workerClient } from '../js/worker-client.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause, quarter, cpuRun, hurry, TILE } from '../js/radar-tiles.js';
 import { TILE_RATE } from '../js/config/sources.js';
 import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
@@ -325,6 +326,120 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   check('Kacheln: höchstens TILE_RATE.perMin Abrufe je Minute, danach wieder frei, Pause nach 429',
     free === TILE_RATE.perMin && blocked > 0 && later === 0 && tileWait('pause.test', t0 + 1000) > 0 && tileWait('pause.test', t0 + TILE_RATE.pauseS * 1000) === 0,
     `${free} frei`);
+  // Hintergrund nur bis perMin − reserve, die Karte darüber hinaus
+  const hb = 'reserve.test';
+  let bg = 0, fg = 0;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hb, t0 + i, false) === 0) bg++;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hb, t0 + 100 + i, true) === 0) fg++;
+  check('Kacheln: Vorladen lässt TILE_RATE.reserve Abrufe je Minute für die sichtbare Karte frei',
+    bg === TILE_RATE.perMin - TILE_RATE.reserve && fg === TILE_RATE.reserve && tileWait(hb, t0 + 200, false) > 0, `${bg} / ${fg}`);
+}
+
+// ---------- Große RainViewer-Kachel (2×TILE, eine Zoomstufe tiefer) in vier Kacheln teilen ----------
+{
+  const S = 2 * TILE, big = new Uint8Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) big[y * S + x] = (x >= TILE) + 2 * (y >= TILE) + 4 * ((x + y) % 7);
+  const ok = [0, 1, 2, 3].every((q) => {
+    const t = quarter(big, q), x0 = (q & 1) * TILE, y0 = (q >> 1) * TILE;
+    return t.length === TILE * TILE && t[0] === big[y0 * S + x0] && t[TILE * TILE - 1] === big[(y0 + TILE - 1) * S + x0 + TILE - 1]
+      && t.every((v) => (v & 3) === q) && t[5 * TILE + 9] === big[(y0 + 5) * S + x0 + 9];
+  });
+  check('Große Kachel: vier Viertel in der Reihenfolge links oben, rechts oben, links unten, rechts unten', ok);
+}
+
+// ---------- Rechenzeit: Sichtbares zuerst ----------
+{
+  const order = [];
+  const jobs = [cpuRun(() => order.push('a')), cpuRun(() => order.push('b'), { key: 'b' }), cpuRun(() => order.push('c')),
+    cpuRun(() => order.push('d'), { urgent: true })];
+  hurry('b'); // die Karte zeigt b jetzt
+  hurry('e'); // e kommt erst noch: sobald es kommt, eilig
+  jobs.push(cpuRun(() => order.push('f')), cpuRun(() => order.push('e'), { key: 'e' }));
+  const failing = cpuRun(() => { throw new Error('x'); }).then(() => 'ok', () => 'abgelehnt');
+  await Promise.all(jobs);
+  check('Warteschlange: eilige und vorgezogene Aufgaben vor dem Hintergrund, Fehler lehnen nur die eigene ab',
+    order.join('') === 'adbecf' && await failing === 'abgelehnt', order.join(''));
+}
+
+// Herauszoomen: RainViewer-Kachel aus den vier schon geladenen Kindern, ohne Abruf
+{
+  const { RADAR, rvTileUrl } = await import('../js/radar-source.js');
+  const { cachedVals } = await import('../js/radar-tiles.js');
+  const l = { host: 'https://kids.rainviewer.com', past: [] }, path = '/v2/radar/kids', z = 5, x = 10, y = 7;
+  await Promise.all([0, 1, 2, 3].map((q) => cachedVals(rvTileUrl(l.host, path, z + 1, 2 * x + (q & 1), 2 * y + (q >> 1)), () => new Uint8Array(TILE * TILE).fill(10 + q))));
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; throw new Error('kein Netz im Test'); };
+  const v = await RADAR.load(l, path, z, x, y);
+  globalThis.fetch = realFetch;
+  const H = TILE / 2;
+  check('RainViewer: Kachel aus vier geladenen Kindern zusammengesetzt (kein Abruf)', fetched === 0 && !!v
+    && v[0] === 10 && v[H] === 11 && v[H * TILE] === 12 && v[H * TILE + H] === 13, `${fetched} Abrufe`);
+}
+
+// „Grob zuerst“: Viertel der Kachel eine Stufe tiefer, vergrößert und etwas schwächer; trocken -> kein Abruf
+{
+  const { RADAR, rvTileUrl } = await import('../js/radar-source.js');
+  const { cachedVals, coarseQuarter } = await import('../js/radar-tiles.js');
+  const { RADAR_COARSE } = await import('../js/config/tuning.js');
+  const H = TILE / 2, parent = new Uint8Array(TILE * TILE);
+  // rechts oben (Viertel 1): Regen 30 dBZ, ein Pixel Schnee 20 dBZ, ein Pixel knapp über der Grenze; links unten trocken
+  for (let j = 0; j < H; j++) for (let i = H; i < TILE; i++) parent[j * TILE + i] = enc(30);
+  parent[5 * TILE + H + 7] = enc(20, true);
+  parent[6 * TILE + H + 9] = enc(4);
+  parent[0] = enc(40);
+  const c = coarseQuarter(parent, 1), at = (j, i) => c[j * TILE + i];
+  check('Grob: Viertel auf doppelte Größe, um RADAR_COARSE.dbzShift schwächer, Schnee bleibt, Schwaches fällt weg',
+    at(0, 0) === enc(30 - RADAR_COARSE.dbzShift) && at(TILE - 1, TILE - 1) === enc(30 - RADAR_COARSE.dbzShift)
+    && at(10, 14) === enc(20 - RADAR_COARSE.dbzShift, true) && at(11, 15) === at(10, 14) && at(12, 18) === 0,
+    `${dec(at(0, 0))} dBZ`);
+  const l = { host: 'https://coarse.rainviewer.com', past: [] }, path = '/v2/radar/grob', z = 6;
+  await cachedVals(rvTileUrl(l.host, path, z - 1, 10, 7), () => parent);
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; throw new Error('kein Netz im Test'); };
+  // (20, 14) liegt links oben in (10, 7): Regen nur im Pixel 0 -> nicht trocken; (20, 15) links unten: trocken
+  const dry = await RADAR.load(l, path, z, 20, 15);
+  globalThis.fetch = realFetch;
+  check('Grob: Kachel ohne Abruf, wenn ihr Viertel eine Stufe tiefer ganz trocken ist', fetched === 0 && !!dry && dry.every((v) => v === 0)
+    && RADAR.fetches(l, path, z, 20, 15) === null && RADAR.fetches(l, path, z, 20, 14) !== null, `${fetched} Abrufe`);
+  const g = RADAR.coarse(l, path, z, 21, 14);
+  check('Grob: Quelle liefert die grobe Fassung, solange die Kachel eine Stufe tiefer geladen ist',
+    g?.[0] === enc(30 - RADAR_COARSE.dbzShift) && RADAR.coarse(l, path, z, 40, 40) === null);
+}
+
+// Eigener Kachel-Speicher (TILE_STORE): ein Treffer kostet weder Abruf noch Abrufgrenze; alte Bilder werden gelöscht
+{
+  const { loadDbzTile, pruneTileStore } = await import('../js/radar-tiles.js');
+  const shelf = new Map(), puts = [];
+  globalThis.caches = { open: async () => ({
+    match: async (u) => shelf.get(u)?.clone() || undefined,
+    put: async (u, r) => { puts.push(u); shelf.set(u, r); },
+    keys: async () => [...shelf.keys()].map((url) => ({ url })),
+    delete: async (r) => shelf.delete(r.url),
+  }) };
+  // Bild lesen ohne Browser: jede Kachel gilt als gleichmäßig 7
+  globalThis.createImageBitmap = async () => ({});
+  globalThis.OffscreenCanvas = class { constructor(w) { this.width = w; } getContext() { return { clearRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; } };
+  const seven = () => new Uint8Array(TILE * TILE).fill(7);
+  const host = 'https://store.rainviewer.test', url = (p, n) => `${host}/v2/radar/${p}/256/5/${n}/3/2/1_1.png`;
+  shelf.set(url('alt', 1), new Response(new Blob(['png'], { type: 'image/png' })));
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched++; return new Response(new Blob(['png'], { type: 'image/png' })); };
+  const hit = await loadDbzTile(url('alt', 1), seven);
+  const hitFetches = fetched;
+  const miss = await loadDbzTile(url('neu', 2), seven);
+  globalThis.fetch = realFetch;
+  await new Promise((r) => setTimeout(r, 10));
+  let free = 0;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(new URL(host).host, Date.now(), false) === 0) free++;
+  check('Kachel-Speicher: Treffer ohne Abruf, neue Kachel wird abgelegt, nur der echte Abruf zählt für die Grenze',
+    hit?.[0] === 7 && hitFetches === 0 && miss?.[0] === 7 && fetched === 1 && puts.includes(url('neu', 2))
+    && free === TILE_RATE.perMin - TILE_RATE.reserve - 1, `${hitFetches}/${fetched} Abrufe, ${free} frei`);
+  await pruneTileStore(['/v2/radar/neu']);
+  check('Kachel-Speicher: Kacheln von Bildern außerhalb der Bildliste gelöscht', !shelf.has(url('alt', 1)) && shelf.has(url('neu', 2)));
+  delete globalThis.caches; delete globalThis.createImageBitmap; delete globalThis.OffscreenCanvas;
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Hochrechnungs-Prüfungen bestanden');

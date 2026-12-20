@@ -60,12 +60,17 @@ export const RADAR_MAP = frozen({
   errors: { base: 4, radar: 3 }, // so viele Kachelfehler, bis ein Hinweis erscheint
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
   cleanupMs: 400,           // ausgeblendete Radarbilder danach entfernen
+  loadingDelayMs: 350,      // „Lädt …“ erst, wenn das Sichtbare länger lädt (Bilder aus dem Speicher: kein Aufblitzen)
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
+  chromePx: 190,            // Vorladen vor dem ersten Öffnen: Karte so viel niedriger als das Fenster (Zeitleiste, Tableiste)
 });
 /** Zeitleiste der Radarkarte */
 export const TIMELINE = frozen({
   frameMs: 650,        // ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände schneller, höchstens doppelt)
   endPause: 3,         // am letzten Bild so viele Bildlängen stehen bleiben
+  nowPause: 2.4,       // am neuesten Messbild („jetzt“) so viele Bildlängen stehen bleiben (≈ 1,6 s), dann die Hochrechnung
+  waitMs: 4000,        // Abspielen: höchstens so lange auf ein Bild warten, das noch lädt (dann weiter)
+  interWaitMs: 400,    // … auf ein Zwischenbild nur so lange (es ist nur Zugabe; die Hochrechnung rechnet es erst, wenn sie steht)
   radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
   modelSlackS: 60,     // s – Modell-Viertelstunden ohne Hochrechnung: so viel über RADAR_SPAN_MIN hinaus
 });

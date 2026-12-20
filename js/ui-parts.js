@@ -5,6 +5,8 @@ import { errorText } from './api.js';
 import { dayKey, DAY_S } from './time.js';
 import { inGermany } from './math.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
+import { CLIMATE_ANOMALY } from './config/thresholds.js';
+import { dwdCovers } from './dwd-radar.js';
 
 /**
  * Kachel mit Titel, großem Wert und Fußzeile (foot null = keine Fußzeile).
@@ -37,21 +39,24 @@ const NB = '\u00a0';
 const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
 const OPEN_METEO = `${link('https://open-meteo.com/', 'Open-Meteo.com')} (${link('https://creativecommons.org/licenses/by/4.0/deed.de', `CC${NB}BY${NB}4.0`)}, aufbereitet)`;
 const MODELS = `Modelle u.${NB}a. von ${MODEL_PROVIDERS.join(', ')}`; // u. a.: Open-Meteo wählt je Region weitere
-const RADAR = `Radar: ${link('https://www.rainviewer.com/', 'RainViewer')}`;
 const DWD = link('https://www.dwd.de/', 'Deutscher Wetterdienst'), BRIGHTSKY = link('https://brightsky.dev/', 'Bright Sky');
+const RAINVIEWER = link('https://www.rainviewer.com/', 'RainViewer');
+// Im DWD-Gebiet: Radarbilder und Hochrechnung vom DWD (GeoNutzV verlangt diesen Vermerk), Regen oder Schnee von RainViewer
+const radar = (dwd) => `Radar: ${dwd ? `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ` : ''}${RAINVIEWER}`;
 
 /**
  * Quellenzeile am Ende von Heute, Vorschau und Klima: alle Quellen der Ansicht, mit Link (Open-Meteo verlangt ihn
- * nach CC BY 4.0 neben den angezeigten Daten). DWD nur für Orte in Deutschland (Warnungen und Messwerte gibt es nur
- * dort). view: 'heute' | 'vorschau' | 'klima'.
+ * nach CC BY 4.0 neben den angezeigten Daten). DWD-Warnungen und -Messwerte nur für Orte in Deutschland, DWD-Radar
+ * im DWD-Gebiet (js/dwd-radar.js: dwdCovers). view: 'heute' | 'vorschau' | 'klima'.
  */
 export function sourceLine(view, place) {
   const de = !!place && inGermany(place.lat, place.lon);
+  const rad = radar(!!place && dwdCovers(place.lat, place.lon));
   const parts = {
-    heute: [`Daten: ${OPEN_METEO} – ${MODELS}; Luft und Pollen: ${link('https://atmosphere.copernicus.eu/', 'Copernicus CAMS')}`, RADAR,
+    heute: [`Daten: ${OPEN_METEO} – ${MODELS}; Luft und Pollen: ${link('https://atmosphere.copernicus.eu/', 'Copernicus CAMS')}`, rad,
       de && `Warnungen und Messwerte: ${DWD} (Messwerte über ${BRIGHTSKY})`],
-    vorschau: [`Daten: ${OPEN_METEO} – ${MODELS}`, RADAR, de && `Messwerte: ${DWD} über ${BRIGHTSKY}`],
-    klima: [`Daten: ${OPEN_METEO} – Klima aus der ERA5-Reanalyse von ${link('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine; Ausblick: ${MODELS}`],
+    vorschau: [`Daten: ${OPEN_METEO} – ${MODELS}`, rad, de && `Messwerte: ${DWD} über ${BRIGHTSKY}`],
+    klima: [`Daten: ${OPEN_METEO} – Klima aus der ERA5-Reanalyse von ${link('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
   return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
 }

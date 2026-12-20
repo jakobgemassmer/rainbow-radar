@@ -138,7 +138,7 @@ export const MODEL_MAP_RATE = 0.12;
 /** mm, ab denen ein Rasterpunkt der Modellkarte einen eigenen Schnee- bzw. Schaueranteil hat (sonst Nachbarn). */
 export const MODEL_MAP_MIN_MM = 0.05;
 
-// Kartenfarben (Gelb ab 35 dBZ ≈ 5,6 mm/h, Pink ab 55 dBZ ≈ 100 mm/h) stehen in js/config/palette.js (RADAR_RAIN).
+// Kartenfarben (Blau, je stärker desto dunkler; Gelb erst ab 48 dBZ ≈ 36 mm/h, Gewitterkerne) stehen in js/config/palette.js (RADAR_RAIN).
 // DWD zum Vergleich: stark ab 10 mm/h ≈ 39 dBZ, sehr stark ab 50 mm/h ≈ 50 dBZ (Marshall-Palmer).
 
 // =====================================================================================================

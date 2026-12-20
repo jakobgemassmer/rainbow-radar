@@ -12,18 +12,34 @@ export const NC_LEADS = Array.from({ length: RADAR_SPAN_MIN / STEP }, (_, k) => 
 const PAST_SPAN = RADAR_PAST_MIN * 60; // angezeigte Vergangenheit (s); für die Hochrechnung werden alle Bilder genutzt
 
 /**
- * Modus „Radar“. past: Radarbilder [{ time, path }] aufsteigend; ncFailed: Hochrechnung nicht möglich
+ * Bildliste neu laden? Richtet sich nach dem Takt der Quelle statt nach dem Alter der Liste:
+ * vor dem nächsten fälligen Bild nicht (spätestens nach poll.safety × poll.ttl zur Sicherheit doch),
+ * ab poll.grace nach der Bilduhrzeit alle poll.retryMs, bis es da ist; bleibt es lange aus, nur noch alle poll.ttl.
+ * newest: Uhrzeit (s) des neuesten Bildes oder null; fetchedAt: letzter Abruf (ms).
+ * poll: { stepS, grace, retryMs, late, safety, ttl } (js/radar-source.js: RainViewer, js/dwd-radar.js: DWD)
+ */
+export function frameDue(newest, fetchedAt, now, poll) {
+  const age = now - fetchedAt;
+  if (!newest) return age > poll.ttl;
+  const late = now / 1000 - (newest + poll.stepS + poll.grace);
+  if (late < 0) return age > poll.safety * poll.ttl;
+  return age > (late > poll.late ? poll.ttl : poll.retryMs);
+}
+
+/**
+ * Modus „Radar“. past: Radarbilder [{ time, path }] aufsteigend (stepS: Takt der Quelle); ncFailed: Hochrechnung nicht möglich
  * (dann weder Zwischenbilder noch Hochrechnung, stattdessen Modell in 15-min-Schritten).
  * @returns { frames: [{ t, kind:'radar'|'inter'|'nowcast'|'model', path?, a?, b?, lead?, series? }], nowIdx }
  */
-export function radarFrames(past, { now, ncFailed = false }) {
+export function radarFrames(past, { now, ncFailed = false, stepS = RV_STEP_S }) {
   const frames = [];
   const newest = past.at(-1)?.time ?? 0;
   let prevP = null;
   for (const p of past) {
     if (newest - p.time > PAST_SPAN) continue;
     // Zwischenbild in der Mitte zweier Messungen im regulären Abstand (braucht das Rechenwerk der Hochrechnung)
-    if (prevP && p.time - prevP.time === RV_STEP_S && !ncFailed) frames.push({ t: prevP.time + RV_STEP_S / 2, kind: 'inter', a: prevP, b: p });
+    // (nur bei Quellen, die seltener als im Takt der Zeitleiste messen; DWD liefert alle 5 min selbst)
+    if (prevP && stepS > STEP * 60 && p.time - prevP.time === stepS && !ncFailed) frames.push({ t: prevP.time + stepS / 2, kind: 'inter', a: prevP, b: p });
     frames.push({ t: p.time, kind: 'radar', path: p.path });
     prevP = p;
   }

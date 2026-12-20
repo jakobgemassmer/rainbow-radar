@@ -29,7 +29,7 @@ export const NOWCAST = frozen({
   snowCell: 16,         // px – ortsfestes Schnee-Raster
   snowMinPx: 4,         // so viele Niederschlagspixel braucht eine Zelle des Schnee-Rasters
   snowFillPasses: 8,    // Lücken im Schnee-Raster so viele Zellen weit von den Nachbarn füllen
-  snowMask: 8,          // px – grobe Schnee-Maske für die Schneeflocken der Karte
+  snowMask: 4,          // px – Schnee-Maske der Hochrechnung für die Schneeflocken der Karte
   minZoom: 3,           // gerechnet wird bei Zoom minZoom … RV_TILE.maxZoom (js/config/sources.js)
   margin: { km: 150, minPx: 192, maxPx: 512 }, // Rand für hereinziehende Niederschläge
   tiles: { small: 6, large: 10, smallDevice: 4 }, // Kacheln je Richtung; small auf Geräten mit ≤ smallDevice GB/Kernen
@@ -91,6 +91,12 @@ export const DBZ_CODE = frozen({ scale: 1.5, snowBit: 128 });
  *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist */
 export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
 
+/** „Grob zuerst“ (RainViewer, js/radar-tiles.js): Bis die feine Kachel da ist, zeigt die Karte nach waitMs die eine Stufe
+ *  gröbere, vergrößert und um dbzShift dBZ schwächer (grobe Kacheln zeigen Regen etwas zu breit und zu stark; so passt
+ *  die Fläche im Mittel); ist die gröbere noch nicht da, sieht sie alle retryMs nach. Ist sie ganz trocken, ist es die
+ *  feine auch (wird nicht abgerufen) */
+export const RADAR_COARSE = frozen({ dbzShift: 3, waitMs: 120, retryMs: 300 });
+
 // ---------------- Kontingent (Open-Meteo, frei: 5000 Abrufe je Stunde) ----------------
 
 /**
@@ -105,8 +111,14 @@ export const QUOTA = frozen({ hour: 5000, brake: 0.6, perCallVars: 10, perCallDa
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
 export const STORAGE_NS = 'rr:v1:';
 /** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
+/** Worker für Radarkacheln (js/tile-worker.js): tilePool Worker, wenn das Gerät außerdem spareCores Kerne hat
+ *  (Hauptthread, Hochrechnung); tileJobs Aufgaben zugleich je Worker (eine wartet schon, während er die andere rechnet;
+ *  mehr nicht, sonst entschiede er statt der App, was zuerst dran ist); nach strikes Ausfällen rechnet der Hauptthread */
+export const WORKER = frozen({ tilePool: 2, spareCores: 2, tileJobs: 2, strikes: 2 });
+
 export const STORE = frozen({
-  tiles: 500,           // Radarkacheln (~32 MB)
+  tiles: 500,           // Radarkacheln je Speicher: geladene und selbst gerechnete (DWD), je ~32 MB
+  painted: 320,         // gemalte Radarkacheln (je 256 KB; ein Film des DWD-Radars hat etwa 19 Bilder × 15 Kacheln)
   colors: 20000,        // gemerkte Farbe → dBZ
   images: 80,           // gerechnete Modell- und Wolkenbilder
   coverage: 16,         // Abdeckungskarten

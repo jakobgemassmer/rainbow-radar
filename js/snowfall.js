@@ -5,8 +5,10 @@
 // Ausschnitt (Rand PAD) und wird erst nach dem Verschieben neu ausgerichtet; die Flocken behalten
 // dabei ihren Ort auf der Karte. Beim Zoomen werden sie kurz ausgeblendet.
 // Die Flocken fallen langsam und werden nur dort sichtbar, wo im gerade gezeigten Bild Schnee liegt:
-// Dafür wird in einem groben Raster (CELL Pixel) abgefragt, ob an der Stelle Schnee fällt; jede Flocke
-// blendet weich ein und aus. Bei „Bewegung reduzieren“ stehen die Flocken still. Ohne Schnee läuft
+// Dafür wird in einem Raster (CELL Pixel) abgefragt, ob an der Stelle Schnee fällt; zwischen den Rasterpunkten
+// wird gemittelt, sichtbar ist eine Flocke erst ab etwa der halben Strecke (≈ Rand des Schneegebiets). So
+// reichen die Flocken auch weit herausgezoomt nur ganz knapp über das Violett hinaus. Jede Flocke blendet
+// weich ein und aus. Bei „Bewegung reduzieren“ stehen die Flocken still. Ohne Schnee läuft
 // keine Animation und kein Zeitgeber: Die Maske wird nur neu bestimmt, wenn sich etwas ändert
 // (anderes Bild, Kacheln nachgeladen, Karte verschoben – update() bzw. Kartenereignisse).
 
@@ -15,7 +17,8 @@ import { flakeSprite } from './dials.js';
 
 /** Schneeflocken auf der Radarkarte */
 export const SNOWFALL = frozen({
-  cellPx: 12,               // Raster der Schnee-Maske
+  cellPx: 8,                // Raster der Schnee-Maske
+  edge: [0.3, 0.7],         // gemittelter Schneeanteil: darunter keine Flocke, darüber volle Deckkraft (0,5 ≈ Rand)
   density: 1 / 1500,        // Flocken je px² (über die ganze Karte verteilt; sichtbar nur im Schnee)
   rebuildMs: 400,           // Maske höchstens so oft neu (Kacheln laden nacheinander nach)
   fps: 30,                  // Bilder je Sekunde
@@ -25,7 +28,8 @@ export const SNOWFALL = frozen({
   speed: [14, 30],          // px/s
   sway: [4, 12],            // px seitliches Pendeln
   swayRate: 0.8, spinRate: 0.4, // je s
-  alpha: 0.92, minAlpha: 0.03, fadeRate: 4, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s
+  alpha: 0.92, minAlpha: 0.03, fadeRate: 6, // Deckkraft, unsichtbar ab, Ein-/Ausblenden je s (fällt eine Flocke
+                            // aus dem Schnee, ist sie nach wenigen Pixeln verschwunden)
   maxDtS: 0.1,              // s – längere Pausen (Tab im Hintergrund) zählen nur so viel, sonst springen die Flocken
   minWaitMs: 16,            // ms – kürzeste Wartezeit bis zum nächsten Neuaufbau der Maske
   edgePx: 4,                // px – Flocken verschwinden erst so weit außerhalb des Randes
@@ -49,7 +53,7 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
   cv.setAttribute('aria-hidden', 'true');
   map.getPane(pane).appendChild(cv);
   const g = cv.getContext('2d');
-  let W = 0, H = 0, dpr = 1, gw = 0, gh = 0, mask = new Float32Array(0), anySnow = false;
+  let W = 0, H = 0, dpr = 1, gw = 0, gh = 0, mask = new Uint8Array(0), anySnow = false;
   let origin = null, hidden = false; // Ebenen-Pixel der linken oberen Ecke der Leinwand
   let flakes = [], running = false, raf = 0, timer = 0, last = 0, lastBuild = 0, drawn = false, dirty = true;
   const sprites = SF.sizes.map(flakeSprite); // Punkt, kleiner Stern, Stern mit Seitenästen
@@ -93,33 +97,31 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
     };
   }
 
-  /** Schnee-Maske im Raster neu bestimmen (leicht geglättet) */
+  /** Schnee-Maske neu bestimmen: 1, wo am Rasterpunkt (Ecke einer CELL-Zelle) Schnee fällt */
   function rebuild() {
     lastBuild = performance.now();
     dirty = false;
     if (!origin) return;
-    gw = Math.ceil(W / CELL) + 1; gh = Math.ceil(H / CELL) + 1;
-    const raw = new Uint8Array(gw * gh);
+    gw = Math.ceil(W / CELL) + 2; gh = Math.ceil(H / CELL) + 2;
+    // Mercator: Breite hängt nur von y ab, Länge nur von x
+    const lats = Array.from({ length: gh }, (_, j) => map.layerPointToLatLng(L.point(origin.x, origin.y + j * CELL)).lat);
+    const lngs = Array.from({ length: gw }, (_, i) => map.layerPointToLatLng(L.point(origin.x + i * CELL, origin.y)).lng);
+    mask = new Uint8Array(gw * gh);
     anySnow = false;
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-      const ll = map.layerPointToLatLng(L.point(origin.x + i * CELL + CELL / 2, origin.y + j * CELL + CELL / 2));
-      if (snowAt(ll.lat, ll.lng)) { raw[j * gw + i] = 1; anySnow = true; }
-    }
-    mask = new Float32Array(gw * gh);
-    if (!anySnow) return;
-    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-      let s = 0, n = 0;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const y = j + dj, x = i + di;
-        if (x >= 0 && y >= 0 && x < gw && y < gh) { s += raw[y * gw + x]; n++; }
-      }
-      mask[j * gw + i] = s / n;
+      if (snowAt(lats[j], lngs[i])) { mask[j * gw + i] = 1; anySnow = true; }
     }
   }
 
+  const [E0, E1] = SF.edge;
+  /** Deckkraft (0…1) an einem Punkt der Leinwand: Schneeanteil zwischen den vier Rasterpunkten gemittelt */
   const maskAt = (x, y) => {
-    const i = Math.min(gw - 1, Math.max(0, (x / CELL) | 0)), j = Math.min(gh - 1, Math.max(0, (y / CELL) | 0));
-    return mask[j * gw + i] || 0;
+    if (!anySnow || x < 0 || y < 0) return 0;
+    const fx = x / CELL, fy = y / CELL, i = fx | 0, j = fy | 0;
+    if (i >= gw - 1 || j >= gh - 1) return 0;
+    const u = fx - i, v = fy - j, k = j * gw + i;
+    const s = (mask[k] * (1 - u) + mask[k + 1] * u) * (1 - v) + (mask[k + gw] * (1 - u) + mask[k + gw + 1] * u) * v;
+    return Math.min(1, Math.max(0, (s - E0) / (E1 - E0)));
   };
 
   function draw(dt) {
@@ -131,10 +133,10 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
         f.y += f.v * dt;
         if (f.y > H + SF.edgePx) Object.assign(f, newFlake(-SF.edgePx));
       }
-      const target = maskAt(f.x, f.y);
-      f.a += (target - f.a) * Math.min(1, dt * SF.fadeRate + (move ? 0 : 1));
+      const x = f.x + (move ? Math.sin(t * SF.swayRate + f.ph) * f.sw : 0); // Maske dort, wo die Flocke gezeichnet wird
+      f.a += (maskAt(x, f.y) - f.a) * Math.min(1, dt * SF.fadeRate + (move ? 0 : 1));
       if (f.a < SF.minAlpha) continue;
-      const s = sprites[f.k], x = f.x + (move ? Math.sin(t * SF.swayRate + f.ph) * f.sw : 0);
+      const s = sprites[f.k];
       g.globalAlpha = Math.min(1, f.a) * SF.alpha;
       if (f.k) { // Sterne drehen sich langsam
         const r = f.rot + (move ? t * SF.spinRate * (f.ph > Math.PI ? 1 : -1) : 0);

@@ -10,12 +10,13 @@ const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STE
 
 /**
  * @param els  { tl (input range), now (Markierung), play (Knopf), time, kind (Beschriftung) }
- * @param o.show   (frame) => void – Bild auf der Karte zeigen
+ * @param o.show   (frame) => Promise|void – Bild auf der Karte zeigen; erfüllt, sobald es steht (beim Abspielen geht es erst
+ *                 dann weiter, höchstens nach TIMELINE.waitMs, damit ein noch ladendes Bild nicht übersprungen wird)
  * @param o.label  (frame, newest) => { time, kind, model } – Beschriftung
  * @param o.onPlay () => void – vor dem Abspielen (z. B. Daten vorladen)
  */
 export function createTimeline(els, { show, label, onPlay }) {
-  let frames = [], idx = 0, nowIdx = -1, unit = 1, playing = false, timer = 0;
+  let frames = [], idx = 0, nowIdx = -1, unit = 1, playing = false, timer = 0, run = 0;
 
   /** Reglerposition eines Bildes */
   const pos = (i) => Math.round((frames[i].t - frames[0].t) / unit);
@@ -25,8 +26,9 @@ export function createTimeline(els, { show, label, onPlay }) {
     return Math.round(Math.max(FRAME_MS / 2, Math.min(FRAME_MS, (FRAME_MS * dt) / RV_STEP_S)));
   };
 
+  /** Bild i wählen und zeigen; Promise, erfüllt, sobald es steht */
   function select(i) {
-    if (!frames.length) { els.time.textContent = '–'; els.kind.textContent = ''; return; }
+    if (!frames.length) { els.time.textContent = '–'; els.kind.textContent = ''; return Promise.resolve(); }
     idx = Math.max(0, Math.min(frames.length - 1, i));
     els.tl.value = String(pos(idx));
     const f = frames[idx];
@@ -35,15 +37,22 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.kind.textContent = l.kind;
     els.kind.className = 'tl-kind ' + (l.model ? 'k-model' : 'k-measured');
     els.tl.setAttribute('aria-valuetext', `${l.time}, ${l.kind}`);
-    show(f);
+    return Promise.resolve(show(f)).catch(() => {});
   }
 
-  function tick() {
-    if (!playing) return;
-    if (idx >= frames.length - 1) { select(0); timer = setTimeout(tick, delay(0)); return; }
-    select(idx + 1);
-    // am Ende kurz halten
-    timer = setTimeout(tick, idx >= frames.length - 1 ? FRAME_MS * TIMELINE.endPause : delay(idx));
+  /** Nächstes Bild; erst wenn es steht (höchstens TIMELINE.waitMs, Zwischenbild interWaitMs), läuft seine Anzeigedauer – abzüglich der Wartezeit */
+  async function tick(r) {
+    if (!playing || r !== run) return;
+    const i = idx >= frames.length - 1 ? 0 : idx + 1;
+    const t0 = performance.now();
+    let cap = 0;
+    const wait = frames[i].kind === 'inter' ? TIMELINE.interWaitMs : TIMELINE.waitMs;
+    await Promise.race([select(i), new Promise((res) => { cap = setTimeout(res, wait); })]);
+    clearTimeout(cap);
+    if (!playing || r !== run) return;
+    // am Ende und bei „jetzt“ kurz halten
+    const d = i >= frames.length - 1 ? FRAME_MS * TIMELINE.endPause : i === nowIdx ? Math.round(FRAME_MS * TIMELINE.nowPause) : delay(i);
+    timer = setTimeout(() => tick(r), Math.max(0, d - (performance.now() - t0)));
   }
 
   function play() {
@@ -53,14 +62,17 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.play.setAttribute('aria-label', 'Pause');
     els.play.innerHTML = uiIcon('pause');
     onPlay?.();
-    if (idx >= frames.length - 1) select(0);
+    // am Ende oder bei „jetzt“ (so öffnet das Radar) von vorn: der ganze Film, erst die Messungen, dann die Hochrechnung
+    if (idx >= frames.length - 1 || idx === nowIdx) select(0);
     clearTimeout(timer);
-    timer = setTimeout(tick, delay(idx));
+    const r = ++run;
+    timer = setTimeout(() => tick(r), delay(idx));
   }
 
   function stop() {
     if (!playing) return;
     playing = false;
+    run++;
     clearTimeout(timer);
     els.play.setAttribute('aria-pressed', 'false');
     els.play.setAttribute('aria-label', 'Abspielen');

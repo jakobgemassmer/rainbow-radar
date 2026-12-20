@@ -1,0 +1,246 @@
+// DWD-Radar über Bright Sky (api.brightsky.dev/radar; Datenbasis: Deutscher Wetterdienst) als Radarquelle
+// (Schnittstelle RadarSource, js/radar-source.js): Messungen alle 5 min in 1 km und die Vorhersage des DWD bis +2 h.
+//
+// Geladen wird je Ausschnitt des DWD-Rasters (Karte: sichtbar plus Rand DWD_RADAR.pad, Ort: DWD_RADAR.pointKm
+// rundherum), alle Bilder in einer Antwort; danach nur die neuen. Gepackt im Speicher, entpackt wird ein Bild erst,
+// wenn eine Kachel es braucht. Die Kacheln mischt js/dwd-grid.js: im DWD-Gebiet DWD, außerhalb RainViewer, am Rand
+// fließend; Regen oder Schnee aus RainViewer. Die Vorhersage des DWD fließt über ext() in die Hochrechnung
+// (js/nowcast.js): im DWD-Gebiet zählt sie, außerhalb die eigene Hochrechnung aus RainViewer.
+// Fällt Bright Sky aus oder ist das neueste Bild zu alt, zeigt die App eine Weile wieder nur RainViewer.
+import { fetchJSON } from './api.js';
+import { lru } from './util.js';
+import { cachedVals, peekTileVals, cpuRun, hurry, TILE } from './radar-tiles.js';
+import { gridBox, boxCells, boxContains, coverageDist, inCoverage, anyCovered, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
+import { frameDue } from './radar-frames.js';
+import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
+import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
+import { RADAR_MAX_AGE_MIN, RADAR_SPAN_MIN } from './config/thresholds.js';
+import { MIN_MS } from './time.js';
+import { EARTH_CIRCUMFERENCE_KM, px2lat, px2lon } from './math.js';
+
+const STEP = D.stepS;
+const POLL = Object.freeze({ ...DWD_POLL, stepS: STEP, ttl: TTL_MIN.radarList * MIN_MS });
+/** Neue DWD-Bilder fällig? (im 5-min-Takt, Bright Sky braucht einige Minuten: DWD_POLL.grace) */
+export const dwdDue = (newest, fetchedAt, now = Date.now()) => frameDue(newest, fetchedAt, now, POLL);
+
+// ---------------- Abdeckung ----------------
+
+let dist = null, distP = null;
+/** Abstand zum Rand des DWD-Gebiets je Rasterzelle (km); einmal geladen (js/dwd-coverage.js) */
+export function dwdCoverage() {
+  return (distP ||= (async () => {
+    const { DWD_COVERAGE } = await import('./dwd-coverage.js');
+    return (dist = coverageDist(DWD_COVERAGE));
+  })().catch((e) => { distP = null; throw e; }));
+}
+/** Liegt der Ort im DWD-Gebiet? (Abdeckung muss geladen sein, sonst nein; auch für die Quellenzeile) */
+export const dwdCovers = (lat, lon) => !!dist && inCoverage(dist, lat, lon);
+
+/** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß, oder schon geladen) nehmen? Nach einem Ausfall eine Weile nicht. */
+export function dwdWants({ view = null, lat, lon, now = Date.now() }) {
+  if (now < failedUntil || !dist) return false;
+  if (!view) return dwdCovers(lat, lon);
+  // Karte: sobald der Ausschnitt das DWD-Gebiet berührt (auch wenn die Mitte draußen liegt: Übergang am Rand)
+  const want = gridBox(view, D.pad), need = gridBox(view);
+  return !!need && anyCovered(dist, need) && (dwdHolds(view) || (!!want && boxCells(want) <= D.maxCells));
+}
+
+/** Liegt der Kartenausschnitt ganz in einem schon geladenen DWD-Ausschnitt (dann lädt er nichts nach)? */
+export function dwdHolds(view) {
+  const need = gridBox(view);
+  return !!need && stores.some((s) => boxContains(s.box, need));
+}
+
+/** Reicht der geladene Ausschnitt der Bildliste noch für den Kartenausschnitt? */
+export function dwdFits(list, view) {
+  const need = gridBox(view);
+  return !!need && !!list.store && boxContains(list.store.box, need);
+}
+
+// ---------------- Antworten von Bright Sky ----------------
+
+const iso = (t) => new Date(t * 1000).toISOString().replace('.000', '');
+const floorStep = (t) => Math.floor(t / STEP) * STEP;
+export const radarUrl = (box, from, to) =>
+  `${BRIGHTSKY_RADAR_URL}?bbox=${box.top},${box.left},${box.bottom},${box.right}&date=${iso(from)}&last_date=${iso(to)}&format=compressed`;
+
+/**
+ * Antwort zerlegen: { past: [[t, b64]], fc: [[t, b64]], run } – gemessen, wenn der Lauf („source“, nach dem letzten
+ * „::“) die Uhrzeit des Bildes hat; sonst Vorhersage dieses Laufs. Nur Einträge in erwarteter Form.
+ */
+export function parseRadar(j) {
+  const past = [], fc = [];
+  let run = 0;
+  for (const r of (Array.isArray(j?.radar) ? j.radar : []).slice(0, LIMITS.dwdFrames)) {
+    const t = Date.parse(r?.timestamp) / 1000, rt = Date.parse(String(r?.source ?? '').split('::').at(-1)) / 1000, b = r?.precipitation_5;
+    if (!Number.isFinite(t) || !Number.isFinite(rt) || t % STEP || typeof b !== 'string' || !b.length || b.length > LIMITS.dwdB64) continue;
+    if (rt === t) past.push([t, b]);
+    else if (rt < t) { fc.push([t, b]); run = Math.max(run, rt); }
+  }
+  return { past, fc, run };
+}
+
+/** Gepacktes Bild (Base64, zlib, 2-Byte-Ganzzahlen) entpacken; null, wenn es nicht zum Ausschnitt passt */
+export async function unpack(b64, box) {
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const buf = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  return buf.byteLength === boxCells(box) * 2 ? { box, vals: new Uint16Array(buf) } : null;
+}
+
+// ---------------- Ausschnitte im Speicher ----------------
+
+let seq = 0;
+const stores = []; // zuletzt benutzt am Ende
+const unpacked = lru(D.frames); // `${Ausschnitt}|${Uhrzeit}|p/f` -> Promise<{ box, vals }|null>
+let failedUntil = 0;
+
+/** Ausschnitt, der need enthält (zuletzt benutzt nach hinten), sonst ein neuer mit want; fcMin: Vorhersage so weit (min) */
+function storeFor(need, want, fcMin) {
+  let st = stores.find((s) => boxContains(s.box, need));
+  if (st) stores.splice(stores.indexOf(st), 1);
+  else st = { id: ++seq, box: want, past: new Map(), fc: new Map(), fcRun: 0, fcMin, at: 0, pending: null, fcPending: null };
+  if (fcMin > st.fcMin) { st.fcMin = fcMin; st.fcRun = 0; } // ein Ort braucht weiter voraus als die Karte
+  stores.push(st);
+  if (stores.length > D.stores) stores.shift();
+  return st;
+}
+const newestOf = (st) => Math.max(0, ...st.past.keys());
+
+/** Neue Messungen laden (beim ersten Mal DWD_RADAR.pastMin zurück) */
+function refresh(st, now) {
+  return (st.pending ||= (async () => {
+    const newest = newestOf(st), to = floorStep(now);
+    const from = newest ? newest + STEP : floorStep(now - D.pastMin * 60);
+    if (from <= to) {
+      const { past } = parseRadar(await fetchJSON(radarUrl(st.box, from, to), { timeout: TIMEOUT_MS.dwdRadar }));
+      for (const [t, b] of past) st.past.set(t, b);
+      for (const t of st.past.keys()) if (t < to - D.pastMin * 60) st.past.delete(t);
+    }
+    st.at = Date.now();
+  })().finally(() => { st.pending = null; }));
+}
+
+/** Vorhersage des DWD ab dem neuesten Bild (einmal je Lauf) */
+function loadForecast(st) {
+  const t0 = newestOf(st);
+  if (!t0 || st.fcRun >= t0) return Promise.resolve(st);
+  return (st.fcPending ||= fetchJSON(radarUrl(st.box, t0 + STEP, t0 + st.fcMin * 60), { timeout: TIMEOUT_MS.dwdRadar })
+    .then((j) => { const { fc } = parseRadar(j); st.fc = new Map(fc); st.fcRun = t0; return st; })
+    .finally(() => { st.fcPending = null; }));
+}
+
+/** Entpacktes Bild (gemessen 'p' oder Vorhersage 'f') zur Uhrzeit t, sonst null */
+function frameOf(st, t, kind) {
+  const b = (kind === 'p' ? st.past : st.fc).get(t);
+  if (!b) return Promise.resolve(null);
+  const key = `${st.id}|${t}|${kind}${kind === 'f' ? st.fcRun : ''}`;
+  return unpacked.get(key) ?? unpacked.set(key, unpack(b, st.box).catch(() => null));
+}
+
+// ---------------- Radarquelle ----------------
+
+/**
+ * Bildliste für einen Kartenausschnitt (view { s, w, n, e }, Rand pad) bzw. einen Ort (lat/lon, ohne view).
+ * rv: Bildliste von RainViewer (für außerhalb und Schnee; auch als Promise, dann lädt beides zugleich) mit ihrer Quelle rvSrc. Fehler werden geworfen.
+ * @returns { src, past:[{ time, path }], at, store, rv, rvSrc }
+ */
+export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null, now = Date.now() }) {
+  if (now < failedUntil) throw new Error('DWD-Radar vorübergehend nicht verfügbar');
+  await dwdCoverage();
+  const km = D.pointKm, dLat = km / KM_PER_DEG, dLon = km / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+  // Karte: gebraucht wird der sichtbare Ausschnitt, geladen mit Rand (so lädt leichtes Verschieben/Zoomen nichts nach)
+  const area = view || { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon };
+  const need = gridBox(area), want = view ? gridBox(area, D.pad) : need;
+  if (!need || (boxCells(want) > D.maxCells && !stores.some((s) => boxContains(s.box, need)))) throw new Error('Ausschnitt zu groß für das DWD-Radar');
+  const st = storeFor(need, want, view ? RADAR_SPAN_MIN : D.fcMin);
+  try {
+    if (dwdDue(newestOf(st) || null, st.at, now)) await refresh(st, now / 1000);
+    loadForecast(st).catch(() => {}); // gleich mitladen: die Hochrechnung braucht sie (ext), so wartet sie nicht darauf
+  } catch (e) {
+    if (!(now / 1000 - newestOf(st) < RADAR_MAX_AGE_MIN * 60)) { failedUntil = now + DWD_POLL.failMin * MIN_MS; throw e; }
+  }
+  const past = [...st.past.keys()].sort((a, b) => a - b).map((time) => ({ time, path: 'd' + time }));
+  if (!past.length || now / 1000 - past.at(-1).time > RADAR_MAX_AGE_MIN * 60) {
+    failedUntil = now + DWD_POLL.failMin * MIN_MS;
+    throw new Error('keine aktuellen DWD-Radarbilder');
+  }
+  return { src: dwdSource, past, at: st.at, store: st, rv: await rv, rvSrc };
+}
+const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
+
+/** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), D.rvCoarser Stufen gröber
+ *  geladen und auf Zoom z vergrößert */
+async function rvTile(list, t, z, x, y, urgent = false, alive = null) {
+  const rv = list.rv, src = list.rvSrc;
+  if (!rv?.past?.length || !src) return null;
+  const p = [...rv.past].reverse().find((f) => f.time <= t) || rv.past[0];
+  const zr = Math.max(0, Math.min(z, src.maxZoom) - D.rvCoarser), k = 2 ** (z - zr);
+  const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent, alive);
+  return vals && upscaleTile(vals, zr, z, x, y);
+}
+
+/** Vorhersage des DWD für ein Rechteck der Hochrechnung; an Kacheln ausgerichtet Kachel für Kachel (je ein Schritt in
+ *  der Warteschlange, cpuRun; die gemerkte Geometrie teilt sie sich mit den Kacheln der Karte) */
+async function mixExt(r, frame, urgent = false) {
+  const T = TILE, { W, H } = r;
+  if (r.px0 % T || r.py0 % T || W % T || H % T) return cpuRun(() => mixRegion({ ...r, frame, dist, ext: true }), { urgent });
+  const vals = new Uint8Array(W * H), w = new Uint8Array(W * H), jobs = [];
+  for (let ty = 0; ty < H; ty += T) for (let tx = 0; tx < W; tx += T) jobs.push(cpuRun(() => {
+    const part = mixRegion({ z: r.z, px0: r.px0 + tx, py0: r.py0 + ty, W: T, H: T, frame, dist, ext: true });
+    for (let y = 0; y < T; y++) {
+      const o = (ty + y) * W + tx;
+      vals.set(part.vals.subarray(y * T, (y + 1) * T), o); w.set(part.w.subarray(y * T, (y + 1) * T), o);
+    }
+  }, { urgent }));
+  await Promise.all(jobs);
+  return { vals, w };
+}
+
+/**
+ * Liegt die Kachel samt Nachbarzellen ganz im Ausschnitt des Speichers? Dann rechnet sie in jedem Ausschnitt, der sie
+ * enthält, gleich – ihr Schlüssel gilt über Ausschnitte hinweg (nach Verschieben oder Zoomen nichts neu rechnen)
+ */
+function tileInside(st, z, x, y) {
+  const k = `${z}/${x}/${y}`, memo = (st.inside ||= new Map());
+  let v = memo.get(k);
+  if (v === undefined) {
+    const b = gridBox({ n: px2lat(y * TILE, z), s: px2lat((y + 1) * TILE, z), w: px2lon(x * TILE, z), e: px2lon((x + 1) * TILE, z) });
+    memo.set(k, (v = !!b && boxContains(st.box, b)));
+  }
+  return v;
+}
+
+/** @type RadarSource – DWD über Bright Sky, außerhalb RainViewer (Liste aus dwdFrames) */
+export const dwdSource = Object.freeze({
+  id: 'dwd', name: 'DWD', stepS: STEP, maxZoom: D.maxZoom,
+  due: (list, now = Date.now()) => dwdDue(list.past.at(-1)?.time ?? null, list.at, now),
+  key: (list, path, z, x, y) => `dwd:${tileInside(list.store, z, x, y) ? '' : list.store.id}:${path}/${z}/${x}/${y}`,
+  load(list, path, z, x, y, urgent = false, alive = null) {
+    const key = dwdSource.key(list, path, z, x, y), t = +path.slice(1);
+    // ganz im DWD-Gebiet zählt von RainViewer nur Regen/Schnee: neuestes Bild für alle Zeiten (schont RainViewers
+    // Abrufgrenze, js/radar-tiles.js: TILE_RATE); am Rand und außerhalb das Bild zur selben Zeit (gemischte Regenstärke)
+    let rvP = null;
+    const rvFor = () => (rvP ||= rvTile(list, fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE) ? Infinity : t, z, x, y, urgent, alive));
+    // schon angefragt: den eigenen Bedarf an der RainViewer-Kachel anmelden (und eilig vorziehen)
+    if (!peekTileVals(key)) { if (urgent) hurry(key); rvFor().catch(() => {}); }
+    return cachedVals(key, async () => {
+      const st = list.store;
+      const [frame, rv] = await Promise.all([frameOf(st, t, 'p'), rvFor()]);
+      // RainViewer-Abruf verfallen (keiner braucht die Kachel mehr): nicht ohne ihn mischen und merken
+      if (!rv && alive && !alive()) return null;
+      const stale = fullyDwd(dist, z, x * TILE, y * TILE, TILE, TILE);
+      return cpuRun(() => mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale }), { key, urgent });
+    });
+  },
+  /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js);
+   *  urgent: für die sichtbare Ansicht (vor dem Vorladen rechnen) */
+  ext(list, urgent = false) {
+    const st = list.store, t0 = list.past.at(-1).time;
+    return async (lead, r) => {
+      await loadForecast(st);
+      const frame = await frameOf(st, t0 + lead * 60, 'f');
+      return frame && mixExt(r, frame, urgent);
+    };
+  },
+});

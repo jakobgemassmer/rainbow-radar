@@ -60,7 +60,10 @@ const trio = (pairs) => [BAND_LO, MEDIAN, BAND_HI].map((q) => r2(wQuantile(pairs
  *  die Vorhersage (js/api.js: toHourStart) */
 function families(h) {
   const t = h.time, n = t.length;
-  const next = (arr) => arr.map((_, i) => (i + 1 < n && t[i + 1] - t[i] === HOUR_S ? num(arr[i + 1]) : null));
+  // Niederschlag steht bei Open-Meteo am Ende der Stunde: für Stunde i gilt der Wert bei i + 1. Für die allerletzte
+  // Stunde gibt es keinen Folgewert – dort gilt die Menge der Stunde davor (sonst fehlt dem letzten Tag eine Stunde,
+  // und er bekäme gar keine Ensemble-Werte).
+  const next = (arr) => arr.map((_, i) => (i + 1 < n ? (t[i + 1] - t[i] === HOUR_S ? num(arr[i + 1]) : null) : i > 0 ? num(arr[i]) : null));
   const out = [];
   for (const [id, count] of Object.entries(ENSEMBLE_MODELS)) {
     const runs = [];

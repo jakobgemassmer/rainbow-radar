@@ -7,8 +7,8 @@ import { ensembleSpread } from './ensemble.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
-import { radarDue } from './radar-source.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz, prepareRadar } from './radar.js';
+import { sourceDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
@@ -32,7 +32,7 @@ import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
 import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
-import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS } from './config/timing.js';
+import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS, RADAR_REFRESH_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS } from './config/display.js';
 import { GEO_ERROR } from './config/sources.js';
@@ -185,14 +185,19 @@ function saveRain(key, data) {
 }
 const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
-  load: (slot, place) => (offline() ? null : rainSoon(place).then((data) => { saveRain(slot.key, data); return data; })),
+  // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
+  load: (slot, place) => (offline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
+    .then((data) => { saveRain(slot.key, data); return data; })),
   onUpdate: () => render(),
   // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
   onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * 60) { slot.value = null; render(); } },
 });
+let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
+/** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
+const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
-  if (cur?.key === key && !cur.busy && radarDue(cur.value?.t0, cur.at)) rainSlot.renew();
+  if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
   return rainSlot.get(key, key, place);
 }
 
@@ -282,6 +287,19 @@ const PRELOAD_STEPS = [
   },
   climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
 ];
+
+// Radar des gewählten Orts (Messungen und Hochrechnung) bereitlegen, damit es beim Öffnen sofort flüssig abspielt
+// (js/radar.js: prepareRadar) – gleich nach dem Start bzw. der Wahl des Orts: erst Heute (höchstens PRELOAD_MS.radarWait
+// darauf warten), dann das Radar; solange die App offen ist, regelmäßig (lädt nur, wenn ein neues Radarbild fällig ist).
+let radarPrepTimer = 0;
+function prepRadar() {
+  clearTimeout(radarPrepTimer);
+  const p = S.currentPlace();
+  if (!p || view.current === 'radar' || document.visibilityState !== 'visible') return;
+  const left = selectedAt + PRELOAD_MS.radarWait - Date.now();
+  if (left > 0 && st.loading) { radarPrepTimer = setTimeout(prepRadar, Math.min(left, PRELOAD_MS.readyPoll)); return; }
+  prepareRadar(p, { ncAfter: () => rainDone(p) }); // die Hochrechnung des Radars erst nach der für Heute (ein Worker)
+}
 
 /** Gewählter Ort zuerst, dann alle Favoriten */
 function preloadAll() {
@@ -454,7 +472,7 @@ function show(name, { focusSearch = false } = {}) {
   if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
   document.documentElement.classList.toggle('map-mode', name === 'radar');
   if (name === 'orte') onShowPlaces({ focusSearch });
-  if (name === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
+  if (name === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   else hideRadar();
 }
 
@@ -518,8 +536,8 @@ function init() {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
     if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); clearTimeout(ensembleTimer); view.scroll = {}; }
-    load(); preload([S.currentPlace()], { first: true, key: S.placeKey });
-    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz);
+    load(); preload([S.currentPlace()], { first: true, key: S.placeKey }); prepRadar();
+    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   });
   S.on('settings', render);
   S.on('favorites', () => { render(); preloadAll(); });
@@ -542,7 +560,9 @@ function init() {
   const newDay = () => st.fc && todayIndex(st.fc.data) > 0 && dayKey(lastTry / 1000, st.fc.data.tz) !== dayKey(Date.now() / 1000, st.fc.data.tz);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
+    prepRadar();
   });
+  setInterval(prepRadar, RADAR_REFRESH_MS.check);
   // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
   // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
   setInterval(() => {
@@ -559,6 +579,7 @@ function init() {
   } else {
     go(VIEWS.includes(initial) ? initial : 'heute', { replace: true });
     load();
+    prepRadar();
     if (sel.type === 'gps') relocateOnStart();
   }
   preloadAll();

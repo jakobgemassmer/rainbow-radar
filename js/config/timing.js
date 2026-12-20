@@ -47,6 +47,7 @@ export const TIMEOUT_MS = frozen({
   searchVariant: 4000, // Ortssuche: Varianten bei Tippfehlern (eine hängende hält die Liste nicht lange auf)
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
+  dwdRadar: 20000,     // DWD-Radar über Bright Sky (ein Ausschnitt, alle Bilder auf einmal)
   sunObs: 10000,       // gemessener Sonnenschein
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   warnings: 10000,     // amtliche Warnungen
@@ -57,6 +58,7 @@ export const TIMEOUT_MS = frozen({
   store: 2000,         // Datenspeicher (IndexedDB) öffnen, sonst bleibt es in dieser Sitzung bei localStorage
   ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread
   ncAsk: 20000,        // Hochrechnung: einzelnes Bild (ebenso)
+  tileWork: 10000,     // Radarkachel dekodieren oder malen im Worker (ebenso)
 });
 
 /** ms – Standort: erst schnell aus Netz/Cache (quick; die Position darf bis maxAge alt sein), dann einmal genau
@@ -75,6 +77,9 @@ export const RV_POLL = frozen({
   late: 10 * 60,      // s – … fehlt es länger, nur noch alle TTL_MIN.radarList (Störung bei RainViewer)
   safety: 2,          // vor dem fälligen Bild spätestens nach safety × TTL_MIN.radarList nachsehen
 });
+/** DWD-Radar über Bright Sky (js/dwd-radar.js): ein Bild alle 5 min, rund 4–6 min nach seiner Uhrzeit abrufbar.
+ *  Wie RV_POLL; failMin: nach einem Fehler so lange RainViewer, dann neu versuchen. */
+export const DWD_POLL = frozen({ grace: 270, retryMs: 20000, late: 15 * 60, safety: 2, failMin: 10 });
 /** ms – Radarkarte, solange sie offen ist: so oft prüfen, ob ein neues Bild fällig ist (check; lädt nur
  *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Morgen“) */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });
@@ -90,6 +95,13 @@ export const PRELOAD_MS = frozen({
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
   ensembleDwell: 3000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
   climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
+  radarWait: 600,     // Radar vorladen: höchstens so lange warten, bis Heute seine Vorhersage hat (erst Heute, dann Radar)
+  paintIdle: 200,     // Radar vorladen: vor jeder Kachel, die vorab gemalt wird, höchstens so lange auf Leerlauf warten
 });
+/** ms – Radarkacheln malen (js/radar-tiles.js): keep: gemalte, die so kurz zuvor gezeigt wurden, nicht verdrängen (eine
+ *  Runde des Films); neighbors: auf noch ladende Nachbarkacheln (weicher Rand) höchstens so lange warten */
+export const PAINT_MS = frozen({ keep: 20000, neighbors: 150 });
+/** ms – neue App-Version wartet nach 'activate' noch (js/app-update.js): so lange danach erneut bitten */
+export const SW_ACTIVATE_RETRY_MS = 1000;
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;
