@@ -60,7 +60,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
   const dir = (name) => (csp.split(';').map((s) => s.trim().split(/\s+/)).find((p) => p[0] === name) || []).slice(1);
   const origin = (u) => new URL(u.replace(/\{[a-z]\}/g, '0')).origin;
-  const connect = [SRC.FORECAST_URL, SRC.GEO_URL, SRC.AIR_URL, SRC.ARCHIVE_URL, SRC.MARINE_URL, SRC.REVERSE_URL, SRC.DWD_URL,
+  const connect = [SRC.FORECAST_URL, SRC.GEO_URL, SRC.AIR_URL, SRC.ARCHIVE_URL, SRC.MARINE_URL, SRC.REVERSE_URL, SRC.DWD_URL, SRC.SAT.url, SRC.SAT.caps,
     SRC.BRIGHTSKY_URL, SRC.RV_URL, SRC.RV_DEFAULT_HOST].map(origin);
   const missing = connect.filter((o) => !dir('connect-src').includes(o));
   check('CSP connect-src erlaubt jede Datenquelle', !missing.length, missing.join(', '));

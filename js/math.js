@@ -23,6 +23,24 @@ export const px2lon = (x, z) => (x / world(z)) * 360 - 180;
 export const px2lat = (y, z) => Math.atan(Math.sinh(Math.PI - (2 * Math.PI * y) / world(z))) / RAD;
 /** Kilometer je Pixel bei Zoom z und Breite lat */
 export const kmPerPx = (lat, z) => (EARTH_CIRCUMFERENCE_KM * Math.cos(lat * RAD)) / world(z);
+/** km je Breitengrad (und je Längengrad am Äquator) */
+export const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
+/** Web-Mercator in Metern (EPSG:3857, für WMS-Abfragen) */
+const MERCATOR_R = 6378137;
+export const lon2m = (lon) => lon * RAD * MERCATOR_R;
+export const lat2m = (lat) => MERCATOR_R * Math.log(Math.tan(Math.PI / 4 + (Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat)) * RAD) / 2));
+/** Sonnenhöhe (Grad) am Ort zur Zeit t (s, UTC) – Näherung, auf etwa 1° genau */
+export function sunElevation(lat, lon, t) {
+  const d = t / 86400 - 10957.5; // Tage seit 1.1.2000, 12 Uhr UTC
+  const g = (357.529 + 0.98560028 * d) * RAD, q = (280.459 + 0.98564736 * d) * RAD;
+  const ecl = q + (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+  const eps = (23.439 - 0.00000036 * d) * RAD;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(ecl));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(ecl), Math.cos(ecl));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const ha = (gmst * 15 + lon) * RAD - ra;
+  return Math.asin(Math.sin(lat * RAD) * Math.sin(dec) + Math.cos(lat * RAD) * Math.cos(dec) * Math.cos(ha)) / RAD;
+}
 /** Länge auf −180…180° */
 export const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 

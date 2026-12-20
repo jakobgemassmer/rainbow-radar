@@ -16,6 +16,7 @@ import { dayKey, HOUR_S } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { fetchStation } from './station.js';
+import { fetchMosmix } from './mosmix.js';
 import { getHires } from './hires.js';
 import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
@@ -102,11 +103,12 @@ function render() {
   const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const obs = fc ? stationFor(fc, ctx.place) : null;
+  const mos = fc ? mosmixFor(fc, ctx.place) : null;
   const hires = fc ? hiresFor(fc, ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
-  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires }) : null;
+  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires, mos }) : null;
   st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
     warnings: st.warnings, spread, sunObs, rain, air };
@@ -158,6 +160,16 @@ const stationSlot = asyncSlot({
   onUpdate: () => render(),
 });
 const stationFor = (fc, place) => stationSlot.get(stampOf(fc), S.placeKey(place), place);
+
+// Stationsvorhersage (nur Deutschland, Schalter MOSMIX.on): DWD-MOSMIX in die Temperatur der nächsten Stunden mischen
+const mosmixSlot = asyncSlot({
+  load(slot, place) {
+    if (offline()) return null;
+    return fetchMosmix(place.lat, place.lon).then((mos) => mos || undefined);
+  },
+  onUpdate: () => render(),
+});
+const mosmixFor = (fc, place) => mosmixSlot.get(stampOf(fc), S.placeKey(place), place);
 
 // Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; js/hires.js, Schalter HIRES.on)
 const hiresSlot = asyncSlot({
@@ -277,6 +289,8 @@ const PRELOAD_STEPS = [
   },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
   (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
+  (p) => fetchMosmix(p.lat, p.lon),                        // Heute und Favoriten: Stationsvorhersage (nur Deutschland)
+  (p) => fetchStation(p.lat, p.lon),                       // Heute und Favoriten: Messwert der Station (nur Deutschland)
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
   async (p) => {                                           // Heute: Regen in X Minuten (Radar)
     const key = S.placeKey(p);

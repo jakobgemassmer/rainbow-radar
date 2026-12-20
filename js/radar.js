@@ -7,8 +7,9 @@
 //                 DWD-Gebiet mit der Vorhersage des DWD). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
 // Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
-// Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken (Open-Meteo-Bedeckung, stündlich, zeitlich
-// interpoliert) lassen sich unabhängig ein- und ausschalten; die Auswahl bleibt gespeichert.
+// Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken lassen sich unabhängig ein- und ausschalten; die Auswahl
+// bleibt gespeichert. Die Wolkenebene hat ein eigenes Modul (js/radar-clouds.js): im Modus „Radar“ das
+// Satellitenbild des DWD, sonst die Open-Meteo-Bedeckung.
 // Hinweis: RainViewer bietet seit 2026 im freien Zugang keinen Nowcast mehr und Kacheln nur bis Zoom 7
 // (darüber wird hochskaliert); der DWD liefert 1-km-Raster (Kacheln bis DWD_RADAR.maxZoom).
 // Aufteilung: hier Karte, Ebenen und was ein Bild zeigt; Bilderfolge in js/radar-frames.js, Regler und
@@ -22,15 +23,17 @@ import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
 import { radarList, radarListFits, radarListKey } from './radar-source.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
+import { TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
-import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
+import { openRadarInfo, legendBar } from './radar-info.js';
 import { RADAR_SURE_MIN } from './config/thresholds.js';
-import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
+import { MODEL_TTL, modelFor, renderModel, modelSnowAt, imageCache } from './radar-model.js';
+import { createClouds } from './radar-clouds.js';
+import { satPrefetch } from './radar-satellite.js';
 import { storage } from './state.js';
-import { isDark, onThemeChange } from './theme.js';
+import { onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
 import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN, PRELOAD_MS } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
@@ -61,7 +64,7 @@ const imgs = imageCache(STORE.images); // Modell- und Wolkenbilder (Blob-URLs)
 let baseErrors = 0, radarErrors = 0, loading = 0;
 const loadingLayers = new Set();
 let visible = false;
-let cloudOverlay = null;
+let clouds = null;       // Wolkenebene (js/radar-clouds.js)
 let snow = null;         // Schneeflocken über Schneegebieten (snowfall.js)
 let shownModel = null;   // gezeigtes Modellbild { url, mask }
 const saved = storage.read('mapLayers', {});
@@ -112,14 +115,14 @@ export function initRadarView(el) {
         <div class="layer-row" role="group" aria-label="Ebenen">
           <button type="button" class="layer-chip" data-layer="rain" aria-pressed="${layers.rain}"><i class="c-rain" aria-hidden="true"></i>Regen</button>
           <button type="button" class="layer-chip" data-layer="cloud" aria-pressed="${layers.cloud}"><i class="c-cloud" aria-hidden="true"></i>Wolken</button>
-          <span class="layer-note"${layers.cloud && layers.rain ? '' : ' hidden'}>Wolken: Modell</span>
+          <span class="layer-note"${layers.cloud && layers.rain ? '' : ' hidden'}>Wolken: lädt …</span>
         </div>
         <div class="tl-row">
           <button type="button" class="play-btn" data-map="play" aria-label="Abspielen" aria-pressed="false">${uiIcon('play')}</button>
           <div class="tl-info"><span class="tl-time">–</span><span class="tl-kind"></span></div>
           <div class="scale" aria-hidden="true">
-            <span>Regen</span><i style="background:${SCALE_CSS}"></i>
-            <span>Schnee</span><i style="background:${SNOW_SCALE_CSS}"></i>
+            <span>Regen</span>${legendBar(false)}
+            <span>Schnee</span>${legendBar(true)}
           </div>
         </div>
         <div class="tl-track">
@@ -150,7 +153,7 @@ export function initRadarView(el) {
     if (e.target.name === 'map-mode') setMode(e.target.value);
   });
   window.addEventListener('online', () => visible && refresh());
-  onThemeChange(() => { if (map && layers.cloud && tl.current) showClouds(tl.current); });
+  onThemeChange(() => { if (clouds && layers.cloud && tl.current) clouds.show(tl.current); });
   window.addEventListener('offline', () => visible && status('Offline – Karte und Radar sind nicht verfügbar.', 'error'));
 }
 
@@ -320,6 +323,7 @@ export function prepareRadar(p, { ncAfter = null } = {}) {
   if (prepAt === at || (rv && !listDue(q) && nowcastCovers(q) && prepDone === key(rv))) return;
   const run = ++prepRun, still = () => run === prepRun;
   prepAt = at;
+  if (layers.cloud) idle().then(satPrefetch); // Wolken an: neueste Uhrzeit des Satellitenbilds schon bereit
   (async () => {
     if (listDue(q)) await (rvPromise ||= loadRadarList(q).finally(() => { rvPromise = null; }));
     if (!rv || !still()) return;
@@ -349,6 +353,20 @@ function createMap() {
     zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: RM.wheelPx, tapTolerance: RM.tapTolerance, center: place ? [place.lat, place.lon] : RM.center, zoom: RM.zoom,
   });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  // Infoknopf unten rechts, über der Quellenzeile (Leaflet stapelt spätere Steuerelemente unten darüber)
+  const Info = L.Control.extend({
+    options: { position: 'bottomright' },
+    onAdd() {
+      const b = L.DomUtil.create('button', 'map-btn map-info');
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Was zeigt die Karte?');
+      b.innerHTML = uiIcon('info');
+      L.DomEvent.disableClickPropagation(b);
+      L.DomEvent.on(b, 'click', openRadarInfo);
+      return b;
+    },
+  });
+  new Info().addTo(map);
   base = L.tileLayer(OSM_URL, {
     maxZoom: OSM_MAX_ZOOM, className: 'base-tiles', updateWhenIdle: true, keepBuffer: 1,
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
@@ -364,7 +382,13 @@ function createMap() {
   map.createPane('clouds');
   map.getPane('clouds').style.zIndex = RM.pane.clouds;
   map.getPane('clouds').style.pointerEvents = 'none';
-  cloudOverlay = L.imageOverlay('data:,', [[0, 0], [1, 1]], { pane: 'clouds', className: 'cloud-overlay', interactive: false });
+  clouds = createClouds({
+    L, map, imgs, busy, note: els.note,
+    model: { get: () => model, covers: modelCovers, load: loadModel },
+    frame: () => tl.current, span: () => (tl.frames.length ? [tl.frames[0].t, tl.frames.at(-1).t] : [Date.now() / 1000]),
+    radarMode: () => mode === 'radar', on: () => layers.cloud, tz: () => tz,
+    changed: () => { if (!layers.rain && tl.current) els.kind.textContent = frameLabel(tl.current, tl.idx === tl.nowIdx).kind; },
+  });
   marker = L.marker([0, 0], {
     icon: L.divIcon({ className: 'loc-pin', html: '<span></span>', iconSize: [RM.pinPx, RM.pinPx] }),
     interactive: false, keyboard: false,
@@ -424,7 +448,7 @@ function onMoveEnd() {
   const f = tl.current;
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => tl.select(tl.idx)).catch(() => {});
   if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) tl.select(tl.idx);
-  if (f && f.kind !== 'model' && layers.cloud && !modelCovers()) showClouds(f);
+  if (f && f.kind !== 'model' && layers.cloud && clouds.stale(f)) clouds.show(f);
 }
 
 // ---------------- Ebenen ----------------
@@ -557,7 +581,7 @@ function showFrame(f) {
   else if (f.kind === 'inter') ready = showInterFrame(f);
   else if (f.kind === 'nowcast') ready = showNowcastFrame(f);
   else ready = showModelFrame(f);
-  showClouds(f);
+  clouds.show(f);
   snow?.update();
   return ready;
 }
@@ -582,8 +606,9 @@ function frameLabel(f, newest) {
   const now = Math.floor(Date.now() / 1000);
   const sameDay = dayKey(f.t, tz) === dayKey(now, tz);
   const time = `${sameDay ? '' : fmtWeekdayShort(f.t, tz) + ' '}${fmtTime(f.t, tz)}`;
-  // Wolken sind immer Modell (Hinweis neben den Ebenen-Schaltern)
-  if (!layers.rain) return { time, kind: layers.cloud ? 'Wolken · Modell' : '', model: true };
+  // ohne Regen: woher die Wolken kommen (wie der Hinweis neben den Ebenen-Schaltern)
+  const cs = clouds?.source;
+  if (!layers.rain) return { time, kind: layers.cloud ? `Wolken · ${cs === 'sat' || cs === 'mix' ? 'Satellit' : cs === 'loading' ? 'lädt …' : 'Modell'}` : '', model: true };
   if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
   if (f.kind === 'nowcast') return { time, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
   return { time, kind: 'Prognose · Modell', model: true };
@@ -686,26 +711,6 @@ function showModelFrame(f) {
     overlay.setUrl(img.url);
     if (!map.hasLayer(overlay)) overlay.addTo(map);
     snow?.update();
-  }, () => {});
-}
-
-// ---------------- Wolken ----------------
-
-function showClouds(f) {
-  if (!layers.cloud) { if (map.hasLayer(cloudOverlay)) cloudOverlay.remove(); return; }
-  if (!model || !modelCovers()) {
-    loadModel('Wolken').then(() => { if (tl.current === f) showClouds(f); }).catch(() => {});
-    if (!model) return;
-  }
-  const m = model, c = cloudAt(m.hourly, f.t);
-  if (!c) { if (map.hasLayer(cloudOverlay)) cloudOverlay.remove(); return; }
-  const dark = isDark();
-  imgs.get(`${m.at}|cloud|${Math.round(f.t / (NOWCAST_STEP_MIN * 60))}|${dark ? 1 : 0}`, () => renderClouds(m, c, dark)).then((img) => {
-    if (tl.current !== f || model !== m || !layers.cloud || isDark() !== dark || !img?.url) return;
-    const b = m.bounds;
-    cloudOverlay.setBounds(L.latLngBounds([b.s, b.w], [b.n, b.e]));
-    cloudOverlay.setUrl(img.url);
-    if (!map.hasLayer(cloudOverlay)) cloudOverlay.addTo(map);
   }, () => {});
 }
 
@@ -847,22 +852,23 @@ function nowcastFailed() {
 
 // ---------------- Modell-Raster (Open-Meteo, ein Aufruf mit Mehrfachkoordinaten) ----------------
 
-function modelCovers() {
-  if (!model || Date.now() - model.at > MODEL_TTL) return false;
+/** Deckt das Modell-Raster die Karte ab, mit mindestens need Punkten (die Wolken nachts kommen mit weniger aus)? */
+function modelCovers(need = MAX_GRID_POINTS) {
+  if (!model || Date.now() - model.at > MODEL_TTL || model.points < need) return false;
   const b = map.getBounds();
   const m = model.bounds;
   const z = map.getZoom();
   return b.getSouth() >= m.s && b.getNorth() <= m.n && b.getWest() >= m.w && b.getEast() <= m.e && Math.abs(z - model.zoom) < 1;
 }
 
-function loadModel(what = 'Modell-Prognose') {
-  if (modelCovers()) return Promise.resolve(model);
+function loadModel(what = 'Modell-Prognose', points = MAX_GRID_POINTS) {
+  if (modelCovers(points)) return Promise.resolve(model);
   if (modelPromise) return modelPromise;
   const b = map.getBounds().pad(RM.modelPad);
   busy(+1);
-  modelPromise = modelFor({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, MAX_GRID_POINTS, map.getZoom())
+  modelPromise = modelFor({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, points, map.getZoom())
     .then((m) => {
-      model = m;
+      model = Object.assign(m, { points });
       imgs.clear();
       if (/^(Modell|Wolken)/.test(els.status.textContent)) status('');
       return model;

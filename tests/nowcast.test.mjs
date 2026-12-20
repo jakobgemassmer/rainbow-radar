@@ -4,8 +4,9 @@ import { intensityGrid, estimateMotion, trajectory, forecastFrame, snowGrid, SNO
 import { workerClient } from '../js/worker-client.js';
 import { lon2px, lat2px, px2lon, px2lat } from '../js/math.js';
 import { modelImage, gridSnowShare, textureFactor, meanWind, windOffsets, modelLattice, pointEntry, assembleModel, cloudAt, cloudImage } from '../js/model-render.js';
-import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, tileWait, tilePause, quarter, cpuRun, hurry, TILE } from '../js/radar-tiles.js';
+import { enc, dec, isSnow, decodeRGBA, paintSmooth, dbzColor, rateToDbz, tileWait, tilePause, quarter, cpuRun, hurry, TILE } from '../js/radar-tiles.js';
 import { TILE_RATE } from '../js/config/sources.js';
+import { WET_DBZ, RAIN_RATE, SNOW_RATE } from '../js/config/thresholds.js';
 import { ubToDbz, knownColor, paletteCheck } from '../js/rv-palette.js';
 
 let fail = 0;
@@ -153,6 +154,18 @@ check('Form bleibt erhalten (Fläche)', Math.abs(n1 - bn) / bn < 0.08, `${bn} �
 // Werte laut offizieller Tabelle (rainviewer.com/api/color-schemes.html)
 check('Universal Blue dekodiert', ubToDbz(136, 221, 238, 255) === 15 && ubToDbz(255, 170, 0, 255) === 40 && ubToDbz(193, 0, 0, 255) === 50 && ubToDbz(206, 192, 135, 150) === 10 && ubToDbz(170, 158, 121, 120) === 7);
 check('Leichter Regen gut sichtbar (blau, deckend genug)', (() => { const c = dbzColor(13); return c[2] > c[0] && c[3] >= 0.6; })());
+// Kartenfarben passen zur Regenzeile: unter WET_DBZ nur Schleier, Stufen genau an den Grenzen der Wörter
+// („Leichter Regen“ / „Regen“ / „Starker Regen“, ebenso Schnee), innerhalb eines Wortes keine Stufe
+{
+  const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  const veil = [false, true].every((sn) => dbzColor(WET_DBZ - 0.2, sn)[3] < 0.3 && dbzColor(WET_DBZ, sn)[3] >= 0.9);
+  const steps = [[RAIN_RATE, false], [SNOW_RATE, true]].flatMap(([R, sn]) => [R.moderate, R.heavy].map((r) => {
+    const z = rateToDbz(r), lo = dbzColor(z - 0.15, sn), hi = dbzColor(z + 0.15, sn);
+    return { z: +z.toFixed(2), sn, jump: dist(lo, hi), inside: dist(dbzColor(z + 0.15, sn), dbzColor(z + 0.6, sn)) };
+  }));
+  check('Kartenfarben: Schleier unter WET_DBZ, deckend ab WET_DBZ', veil);
+  check('Kartenfarben: Stufe genau an den Grenzen der Wörter der Regenzeile', steps.every((x) => x.jump > 40 && x.inside < 15), JSON.stringify(steps));
+}
 check('RGBA -> dBZ -> RGBA', decodeRGBA(new Uint8Array([0, 145, 202, 255, 0, 0, 0, 0]))[0] === enc(22));
 // Wartungs-Check: geänderte Palette fällt auf
 check('Palette: bekannte Farben', knownColor(0, 145, 202, 255) && knownColor(206, 192, 135, 150) && knownColor(127, 191, 255, 255) && knownColor(0, 0, 0, 0));

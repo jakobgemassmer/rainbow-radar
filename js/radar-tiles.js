@@ -13,7 +13,7 @@
 // Kodierung im Speicher: Uint8Array je Kachel (TILE×TILE), Bit 0–6 = round(dBZ · DBZ_CODE.scale), Bit 7 = Schnee,
 // 0 = kein Niederschlag (js/config/tuning.js).
 import { MIN_ALPHA, rgbaKey, ubToDbz, snowToDbz } from './rv-palette.js';
-import { RADAR_RAIN, RADAR_SNOW, RADAR_LEGEND } from './config/palette.js';
+import { RADAR_RAIN, RADAR_SNOW } from './config/palette.js';
 import { DBZ_CODE, RADAR_PAINT, RADAR_COARSE, STORE, NOWCAST, WORKER } from './config/tuning.js';
 import { lru, smallDevice } from './util.js';
 import { workerClient } from './worker-client.js';
@@ -147,13 +147,6 @@ export function paintSmooth(vals, W, H, crop = { x: 0, y: 0, w: W, h: H }, out =
   return out;
 }
 
-/** Legenden (CSS-Verläufe) passend zu den Farbskalen; Position im Balken nach dBZ (Stufen bleiben Stufen) */
-const gradient = (zs, snow) => `linear-gradient(90deg, ${zs.map((z) => {
-  const c = dbzColor(z, snow), at = (z - zs[0]) / (zs.at(-1) - zs[0]);
-  return `rgba(${c.slice(0, 3).map(Math.round).join(',')},${Math.max(RADAR_LEGEND.minAlpha, c[3])}) ${Math.round(at * 1000) / 10}%`;
-}).join(', ')})`;
-export const SCALE_CSS = gradient(RADAR_LEGEND.rain, false);
-export const SNOW_SCALE_CSS = gradient(RADAR_LEGEND.snow, true);
 
 /** Regenrate (mm/h) -> dBZ nach Marshall-Palmer (Z = a·R^b, ZR oben) */
 export const rateToDbz = (r) => (r <= 0 ? -Infinity : 10 * Math.log10(ZR.a * Math.pow(r, ZR.b)));

@@ -21,26 +21,33 @@ export const TEMP_GRADIENT_STOPS = frozen({ legend: 10, line: 14, climate: 12 })
 
 // ---------------- Radar (dBZ → Farbe) ----------------
 
-/** Regen: nur Blau, je stärker desto dunkler (leicht: helles, halb durchsichtiges Blau · sehr stark: Nachtblau);
- *  Gewitterkerne (ab 48 dBZ ≈ 36 mm/h) als einzige Ausnahme Gelb. Kein Rot oder Pink: Es bisse sich mit dem Violett
- *  des Schnees. Erster Punkt = kleinste angezeigte Stärke (darunter nichts; bei Regen und Schnee gleich). */
+/** Regen: nur Blau, je stärker desto dunkler; Gewitterkerne (ab 48 dBZ ≈ 36 mm/h) als einzige Ausnahme Gelb. Kein Rot
+ *  oder Pink: Es bisse sich mit dem Violett des Schnees. Erster Punkt = kleinste angezeigte Stärke (darunter nichts; bei
+ *  Regen und Schnee gleich).
+ *  Unter WET_DBZ (12 dBZ ≈ 0,2 mm/h, js/config/thresholds.js) nur ein blasser Schleier: Das zählt die Regenzeile nicht
+ *  als Regen (verdunstet meist oder ist kaum messbar). Darüber je Wort der Regenzeile ein eigener Farbbereich mit
+ *  Stufe an der Grenze: „Leichter Regen“ Hellblau, „Regen“ Mittelblau (ab RAIN_RATE.moderate 2,5 mm/h ≈ 29,4 dBZ),
+ *  „Starker Regen“ Dunkelblau (ab RAIN_RATE.heavy 7,6 mm/h ≈ 37,1 dBZ); tests/nowcast.test.mjs prüft die Grenzen. */
+/** dBZ – ab hier Gelb: Gewitterkerne (≈ 36 mm/h) */
+export const RADAR_THUNDER_DBZ = 48;
 export const RADAR_RAIN = frozen([
-  [3, [160, 205, 245, 0.55]], [8, [125, 185, 240, 0.8]], [14, [90, 160, 232, 0.95]], [20, [50, 130, 220, 1]],
-  [26, [25, 102, 200, 1]], [32, [12, 78, 172, 1]], [38, [5, 58, 140, 1]], [43, [0, 42, 110, 1]], [47, [0, 30, 82, 1]],
-  [48, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
+  [3, [160, 205, 245, 0.1]], [11.9, [150, 198, 243, 0.22]],
+  [12, [125, 186, 242, 0.9]], [29.3, [70, 148, 230, 1]],
+  [29.4, [30, 108, 210, 1]], [37, [18, 80, 180, 1]],
+  [37.1, [10, 58, 158, 1]], [47.9, [6, 40, 112, 1]],
+  [RADAR_THUNDER_DBZ, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
 ]);
-/** Schnee: eigene Violett-Skala, deutlich vom Regen-Blau abgesetzt */
+/** Schnee: eigene Violett-Skala, deutlich vom Regen-Blau abgesetzt; Schleier und Stufen wie beim Regen:
+ *  „Leichter Schneefall“, „Schneefall“ (ab SNOW_RATE.moderate 1 mm/h ≈ 23,0 dBZ), „Starker Schneefall“ (ab 4 mm/h ≈ 32,6 dBZ) */
 export const RADAR_SNOW = frozen([
-  [3, [200, 175, 255, 0.65]], [9, [190, 160, 255, 0.85]], [15, [170, 135, 250, 1]], [21, [140, 95, 235, 1]],
-  [27, [110, 60, 210, 1]], [35, [80, 30, 170, 1]], [67, [60, 15, 130, 1]],
+  [3, [200, 175, 255, 0.12]], [11.9, [195, 168, 255, 0.25]],
+  [12, [195, 170, 255, 0.95]], [22.9, [165, 125, 248, 1]],
+  [23, [135, 85, 232, 1]], [32.5, [110, 58, 210, 1]],
+  [32.6, [80, 30, 170, 1]], [67, [55, 12, 120, 1]],
 ]);
-/** Legende der Radarkarte: dBZ-Punkte des Verlaufs (Abstand im Balken wie in dBZ), Mindest-Deckkraft (damit Leichtes
- *  lesbar bleibt) */
-export const RADAR_LEGEND = frozen({
-  rain: [5, 14, 20, 26, 32, 38, 43, 47, 48, 52],
-  snow: [5, 11, 17, 23, 29, 35],
-  minAlpha: 0.7,
-});
+/** Legende der Radarkarte (js/radar-info.js): je Wort der Regenzeile eine gleich breite Stufe (leicht, mittel, stark),
+ *  ohne Schleier und Gewitter-Gelb (beides erklärt das Infoblatt); Mindest-Deckkraft, damit Leichtes lesbar bleibt */
+export const RADAR_LEGEND = frozen({ minAlpha: 0.7 });
 
 // ---------------- Wolken (Ebene „Wolken“ der Radarkarte) ----------------
 

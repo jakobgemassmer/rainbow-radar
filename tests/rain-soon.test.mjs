@@ -48,6 +48,10 @@ check('Zeitspanne in Worten (RAIN_LONG_MIN)', spanWords(60) === '1 Stunde' && sp
   [60, 90, 120, 45].map(spanWords).join(' / '));
 check('Regen hört auf', say([[0, 25]]).title === 'Leichter Regen hört gegen 12:25 auf' && say([[0, 25]]).sub === 'Danach über 1 Stunde trocken');
 check('Regen hört später auf', say([[0, 35]]).sub === 'Danach trocken bis mind. 13:30', JSON.stringify(say([[0, 35]])));
+// Magdeburg: nur der letzte Punkt trocken -> nicht „hört gegen 13:30 auf, danach trocken bis mind. 13:30“
+check('Kurze Lücke am Ende der Hochrechnung ist kein Ende', say([[0, 89]]).title === 'Leichter Regen hält an' && say([[0, 89]]).sub === 'Mindestens bis 13:25'
+  && say([[20, 79]]).sub === 'Hält mindestens bis 13:15 an' && say([[0, 70]]).title === 'Leichter Regen hört gegen 13:10 auf',
+  [[[0, 89]], [[20, 79]], [[0, 70]]].map((r) => JSON.stringify(say(r))).join(' '));
 check('Regen hört auf, kommt wieder', say([[0, 20], [40, 70]]).sub === 'Ab ca. 12:40 wieder Regen' && say([[0, 20], [70, 121]]).sub === 'Ab ca. 13:10 evtl. wieder Regen', JSON.stringify(say([[0, 20], [40, 70]])));
 check('Regen hält an', say([[0, 121]], { rate: 8 }).title === 'Starker Regen hält an' && say([[0, 121]], { rate: 8 }).code === 65 && say([[0, 121]]).sub === 'Mindestens bis 13:30');
 check('Satz nennt die Stärke wie das Symbol (leicht / – / stark)', say([[0, 121]], { rate: 1 }).title === 'Leichter Regen hält an' && say([[0, 121]], { rate: 6 }).title === 'Regen hält an'
@@ -73,8 +77,10 @@ check('Hält an, später schwächer: steht darunter', say([[0, 30, 9], [30, 121,
   const strongSnow = mixed([[0, 20, 1, false], [40, 50, 5, true]]), sameAgain = mixed([[0, 20, 1, true], [40, 50, 1, true]]);
   check('Satz: jede Zeile nach ihrem Abschnitt (Regenschauer vor Schnee; nach Regen kommt Schnee, nicht „wieder“)',
     shower.title === 'Kurzer Schauer gegen 12:20' && shower.code === 65 && back.title === 'Leichter Regen hört gegen 12:20 auf' && back.sub === 'Ab ca. 12:40 Schnee'
-    && strongSnow.sub === 'Ab ca. 12:40 starker Schneefall' && sameAgain.sub === 'Ab ca. 12:40 wieder Schnee',
-    [shower, back, strongSnow, sameAgain].map((t) => JSON.stringify(t)).join(' '));
+    && strongSnow.sub === 'Ab ca. 12:40 starker Schneefall' && sameAgain.sub === 'Ab ca. 12:40 wieder Schnee'
+    // jetzt Regen, gleich danach Schnee (Mehrheit): Titel sagt Regen, also kein „wieder Schnee“
+    && mixed([[0, 5, 1, false], [5, 20, 1, true], [40, 50, 1, true]]).sub === 'Ab ca. 12:40 Schnee',
+    [shower, back, strongSnow, sameAgain, mixed([[0, 5, 1, false], [5, 20, 1, true], [40, 50, 1, true]])].map((t) => JSON.stringify(t)).join(' '));
 }
 check('Pause, danach stark: „wieder starker Regen“', say([[0, 25, 1], [50, 121, 9]]).sub === 'Ab ca. 12:50 wieder starker Regen'
   && say([[0, 25, 1], [50, 121, 1]]).sub === 'Ab ca. 12:50 wieder Regen' && say([[0, 25, 1], [50, 121, 9]], { snow: true }).sub === 'Ab ca. 12:50 wieder starker Schneefall',
@@ -195,6 +201,20 @@ check('Risiko-Symbol: Art nach Schneeanteil', precipKind(0.6, 0.42) === 'snow' &
   check('Schnee-Regel: Mehrheit der Punkte', snowMajority(1, 2) === (SNOW_SHARE <= 0.5) && snowMajority(2, 2) && !snowMajority(0, 2));
 }
 check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 71, 2) === 'snow' && precipKind(0, 0, 3, -1) === 'snow' && precipKind(0, 0, 3, 4) === 'rain' && precipKind(0, 0, 61, null) === 'rain');
+
+// Infoknopf der Radarkarte: Wörter und Mengen wie in der Regenzeile (Grenzen aus der Konfiguration)
+{
+  const { radarInfoHtml, legendBar } = await import('../js/radar-info.js');
+  const bars = [legendBar(false), legendBar(true)].map((b) => b.match(/background:rgba\(([\d,.]+)\)/g) || []);
+  check('Legende: je drei gleich breite Stufen, ohne Gewitter-Gelb', bars.every((b) => b.length === 3) && !bars[0].some((c) => /rgba\(255,2\d\d,/.test(c)), JSON.stringify(bars));
+  const h = radarInfoHtml(), txt = h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  check('Infoknopf: Regen in mm/h mit den Grenzen der Regenzeile', /Spuren \(max\. einzelne Tropfen\) unter 0,2/.test(txt) && /Leichter Regen 0,2–2,5/.test(txt)
+    && /Regen 2,5–7,6/.test(txt) && /Starker Regen 7,6–36/.test(txt) && /Gewitterkern, sehr starker Regen ab 36/.test(txt), txt.slice(0, 300));
+  check('Infoknopf: Schnee in cm je Stunde', /Spuren \(max\. einzelne Flocken\) unter 0,1/.test(txt) && /Leichter Schneefall 0,1–0,7/.test(txt)
+    && /Schneefall 0,7–2,8/.test(txt) && /Starker Schneefall ab 2,8/.test(txt), txt.slice(300, 600));
+  check('Infoknopf: Farbproben je Zeile (9)', (h.match(/class="ri-sw"/g) || []).length === 9);
+  check('Infoknopf: nur Regen und Schnee, kein Zeit-Abschnitt', !/Zeit|Hochrechnung|Wettermodell/.test(txt), txt);
+}
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zu „Regen in X Minuten“ bestanden');
 process.exit(fail ? 1 : 0);

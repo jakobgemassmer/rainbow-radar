@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # je Ereignis eine eigene Gruppe: ein Push bricht einen laufenden Deploy (workflow_dispatch) nicht ab
+  group: tests-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +41,7 @@ jobs:
       - name: Playwright installieren
         id: pw
         run: |
-          npm install --no-save --no-package-lock playwright
+          npm install --no-save --no-package-lock playwright esbuild@0.25.12
           echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       # Chromium nur neu herunterladen, wenn sich die Playwright-Version ändert
       - name: Chromium aus dem Zwischenspeicher
@@ -56,7 +57,9 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: App-Tests
-        run: node tests/e2e.cjs "$RUNNER_TEMP/e2e"
+        run: |
+          node tools/build-site.mjs _site
+          E2E_SITE=_site node tests/e2e.cjs "$RUNNER_TEMP/e2e"
       - name: Bildschirmfotos bei Fehlern
         if: failure()
         uses: actions/upload-artifact@v6
@@ -75,20 +78,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      # Nur die App veröffentlichen (ohne tests/, tools/, Testdaten); jede Datei aus der Offline-Liste muss dabei sein
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # Nur die App veröffentlichen (ohne tests/, tools/, Testdaten), JavaScript und CSS minimiert – derselbe Stand,
+      # gegen den „e2e“ geprüft hat (tools/build-site.mjs, gleiche esbuild-Version)
       - name: Seite zusammenstellen
         run: |
-          mkdir _site
-          cp -r index.html sw.js manifest.webmanifest LICENSE .nojekyll js css icons vendor _site/
-          node -e "
-            const fs = require('fs'), vm = require('vm');
-            const ctx = { self: {} };
-            vm.runInNewContext(fs.readFileSync('_site/js/files.js', 'utf8'), ctx);
-            const shell = [...ctx.self.RR_FILES.more, ...ctx.self.RR_FILES.start].filter(Boolean);
-            const missing = shell.filter((f) => !fs.existsSync('_site/' + f));
-            if (missing.length) { console.error('Fehlt in der Seite:', missing.join(', ')); process.exit(1); }
-            console.log(shell.length + ' Dateien der Offline-Liste vorhanden');
-          "
+          npm install --no-save --no-package-lock esbuild@0.25.12
+          node tools/build-site.mjs _site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
