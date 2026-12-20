@@ -34,7 +34,7 @@ export const RADAR_RAIN = frozen([
   [3, [160, 205, 245, 0.1]], [11.9, [150, 198, 243, 0.22]],
   [12, [125, 186, 242, 0.9]], [29.3, [70, 148, 230, 1]],
   [29.4, [30, 108, 210, 1]], [37, [18, 80, 180, 1]],
-  [37.1, [6, 50, 130, 1]], [47.9, [0, 28, 78, 1]],
+  [37.1, [10, 58, 158, 1]], [47.9, [6, 40, 112, 1]],
   [RADAR_THUNDER_DBZ, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
 ]);
 /** Schnee: eigene Violett-Skala, deutlich vom Regen-Blau abgesetzt; Schleier und Stufen wie beim Regen:
@@ -45,13 +45,9 @@ export const RADAR_SNOW = frozen([
   [23, [135, 85, 232, 1]], [32.5, [110, 58, 210, 1]],
   [32.6, [80, 30, 170, 1]], [67, [55, 12, 120, 1]],
 ]);
-/** Legende der Radarkarte: dBZ-Punkte des Verlaufs (Abstand im Balken wie in dBZ, Stufen bleiben Stufen), ab WET_DBZ –
- *  der Schleier darunter ist kein Regen; Mindest-Deckkraft (damit Leichtes lesbar bleibt) */
-export const RADAR_LEGEND = frozen({
-  rain: [12, 29.3, 29.4, 37, 37.1, 47.9, 48, 54],
-  snow: [12, 22.9, 23, 32.5, 32.6, 45],
-  minAlpha: 0.7,
-});
+/** Legende der Radarkarte (js/radar-info.js): je Wort der Regenzeile eine gleich breite Stufe (leicht, mittel, stark),
+ *  ohne Schleier und Gewitter-Gelb (beides erklärt das Infoblatt); Mindest-Deckkraft, damit Leichtes lesbar bleibt */
+export const RADAR_LEGEND = frozen({ minAlpha: 0.7 });
 
 // ---------------- Wolken (Ebene „Wolken“ der Radarkarte) ----------------
 

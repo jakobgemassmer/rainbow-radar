@@ -204,7 +204,9 @@ check('Risiko-Symbol: ohne Menge nach Symbol bzw. Temperatur', precipKind(0, 0, 
 
 // Infoknopf der Radarkarte: Wörter und Mengen wie in der Regenzeile (Grenzen aus der Konfiguration)
 {
-  const { radarInfoHtml } = await import('../js/radar-info.js');
+  const { radarInfoHtml, legendBar } = await import('../js/radar-info.js');
+  const bars = [legendBar(false), legendBar(true)].map((b) => b.match(/background:rgba\(([\d,.]+)\)/g) || []);
+  check('Legende: je drei gleich breite Stufen, ohne Gewitter-Gelb', bars.every((b) => b.length === 3) && !bars[0].some((c) => /rgba\(255,2\d\d,/.test(c)), JSON.stringify(bars));
   const h = radarInfoHtml(), txt = h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   check('Infoknopf: Regen in mm/h mit den Grenzen der Regenzeile', /Spuren \(max\. einzelne Tropfen\) unter 0,2/.test(txt) && /Leichter Regen 0,2–2,5/.test(txt)
     && /Regen 2,5–7,6/.test(txt) && /Starker Regen 7,6–36/.test(txt) && /Gewitterkern, sehr starker Regen ab 36/.test(txt), txt.slice(0, 300));

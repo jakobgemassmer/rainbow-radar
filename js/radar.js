@@ -24,12 +24,12 @@ import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat, KM_PER_DEG } from './math.js';
 import { radarList, radarListFits, radarListKey } from './radar-source.js';
-import { SCALE_CSS, SNOW_SCALE_CSS, TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
+import { TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { cloudAt } from './model-render.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
 import { createTimeline } from './radar-timeline.js';
-import { openRadarInfo } from './radar-info.js';
+import { openRadarInfo, legendBar } from './radar-info.js';
 import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, renderModel, renderClouds, modelSnowAt, imageCache } from './radar-model.js';
 import { satArea, satCovers, loadSat, renderSat, drift } from './radar-satellite.js';
@@ -125,8 +125,8 @@ export function initRadarView(el) {
           <button type="button" class="play-btn" data-map="play" aria-label="Abspielen" aria-pressed="false">${uiIcon('play')}</button>
           <div class="tl-info"><span class="tl-time">–</span><span class="tl-kind"></span></div>
           <div class="scale" aria-hidden="true">
-            <span>Regen</span><i style="background:${SCALE_CSS}"></i>
-            <span>Schnee</span><i style="background:${SNOW_SCALE_CSS}"></i>
+            <span>Regen</span>${legendBar(false)}
+            <span>Schnee</span>${legendBar(true)}
           </div>
         </div>
         <div class="tl-track">

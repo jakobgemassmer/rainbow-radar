@@ -337,24 +337,31 @@ function methodText() {
   const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
   const [lo, hi] = ENSEMBLE.band;
   return `<details class="method"><summary>Methodik${uiIcon('chevron', 'ui-ic pl-chev')}</summary>
-      <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. ${HIRES.on ? `Das Regenrisiko für heute und morgen ist zu ${pct(1 - HIRES.weight)} der Anteil der Ensemble-Läufe mit Regen und zu ${pct(HIRES.weight)} der Anteil fein aufgelöster Modelle (1–5\u00a0km, Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. ` : ''}${MOSMIX.on ? `Die Temperatur der nächsten ${MOSMIX.fullH} Stunden ist zu ${pct(MOSMIX.weight)} die Stationsvorhersage des DWD (MOSMIX, nur Deutschland), die typische Fehler der Modelle mit Messungen vieler Jahre ausgleicht; danach läuft ihr Anteil bis ${MOSMIX.endH} Stunden aus. ` : ''}Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten ${STATION.decayH} Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
-      <p><strong>Vorschau:</strong> Heute und morgen wie in der Ansicht „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} kommt die Vorschau aus Ensembles: ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten, zusammen ${total} Läufe. Jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend vom Wettermodell zum Median über.` : ''}</p>
+      <p><strong>Heute</strong></p>
       <ul>
-        <li><em>Temperatur:</em> Gewichteter Median der Läufe. Die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
-        <li><em>Niederschlag:</em> Das Risiko ist der Anteil der Läufe mit mind. ${U.precip(ENSEMBLE.wetMm)}. Symbol und Tropfen erscheinen erst ab ${pct(ENSEMBLE.minShare)}. Die Menge ist der Median der Läufe mit Niederschlag.</li>
-        <li><em>Einigkeit (●●● bis ●○○):</em> hängt von der Temperaturspanne ab und davon, ob die Läufe beim Niederschlag gespalten sind.</li>
-        <li><em>Ohne Ensemble</em> (Dienst nicht erreichbar): Temperatur als Median aus ${SPREAD_MODELS.length} einzelnen Wettermodellen.</li>
+        <li><em>Wetter und Stunden:</em> das fein aufgelöste Wettermodell, das Open-Meteo für den Ort wählt.</li>
+        <li><em>Regen in X Minuten:</em> Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km, ab ${RADAR_SURE_MIN} Minuten zusammen mit dem Wettermodell.</li>
+        ${HIRES.on ? `<li><em>Regenrisiko heute und morgen:</em> zu ${pct(1 - HIRES.weight)} Anteil der Ensemble-Läufe mit Regen, zu ${pct(HIRES.weight)} Anteil fein aufgelöster Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol.</li>` : ''}
+        <li><em>Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):</em> ${MOSMIX.on ? `die nächsten ${MOSMIX.fullH} Stunden zu ${pct(MOSMIX.weight)} aus ihrer Stationsvorhersage (MOSMIX), bis ${MOSMIX.endH} Stunden auslaufend; ` : ''}ihre aktuelle Messung gleicht die nächsten ${STATION.decayH} Stunden an.</li>
+        <li><em>Sonnenschein</em> der letzten Stunden: gemessen an DWD-Stationen (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
       </ul>
-      <p><strong>Radar:</strong> Gezeigt werden die letzten ${RADAR_SPAN_MIN} Minuten gemessene Radarbilder und eine Hochrechnung für die nächsten ${RADAR_SPAN_MIN} Minuten. Ab ${RADAR_SURE_MIN} Minuten heißt sie „Prognose · unsicher“. „Morgen“ zeigt das Wettermodell.</p>
+      <p><strong>Vorschau:</strong> Heute und morgen wie „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} aus Ensembles von ${runs.length} Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen ${total} Läufe; jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend dorthin über.` : ''}</p>
       <ul>
-        <li><em>Deutschland und Umgebung:</em> Radarbilder und Hochrechnung kommen vom Deutschen Wetterdienst (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten und auf 1\u00a0km genau. „Regen in X Minuten“ nutzt sie immer, die Karte beim Hineinzoomen.</li>
-        <li><em>Übrige Welt:</em> Radarbilder von RainViewer, alle ${RV_STEP_S / 60} Minuten. Für die Hochrechnung schätzt die App die Zugrichtung aus den älteren Bildern und schiebt das neueste Bild weiter. Weit herausgezoomt zeigt die Karte erst gröbere Bilder, bis die feinen geladen sind.</li>
-        <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Ob es regnet oder schneit, zeigt überall RainViewer.</li>
-        <li><em>Farben:</em> Hell-, Mittel- und Dunkelblau stehen für leichten Regen, Regen und starken Regen, wie in „Regen in X Minuten“; Schnee ist violett, Gewitterkerne gelb. Weniger als etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h zeigt die Karte nur als blassen Schleier, das zählt nicht als Regen.</li>
-        <li><em>Wolken:</em> Satellitenbild (Meteosat) vom Deutschen Wetterdienst, alle 3 Stunden, für Europa und Umgebung. Bis zur gezeigten Zeit zieht es mit dem Höhenwind weiter. Nachts sieht der Satellit tiefe Wolken kaum, dann zählt auch die Bedeckung aus dem Wettermodell (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt). Bei „Morgen“, außerhalb Europas und wenn das Bild fehlt, kommen die Wolken nur aus dem Wettermodell.</li>
+        <li><em>Temperatur:</em> gewichteter Median der Läufe; die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
+        <li><em>Niederschlag:</em> Risiko = Anteil der Läufe mit mind. ${U.precip(ENSEMBLE.wetMm)}; Symbol und Tropfen ab ${pct(ENSEMBLE.minShare)}; Menge = Median der nassen Läufe.</li>
+        <li><em>Einigkeit (●●● bis ●○○):</em> aus Temperaturspanne und ob die Läufe beim Niederschlag gespalten sind.</li>
+        <li><em>Ohne Ensemble:</em> Temperatur als Median aus ${SPREAD_MODELS.length} Wettermodellen.</li>
       </ul>
-      <p><strong>Klima:</strong> Die Mittelwerte ${NORMAL_FROM}–${NORMAL_TO} und das letzte volle Jahr stammen aus der ERA5-Reanalyse von Copernicus C3S/ECMWF. Die Meerestemperatur stammt aus Open-Meteo Marine (erst ab ${SEA_FROM}).</p>
-      <p><strong>Warnungen:</strong> Amtlich vom DWD (nur Deutschland). Dazu kommen aus der Vorhersage berechnete Hinweise, die als nicht amtlich markiert sind.</p>
+      <p><strong>Radar:</strong> letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). „Morgen“ zeigt das Wettermodell.</p>
+      <ul>
+        <li><em>Deutschland und Umgebung:</em> Radar und Hochrechnung des DWD (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten, 1\u00a0km genau.</li>
+        <li><em>Übrige Welt:</em> RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.</li>
+        <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Regen oder Schnee erkennt überall RainViewer.</li>
+        <li><em>Farben:</em> Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h nur ein blasser Schleier (zählt nicht als Regen).</li>
+        <li><em>Wolken:</em> Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind weitergeschoben. Nachts zählt das Wettermodell mit (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt). Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.</li>
+      </ul>
+      <p><strong>Klima:</strong> Mittel ${NORMAL_FROM}–${NORMAL_TO} und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab ${SEA_FROM}).</p>
+      <p><strong>Warnungen:</strong> amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise.</p>
     </details>`;
 }
 
@@ -362,8 +369,8 @@ function privacyText(a) {
   const repo = 'https://github.com/jakobgemassmer/rainbow-radar';
   const pol = (href) => ` · ${a(href, 'Datenschutz')}`;
   return `<details class="method"><summary>Datenschutz${uiIcon('chevron', 'ui-ic pl-chev')}</summary>
-      <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten von dir.</p>
-      <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten liegen im Speicher deines Browsers, bis du sie löschst. Das ist für die Funktionen der App technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
+      <p>Keine Tracker, keine Cookies, kein Konto, kein eigener Server: Rainbow Radar erhält keine Daten von dir.</p>
+      <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten im Browser, bis du sie löschst; technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
       <div class="wipe">
         <button type="button" class="btn btn-danger wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
         <div class="wipe-confirm" hidden>
@@ -374,19 +381,19 @@ function privacyText(a) {
           </div>
         </div>
       </div>
-      <p><strong>Was die App sendet:</strong> Dein Gerät ruft die folgenden Dienste direkt ab. Sie sehen dabei deine IP-Adresse und die Koordinaten des gewählten Ortes (auf etwa 10\u00a0m gerundet) oder den Kartenausschnitt. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich.</p>
+      <p><strong>Was die App sendet:</strong> Dein Gerät ruft diese Dienste direkt ab. Sie sehen deine IP-Adresse und die Koordinaten des Ortes (auf etwa 10\u00a0m gerundet) bzw. den Kartenausschnitt und sind für ihre Verarbeitung selbst verantwortlich.</p>
       <ul>
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
-        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar) und des Kartenausschnitts${pol('https://www.rainviewer.com/privacy.html')}</li>
-        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln und der Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
-        <li><em>Deutscher Wetterdienst</em> (Deutschland): amtliche Warnungen, nur für Orte in Deutschland, und Satellitenbilder für die Wolken auf der Radarkarte (Kartenausschnitt)${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
-        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur)${MOSMIX.on ? ' und seine Stationsvorhersage' : ''}, nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort und den Kartenausschnitt, in Deutschland und Umgebung. Eine eigene Datenschutzerklärung hat das Projekt nicht, der Aufbau des Servers ist ${a('https://github.com/jdemaeyer/brightsky-infrastructure', 'öffentlich')}.</li>
-        <li><em>GitHub Pages</em> (GitHub Inc., USA): liefert die App aus${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
+        <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt${pol('https://www.rainviewer.com/privacy.html')}</li>
+        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
+        <li><em>Deutscher Wetterdienst</em> (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und Stationsvorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${a('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
+        <li><em>GitHub Pages</em> (GitHub Inc., USA): Auslieferung der App${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
-      <p><strong>Ortssuche und Standort:</strong> Der Suchbegriff geht nur an die Ortssuche von Open-Meteo. In der App bleiben nur Orte, die du wählst. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es im Browser erlaubst.</p>
-      <p><strong>Speicherdauer:</strong> auf dem Gerät, bis du die Daten löschst. Open-Meteo löscht Server-Protokolle (mit Koordinaten) nach 90 Tagen, bei den anderen Diensten gilt deren Datenschutzerklärung.</p>
-      <p><strong>Rechtsgrundlage:</strong> Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO – berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen. Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU. Bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
-      <p><strong>Deine Rechte:</strong> Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Daten auf dem Gerät löschst du mit dem Knopf oben, Protokolle der Dienste auf Anfrage beim jeweiligen Dienst.</p>
+      <p><strong>Suche und Standort:</strong> Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es erlaubst.</p>
+      <p><strong>Speicherdauer:</strong> auf dem Gerät bis zum Löschen. Open-Meteo löscht Server-Protokolle nach 90 Tagen, sonst gilt die Erklärung des Dienstes.</p>
+      <p><strong>Rechtsgrundlage:</strong> Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO (berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen). Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU; bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
+      <p><strong>Deine Rechte:</strong> Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Gerätedaten löschst du mit dem Knopf oben, Protokolle beim jeweiligen Dienst.</p>
       <p class="callout"><strong>Widerspruchsrecht (Art.\u00a021 DSGVO):</strong> Soweit die Verarbeitung auf berechtigtem Interesse beruht, kannst du ihr aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen. Eine formlose Nachricht genügt.</p>
       <p><strong>Verantwortlich:</strong> Jakob Gemassmer. Kontakt über GitHub: öffentlich als ${a(`${repo}/issues`, 'Issue')} oder ${a(`${repo}/security/advisories/new`, 'vertraulich')}.</p>
     </details>`;

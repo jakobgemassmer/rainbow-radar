@@ -4,7 +4,7 @@ import { openSheet } from './sheet.js';
 import { dbzColor, dbzToRate, rateToDbz } from './radar-tiles.js';
 import { fmtNumShort } from './units.js';
 import { WET_DBZ, RAIN_RATE, SNOW_RATE, SNOW_CM_PER_MM } from './config/thresholds.js';
-import { RADAR_THUNDER_DBZ, RADAR_RAIN } from './config/palette.js';
+import { RADAR_THUNDER_DBZ, RADAR_RAIN, RADAR_LEGEND } from './config/palette.js';
 
 /** Menge lesbar: unter 10 mit einer Nachkommastelle (0,2 · 2,5 · 7,6), darüber ganz (36) */
 const amount = (x) => fmtNumShort(x < 10 ? Math.round(x * 10) / 10 : Math.round(x));
@@ -34,6 +34,15 @@ function rows() {
       [mid(s2, top), 'Starker Schneefall', `ab ${amount(cm(SNOW_RATE.heavy))}`],
     ],
   };
+}
+
+/** Legende unten rechts in der Karte: leicht, mittel, stark als gleich breite Stufen in den Farben des Infoblatts */
+export function legendBar(snow) {
+  const steps = rows()[snow ? 'snow' : 'rain'].slice(1, 4);
+  return `<span class="scale-bar">${steps.map(([dbz]) => {
+    const c = dbzColor(dbz, snow);
+    return `<i style="background:${rgba([...c.slice(0, 3), Math.max(RADAR_LEGEND.minAlpha, c[3])])}"></i>`;
+  }).join('')}</span>`;
 }
 
 const list = (items, snow) => `<ul class="ri-list">${items.map(([dbz, word, value]) =>
