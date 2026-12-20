@@ -29,7 +29,7 @@ export const NOWCAST = frozen({
   snowCell: 16,         // px – ortsfestes Schnee-Raster
   snowMinPx: 4,         // so viele Niederschlagspixel braucht eine Zelle des Schnee-Rasters
   snowFillPasses: 8,    // Lücken im Schnee-Raster so viele Zellen weit von den Nachbarn füllen
-  snowMask: 8,          // px – grobe Schnee-Maske für die Schneeflocken der Karte
+  snowMask: 4,          // px – Schnee-Maske der Hochrechnung für die Schneeflocken der Karte
   minZoom: 3,           // gerechnet wird bei Zoom minZoom … RV_TILE.maxZoom (js/config/sources.js)
   margin: { km: 150, minPx: 192, maxPx: 512 }, // Rand für hereinziehende Niederschläge
   tiles: { small: 6, large: 10, smallDevice: 4 }, // Kacheln je Richtung; small auf Geräten mit ≤ smallDevice GB/Kernen

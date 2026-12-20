@@ -105,6 +105,7 @@ async function routeApis(ctx) {
   await ctx.route(/https:\/\/(tilecache\.rainviewer\.com|tile\.openstreetmap\.org)\/.*/, (route) => {
     // Radarkacheln: ziehende Regenbänder (für die Hochrechnung), Karte: leeres PNG
     const m = route.request().url().match(/\/radar\/mock(\d+)\/(256|512)\/(\d+)\/(\d+)\/(\d+)\//);
+    if (m && api.rvTiles === 'fail') return route.fulfill({ status: 503, contentType: 'text/plain', headers: CORS, body: '' });
     if (m) api.rvFrames.add(+m[1]);
     const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : PNG;
     route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
@@ -1179,7 +1180,7 @@ function watch(page, errors) {
         return { stay: from != null && to != null ? Math.round(to - from) : null, after: +r.value };
       }, vNow);
       await page.click('[data-map="play"]');
-      check(`${label}: Abspielen hält bei „jetzt“ länger an`, seen.stay > 1800 && seen.stay < 3500 && seen.after > vNow, JSON.stringify(seen));
+      check(`${label}: Abspielen hält bei „jetzt“ länger an`, seen.stay > 1300 && seen.stay < 2600 && seen.after > vNow, JSON.stringify(seen));
     }
     const tileWorker = page.workers().find((w) => w.url().endsWith('/js/tile-worker.js'));
     check(`${label}: Radarkacheln im Web Worker`, !!tileWorker && await tileWorker.evaluate(() => typeof self.onmessage === 'function').catch(() => false), page.workers().map((w) => w.url()).join(' '));
@@ -1407,7 +1408,7 @@ function watch(page, errors) {
       return out;
     });
     const newest = frames.findIndex((f) => f.kind === 'Radar · neuestes Bild');
-    const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const mins = (t) => { const [h, m] = t.slice(-5).split(':').map(Number); return h * 60 + m; }; // „Sa 23:55“ kurz nach Mitternacht
     const gap = newest > 0 ? (mins(frames[newest].time) - mins(frames[newest - 1].time) + 1440) % 1440 : -1;
     check('DWD: gemessene Bilder alle 5 min, ohne Zwischenbilder', gap === 5 && frames.slice(0, newest).every((f) => f.kind === 'Radar · gemessen'), `${gap} min, ${newest} Bilder`);
     await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, newest);
@@ -1442,6 +1443,30 @@ function watch(page, errors) {
     check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
     allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'DWD-Ausfall: ' + e));
     api.dwdRadar = false;
+    await ctx.close();
+  }
+  // Radarkacheln fallen aus und kommen wieder: der rote Hinweis verschwindet, sobald wieder Kacheln laden
+  {
+    api.rvTiles = 'fail';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'ES', lat: 40.4, lon: -3.7, tz: 'Europe/Madrid' } })));
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#radar');
+    const shown = await page.waitForFunction(() => /Radarbilder konnten nicht geladen/.test(document.querySelector('.map-status')?.textContent || ''),
+      null, { timeout: 20000 }).then(() => true, () => false);
+    api.rvTiles = false;
+    // Karte verschieben: neue Kacheln laden (wie beim Wechsel an einen anderen Ort)
+    const box = await page.locator('#map').boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy); await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(cx - 40 * k, cy, { steps: 2 });
+    await page.mouse.up();
+    const gone = await page.waitForFunction(() => !/Radarbilder konnten nicht geladen/.test(document.querySelector('.map-status')?.textContent || ''),
+      null, { timeout: 20000 }).then(() => true, () => false);
+    check('Radarkacheln wieder da: roter Hinweis verschwindet', shown && gone, JSON.stringify({ shown, gone }));
+    allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'Kachelausfall: ' + e));
     await ctx.close();
   }
 

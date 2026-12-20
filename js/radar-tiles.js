@@ -147,9 +147,10 @@ export function paintSmooth(vals, W, H, crop = { x: 0, y: 0, w: W, h: H }, out =
   return out;
 }
 
-/** Legenden (CSS-Verläufe) passend zu den Farbskalen */
-const gradient = (zs, snow) => `linear-gradient(90deg, ${zs.map((z, i, a) => {
-  const c = dbzColor(z, snow); return `rgba(${c.slice(0, 3).map(Math.round).join(',')},${Math.max(RADAR_LEGEND.minAlpha, c[3])}) ${Math.round((i / (a.length - 1)) * 100)}%`;
+/** Legenden (CSS-Verläufe) passend zu den Farbskalen; Position im Balken nach dBZ (Stufen bleiben Stufen) */
+const gradient = (zs, snow) => `linear-gradient(90deg, ${zs.map((z) => {
+  const c = dbzColor(z, snow), at = (z - zs[0]) / (zs.at(-1) - zs[0]);
+  return `rgba(${c.slice(0, 3).map(Math.round).join(',')},${Math.max(RADAR_LEGEND.minAlpha, c[3])}) ${Math.round(at * 1000) / 10}%`;
 }).join(', ')})`;
 export const SCALE_CSS = gradient(RADAR_LEGEND.rain, false);
 export const SNOW_SCALE_CSS = gradient(RADAR_LEGEND.snow, true);
@@ -624,7 +625,8 @@ export function radarGridLayer(L, tiles, opts) {
       let added = false, ready = false; // ready: Leaflet weiß schon, dass die Kachel steht (done)
       queueMicrotask(() => { added = true; });
       const alive = () => !added || tile.isConnected;
-      const finish = (err) => { if (!ready) { ready = true; done(err, tile); } };
+      // eine verworfene Kachel (Karte verschoben oder gezoomt) ist kein Fehler: Leaflet meldete sonst „tileerror“
+      const finish = (err) => { if (!ready) { ready = true; done(alive() ? err : null, tile); } };
       const draw = (img) => {
         const g = tile.getContext('2d');
         if (isBitmap(img)) { g.clearRect(0, 0, TILE, TILE); g.drawImage(img, 0, 0); } else g.putImageData(img, 0, 0);

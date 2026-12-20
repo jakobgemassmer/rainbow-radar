@@ -393,6 +393,7 @@ function createMap() {
   }, AUTO_REFRESH);
 }
 
+let peeked = { rv: null, path: '', z: -1, x: -1, y: -1, vals: null }; // zuletzt gelesene Radarkachel (snowAtLatLng)
 /** Fällt im gerade gezeigten Bild am Ort Schnee? (für die Schneeflocken) */
 function snowAtLatLng(lat, lng) {
   const f = tl.current;
@@ -402,9 +403,11 @@ function snowAtLatLng(lat, lng) {
     // Kachelstufe wie die Radarebene (Leaflet rundet, höchstens maxNativeZoom)
     const z = Math.max(RM.minZoom, Math.min(rv.src.maxZoom, Math.round(map.getZoom()))), n = 2 ** z;
     const px = Math.floor(lon2px(ll.lng, z)), py = Math.floor(lat2px(ll.lat, z));
-    const ty = Math.floor(py / TILE), tx = Math.floor(px / TILE);
+    const ty = Math.floor(py / TILE), tx = Math.floor(px / TILE), x = ((tx % n) + n) % n, p = peeked;
     if (ty < 0 || ty >= n) return false;
-    const vals = peekTileVals(rv.src.key(rv, f.path, z, ((tx % n) + n) % n, ty));
+    // die Maske fragt Punkt für Punkt, meist in derselben Kachel: die zuletzt gefundene merken
+    let vals = p.rv === rv && p.path === f.path && p.z === z && p.x === x && p.y === ty ? p.vals : null;
+    if (!vals) { vals = peekTileVals(rv.src.key(rv, f.path, z, x, ty)); if (vals) peeked = { rv, path: f.path, z, x, y: ty, vals }; }
     return !!vals && isSnow(vals[(py - ty * TILE) * TILE + (px - tx * TILE)]);
   }
   if (f.kind === 'nowcast' && nowcast && nowcastCovers()) return nowcast.snowAt(f.lead, ll.lat, ll.lng);
@@ -599,10 +602,12 @@ function radarLayer(path) {
     });
     l.on('loading', () => { loadingLayers.add(l); busy(0); });
     l.on('load remove', () => { loadingLayers.delete(l); busy(0); });
-    l.on('tileload', () => { if (radarErrors) radarErrors--; snow?.update(); }); // Schnee-Maske: neue Kacheln einbeziehen
-    l.on('tileerror', () => {
-      if (++radarErrors >= RM.errors.radar) status('Radarbilder konnten nicht geladen werden.', 'error');
+    l.on('tileload', () => { // Schnee-Maske: neue Kacheln einbeziehen; laden Kacheln wieder, verschwindet der Hinweis
+      radarErrors = 0;
+      clearTileError();
+      snow?.update();
     });
+    l.on('tileerror', () => { if (++radarErrors >= RM.errors.radar) status(TILE_ERROR, 'error'); });
     radarLayers.set(path, l);
   }
   return l;
@@ -869,15 +874,19 @@ function loadModel(what = 'Modell-Prognose') {
 
 // ---------------- Status ----------------
 
-let statusKind = '', loadingT = 0;
+const TILE_ERROR = 'Radarbilder konnten nicht geladen werden.';
+let statusKind = '', statusMsg = '', loadingT = 0;
 function status(msg, kind = 'info') {
   if (!els.status) return;
   statusKind = msg ? kind : '';
+  statusMsg = msg;
   els.status.innerHTML = msg ? esc(msg) : '';
   els.status.className = `map-status ${kind}`;
   els.status.hidden = !msg;
   if (!msg) busy(0);
 }
+/** Hinweis auf fehlende Radarkacheln entfernen (andere Hinweise bleiben) */
+function clearTileError() { if (statusMsg === TILE_ERROR) status(''); }
 function showLoading() {
   if (statusKind === 'error') return;
   els.status.className = 'map-status loading';

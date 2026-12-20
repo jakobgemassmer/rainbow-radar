@@ -21,22 +21,23 @@ export const TEMP_GRADIENT_STOPS = frozen({ legend: 10, line: 14, climate: 12 })
 
 // ---------------- Radar (dBZ → Farbe) ----------------
 
-/** Regen: leicht helles, gut sichtbares Blau · mäßig Blautöne · stark Gelb–Rot · extrem Pink.
- *  Erster Punkt = kleinste angezeigte Stärke (darunter nichts; bei Regen und Schnee gleich). */
+/** Regen: nur Blau, je stärker desto dunkler (leicht: helles, halb durchsichtiges Blau · sehr stark: Nachtblau);
+ *  Gewitterkerne (ab 48 dBZ ≈ 36 mm/h) als einzige Ausnahme Gelb. Kein Rot oder Pink: Es bisse sich mit dem Violett
+ *  des Schnees. Erster Punkt = kleinste angezeigte Stärke (darunter nichts; bei Regen und Schnee gleich). */
 export const RADAR_RAIN = frozen([
-  [3, [120, 190, 245, 0.6]], [7, [110, 190, 245, 0.8]], [14, [120, 205, 245, 0.95]],
-  [15, [136, 221, 238, 1]], [19, [27, 174, 226, 1]], [25, [0, 119, 170, 1]], [31, [0, 81, 128, 1]], [34, [0, 71, 104, 1]],
-  [35, [255, 238, 0, 1]], [40, [255, 170, 0, 1]], [45, [255, 68, 0, 1]], [50, [193, 0, 0, 1]], [54, [110, 0, 0, 1]],
-  [55, [255, 170, 255, 1]], [60, [255, 119, 255, 1]], [67, [255, 230, 255, 1]],
+  [3, [160, 205, 245, 0.55]], [8, [125, 185, 240, 0.8]], [14, [90, 160, 232, 0.95]], [20, [50, 130, 220, 1]],
+  [26, [25, 102, 200, 1]], [32, [12, 78, 172, 1]], [38, [5, 58, 140, 1]], [43, [0, 42, 110, 1]], [47, [0, 30, 82, 1]],
+  [48, [255, 225, 50, 1]], [56, [255, 205, 0, 1]], [67, [255, 185, 0, 1]],
 ]);
-/** Schnee: eigene Violett-Skala, deutlich von Regen-Blau und dem rosa „extrem“ abgesetzt */
+/** Schnee: eigene Violett-Skala, deutlich vom Regen-Blau abgesetzt */
 export const RADAR_SNOW = frozen([
   [3, [200, 175, 255, 0.65]], [9, [190, 160, 255, 0.85]], [15, [170, 135, 250, 1]], [21, [140, 95, 235, 1]],
   [27, [110, 60, 210, 1]], [35, [80, 30, 170, 1]], [67, [60, 15, 130, 1]],
 ]);
-/** Legende der Radarkarte: dBZ-Punkte des Verlaufs, Mindest-Deckkraft (damit Leichtes lesbar bleibt) */
+/** Legende der Radarkarte: dBZ-Punkte des Verlaufs (Abstand im Balken wie in dBZ), Mindest-Deckkraft (damit Leichtes
+ *  lesbar bleibt) */
 export const RADAR_LEGEND = frozen({
-  rain: [6, 11, 16, 20, 26, 32, 37, 42, 48, 56],
+  rain: [5, 14, 20, 26, 32, 38, 43, 47, 48, 52],
   snow: [5, 11, 17, 23, 29, 35],
   minAlpha: 0.7,
 });

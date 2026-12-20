@@ -68,7 +68,7 @@ export const RADAR_MAP = frozen({
 export const TIMELINE = frozen({
   frameMs: 650,        // ms je Bild beim Abspielen (bei 10-min-Abstand; kürzere Abstände schneller, höchstens doppelt)
   endPause: 3,         // am letzten Bild so viele Bildlängen stehen bleiben
-  nowPause: 3.5,       // am neuesten Messbild („jetzt“) so viele Bildlängen stehen bleiben, dann die Hochrechnung
+  nowPause: 2.4,       // am neuesten Messbild („jetzt“) so viele Bildlängen stehen bleiben (≈ 1,6 s), dann die Hochrechnung
   waitMs: 4000,        // Abspielen: höchstens so lange auf ein Bild warten, das noch lädt (dann weiter)
   interWaitMs: 400,    // … auf ein Zwischenbild nur so lange (es ist nur Zugabe; die Hochrechnung rechnet es erst, wenn sie steht)
   radarLookahead: 2,   // „nächstes Radarbild“: höchstens so viele Bilder weiter suchen
