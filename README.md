@@ -16,7 +16,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
 
 ## Methodik
 
-- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Das Regenrisiko für heute und morgen ist zu 50 % der Anteil der Ensemble-Läufe mit Regen und zu 50 % der Anteil fein aufgelöster Modelle. Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten 6 Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
+- **Heute:** Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von 2 km. Ab 50 Minuten zählt auch das Wettermodell mit. Das Regenrisiko für heute und morgen ist zu 50 % der Anteil der Ensemble-Läufe mit Regen und zu 50 % der Anteil fein aufgelöster Modelle. Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. Die Temperatur der nächsten 36 Stunden ist zu 80 % die Stationsvorhersage des DWD (MOSMIX, nur Deutschland), die typische Fehler der Modelle mit Messungen vieler Jahre ausgleicht; danach läuft ihr Anteil bis 60 Stunden aus. Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten 6 Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).
 - **Vorschau:** Heute und morgen wie in der Ansicht „Heute“. Ab Tag 3 kommt die Vorschau aus Ensembles: 5 Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je 18- bis 51-mal mit leicht veränderten Startwerten, zusammen 161 Läufe. Jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend vom Wettermodell zum Median über.
   - *Temperatur:* Gewichteter Median der Läufe. Die Spanne umfasst die mittleren 80 %.
   - *Niederschlag:* Das Risiko ist der Anteil der Läufe mit mind. 1 mm. Symbol und Tropfen erscheinen erst ab 40 %. Die Menge ist der Median der Läufe mit Niederschlag.
@@ -41,7 +41,7 @@ Das Gerät ruft die Datendienste direkt ab. Sie sehen dabei die IP-Adresse und d
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder rund um den gewählten Ort („Regen in X Minuten“ und Radar, auch schon vor dem Öffnen) und des Kartenausschnitts
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): amtliche Warnungen, nur für Orte in Deutschland
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur), nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort (auch schon vor dem Öffnen des Radars) und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte des DWD (Sonnenschein, Temperatur) und seine Stationsvorhersage, nur für Orte in Deutschland, und Radarbilder des DWD für ein Gebiet um den gewählten Ort (auch schon vor dem Öffnen des Radars) und den Kartenausschnitt (Deutschland und Umgebung); ohne eigene Datenschutzerklärung, [Aufbau des Servers öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Jeder Dienst ist für seine Verarbeitung selbst verantwortlich; Open-Meteo löscht Server-Protokolle nach 90 Tagen.
@@ -58,7 +58,7 @@ Alle Daten auf dem Gerät löscht der Knopf „Daten auf diesem Gerät löschen�
 | Radar in Deutschland und Umgebung, mit Hochrechnung | [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) |
 | Radar weltweit, Regen oder Schnee | [RainViewer](https://www.rainviewer.com/api.html) |
 | Karte, Ortsname beim Standort | [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ([Nominatim](https://nominatim.org/)), [Leaflet](https://leafletjs.com/) |
-| Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur) | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte über [Bright Sky](https://brightsky.dev/) (nur Deutschland) |
+| Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur), Stationsvorhersage | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte und Stationsvorhersage über [Bright Sky](https://brightsky.dev/) (nur Deutschland) |
 
 Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“).
 

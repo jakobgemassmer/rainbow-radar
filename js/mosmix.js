@@ -1,4 +1,4 @@
-// Stationsvorhersage (nur Deutschland, Entwurf; Schalter MOSMIX.on): Die DWD-Stationsvorhersage MOSMIX rechnet
+// Stationsvorhersage (nur Deutschland; Schalter MOSMIX.on): Die DWD-Stationsvorhersage MOSMIX rechnet
 // die Wettermodelle mit Statistik aus Jahren von Messungen auf einzelne Orte um. Bei der Temperatur trifft sie
 // typische Fehler der Modelle besser (z. B. zu warme Nächte unter Wolken oder zu kalte Täler). Die App mischt sie
 // zu MOSMIX.weight in die Modelltemperatur der nächsten Stunden; nach MOSMIX.fullH Stunden läuft der Anteil bis

@@ -5,7 +5,7 @@ import { errorText } from './api.js';
 import { dayKey, DAY_S } from './time.js';
 import { inGermany } from './math.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
-import { CLIMATE_ANOMALY } from './config/thresholds.js';
+import { CLIMATE_ANOMALY, MOSMIX } from './config/thresholds.js';
 import { dwdCovers } from './dwd-radar.js';
 
 /**
@@ -40,6 +40,7 @@ const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">$
 const OPEN_METEO = `${link('https://open-meteo.com/', 'Open-Meteo.com')} (${link('https://creativecommons.org/licenses/by/4.0/deed.de', `CC${NB}BY${NB}4.0`)}, aufbereitet)`;
 const MODELS = `Modelle u.${NB}a. von ${MODEL_PROVIDERS.join(', ')}`; // u. a.: Open-Meteo wählt je Region weitere
 const DWD = link('https://www.dwd.de/', 'Deutscher Wetterdienst'), BRIGHTSKY = link('https://brightsky.dev/', 'Bright Sky');
+const MOS = MOSMIX.on ? ' und Stationsvorhersage' : ''; // js/mosmix.js
 const RAINVIEWER = link('https://www.rainviewer.com/', 'RainViewer');
 // Im DWD-Gebiet: Radarbilder und Hochrechnung vom DWD (GeoNutzV verlangt diesen Vermerk), Regen oder Schnee von RainViewer
 const radar = (dwd) => `Radar: ${dwd ? `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ` : ''}${RAINVIEWER}`;
@@ -54,8 +55,8 @@ export function sourceLine(view, place) {
   const rad = radar(!!place && dwdCovers(place.lat, place.lon));
   const parts = {
     heute: [`Daten: ${OPEN_METEO} – ${MODELS}; Luft und Pollen: ${link('https://atmosphere.copernicus.eu/', 'Copernicus CAMS')}`, rad,
-      de && `Warnungen und Messwerte: ${DWD} (Messwerte über ${BRIGHTSKY})`],
-    vorschau: [`Daten: ${OPEN_METEO} – ${MODELS}`, rad, de && `Messwerte: ${DWD} über ${BRIGHTSKY}`],
+      de && `${MOSMIX.on ? 'Warnungen, Messwerte' : 'Warnungen und Messwerte'}${MOS}: ${DWD} (Messwerte${MOS} über ${BRIGHTSKY})`],
+    vorschau: [`Daten: ${OPEN_METEO} – ${MODELS}`, rad, de && `Messwerte${MOS}: ${DWD} über ${BRIGHTSKY}`],
     klima: [`Daten: ${OPEN_METEO} – Klima aus der ERA5-Reanalyse von ${link('https://climate.copernicus.eu/', 'Copernicus C3S')}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
   return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
