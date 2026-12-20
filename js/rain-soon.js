@@ -2,12 +2,13 @@
 // aus DWD-Messungen mit der Vorhersage des DWD (js/dwd-radar.js), sonst aus RainViewer,
 // als kurzer Satz und Balken für die nächsten RADAR_SPAN_MIN Minuten. Bis RADAR_SURE_MIN (ab dem neuesten Radarbild)
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
-// Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden.
+// Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden – außer das neueste Bild
+// zeigt Echos in der Nähe: Die Abdeckungskarte ist nicht überall aktuell (Indonesien fehlt dort, obwohl es Radarbilder gibt).
 import { dryCode, typeCode, precipType, snowToMm, keepCode, codeForRate, withRate, isHeavy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
-import { tilePixels, TILE } from './radar-tiles.js';
-import { pointNowcast } from './nowcast.js';
-import { lon2px, lat2px } from './math.js';
+import { tilePixels, TILE, dec } from './radar-tiles.js';
+import { pointNowcast, nowcastZoom } from './nowcast.js';
+import { lon2px, lat2px, kmPerPx } from './math.js';
 import { fmtTime, HOUR_S, MIN_S } from './time.js';
 import { lru } from './util.js';
 import { fmtNumShort } from './units.js';
@@ -17,10 +18,10 @@ import { RADAR, radarList } from './radar-source.js';
 import {
   MIN_PRECIP, SNOW_CM_PER_MM, RADAR_WET as WET, RADAR_NEAR as NEAR, RADAR_PATCHY as PATCHY, RADAR_CLEAR_SKY as CLEAR_SKY,
   RADAR_SPAN_MIN as SPAN, RADAR_SURE_MIN as SURE, RADAR_MAX_AGE_MIN, RAIN_GAP_MIN, SHOWER_MAX_MIN, RAIN_GOES_ON_MIN,
-  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN,
+  RADAR_WEIGHT, RADAR_HOUR_SURE_MIN, RAIN_SAME_HOUR_MIN, RAIN_LONG_MIN, WET_DBZ,
 } from './config/thresholds.js';
 import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
-import { STORE } from './config/tuning.js';
+import { STORE, NOWCAST } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
 // Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
@@ -46,6 +47,22 @@ async function covered(list, lat, lon) {
   return d[i + 3] < 255 / 2; // eher durchsichtig als schwarz
 }
 
+/** Echos ab WET_DBZ im neuesten Bild im Umkreis NOWCAST.point.nearKm (nur die Kachel des Orts): beweisen Radar dort */
+async function echoNear(list, src, lat, lon, urgent) {
+  const z = nowcastZoom(NOWCAST.point.zoom), px = lon2px(lon, z), py = lat2px(lat, z);
+  const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
+  const t = await src.load(list, list.past.at(-1).path, z, tx, ty, urgent).catch(() => null);
+  if (!t) return false;
+  const r = NOWCAST.point.nearKm / kmPerPx(lat, z), x0 = px - tx * TILE, y0 = py - ty * TILE;
+  for (let y = Math.max(0, Math.ceil(y0 - r)); y <= Math.min(TILE - 1, y0 + r); y++) {
+    for (let x = Math.max(0, Math.ceil(x0 - r)); x <= Math.min(TILE - 1, x0 + r); x++) {
+      const v = t[y * TILE + x];
+      if (v && (x - x0) ** 2 + (y - y0) ** 2 <= r * r && dec(v) >= WET_DBZ) return true;
+    }
+  }
+  return false;
+}
+
 /** Gespeichertes Ergebnis von rainSoon brauchbar? (beschädigter Speicher bringt sonst Heute zum Absturz) */
 export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(r.t0) && Array.isArray(r.steps)
   && r.steps.every((s) => s && typeof s === 'object' && Number.isFinite(s.lead));
@@ -60,7 +77,7 @@ export async function rainSoon(place, { signal, urgent = false } = {}) {
   const { past, src } = list;
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
-  if (src === RADAR && !(await covered(list, place.lat, place.lon))) return null;
+  if (src === RADAR && !(await covered(list, place.lat, place.lon)) && !(await echoNear(list, src, place.lat, place.lon, urgent))) return null;
   const nc = await pointNowcast({
     loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),
     past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list, urgent) : null,

@@ -418,7 +418,10 @@ button.row:active { background: var(--fill); }
 .info-text p + p, .info-text .method, .info-text .method + p { margin-top: 8px; }
 .info-text .method { border: 1px solid var(--sep); border-radius: var(--radius-sm); padding: 0 12px; }
 .info-text .method[open] { padding-bottom: 12px; }
-.info-text .method summary { cursor: pointer; color: var(--label); font-weight: 600; padding: 10px 0; }
+.info-text .method summary { cursor: pointer; color: var(--label); font-weight: 600; padding: 10px 0; list-style: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.info-text .method summary::-webkit-details-marker { display: none; }
+.info-text .method[open] .pl-chev { transform: rotate(90deg); }
 .info-text .method[open] summary { border-bottom: 0.5px solid var(--sep); margin-bottom: 4px; }
 .info-text .method p, .info-text .method ul { margin-top: 6px; }
 .info-text .method ul { list-style: none; padding: 0; margin-bottom: 0; }

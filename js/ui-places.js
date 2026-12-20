@@ -335,7 +335,7 @@ function methodText() {
   const total = runs.reduce((n, r) => n + r, 0);
   const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
   const [lo, hi] = ENSEMBLE.band;
-  return `<details class="method"><summary>Methodik</summary>
+  return `<details class="method"><summary>Methodik${uiIcon('chevron', 'ui-ic pl-chev')}</summary>
       <p><strong>Heute:</strong> Aktuelles Wetter und Stundenverlauf kommen aus dem fein aufgelösten Wettermodell, das Open-Meteo für den Ort wählt. „Regen in X Minuten“ beruht auf der Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km. Ab ${RADAR_SURE_MIN} Minuten zählt auch das Wettermodell mit. ${HIRES.on ? `Das Regenrisiko für heute und morgen ist zu ${pct(1 - HIRES.weight)} der Anteil der Ensemble-Läufe mit Regen und zu ${pct(HIRES.weight)} der Anteil fein aufgelöster Modelle (1–5\u00a0km, Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol. ` : ''}${MOSMIX.on ? `Die Temperatur der nächsten ${MOSMIX.fullH} Stunden ist zu ${pct(MOSMIX.weight)} die Stationsvorhersage des DWD (MOSMIX, nur Deutschland), die typische Fehler der Modelle mit Messungen vieler Jahre ausgleicht; danach läuft ihr Anteil bis ${MOSMIX.endH} Stunden aus. ` : ''}Liegt eine DWD-Station nah und auf ähnlicher Höhe, gleicht die App die nächsten ${STATION.decayH} Stunden an deren aktuelle Temperatur an. Sonnenschein der vergangenen Stunden ist an DWD-Stationen gemessen (beides nur Deutschland). Luftqualität und Pollen stammen aus dem Copernicus-Dienst CAMS (Pollen nur Europa).</p>
       <p><strong>Vorschau:</strong> Heute und morgen wie in der Ansicht „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} kommt die Vorschau aus Ensembles: ${runs.length} Wetterdienste (ECMWF, DWD, NOAA, Kanada, UK Met Office) rechnen ihre Vorhersage je ${Math.min(...runs)}- bis ${Math.max(...runs)}-mal mit leicht veränderten Startwerten, zusammen ${total} Läufe. Jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend vom Wettermodell zum Median über.` : ''}</p>
       <ul>
@@ -358,7 +358,7 @@ function methodText() {
 function privacyText(a) {
   const repo = 'https://github.com/jakobgemassmer/rainbow-radar';
   const pol = (href) => ` · ${a(href, 'Datenschutz')}`;
-  return `<details class="method"><summary>Datenschutz</summary>
+  return `<details class="method"><summary>Datenschutz${uiIcon('chevron', 'ui-ic pl-chev')}</summary>
       <p>Keine Tracker, keine Cookies, kein Konto. Rainbow Radar betreibt keinen eigenen Server und erhält keine Daten von dir.</p>
       <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten liegen im Speicher deines Browsers, bis du sie löschst. Das ist für die Funktionen der App technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
       <div class="wipe">

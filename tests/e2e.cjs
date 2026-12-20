@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { rvFrames: new Set(), now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
+const api = { rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -51,6 +51,7 @@ function releaseAir(keepLat = null) {
 // 1×1 transparentes PNG für Kartenkacheln
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
+const BLACK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'); // Abdeckungskarte: kein Radar
 const CORS = { 'access-control-allow-origin': '*' };
 async function routeApis(ctx) {
   await ctx.route('https://api.open-meteo.com/**', async (route) => {
@@ -107,7 +108,8 @@ async function routeApis(ctx) {
     const m = route.request().url().match(/\/radar\/mock(\d+)\/(256|512)\/(\d+)\/(\d+)\/(\d+)\//);
     if (m && api.rvTiles === 'fail') return route.fulfill({ status: 503, contentType: 'text/plain', headers: CORS, body: '' });
     if (m) api.rvFrames.add(+m[1]);
-    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : PNG;
+    const cov = api.rvNoCoverage && route.request().url().includes('/v2/coverage/');
+    const body = m ? (tileCache[m.slice(1).join('/')] ||= mock.radarTile(+m[1], +m[3], +m[4], +m[5], +m[2])) : cov ? BLACK_PNG : PNG;
     route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body });
   });
   await ctx.route('https://maps.dwd.de/**', (route) =>
@@ -404,6 +406,26 @@ function watch(page, errors) {
       await p2.waitForSelector('.hero-temp');
       check('Neustart: Regenzeile sofort da', !!(await p2.$('#rain-soon')));
       await ctx2.close();
+    }
+    // Abdeckungskarte veraltet (z. B. Indonesien): Echos in der Nähe beweisen Radar, die Regenzeile kommt trotzdem;
+    // ohne Echos bleibt es bei „keine Aussage“ (gespeichert: null statt einer trockenen Hochrechnung)
+    {
+      api.rvNoCoverage = true;
+      const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx2);
+      await ctx2.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 1, name: 'Testort', admin: '', country: '', cc: 'ID', lat: 52.52, lon: 10.34 } })));
+      const p2 = await ctx2.newPage();
+      watch(p2, errors);
+      await p2.goto(BASE);
+      const shown = await p2.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => true, () => false);
+      check('Regen in X Minuten: Abdeckungskarte ohne Radar, aber Echos am Ort -> Zeile trotzdem da', shown);
+      const dry = await p2.evaluate(async () => {
+        const m = await import('./js/rain-soon.js');
+        return m.rainSoon({ lat: 52.52, lon: 13.4 });
+      });
+      check('Regen in X Minuten: Abdeckungskarte ohne Radar und keine Echos -> keine Aussage', dry === null, JSON.stringify(dry)?.slice(0, 120));
+      await ctx2.close();
+      api.rvNoCoverage = false;
     }
     await page.screenshot({ path: path.join(OUT, '03-heute-android-hell.png') });
     await page.screenshot({ path: path.join(OUT, '03b-heute-android-hell-voll.png'), fullPage: true });
