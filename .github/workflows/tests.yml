@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # je Ereignis eine eigene Gruppe: ein Push bricht einen laufenden Deploy (workflow_dispatch) nicht ab
+  group: tests-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:

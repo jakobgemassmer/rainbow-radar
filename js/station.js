@@ -48,6 +48,11 @@ export async function fetchStation(lat, lon, { force = false } = {}) {
   }
 }
 
+/** Zuletzt geholter Messwert am Ort ohne Abruf (für die Favoritenliste); sonst null */
+export function peekStation(lat, lon) {
+  return cache.get(coordKey(lat, lon, KEY_DECIMALS.place))?.obs ?? null;
+}
+
 /** Vorhersage-Temperatur zum Zeitpunkt t (zwischen zwei Stunden linear) oder null */
 function tempAt(h, t) {
   const k = h.time.findLastIndex((x) => x <= t);

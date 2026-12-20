@@ -10,6 +10,9 @@ import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js'
 import { heroCode, currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
+import { fromToday } from './days.js';
+import { peekStation, withStation } from './station.js';
+import { peekMosmix, withMosmix } from './mosmix.js';
 import { fmtTime, MIN_MS } from './time.js';
 import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ } from './config/thresholds.js';
 import { dbzToRate } from './radar-tiles.js';
@@ -266,7 +269,9 @@ const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 function favNow(p, cur, rain) {
   const fc = peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur && { ...cur, code: currentCode(cur, rain) };
-  const c = fc.data.current;
+  // Temperatur wie im Hero: mit Stationsvorhersage und Messwert, soweit schon geholt (Vorladen holt sie mit)
+  const now = Date.now() / 1000;
+  const c = withStation(withMosmix(fromToday(fc.data, now), peekMosmix(p.lat, p.lon), now), peekStation(p.lat, p.lon), now).current;
   return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };
 }
 

@@ -61,6 +61,11 @@ export async function fetchMosmix(lat, lon, { force = false } = {}) {
   }
 }
 
+/** Zuletzt geholte Stationsvorhersage am Ort ohne Abruf (für die Favoritenliste); sonst null */
+export function peekMosmix(lat, lon) {
+  return cache.get(coordKey(lat, lon, KEY_DECIMALS.place))?.mos ?? null;
+}
+
 /** Anteil der Stationsvorhersage lead Sekunden voraus */
 export function mosmixWeight(lead) {
   const h = Math.max(0, lead) / HOUR_S;

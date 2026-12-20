@@ -289,6 +289,8 @@ const PRELOAD_STEPS = [
   },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
   (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
+  (p) => fetchMosmix(p.lat, p.lon),                        // Heute und Favoriten: Stationsvorhersage (nur Deutschland)
+  (p) => fetchStation(p.lat, p.lon),                       // Heute und Favoriten: Messwert der Station (nur Deutschland)
   (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
   async (p) => {                                           // Heute: Regen in X Minuten (Radar)
     const key = S.placeKey(p);
