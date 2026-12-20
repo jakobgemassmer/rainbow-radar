@@ -363,7 +363,7 @@ function methodText() {
         <li><em>Übrige Welt:</em> RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.</li>
         <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Regen oder Schnee erkennt überall RainViewer.</li>
         <li><em>Farben:</em> Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h nur ein blasser Schleier (zählt nicht als Regen).</li>
-        <li><em>Wolken:</em> Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind weitergeschoben. Nachts zählt das Wettermodell mit (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt). Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.</li>
+        <li><em>Wolken:</em> Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an ${SAT_CLOUDS.windGrid ** 2} Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt); ab +${SAT_CLOUDS.blendFromMin} Minuten geht das Bild bis +${SAT_CLOUDS.blendToMin} Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.</li>
       </ul>
       <p><strong>Klima:</strong> Mittel ${NORMAL_FROM}–${NORMAL_TO} und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab ${SEA_FROM}).</p>
       <p><strong>Warnungen:</strong> amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise.</p>

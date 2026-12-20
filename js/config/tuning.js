@@ -87,6 +87,11 @@ export const SAT_CLOUDS = frozen({
   scale: 2,             // Bild in 1/scale der Kartenauflösung (der Browser glättet)
   maxPx: 1024, minPx: 64,
   pad: 0.15,            // Rand um den Ausschnitt (Anteil), Verschieben und Zoomen ohne neues Bild
+  snapPx: 256,          // Gebiet auf ganze Kacheln gerundet: gleiche Abfrage, Bild aus dem eigenen Speicher
+  windGrid: 3,          // Höhenwind auf 3 × 3 Punkten über dem Ausschnitt (ein Aufruf)
+  warpMinPx: 0.5,       // Bildpunkte – ziehen alle Felder bis auf so viel gleich, wird nur das ganze Bild verschoben
+  blendFromMin: 60,     // ab +60 Minuten langsam ins Modell überblenden …
+  blendToMin: 90,       // … bei +90 Minuten (Ende der Zeitleiste) ganz
 });
 
 /** Gitter der Modell-Abfrage: wie dicht die Punkte im Kartenausschnitt liegen und wie viele abgefragt werden */

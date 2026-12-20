@@ -1,6 +1,8 @@
 // Wolken aus dem Satellitenbild (js/radar-satellite.js): Zeitachse, Gebiet, Höhenwind, Bedeckung, Mischung mit dem
 // Modell – ohne Browser. Aufruf: node tests/satellite.test.mjs
-import { satLatestTime, shifted, satRegion, satCovers, satArea, satSize, satUrl, windUrl, windSeries, drift, satCover, modelOnGrid, satPaint } from '../js/radar-satellite.js';
+import { satLatestTime, shifted, satRegion, satCovers, satArea, satSize, satUrl, windUrl, windSeries, drift, satCover, modelOnGrid, satPaint,
+  snapRegion, windGrid, windSeriesAll, driftField, satWarp, satWarps, blendWeight } from '../js/radar-satellite.js';
+import { lon2px, lat2px } from '../js/math.js';
 import { sunElevation, KM_PER_DEG } from '../js/math.js';
 import { SAT, SAT_WIND_H } from '../js/config/sources.js';
 import { SAT_CLOUDS } from '../js/config/tuning.js';
@@ -53,9 +55,16 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
 // ---------- Höhenwind ----------
 {
-  const w = new URL(windUrl(52.52, 13.41));
-  check('Wind: ein Punkt, auf ganze Grad gerundet, 700 hPa', w.searchParams.get('latitude') === '53' && w.searchParams.get('longitude') === '13'
+  const w = new URL(windUrl([[53, 13], [52, 14]]));
+  check('Wind: Punkte in einem Aufruf, 700 hPa', w.searchParams.get('latitude') === '53,52' && w.searchParams.get('longitude') === '13,14'
     && /wind_speed_700hPa/.test(w.searchParams.get('hourly')) && w.searchParams.get('past_hours') === String(SAT_WIND_H.past));
+  const g = windGrid({ s: 44, n: 56, w: 0, e: 18 });
+  check('Windraster: 3 × 3 Feldmitten auf ganze Grad, Nordwest zuerst', g.idx.length === SAT_CLOUDS.windGrid ** 2 && g.pts.length === 9
+    && g.pts.every(([la, lo]) => Number.isInteger(la) && Number.isInteger(lo)) && g.pts[0][0] > g.pts[8][0] && g.pts[0][1] === 3 && g.pts[8][1] === 15, JSON.stringify(g.pts));
+  const small = windGrid({ s: 52.1, n: 52.3, w: 13.1, e: 13.3 });
+  check('Windraster: kleiner Ausschnitt -> ein Punkt für alle Felder', small.pts.length === 1 && small.idx.every((k) => k === 0), JSON.stringify(small));
+  const one = { hourly: { time: [1], wind_speed_700hPa: [10], wind_direction_700hPa: [270] } };
+  check('Antwort: Liste je Punkt oder ein Objekt', windSeriesAll([one, one]).length === 2 && windSeriesAll(one).length === 1);
   const t0 = 1_800_000_000;
   const series = windSeries({ hourly: { time: [t0, t0 + 3600, t0 + 7200], wind_speed_700hPa: [36, 36, null], wind_direction_700hPa: [270, 270, 270] } });
   check('Wind aus West zieht nach Ost; Lücken fallen weg', series.length === 2 && near(series[0].e, 36) && near(series[0].n, 0, 1e-9));
@@ -67,6 +76,40 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   const dt = drift(turn, t0, t0 + 3600);
   check('Drehender Wind (West -> Süd in 1 h): dazwischen linear, halb Ost, halb Nord', near(dt.e, 18, 1e-6) && near(dt.n, 18, 1e-6), JSON.stringify(dt));
   check('Ohne Wind: kein Weg', drift([], t0, t0 + 3600).e === 0);
+
+  // Windraster: Westen zieht schneller als Osten
+  const fast = windSeries({ hourly: { time: [t0, t0 + 7200], wind_speed_700hPa: [60, 60], wind_direction_700hPa: [270, 270] } });
+  const slow = windSeries({ hourly: { time: [t0, t0 + 7200], wind_speed_700hPa: [20, 20], wind_direction_700hPa: [270, 270] } });
+  const region = { s: 50, n: 54, w: 10, e: 16 };
+  const wind = { region, idx: [0, 0, 1, 0, 0, 1, 0, 0, 1], series: [fast, slow] };
+  const f = driftField(wind, t0, t0 + 3600);
+  check('Wege je Feld und Mittel', f.grid.length === 9 && near(f.grid[0].e, 60) && near(f.grid[2].e, 20) && near(f.mean.e, (60 * 6 + 20 * 3) / 9), JSON.stringify(f.mean));
+  check('Ohne Wind: Mittel 0, keine Felder', driftField(null, t0, t0 + 3600).grid.length === 0 && driftField({ idx: [0], series: [] }, t0, t0 + 1).mean.e === 0);
+  const W = 60, H = 40, cov = { cc: new Float32Array(W * H), night: new Uint8Array(W * H), nightShare: 0 };
+  for (let y = 0; y < H; y++) for (let x = 8; x < 12; x++) cov.cc[y * W + x] = 1; // senkrechter Wolkenstreifen im Westen (schneller Wind)
+  const s = { region, W, H, wind };
+  check('Unterschiedlich ziehende Felder: eigenes Bild je Zeitschritt', satWarps(s, f) && !satWarps(s, driftField({ region, idx: wind.idx.map(() => 0), series: [fast] }, t0, t0 + 3600)));
+  const out = satWarp(cov, W, H, region, wind, f);
+  const col = (c, y) => { for (let x = 0; x < W; x++) if (c.cc[y * W + x] > 0) return x; return -1; };
+  const top = col(out, 0), mid = col(out, H / 2);
+  // Westen zieht 60 km/h, das ganze Bild nur um das Mittel (≈ 47 km): der Streifen rückt im Bild um den Rest nach Osten
+  check('Gezogenes Bild: Streifen im schnellen Westen rückt gegenüber dem Mittel nach Osten', top === mid && top >= 9 && top <= 11, `${top} / ${mid}`);
+  check('Ohne Unterschiede: Bild unverändert (dasselbe Objekt)', satWarp(cov, W, H, region, wind, driftField({ region, idx: wind.idx.map(() => 0), series: [fast] }, t0, t0 + 3600)) === cov);
+}
+
+// ---------- Überblenden ins Modell, Gebiet auf Kacheln ----------
+{
+  const now = 1_800_000_000;
+  check('Überblenden: bis +60 min kein Modell, dann linear, ab +90 min ganz', blendWeight(now, now) === 0 && blendWeight(now + 3600, now) === 0
+    && near(blendWeight(now + 75 * 60, now), 0.5) && blendWeight(now + 90 * 60, now) === 1 && blendWeight(now - 600, now) === 0);
+  const cov = { cc: Float32Array.from([0.8, 0.8]), night: Uint8Array.from([0, 0]), nightShare: 0 };
+  const half = satPaint(cov, false, Float32Array.from([0, 1]), 0.5), none = satPaint(cov, false, Float32Array.from([0, 1]), 0);
+  check('Überblenden: Hälfte zieht zum Modell (klar -> heller, dicht -> dichter)', half[3] < none[3] && half[7] > none[7], `${half[3]} ${half[7]} / ${none[3]} ${none[7]}`);
+  const r = { s: 52.1, n: 52.9, w: 13.1, e: 13.9 }, z = 8, sr = snapRegion(r, z);
+  const onTile = (v) => near(v / SAT_CLOUDS.snapPx, Math.round(v / SAT_CLOUDS.snapPx), 1e-6);
+  check('Gebiet auf ganze Kacheln: enthält das Gebiet, Ränder auf Kachelgrenzen', sr.s <= r.s && sr.n >= r.n && sr.w <= r.w && sr.e >= r.e
+    && [lon2px(sr.w, z), lon2px(sr.e, z), lat2px(sr.n, z), lat2px(sr.s, z)].every(onTile), JSON.stringify(sr));
+  check('Kleine Änderung: dieselbe Abfrage', JSON.stringify(snapRegion({ ...r, w: 13.12 }, z)) === JSON.stringify(sr));
 }
 
 // ---------- Bild -> Bedeckung ----------

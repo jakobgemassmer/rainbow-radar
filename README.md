@@ -32,7 +32,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Übrige Welt:* RainViewer, alle 10 Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Regen oder Schnee erkennt überall RainViewer.
   - *Farben:* Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa 0,2 mm/h nur ein blasser Schleier (zählt nicht als Regen). Die Legende zeigt je drei Stufen, das Infoblatt (ⓘ) alle Farben mit Mengen.
-  - *Wolken:* Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind weitergeschoben. Nachts zählt das Wettermodell mit (zu 70 %, der stärkere Wert gilt). Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.
+  - *Wolken:* Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an 9 Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu 70 %, der stärkere Wert gilt); ab +60 Minuten geht das Bild bis +90 Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.
 - **Klima:** Mittel 1991–2020 und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab 2023).
 - **Warnungen:** amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise.
 
@@ -49,7 +49,7 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und Stationsvorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radarbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung mit Widerspruchsrecht. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung mit Widerspruchsrecht. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
 
 ## Datenquellen
 
@@ -75,7 +75,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten |
-| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`) |
+| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 

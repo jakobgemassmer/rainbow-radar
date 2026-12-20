@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.8.4';
+export const APP_VERSION = '1.8.5';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -122,6 +122,8 @@ export const SAT = frozen({
 });
 /** Höhenwind (700 hPa) für das Mitziehen des Satellitenbilds: so viele Stunden zurück und voraus */
 export const SAT_WIND_H = frozen({ past: 6, ahead: 6 });
+/** Eigener Speicher der Satellitenbilder (Cache API): so viele Bilder, dazu die neueste Uhrzeit */
+export const SAT_STORE = frozen({ name: 'rr-sat', max: 6 });
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
