@@ -76,14 +76,14 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten |
-| `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` (siehe „Wartung“) |
+| `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` |
 | `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 
 Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft wöchentlich, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
 
-Die Action „Daten“ (`.github/workflows/daten.yml`) holt alle 15 Minuten, was der DWD Neues hat (Satellitenbild alle 3 Stunden, MOSMIX und Messwerte stündlich), bereitet es mit `tools/daten/run.mjs` auf und legt es im Zweig `data` ab. Der Zweig hat immer genau einen Commit, der bei jeder Änderung ersetzt wird. Ist ein Teil zu alt, wird der Lauf rot. Lokal: `node tools/daten/run.mjs <Ordner>`.
+Die Action „Daten“ (`.github/workflows/daten.yml`) holt alle 15 Minuten neue DWD-Werte (Satellitenbild alle 3 Stunden, MOSMIX und Messwerte stündlich), bereitet sie mit `tools/daten/run.mjs` auf und legt es im Zweig `data` ab.
 
 ## Lizenz und Urheber
 
