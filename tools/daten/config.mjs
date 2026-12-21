@@ -10,8 +10,9 @@ export const DATEN = Object.freeze({
     /** … und feinere nur über Mitteleuropa (Grad); feiner als Zoom 7 hat das 1-km-Bild nichts mehr zu zeigen */
     zoomsFine: Object.freeze([6, 7]),
     fineArea: Object.freeze({ w: 0, e: 22, s: 44, n: 58 }),
-    parallel: 6,       // gleichzeitige Abrufe beim Geodienst
-    tries: 3,
+    parallel: 4,       // gleichzeitige Abrufe beim Geodienst
+    tries: 4,
+    logEvery: 60,      // Fortschritt im Protokoll alle so viele Kacheln
     timeoutMs: 30000,
     minBytes: 500,     // kleinere Antworten sind keine Bilder (Fehlermeldung des Geodienstes)
     staleH: 9,         // neuestes Bild älter: Lauf schlägt fehl (der DWD liefert alle 3 h, mit 2–3 h Verzug)

@@ -4,7 +4,7 @@
 import { rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATEN } from './config.mjs';
-import { get, pool, cells, readJSON, writeJSON } from './lib.mjs';
+import { getText, pool, cells, readJSON, writeJSON } from './lib.mjs';
 
 const C = DATEN.obs;
 const HOUR_S = 3600;
@@ -61,14 +61,14 @@ export function onAxis(series, end, n = C.hours) {
 export async function buildObs(dir, prev) {
   const known = readJSON(join(dir, 'stationen.json'));
   if (!known?.length) throw new Error('Messwerte: keine Stationsliste (stationen.json fehlt)');
-  const listing = parseListing(await (await get(C.url, { tries: C.tries, timeoutMs: C.timeoutMs })).text());
+  const listing = parseListing(await getText(C.url, { tries: C.tries, timeoutMs: C.timeoutMs }));
   const ours = known.filter((s) => listing.has(s.id));
   if (!ours.length) throw new Error('Messwerte: keine Station der Liste beim DWD');
   const src = Math.max(...ours.map((s) => listing.get(s.id)));
   if (prev?.src === src) return prev;
   const id = (s) => (s.id.length < 5 ? s.id.padEnd(5, '_') : s.id); // Dateinamen kurzer Kennungen mit „_“ aufgefüllt
   const got = await pool(ours, C.parallel, async (s) => {
-    try { return { s, rows: parsePoi(await (await get(`${C.url}${id(s)}-BEOB.csv`, { tries: C.tries, timeoutMs: C.timeoutMs })).text()) }; }
+    try { return { s, rows: parsePoi(await getText(`${C.url}${id(s)}-BEOB.csv`, { tries: C.tries, timeoutMs: C.timeoutMs })) }; }
     catch { return { s, rows: [] }; } // einzelne Station fehlt: die anderen trotzdem
   });
   const ok = got.filter((g) => g.rows.length);
