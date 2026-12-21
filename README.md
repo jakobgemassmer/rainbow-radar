@@ -76,7 +76,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten |
-| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
+| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 

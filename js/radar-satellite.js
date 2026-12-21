@@ -347,36 +347,55 @@ async function satWind(region) {
   } catch { return { ...g, series: [] }; }
 }
 
-/**
- * Satellitenbild für den Ausschnitt view (Grad) bei Zoom zoom, so groß, dass es für alle Zeiten ts (s) – um seinen
- * Weg mit dem Wind verschoben – den Ausschnitt deckt.
- * Deckt prev (dasselbe Bild) schon alles, bleibt es.
- * @returns { id, t, region, W, H, zoom, wind, cov, at }
- */
-export async function loadSat(view, zoom, ts, prev = null) {
-  // Uhrzeit und Höhenwind zugleich; ohne Wind (Fehler, nach TIMEOUT_MS.wind) kommt das Bild ungezogen
-  const [t, wind] = await Promise.all([satLatest(), satWind(satRegion(view, []))]);
-  if (Date.now() - t * 1000 > SAT_MS.maxAge) throw new Error('Satellitenbild zu alt');
-  // jeder Bildpunkt zieht um seinen eigenen Weg: das Gebiet muss für jedes Feld und jede Zeit reichen
-  const region = snapRegion(satRegion(view, ts.flatMap((x) => driftField(wind, t, x).grid)), zoom);
-  // dasselbe Bild deckt noch alles: behalten (nur als geprüft markieren)
-  if (prev && prev.t === t && prev.zoom === zoom && contains(prev.region, region)) return Object.assign(prev, { at: Date.now() });
-  const { W, H } = satSize(region, zoom);
-  const url = satUrl(region, W, H, t);
-  let blob = await (await stored(url))?.blob().catch(() => null);
-  if (!blob) {
-    blob = await fetchTimed(url, (r) => r.blob());
-    if (!/^image\//.test(blob.type)) throw new Error('Satellitenbild: keine Bilddaten');
-    keep(url, blob, blob.type);
-  }
+/** Bild (Blob) -> Bedeckung im Raster W×H des Gebiets region zur Zeit t */
+async function coverOf(blob, W, H, region, t) {
+  if (!/^image\//.test(blob.type)) throw new Error('Satellitenbild: keine Bilddaten');
   const bmp = await createImageBitmap(blob);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0, W, H);
   bmp.close?.();
-  const id = ++loads;
-  return { id, t, region, W, H, zoom, wind, cov: satCover(g.getImageData(0, 0, W, H).data, W, H, region, t), at: Date.now() };
+  return satCover(g.getImageData(0, 0, W, H).data, W, H, region, t);
+}
+
+const sharpLoads = new Map(); // Adresse -> Promise<Blob>: ein scharfes Bild wird nur einmal zugleich geholt
+
+/**
+ * Satellitenbild für den Ausschnitt view (Grad) bei Zoom zoom, so groß, dass es für alle Zeiten ts (s) – um seinen
+ * Weg mit dem Wind verschoben – den Ausschnitt deckt.
+ * Deckt prev (dasselbe scharfe Bild) schon alles, bleibt es. Liegt das Bild nicht im eigenen Speicher, kommt mit onSharp
+ * zuerst ein grobes (1/SAT_CLOUDS.coarse so breit, der Server liefert es deutlich schneller); das scharfe folgt über
+ * onSharp(bild). Gespeichert wird nur das scharfe.
+ * @returns { id, t, region, W, H, zoom, wind, cov, at, coarse? }
+ */
+export async function loadSat(view, zoom, ts, prev = null, onSharp = null) {
+  // Uhrzeit und Höhenwind zugleich; ohne Wind (Fehler, nach TIMEOUT_MS.wind) kommt das Bild ungezogen
+  const [t, wind] = await Promise.all([satLatest(), satWind(satRegion(view, []))]);
+  if (Date.now() - t * 1000 > SAT_MS.maxAge) throw new Error('Satellitenbild zu alt');
+  // jeder Bildpunkt zieht um seinen eigenen Weg: das Gebiet muss für jedes Feld und jede Zeit reichen
+  const region = snapRegion(satRegion(view, ts.flatMap((x) => driftField(wind, t, x).grid)), zoom);
+  // dasselbe Bild deckt noch alles: behalten (nur als geprüft markieren)
+  if (prev && !prev.coarse && prev.t === t && prev.zoom === zoom && contains(prev.region, region)) return Object.assign(prev, { at: Date.now() });
+  const { W, H } = satSize(region, zoom);
+  const url = satUrl(region, W, H, t);
+  const make = async (blob, w, h, coarse) => ({ id: ++loads, t, region, W: w, H: h, zoom, wind, cov: await coverOf(blob, w, h, region, t), at: Date.now(), coarse });
+  const hit = await (await stored(url))?.blob().catch(() => null);
+  if (hit) return make(hit, W, H, false);
+  let load = sharpLoads.get(url);
+  const fresh = !load; // läuft das scharfe schon (das grobe ist dann schon zu sehen): darauf warten, kein zweites grobes
+  if (!load) {
+    load = fetchTimed(url, (r) => r.blob()).then((blob) => { keep(url, blob, blob.type); return blob; }).finally(() => sharpLoads.delete(url));
+    sharpLoads.set(url, load);
+  }
+  const sharp = load.then((blob) => make(blob, W, H, false));
+  const cw = Math.max(C.minPx, Math.round(W / C.coarse)), ch = Math.max(C.minPx, Math.round(H / C.coarse));
+  if (!onSharp || !fresh || cw >= W) return sharp;
+  const coarse = fetchTimed(satUrl(region, cw, ch, t), (r) => r.blob()).then((blob) => make(blob, cw, ch, true));
+  // was zuerst da ist; war es das grobe, folgt das scharfe
+  const first = await Promise.any([sharp, coarse]);
+  if (first.coarse) sharp.then(onSharp, () => {});
+  return first;
 }
 
 /** Wolkenbild des Satelliten (bis zum Weg field gezogen; mit Modell m zur Zeit c nachts und zum Anteil blend

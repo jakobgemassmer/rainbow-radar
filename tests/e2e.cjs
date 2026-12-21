@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -129,6 +129,7 @@ async function routeApis(ctx) {
       const now = api.now?.() ?? Math.floor(Date.now() / 1000);
       if (/GetCapabilities/i.test(u.search)) { api.satCaps++; return route.fulfill({ status: 200, contentType: 'application/xml', headers: CORS, body: mock.satCaps(Math.floor((now - 3600) / 10800) * 10800) }); }
       api.sat++;
+      api.satWidths.push(+u.searchParams.get('width'));
       if (api.satHold) await api.satHold; // ein Test hält das Bild zurück (Ladezustand)
       const W = Math.min(1024, +u.searchParams.get('width') || 64), H = Math.min(1024, +u.searchParams.get('height') || 64);
       return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body: mock.satImage(W, H) });
@@ -490,6 +491,7 @@ function watch(page, errors) {
       });
       const p2 = await ctx2.newPage(), satErrors = [];
       watch(p2, satErrors);
+      const w0 = api.satWidths.length;
       await p2.goto(BASE + '#radar');
       const satBefore = api.sat;
       await p2.waitForFunction(() => document.querySelector('.layer-note')?.textContent === 'Wolken: lädt …', null, { timeout: 15000 }).catch(() => {});
@@ -499,6 +501,9 @@ function watch(page, errors) {
       api.satHold = null; release();
       const satNote = () => p2.waitForFunction(() => /^Wolken: Satellit \d\d:\d\d/.test(document.querySelector('.layer-note')?.textContent || ''), null, { timeout: 20000 }).then(() => true, () => false);
       const shown = await satNote();
+      const ws = api.satWidths.slice(w0), big = Math.max(...ws), small = Math.min(...ws);
+      const sharpShown = await p2.waitForFunction((b) => document.querySelector('.cloud-overlay')?.naturalWidth === b, big, { timeout: 10000 }).then(() => true, () => false);
+      check('Wolken: erstes Bild zuerst grob, dann scharf', ws.length === 2 && small * 2 < big && sharpShown, JSON.stringify({ ws, sharpShown }));
       await p2.waitForTimeout(500); // Ablegen im eigenen Speicher
       const [sat0, caps0] = [api.sat, api.satCaps];
       await p2.reload();
@@ -1120,7 +1125,7 @@ function watch(page, errors) {
     check(`${label}: Detail-Sheet öffnet`, !!t1, t1);
     check(`${label}: Detail mit Stundenverlauf`, (await page.$('.sheet svg path.tline')) != null);
     const note = await page.textContent('.sheet .unc-note').catch(() => '');
-    check(`${label}: Detail mit Modellvergleich`, /Modelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
+    check(`${label}: Detail mit Modellvergleich`, /Wettermodelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
     check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
     check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
     {
@@ -1160,7 +1165,7 @@ function watch(page, errors) {
     check(`${label}: Escape schließt Sheet`, !(await page.$('.sheet.show')));
     await page.click('.dc-hit >> nth=9');
     await page.waitForSelector('.sheet.show');
-    check(`${label}: Modellvergleich auch an Tag 10`, /Modelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
+    check(`${label}: Modellvergleich auch an Tag 10`, /Wettermodelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
     {
       // letzter Tag (Testdaten: ein Abschnitt ohne Regenrisiko): Menge, Wind und Böen stehen in allen Abschnitten auf einer Höhe
       for (let k = 0; k < 4; k++) { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(100); }

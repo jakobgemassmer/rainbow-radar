@@ -28,7 +28,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: npm test
+      # Node-Tests mit Messung der Testabdeckung (c8); Tabelle je Datei im Job-Summary
+      - run: npx --yes c8@10.1.3 --all --src js --include 'js/**/*.js' --reporter=text-summary --reporter=json-summary npm test
+      - run: node tools/coverage.mjs >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     runs-on: ubuntu-latest

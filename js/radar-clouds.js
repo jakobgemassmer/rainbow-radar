@@ -60,7 +60,14 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
   function loadSatView() {
     if (satPromise) return satPromise;
     busy(+1);
-    satPromise = loadSat(view(), map.getZoom(), span(), sat)
+    // erst grob, dann scharf: das scharfe ersetzt das grobe, solange es noch dasselbe Gebiet ist
+    const sharp = (s) => {
+      if (!sat?.coarse || sat.region !== s.region) return;
+      sat = s;
+      const f = frame();
+      if (f) show(f);
+    };
+    satPromise = loadSat(view(), map.getZoom(), span(), sat, sharp)
       .then((s) => { sat = s; return s; })
       .catch((err) => { satFailedAt = Date.now(); throw err; })
       .finally(() => { satPromise = null; busy(-1); });
