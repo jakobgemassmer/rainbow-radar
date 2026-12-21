@@ -767,6 +767,10 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .map-btn:active { opacity: .7; }
 .radar .leaflet-right .map-info { margin: 0 calc(10px + env(safe-area-inset-right)) 8px 0; }
 /* Sheet „Was zeigt die Karte?“ (js/radar-info.js): Farbproben auf kartenähnlichem Grund */
+.ri-notice { display: flex; gap: 10px; align-items: baseline; margin: 6px 0 4px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--notice) 14%, transparent); font-size: 0.8125rem; }
+.ri-notice::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--notice); }
+.ri-notice b { display: block; }
 .ri-head { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 2px; }
 .ri-head h3 { margin: 0; }
 .ri-head span { font-size: 0.75rem; color: var(--label2); }
@@ -813,6 +817,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .layer-chip .c-rain { background: linear-gradient(135deg, #6ec6ff, #1e63d6); }
 .layer-chip .c-cloud { background: linear-gradient(135deg, #fff, #b8c0cc); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
 .layer-note { margin-left: auto; align-self: center; font-size: 0.6875rem; color: var(--label2); white-space: nowrap; }
+.layer-note.warn { color: var(--notice); font-weight: 600; }
 .tl-row { display: flex; align-items: center; gap: 12px; }
 .play-btn {
   flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;

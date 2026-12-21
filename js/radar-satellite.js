@@ -182,18 +182,27 @@ export function satWarp(cov, W, H, region, wind, field) {
   const wy0 = lat2px(wr.n, Z), wy1 = lat2px(wr.s, Z), y0 = lat2px(at.n, Z), y1 = lat2px(at.s, Z);
   const us = Float32Array.from({ length: W }, (_, x) => clampG(((at.w + ((x + 0.5) / W) * (at.e - at.w) - wr.w) / (wr.e - wr.w)) * n - 0.5));
   const vs = Float32Array.from({ length: H }, (_, y) => clampG(((y0 + ((y + 0.5) / H) * (y1 - y0) - wy0) / (wy1 - wy0)) * n - 0.5));
-  const cc = new Float32Array(W * H), night = new Uint8Array(W * H);
+  // Spalte: linkes Feld i und Anteil fx; Zeile: die zwei Feldzeilen schon nach fy gemischt – in der Schleife bleibt je
+  // Bildpunkt eine Mischung zweier Werte (keine Funktion je Punkt, keine neun Zugriffe)
+  const ci = new Uint8Array(W), cf = new Float32Array(W);
+  for (let x = 0; x < W; x++) { ci[x] = Math.min(n - 2, Math.floor(us[x])); cf[x] = us[x] - ci[x]; }
+  const rx = new Float32Array(n), ry = new Float32Array(n);
+  const cc = new Float32Array(W * H), night = new Uint8Array(W * H), src = cov.cc, srcNight = cov.night;
   let nights = 0;
   for (let y = 0; y < H; y++) {
     const v = vs[y], j = Math.min(n - 2, Math.floor(v)), fy = v - j;
+    for (let k = 0; k < n; k++) {
+      rx[k] = off.ox[j * n + k] * (1 - fy) + off.ox[(j + 1) * n + k] * fy;
+      ry[k] = off.oy[j * n + k] * (1 - fy) + off.oy[(j + 1) * n + k] * fy;
+    }
+    const row = y * W;
     for (let x = 0; x < W; x++) {
-      const u = us[x], i = Math.min(n - 2, Math.floor(u)), fx = u - i;
-      const k = j * n + i, lerp = (a) => (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + n] * (1 - fx) + a[k + n + 1] * fx) * fy;
-      const sx = Math.round(x + lerp(off.ox)), sy = Math.round(y + lerp(off.oy));
+      const i = ci[x], fx = cf[x];
+      const sx = Math.round(x + rx[i] + (rx[i + 1] - rx[i]) * fx), sy = Math.round(y + ry[i] + (ry[i + 1] - ry[i]) * fx);
       if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
-      const src = sy * W + sx, dst = y * W + x;
-      cc[dst] = cov.cc[src];
-      if (cov.night[src]) { night[dst] = 1; nights++; }
+      const from = sy * W + sx;
+      cc[row + x] = src[from];
+      if (srcNight[from]) { night[row + x] = 1; nights++; }
     }
   }
   return { cc, night, nightShare: nights / (W * H) };
@@ -331,7 +340,7 @@ async function satWind(region) {
   const g = windGrid(region), key = g.pts.join(';'), w = winds.get(key);
   if (w && Date.now() - w.at < SAT_MS.wind) return { ...g, series: w.series };
   try {
-    const series = windSeriesAll(await fetchJSON(windUrl(g.pts)));
+    const series = windSeriesAll(await fetchJSON(windUrl(g.pts), { timeout: TIMEOUT_MS.wind }));
     if (series.length !== g.pts.length) throw new Error('Höhenwind: falsche Anzahl Punkte');
     winds.set(key, { at: Date.now(), series });
     return { ...g, series };
@@ -345,9 +354,9 @@ async function satWind(region) {
  * @returns { id, t, region, W, H, zoom, wind, cov, at }
  */
 export async function loadSat(view, zoom, ts, prev = null) {
-  const t = await satLatest();
+  // Uhrzeit und Höhenwind zugleich; ohne Wind (Fehler, nach TIMEOUT_MS.wind) kommt das Bild ungezogen
+  const [t, wind] = await Promise.all([satLatest(), satWind(satRegion(view, []))]);
   if (Date.now() - t * 1000 > SAT_MS.maxAge) throw new Error('Satellitenbild zu alt');
-  const wind = await satWind(satRegion(view, []));
   // jeder Bildpunkt zieht um seinen eigenen Weg: das Gebiet muss für jedes Feld und jede Zeit reichen
   const region = snapRegion(satRegion(view, ts.flatMap((x) => driftField(wind, t, x).grid)), zoom);
   // dasselbe Bild deckt noch alles: behalten (nur als geprüft markieren)

@@ -36,9 +36,10 @@ export function dwdCoverage() {
 /** Liegt der Ort im DWD-Gebiet? (Abdeckung muss geladen sein, sonst nein; auch für die Quellenzeile) */
 export const dwdCovers = (lat, lon) => !!dist && inCoverage(dist, lat, lon);
 
-/** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß, oder schon geladen) nehmen? Nach einem Ausfall eine Weile nicht. */
-export function dwdWants({ view = null, lat, lon, now = Date.now() }) {
-  if (now < failedUntil || !dist) return false;
+/** DWD für diesen Ort bzw. Kartenausschnitt (mit Rand nicht zu groß, oder schon geladen) nehmen? Nach einem Ausfall eine
+ *  Weile nicht (anyway: trotzdem – für den Hinweis, dass er fehlt). */
+export function dwdWants({ view = null, lat, lon, now = Date.now(), anyway = false }) {
+  if ((!anyway && now < failedUntil) || !dist) return false;
   if (!view) return dwdCovers(lat, lon);
   // Karte: sobald der Ausschnitt das DWD-Gebiet berührt (auch wenn die Mitte draußen liegt: Übergang am Rand)
   const want = gridBox(view, D.pad), need = gridBox(view);
@@ -94,6 +95,11 @@ let seq = 0;
 const stores = []; // zuletzt benutzt am Ende
 const unpacked = lru(D.frames); // `${Ausschnitt}|${Uhrzeit}|p/f` -> Promise<{ box, vals }|null>
 let failedUntil = 0;
+let failed = false; // letzter Abruf gescheitert (bis einer klappt): Hinweis „DWD-Radar nicht erreichbar“
+
+/** Ist der DWD-Radar gerade nicht erreichbar (der letzte Abruf scheiterte; keine neuen Bilder zählt nicht dazu)? */
+export const dwdDown = () => failed;
+const fail = (now, unreachable) => { failedUntil = now + DWD_POLL.failMin * MIN_MS; failed = unreachable; };
 
 /** Ausschnitt, der need enthält (zuletzt benutzt nach hinten), sonst ein neuer mit want; fcMin: Vorhersage so weit (min) */
 function storeFor(need, want, fcMin) {
@@ -158,13 +164,14 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
     if (dwdDue(newestOf(st) || null, st.at, now)) await refresh(st, now / 1000);
     loadForecast(st).catch(() => {}); // gleich mitladen: die Hochrechnung braucht sie (ext), so wartet sie nicht darauf
   } catch (e) {
-    if (!(now / 1000 - newestOf(st) < RADAR_MAX_AGE_MIN * 60)) { failedUntil = now + DWD_POLL.failMin * MIN_MS; throw e; }
+    if (!(now / 1000 - newestOf(st) < RADAR_MAX_AGE_MIN * 60)) { fail(now, true); throw e; }
   }
   const past = [...st.past.keys()].sort((a, b) => a - b).map((time) => ({ time, path: 'd' + time }));
   if (!past.length || now / 1000 - past.at(-1).time > RADAR_MAX_AGE_MIN * 60) {
-    failedUntil = now + DWD_POLL.failMin * MIN_MS;
+    fail(now, false);
     throw new Error('keine aktuellen DWD-Radarbilder');
   }
+  failed = false;
   return { src: dwdSource, past, at: st.at, store: st, rv: await rv, rvSrc };
 }
 const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;

@@ -22,7 +22,7 @@ import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
-import { radarList, radarListFits, radarListKey } from './radar-source.js';
+import { radarList, radarListFits, radarListKey, dwdMissing } from './radar-source.js';
 import { TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
 import { NC_LEADS, radarFrames, tomorrowFrames, sameFrames, nearestFrame } from './radar-frames.js';
@@ -362,7 +362,7 @@ function createMap() {
       b.setAttribute('aria-label', 'Was zeigt die Karte?');
       b.innerHTML = uiIcon('info');
       L.DomEvent.disableClickPropagation(b);
-      L.DomEvent.on(b, 'click', openRadarInfo);
+      L.DomEvent.on(b, 'click', () => openRadarInfo({ dwdDown: dwdGone }));
       return b;
     },
   });
@@ -383,12 +383,17 @@ function createMap() {
   map.getPane('clouds').style.zIndex = RM.pane.clouds;
   map.getPane('clouds').style.pointerEvents = 'none';
   clouds = createClouds({
-    L, map, imgs, busy, note: els.note,
+    L, map, imgs, busy,
     model: { get: () => model, covers: modelCovers, load: loadModel },
     frame: () => tl.current, span: () => (tl.frames.length ? [tl.frames[0].t, tl.frames.at(-1).t] : [Date.now() / 1000]),
     radarMode: () => mode === 'radar', on: () => layers.cloud, tz: () => tz,
-    changed: () => { if (!layers.rain && tl.current) els.kind.textContent = frameLabel(tl.current, tl.idx === tl.nowIdx).kind; },
+    changed: () => {
+      updateNote();
+      updateAttribution();
+      if (!layers.rain && tl.current) els.kind.textContent = frameLabel(tl.current, tl.idx === tl.nowIdx).kind;
+    },
   });
+  updateNote();
   marker = L.marker([0, 0], {
     icon: L.divIcon({ className: 'loc-pin', html: '<span></span>', iconSize: [RM.pinPx, RM.pinPx] }),
     interactive: false, keyboard: false,
@@ -449,6 +454,7 @@ function onMoveEnd() {
   if (f?.kind === 'model' && !modelCovers()) loadModel().then(() => tl.select(tl.idx)).catch(() => {});
   if ((f?.kind === 'nowcast' || f?.kind === 'inter') && !nowcastCovers()) tl.select(tl.idx);
   if (f && f.kind !== 'model' && layers.cloud && clouds.stale(f)) clouds.show(f);
+  updateNote();
 }
 
 // ---------------- Ebenen ----------------
@@ -459,8 +465,9 @@ function toggleLayer(name, chip) {
   chip.setAttribute('aria-pressed', String(layers[name]));
   storage.write('mapLayers', layers);
   els.scale.hidden = !layers.rain;
-  els.note.hidden = !(layers.cloud && layers.rain);
   if (!map) return;
+  updateNote();
+  updateAttribution();
   map.getPane('wx').style.display = layers.rain ? '' : 'none';
   if (tl.frames.length) tl.select(tl.idx);
 }
@@ -489,21 +496,40 @@ function mapQuery() {
 /** Bildliste neu holen? (neues Bild fällig, oder der Ausschnitt braucht eine andere Quelle bzw. einen größeren DWD-Ausschnitt) */
 const listDue = (q = mapQuery()) => !rv || rv.src.due(rv) || !radarListFits(rv, q);
 
-const ATTR_MODEL = ' · Modell: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
-const ATTR_RV = '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>';
+const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const ATTR_RV = link('https://www.rainviewer.com/', 'RainViewer');
 const ATTR = {
-  rainviewer: `Radar: ${ATTR_RV}${ATTR_MODEL}`,
+  rainviewer: `Radar: ${ATTR_RV}`,
   // Quellenvermerk nach den Nutzungsbedingungen des DWD (CC BY 4.0)
-  dwd: 'Radar: Datenbasis: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, Rasterdaten bildlich wiedergegeben'
-    + ` (<a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a>), ${ATTR_RV}${ATTR_MODEL}`,
+  dwd: `Radar: Datenbasis: ${link('https://www.dwd.de/', 'Deutscher Wetterdienst')}, Rasterdaten bildlich wiedergegeben`
+    + ` (${link('https://brightsky.dev/', 'Bright Sky')}), ${ATTR_RV}`,
 };
-let attr = '';
-/** Quellenangabe der gezeigten Radarquelle */
+const ATTR_OM = link('https://open-meteo.com/', 'Open-Meteo');
+// Satellitenbild: Vermerk des DWD („Deutscher Wetterdienst, EUMETSAT“), kurz; ausgeschrieben unter Orte → Info
+const ATTR_SAT = `${link('https://www.dwd.de/', 'DWD')}/EUMETSAT`;
+let attr = '', attrId = '';
+/** Quellenangabe: gezeigte Radarquelle id, dazu Modell (Regen nach der Hochrechnung, „Morgen“) und Wolken */
 function setAttribution(id) {
-  const a = ATTR[id] || ATTR.rainviewer;
-  if (!map || a === attr) return; // ohne Karte (Vorladen): beim Anlegen der Karte
+  attrId = id;
+  updateAttribution();
+}
+function updateAttribution() {
+  if (!map) return; // ohne Karte (Vorladen): beim Anlegen der Karte
+  const cs = layers.cloud ? clouds?.source : '', sat = cs === 'sat' || cs === 'mix';
+  const a = `${ATTR[attrId] || ATTR.rainviewer} · ${layers.cloud ? 'Modell und Wolken' : 'Modell'}: ${ATTR_OM}${sat ? `, ${ATTR_SAT}` : ''}`;
+  if (a === attr) return;
   if (attr) map.attributionControl.removeAttribution(attr);
   map.attributionControl.addAttribution((attr = a));
+}
+
+let dwdGone = false; // Ausschnitt gehört zum DWD-Radar, der ist aber gerade nicht erreichbar (die Karte zeigt RainViewer)
+/** Hinweis neben den Ebenen-Schaltern: fehlt der DWD-Radar, nur das; sonst (Regen und Wolken an) woher die Wolken kommen */
+function updateNote() {
+  dwdGone = !!map && mode === 'radar' && !!rv && rv.src.id !== 'dwd' && dwdMissing(mapQuery());
+  const show = layers.rain && (dwdGone || layers.cloud);
+  els.note.hidden = !show;
+  els.note.classList.toggle('warn', show && dwdGone);
+  if (show) els.note.textContent = dwdGone ? 'DWD-Radar nicht erreichbar' : clouds?.note ?? 'Wolken: lädt …';
 }
 
 /** Bildliste für den Ausschnitt q laden (Vorgabe: die Karte; beim Vorladen der erwartete Ausschnitt) */
@@ -558,6 +584,7 @@ function buildFrames(keep = false) {
   // Radarebenen zu Bildern, die es nicht mehr gibt, freigeben
   for (const [p, l] of radarLayers) if (!rv?.past.some((x) => x.path === p)) { if (map.hasLayer(l)) l.remove(); radarLayers.delete(p); }
   listChanged = false;
+  updateNote();
   tl.set(frames, nowIdx, idx);
 }
 

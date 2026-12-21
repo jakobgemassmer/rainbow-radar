@@ -63,6 +63,7 @@ async function routeApis(ctx) {
     const lats = u.searchParams.get('latitude').split(',').map(Number);
     const lons = u.searchParams.get('longitude').split(',').map(Number);
     if (u.searchParams.get('minutely_15')?.includes('precipitation')) { // Radar-Modellpunkte (die Vorhersage fragt nur Sonnenschein ab)
+      if (api.gridFail) return route.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' });
       api.grid++; api.gridPoints += lats.length;
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
     }
@@ -463,8 +464,16 @@ function watch(page, errors) {
       await p2.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && /Modell/.test(document.querySelector('.layer-note').textContent); }, null, { timeout: 25000 }).catch(() => {});
       const fb = await p2.evaluate(() => ({ note: document.querySelector('.layer-note').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 5) || '',
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' }));
-      check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr), JSON.stringify(fb));
-      allErrors.push(...satErrors.filter((e) => !/503/.test(e)).map((e) => 'Ohne Satellit: ' + e));
+      check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr)
+        && /Modell und Wolken: Open-Meteo$/.test(fb.attr), JSON.stringify(fb));
+      // auch das Modell nicht zu haben: „nicht verfügbar“ statt eines endlosen „lädt …“
+      api.gridFail = true;
+      await p2.evaluate(() => { const r = document.querySelector('.tl'); r.value = 0; r.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p2.reload();
+      const none = await p2.waitForFunction(() => document.querySelector('.layer-note')?.textContent === 'Wolken: nicht verfügbar', null, { timeout: 25000 }).then(() => true, () => false);
+      check('Wolken: weder Satellit noch Modell: „Wolken: nicht verfügbar“', none, await p2.$eval('.layer-note', (e) => e.textContent));
+      api.gridFail = false;
+      allErrors.push(...satErrors.filter((e) => !/503|Wolken|Radar/.test(e)).map((e) => 'Ohne Satellit: ' + e));
       await ctx2.close();
       api.satFail = false;
     }
@@ -1372,7 +1381,7 @@ function watch(page, errors) {
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' };
     });
     check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
-    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Deutscher Wetterdienst, EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
+    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Modell und Wolken: Open-Meteo, DWD\/EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
     check(`${label}: Tagsüber Satellit allein: kein Modellraster, Höhenwind auf bis zu 3 × 3 Punkten in einem Abruf`, api.grid === gridBefore && api.sat >= 1 && api.wind >= 1 && api.windPoints >= 1 && api.windPoints <= 9, JSON.stringify({ grid: api.grid - gridBefore, sat: api.sat, wind: api.wind, points: api.windPoints }));
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
@@ -1579,6 +1588,11 @@ function watch(page, errors) {
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 }).catch(() => {});
     const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
     check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
+    const hint = await page.waitForFunction(() => { const n = document.querySelector('.layer-note'); return !n.hidden && n.textContent === 'DWD-Radar nicht erreichbar' && n.classList.contains('warn'); }, null, { timeout: 10000 }).then(() => true, () => false);
+    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && /Radar: RainViewer · Modell: Open-Meteo$/.test(st.attr), JSON.stringify(st.attr));
+    await page.click('.map-info');
+    const sheet = await page.waitForFunction(() => document.querySelector('.ri-notice')?.textContent || '', null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+    check('DWD ausgefallen: Infoblatt nennt den Ersatz', /DWD-Radar gerade nicht erreichbar/.test(sheet) && /Radar von RainViewer \(gröber\)/.test(sheet), sheet);
     allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'DWD-Ausfall: ' + e));
     api.dwdRadar = false;
     await ctx.close();
