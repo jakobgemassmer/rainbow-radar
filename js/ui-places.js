@@ -362,6 +362,7 @@ function methodText() {
         <li><em>Deutschland und Umgebung:</em> Radar und Hochrechnung des DWD (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten, 1\u00a0km genau.</li>
         <li><em>Übrige Welt:</em> RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.</li>
         <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Regen oder Schnee erkennt überall RainViewer.</li>
+        <li><em>Ist der DWD-Radar nicht erreichbar,</em> zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.</li>
         <li><em>Farben:</em> Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h nur ein blasser Schleier (zählt nicht als Regen).</li>
         <li><em>Wolken:</em> Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an ${SAT_CLOUDS.windGrid ** 2} Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt); ab +${SAT_CLOUDS.blendFromMin} Minuten geht das Bild bis +${SAT_CLOUDS.blendToMin} Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.</li>
       </ul>

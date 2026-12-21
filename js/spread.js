@@ -198,7 +198,7 @@ export function blendForecast(d, sp) {
 }
 
 export const LEVEL_TEXT = { hi: 'sicher', mid: 'recht sicher', lo: 'unsicher' };
-export const LEVEL_DETAIL = { hi: 'Modelle einig', mid: 'Modelle weitgehend einig', lo: 'Modelle uneinig' };
+export const LEVEL_DETAIL = { hi: 'Wettermodelle einig', mid: 'Wettermodelle weitgehend einig', lo: 'Wettermodelle uneinig' };
 
 /**
  * Spannen je Tag passend zur Anzeige: { tmax:[u,o], tmin:[u,o], level, rainN, wetN, wetMm, n, carried } (computeSpread).

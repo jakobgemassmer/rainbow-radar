@@ -2,7 +2,8 @@
 // das Satellitenbild des DWD (js/radar-satellite.js): mit dem Höhenwind mitgezogen, nachts und ab
 // +SAT_CLOUDS.blendFromMin mit dem Modell gemischt. Sonst, bei „Morgen“, außerhalb Europas oder wenn das Bild nicht zu
 // haben ist, die Bedeckung des Modells (js/radar-model.js, stündlich, zeitlich interpoliert).
-// radar.js gibt Karte, Modell-Raster und Zeitleiste herein und nutzt nur show(f), stale(f) und source.
+// radar.js gibt Karte, Modell-Raster und Zeitleiste herein und nutzt nur show(f), stale(f), source und note; Hinweis neben
+// den Ebenen und Quellenangabe setzt radar.js daraus zusammen (changed).
 import { fmtTime } from './time.js';
 import { cloudAt } from './model-render.js';
 import { renderClouds } from './radar-model.js';
@@ -11,7 +12,6 @@ import { isDark } from './theme.js';
 import { NOWCAST_STEP_MIN, SAT_MS } from './config/timing.js';
 import { SAT_CLOUDS } from './config/tuning.js';
 
-const ATTR_SAT = 'Wolken: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, EUMETSAT';
 const STEP_S = NOWCAST_STEP_MIN * 60;
 const BLEND_STEPS = 10; // Anteil des Modells im Schlüssel der Bilder: auf Zehntel gerundet
 
@@ -24,15 +24,16 @@ const BLEND_STEPS = 10; // Anteil des Modells im Schlüssel der Bilder: auf Zehn
  * @param o.radarMode  () => Modus „Radar“ (sonst „Morgen“)
  * @param o.on         () => Wolkenebene eingeschaltet
  * @param o.tz         () => Zeitzone des Orts
- * @param o.note       Hinweis neben den Ebenen-Schaltern („Wolken: Satellit 12:00“)
  * @param o.busy       (delta) => Ladeanzeige
- * @param o.changed    () => die Quelle der Wolken hat gewechselt (Beschriftung der Zeitleiste ohne Regen)
+ * @param o.changed    () => Quelle oder Uhrzeit der Wolken haben gewechselt (Hinweis, Quellenangabe, Zeitleiste ohne Regen)
  */
-export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, tz, note, busy, changed }) {
+export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, tz, busy, changed }) {
   const overlay = L.imageOverlay('data:,', [[0, 0], [1, 1]], { pane: 'clouds', className: 'cloud-overlay', interactive: false });
   let sat = null;          // Satellitenbild { id, t, region, W, H, zoom, wind, cov, at } (js/radar-satellite.js)
   let satPromise = null, satFailedAt = 0;
-  let src = '';            // was die Ebene zeigt: 'sat', 'mix' (Satellit + Modell), 'model', 'loading' (noch nichts)
+  // was die Ebene zeigt: 'sat', 'mix' (Satellit + Modell), 'model', 'loading' (noch nichts), 'none' (nichts zu haben)
+  // oder '' (aus); srcT: Uhrzeit des gezeigten Satellitenbilds
+  let src = '', srcT = '';
 
   const view = () => { const b = map.getBounds(); return { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }; };
   const fieldAt = (s, t) => driftField(s.wind, s.t, t);
@@ -46,17 +47,12 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
     if (!map.hasLayer(overlay)) overlay.addTo(map);
   }
 
-  /** Woher die gezeigten Wolken kommen: Hinweis neben den Ebenen, Quellenangabe, Beschriftung der Zeitleiste */
+  /** Woher die gezeigten Wolken kommen (radar.js liest source und note) */
   function setSource(next) {
-    const usesSat = (x) => x === 'sat' || x === 'mix', t = String(sat?.t ?? '');
-    if (next === src && (!usesSat(next) || note.dataset.t === t)) return;
-    const was = src;
+    const t = next === 'sat' || next === 'mix' ? String(sat?.t ?? '') : '';
+    if (next === src && t === srcT) return;
     src = next;
-    note.dataset.t = t;
-    note.textContent = next === 'loading' ? 'Wolken: lädt …' : next === 'model' ? 'Wolken: Modell'
-      : `Wolken: Satellit ${fmtTime(sat.t, tz())}${next === 'mix' ? ' + Modell' : ''}`;
-    if (usesSat(next) && !usesSat(was)) map.attributionControl.addAttribution(ATTR_SAT);
-    if (!usesSat(next) && usesSat(was)) map.attributionControl.removeAttribution(ATTR_SAT);
+    srcT = t;
     changed();
   }
 
@@ -64,7 +60,14 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
   function loadSatView() {
     if (satPromise) return satPromise;
     busy(+1);
-    satPromise = loadSat(view(), map.getZoom(), span(), sat)
+    // erst grob, dann scharf: das scharfe ersetzt das grobe, solange es noch dasselbe Gebiet ist
+    const sharp = (s) => {
+      if (!sat?.coarse || sat.region !== s.region) return;
+      sat = s;
+      const f = frame();
+      if (f) show(f);
+    };
+    satPromise = loadSat(view(), map.getZoom(), span(), sat, sharp)
       .then((s) => { sat = s; return s; })
       .catch((err) => { satFailedAt = Date.now(); throw err; })
       .finally(() => { satPromise = null; busy(-1); });
@@ -104,7 +107,8 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
     const cur = model.get();
     if (!cur || !model.covers()) {
       if (!cur && !map.hasLayer(overlay)) setSource('loading');
-      model.load('Wolken').then(() => { if (frame() === f) showModel(f); }).catch(() => {});
+      // scheitert auch das Modell (offline, Kontingent), steht da „nicht verfügbar“ statt „lädt …“; nächstes Bild: neuer Versuch
+      model.load('Wolken').then(() => { if (frame() === f) showModel(f); }, () => { if (frame() === f && !model.get() && on()) setSource('none'); });
       if (!cur) return;
     }
     const m = model.get(), c = cloudAt(m.hourly, f.t);
@@ -119,7 +123,7 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
 
   /** Wolken zum Bild f der Zeitleiste zeigen (oder entfernen, wenn die Ebene aus ist) */
   function show(f) {
-    if (!on()) { hide(); return; }
+    if (!on()) { hide(); setSource(''); return; }
     if (radarMode() && satUsable()) showSat(f);
     else showModel(f);
   }
@@ -128,7 +132,12 @@ export function createClouds({ L, map, imgs, model, frame, span, radarMode, on, 
     show,
     /** Nach Verschieben oder Zoomen: deckt das gezeigte Bild (Satellit oder Modell) die Karte nicht mehr? */
     stale: (f) => (radarMode() && satUsable() ? !satFits(f) : !model.covers()),
-    /** Quelle der gezeigten Wolken: 'sat', 'mix', 'model', 'loading' oder '' */
+    /** Quelle der gezeigten Wolken: 'sat', 'mix', 'model', 'loading', 'none' oder '' */
     get source() { return src; },
+    /** Hinweis neben den Ebenen-Schaltern („Wolken: Satellit 12:00 + Modell“) */
+    get note() {
+      return src === 'sat' || src === 'mix' ? `Wolken: Satellit ${fmtTime(sat.t, tz())}${src === 'mix' ? ' + Modell' : ''}`
+        : src === 'model' ? 'Wolken: Modell' : src === 'none' ? 'Wolken: nicht verfügbar' : 'Wolken: lädt …';
+    },
   };
 }

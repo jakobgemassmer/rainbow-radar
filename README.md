@@ -31,6 +31,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Deutschland und Umgebung:* Radar und Hochrechnung des DWD (über Bright Sky), alle 5 Minuten, 1 km genau; auf der Karte ab Zoomstufe 7 (beim Herauszoomen bis 6).
   - *Übrige Welt:* RainViewer, alle 10 Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Regen oder Schnee erkennt überall RainViewer.
+  - *Ist der DWD-Radar nicht erreichbar,* zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.
   - *Farben:* Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa 0,2 mm/h nur ein blasser Schleier (zählt nicht als Regen). Die Legende zeigt je drei Stufen, das Infoblatt (ⓘ) alle Farben mit Mengen.
   - *Wolken:* Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an 9 Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu 70 %, der stärkere Wert gilt); ab +60 Minuten geht das Bild bis +90 Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.
 - **Klima:** Mittel 1991–2020 und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab 2023).
@@ -75,7 +76,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten |
-| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
+| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 

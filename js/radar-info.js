@@ -71,9 +71,11 @@ function fitRows(box) {
   }
 }
 
-export function openRadarInfo() {
+/** Infoblatt der Karte; dwdDown: der DWD-Radar fehlt gerade (oben ein Hinweis, dass RainViewer einspringt) */
+export function openRadarInfo({ dwdDown = false } = {}) {
+  const notice = dwdDown ? '<p class="ri-notice"><span><b>DWD-Radar gerade nicht erreichbar</b>Radar von RainViewer (gröber)</span></p>' : '';
   openSheet({ title: 'Was zeigt die Karte?', render: (body) => {
-    body.innerHTML = `<div class="ri">${radarInfoHtml()}</div>`;
+    body.innerHTML = `<div class="ri">${notice}${radarInfoHtml()}</div>`;
     requestAnimationFrame(() => fitRows(body.firstElementChild));
   } });
 }

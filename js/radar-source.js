@@ -19,7 +19,7 @@
 import { fetchJSON } from './api.js';
 import { decodeRGBA, loadDbzTile, loadQuarter, peekTileVals, cachedVals, pruneTileStore, coarseKey, coarseQuarter, quarterDry } from './radar-tiles.js';
 import { frameDue } from './radar-frames.js';
-import { dwdFrames, dwdCoverage, dwdWants, dwdHolds, dwdFits, dwdDue } from './dwd-radar.js';
+import { dwdFrames, dwdCoverage, dwdWants, dwdHolds, dwdFits, dwdDue, dwdDown } from './dwd-radar.js';
 import { RV_URL, RV_DEFAULT_HOST, RV_STEP_S as RV_STEP, RV_TILE, TILE_PX, LIMITS, RV_COVERAGE_ZOOM, DWD_RADAR } from './config/sources.js';
 import { TTL_MIN, RV_POLL, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
@@ -145,8 +145,11 @@ export const RADAR = rainViewer;
  * Die Quelle für einen Ort bzw. Kartenausschnitt: DWD (Karte erst ab DWD_RADAR.minZoom; herausgezoomt bis
  * DWD_RADAR.keepZoom, solange der geladene Ausschnitt reicht), sonst RainViewer
  */
-const dwdFor = ({ view = null, zoom = null, ...o }) =>
-  (!view || zoom >= DWD_RADAR.minZoom || (zoom >= DWD_RADAR.keepZoom && dwdHolds(view))) && dwdWants({ view, ...o });
+const dwdFor = ({ view = null, zoom = null, ...o }, anyway = false) =>
+  (!view || zoom >= DWD_RADAR.minZoom || (zoom >= DWD_RADAR.keepZoom && dwdHolds(view))) && dwdWants({ view, ...o, anyway });
+
+/** Gehörte zum Ausschnitt q der DWD-Radar, und er ist gerade nicht erreichbar (dann zeigt die Karte RainViewer)? */
+export const dwdMissing = (q) => dwdDown() && dwdFor(q, true);
 
 /**
  * Bildliste der passenden Quelle (js/dwd-radar.js: DWD über Bright Sky, wo er misst; sonst RainViewer).

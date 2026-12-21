@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -63,6 +63,7 @@ async function routeApis(ctx) {
     const lats = u.searchParams.get('latitude').split(',').map(Number);
     const lons = u.searchParams.get('longitude').split(',').map(Number);
     if (u.searchParams.get('minutely_15')?.includes('precipitation')) { // Radar-Modellpunkte (die Vorhersage fragt nur Sonnenschein ab)
+      if (api.gridFail) return route.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' });
       api.grid++; api.gridPoints += lats.length;
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
     }
@@ -128,6 +129,7 @@ async function routeApis(ctx) {
       const now = api.now?.() ?? Math.floor(Date.now() / 1000);
       if (/GetCapabilities/i.test(u.search)) { api.satCaps++; return route.fulfill({ status: 200, contentType: 'application/xml', headers: CORS, body: mock.satCaps(Math.floor((now - 3600) / 10800) * 10800) }); }
       api.sat++;
+      api.satWidths.push(+u.searchParams.get('width'));
       if (api.satHold) await api.satHold; // ein Test hält das Bild zurück (Ladezustand)
       const W = Math.min(1024, +u.searchParams.get('width') || 64), H = Math.min(1024, +u.searchParams.get('height') || 64);
       return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body: mock.satImage(W, H) });
@@ -463,8 +465,16 @@ function watch(page, errors) {
       await p2.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && /Modell/.test(document.querySelector('.layer-note').textContent); }, null, { timeout: 25000 }).catch(() => {});
       const fb = await p2.evaluate(() => ({ note: document.querySelector('.layer-note').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 5) || '',
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' }));
-      check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr), JSON.stringify(fb));
-      allErrors.push(...satErrors.filter((e) => !/503/.test(e)).map((e) => 'Ohne Satellit: ' + e));
+      check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr)
+        && /Modell und Wolken: Open-Meteo$/.test(fb.attr), JSON.stringify(fb));
+      // auch das Modell nicht zu haben: „nicht verfügbar“ statt eines endlosen „lädt …“
+      api.gridFail = true;
+      await p2.evaluate(() => { const r = document.querySelector('.tl'); r.value = 0; r.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p2.reload();
+      const none = await p2.waitForFunction(() => document.querySelector('.layer-note')?.textContent === 'Wolken: nicht verfügbar', null, { timeout: 25000 }).then(() => true, () => false);
+      check('Wolken: weder Satellit noch Modell: „Wolken: nicht verfügbar“', none, await p2.$eval('.layer-note', (e) => e.textContent));
+      api.gridFail = false;
+      allErrors.push(...satErrors.filter((e) => !/503|Wolken|Radar/.test(e)).map((e) => 'Ohne Satellit: ' + e));
       await ctx2.close();
       api.satFail = false;
     }
@@ -481,6 +491,7 @@ function watch(page, errors) {
       });
       const p2 = await ctx2.newPage(), satErrors = [];
       watch(p2, satErrors);
+      const w0 = api.satWidths.length;
       await p2.goto(BASE + '#radar');
       const satBefore = api.sat;
       await p2.waitForFunction(() => document.querySelector('.layer-note')?.textContent === 'Wolken: lädt …', null, { timeout: 15000 }).catch(() => {});
@@ -490,6 +501,9 @@ function watch(page, errors) {
       api.satHold = null; release();
       const satNote = () => p2.waitForFunction(() => /^Wolken: Satellit \d\d:\d\d/.test(document.querySelector('.layer-note')?.textContent || ''), null, { timeout: 20000 }).then(() => true, () => false);
       const shown = await satNote();
+      const ws = api.satWidths.slice(w0), big = Math.max(...ws), small = Math.min(...ws);
+      const sharpShown = await p2.waitForFunction((b) => document.querySelector('.cloud-overlay')?.naturalWidth === b, big, { timeout: 10000 }).then(() => true, () => false);
+      check('Wolken: erstes Bild zuerst grob, dann scharf', ws.length === 2 && small * 2 < big && sharpShown, JSON.stringify({ ws, sharpShown }));
       await p2.waitForTimeout(500); // Ablegen im eigenen Speicher
       const [sat0, caps0] = [api.sat, api.satCaps];
       await p2.reload();
@@ -1111,7 +1125,7 @@ function watch(page, errors) {
     check(`${label}: Detail-Sheet öffnet`, !!t1, t1);
     check(`${label}: Detail mit Stundenverlauf`, (await page.$('.sheet svg path.tline')) != null);
     const note = await page.textContent('.sheet .unc-note').catch(() => '');
-    check(`${label}: Detail mit Modellvergleich`, /Modelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
+    check(`${label}: Detail mit Modellvergleich`, /Wettermodelle .*einig/.test(note) && /[0-9]+ bis −?[0-9]+ °C/.test(note) && !/[0-9]–[0-9]/.test(note), note);
     check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
     check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
     {
@@ -1151,7 +1165,7 @@ function watch(page, errors) {
     check(`${label}: Escape schließt Sheet`, !(await page.$('.sheet.show')));
     await page.click('.dc-hit >> nth=9');
     await page.waitForSelector('.sheet.show');
-    check(`${label}: Modellvergleich auch an Tag 10`, /Modelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
+    check(`${label}: Modellvergleich auch an Tag 10`, /Wettermodelle (uneinig|weitgehend einig)/.test(await page.textContent('.sheet .unc-note').catch(() => '')));
     {
       // letzter Tag (Testdaten: ein Abschnitt ohne Regenrisiko): Menge, Wind und Böen stehen in allen Abschnitten auf einer Höhe
       for (let k = 0; k < 4; k++) { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(100); }
@@ -1372,7 +1386,7 @@ function watch(page, errors) {
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' };
     });
     check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
-    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Deutscher Wetterdienst, EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
+    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Modell und Wolken: Open-Meteo, DWD\/EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
     check(`${label}: Tagsüber Satellit allein: kein Modellraster, Höhenwind auf bis zu 3 × 3 Punkten in einem Abruf`, api.grid === gridBefore && api.sat >= 1 && api.wind >= 1 && api.windPoints >= 1 && api.windPoints <= 9, JSON.stringify({ grid: api.grid - gridBefore, sat: api.sat, wind: api.wind, points: api.windPoints }));
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
@@ -1579,6 +1593,11 @@ function watch(page, errors) {
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 }).catch(() => {});
     const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
     check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
+    const hint = await page.waitForFunction(() => { const n = document.querySelector('.layer-note'); return !n.hidden && n.textContent === 'DWD-Radar nicht erreichbar' && n.classList.contains('warn'); }, null, { timeout: 10000 }).then(() => true, () => false);
+    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && /Radar: RainViewer · Modell: Open-Meteo$/.test(st.attr), JSON.stringify(st.attr));
+    await page.click('.map-info');
+    const sheet = await page.waitForFunction(() => document.querySelector('.ri-notice')?.textContent || '', null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+    check('DWD ausgefallen: Infoblatt nennt den Ersatz', /DWD-Radar gerade nicht erreichbar/.test(sheet) && /Radar von RainViewer \(gröber\)/.test(sheet), sheet);
     allErrors.push(...errors.filter((e) => !/503/.test(e)).map((e) => 'DWD-Ausfall: ' + e));
     api.dwdRadar = false;
     await ctx.close();

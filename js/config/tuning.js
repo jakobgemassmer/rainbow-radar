@@ -86,6 +86,7 @@ export const SAT_CLOUDS = frozen({
   nightPoints: 120,     // Rasterpunkte des Modells dafür (statt MODEL_GRID.maxPoints)
   scale: 2,             // Bild in 1/scale der Kartenauflösung (der Browser glättet)
   maxPx: 1024, minPx: 64,
+  coarse: 4,            // erstes Bild (nicht im Speicher): zuerst 1/4 so breit, der Server liefert es schneller
   pad: 0.15,            // Rand um den Ausschnitt (Anteil), Verschieben und Zoomen ohne neues Bild
   snapPx: 256,          // Gebiet auf ganze Kacheln gerundet: gleiche Abfrage, Bild aus dem eigenen Speicher
   windGrid: 3,          // Höhenwind auf 3 × 3 Punkten über dem Ausschnitt (ein Aufruf)

@@ -54,6 +54,7 @@ export const TIMEOUT_MS = frozen({
   mosmix: 10000,       // DWD-Stationsvorhersage über Bright Sky
   warnings: 10000,     // amtliche Warnungen
   satellite: 20000,    // Satellitenbild der Wolken (ein Ausschnitt)
+  wind: 6000,          // Höhenwind der Satellitenwolken (ohne ihn kommt das Bild ungezogen, statt zu warten)
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
