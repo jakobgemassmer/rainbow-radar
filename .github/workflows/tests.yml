@@ -8,6 +8,7 @@ name: Tests
 
 on:
   push:
+    branches-ignore: [data] # Zweig der Datenläufe (daten.yml), kein App-Code
   pull_request:
   workflow_dispatch:
 

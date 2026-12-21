@@ -1,0 +1,71 @@
+// Satellitenbild als Kacheln: neueste Uhrzeit aus den Capabilities, dann je Zoomstufe alle Kacheln des Gebiets als
+// JPEG (256 × 256, Web-Mercator) vom Geodienst des DWD. Ablage: sat/<z>/<x>/<y>.jpg; Uhrzeit und Kachelbereiche
+// gibt run.mjs in meta.json an. Ist die Uhrzeit unverändert, bleibt alles, wie es ist.
+// Alles oder nichts: Fehlt nach den Wiederholungen eine Kachel, bleibt der vorige Stand (Löcher im Bild wären schlimmer).
+import { rmSync, renameSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { satLatestTime, satUrl } from '../../js/radar-satellite.js';
+import { px2lon, px2lat, lon2px, lat2px } from '../../js/math.js';
+import { SAT, TILE_PX } from '../../js/config/sources.js';
+import { DATEN } from './config.mjs';
+import { get, pool, writeFile } from './lib.mjs';
+
+const C = DATEN.sat;
+
+/** Kachelbereich [x0, x1, y0, y1] (jeweils einschließlich) eines Gebiets (Grad) bei Zoom z */
+export function tileRange(a, z) {
+  const t = (v) => Math.floor(v / TILE_PX), max = 2 ** z - 1, clamp = (v) => Math.max(0, Math.min(max, v));
+  return [clamp(t(lon2px(a.w, z))), clamp(t(lon2px(a.e, z))), clamp(t(lat2px(a.n, z))), clamp(t(lat2px(a.s, z)))];
+}
+
+/** Bereiche je Zoomstufe: grob über das ganze Satellitengebiet, fein über Mitteleuropa */
+export function tileRanges() {
+  const out = {};
+  for (const z of C.zoomsAll) out[z] = tileRange(SAT.area, z);
+  for (const z of C.zoomsFine) out[z] = tileRange(C.fineArea, z);
+  return out;
+}
+
+/** Alle Kacheln der Bereiche als [{ z, x, y }] */
+export function tileList(ranges) {
+  const out = [];
+  for (const [z, [x0, x1, y0, y1]] of Object.entries(ranges)) {
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ z: +z, x, y });
+  }
+  return out;
+}
+
+/** WMS-Abfrage einer Kachel zur Zeit t (s) – dieselbe Abfrage wie in der App (satUrl), nur mit festem Gebiet */
+export function tileUrl({ z, x, y }, t) {
+  const p = (v) => v * TILE_PX;
+  const region = { w: px2lon(p(x), z), e: px2lon(p(x + 1), z), n: px2lat(p(y), z), s: px2lat(p(y + 1), z) };
+  return satUrl(region, TILE_PX, TILE_PX, t);
+}
+
+/** Neueste Uhrzeit (s) des Satellitenbilds */
+export async function satTime() {
+  const t = satLatestTime(await (await get(SAT.caps, { timeoutMs: C.timeoutMs })).text());
+  if (!t) throw new Error('Satellit: keine Uhrzeit in den Capabilities');
+  return t;
+}
+
+/**
+ * Kacheln neu holen, wenn es ein neueres Bild gibt.
+ * @param dir Ordner des Datenzweigs; prev: bisheriger Eintrag aus meta.json
+ * @returns { t, ranges, tiles } – unverändert prev, wenn das Bild dasselbe ist
+ */
+export async function buildSat(dir, prev) {
+  const t = await satTime();
+  if (prev?.t === t && existsSync(join(dir, 'sat'))) return prev;
+  const ranges = tileRanges(), list = tileList(ranges), tmp = join(dir, 'sat.neu');
+  rmSync(tmp, { recursive: true, force: true });
+  await pool(list, C.parallel, async (k) => {
+    const res = await get(tileUrl(k, t), { tries: C.tries, timeoutMs: C.timeoutMs });
+    const type = res.headers.get('content-type') || '', buf = Buffer.from(await res.arrayBuffer());
+    if (!type.startsWith('image/jpeg') || buf.length < C.minBytes) throw new Error(`Satellit: Kachel ${k.z}/${k.x}/${k.y} ist kein Bild (${type}, ${buf.length} B)`);
+    writeFile(join(tmp, String(k.z), String(k.x), `${k.y}.jpg`), buf);
+  }).catch((e) => { rmSync(tmp, { recursive: true, force: true }); throw e; });
+  rmSync(join(dir, 'sat'), { recursive: true, force: true });
+  renameSync(tmp, join(dir, 'sat'));
+  return { t, ranges, tiles: list.length };
+}
