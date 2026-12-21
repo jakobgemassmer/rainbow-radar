@@ -8,7 +8,7 @@ import { satLatestTime, satUrl } from '../../js/radar-satellite.js';
 import { px2lon, px2lat, lon2px, lat2px } from '../../js/math.js';
 import { SAT, TILE_PX } from '../../js/config/sources.js';
 import { DATEN } from './config.mjs';
-import { get, pool, writeFile } from './lib.mjs';
+import { get, getText, pool, writeFile } from './lib.mjs';
 
 const C = DATEN.sat;
 
@@ -44,7 +44,7 @@ export function tileUrl({ z, x, y }, t) {
 
 /** Neueste Uhrzeit (s) des Satellitenbilds */
 export async function satTime() {
-  const t = satLatestTime(await (await get(SAT.caps, { timeoutMs: C.timeoutMs })).text());
+  const t = satLatestTime(await getText(SAT.caps, { tries: C.tries, timeoutMs: C.timeoutMs }));
   if (!t) throw new Error('Satellit: keine Uhrzeit in den Capabilities');
   return t;
 }
@@ -59,11 +59,17 @@ export async function buildSat(dir, prev) {
   if (prev?.t === t && existsSync(join(dir, 'sat'))) return prev;
   const ranges = tileRanges(), list = tileList(ranges), tmp = join(dir, 'sat.neu');
   rmSync(tmp, { recursive: true, force: true });
+  const isJpeg = (buf, h) => {
+    const type = h.get('content-type') || '';
+    if (!type.startsWith('image/jpeg') || buf.length < C.minBytes) throw new Error(`kein Bild (${type}, ${buf.length} B)`);
+  };
+  let done = 0;
+  const started = Date.now();
   await pool(list, C.parallel, async (k) => {
-    const res = await get(tileUrl(k, t), { tries: C.tries, timeoutMs: C.timeoutMs });
-    const type = res.headers.get('content-type') || '', buf = Buffer.from(await res.arrayBuffer());
-    if (!type.startsWith('image/jpeg') || buf.length < C.minBytes) throw new Error(`Satellit: Kachel ${k.z}/${k.x}/${k.y} ist kein Bild (${type}, ${buf.length} B)`);
+    const { buf } = await get(tileUrl(k, t), { tries: C.tries, timeoutMs: C.timeoutMs, check: isJpeg })
+      .catch((e) => { throw new Error(`Satellit: Kachel ${k.z}/${k.x}/${k.y} nach ${done} von ${list.length} – ${e.message.split(': ').at(-1)}`); });
     writeFile(join(tmp, String(k.z), String(k.x), `${k.y}.jpg`), buf);
+    if (++done % C.logEvery === 0) console.log(`sat: ${done}/${list.length} Kacheln (${((Date.now() - started) / 1000).toFixed(0)} s)`);
   }).catch((e) => { rmSync(tmp, { recursive: true, force: true }); throw e; });
   rmSync(join(dir, 'sat'), { recursive: true, force: true });
   renameSync(tmp, join(dir, 'sat'));

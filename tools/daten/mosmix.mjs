@@ -56,8 +56,7 @@ export async function mosmixStamp() {
 
 /** Datei holen und entpackt als Zeilen lesen (unzip -p; die KMZ enthält genau eine KML) */
 async function download(tmp) {
-  const res = await get(DATEN.mosmix.url);
-  writeFile(tmp, Buffer.from(await res.arrayBuffer()));
+  writeFile(tmp, (await get(DATEN.mosmix.url)).buf);
   const unzip = spawn('unzip', ['-p', tmp]);
   const done = new Promise((ok, no) => unzip.on('close', (c) => (c ? no(new Error(`unzip: ${c}`)) : ok())));
   unzip.stdout.setEncoding('latin1'); // die KML ist ISO-8859-1 (Umlaute in Stationsnamen)

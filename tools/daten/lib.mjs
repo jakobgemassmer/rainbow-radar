@@ -6,21 +6,31 @@ import { DATEN } from './config.mjs';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const RETRY_MS = 2000;
 
-/** Abruf mit Zeitgrenze und Wiederholung (mit wachsender Pause); wirft beim letzten Fehlschlag */
-export async function get(url, { tries = DATEN.tries, timeoutMs = DATEN.timeoutMs, method = 'GET' } = {}) {
+/**
+ * Abruf mit Zeitgrenze und Wiederholung (mit wachsender Pause). Der Inhalt wird innerhalb des Versuchs ganz gelesen –
+ * bricht die Verbindung mittendrin ab, zählt das wie jeder andere Fehler und wird wiederholt. check(buf, headers)
+ * kann den Inhalt prüfen und mit einem Fehler ebenfalls eine Wiederholung auslösen. Wirft beim letzten Fehlschlag.
+ * @returns { headers, buf }
+ */
+export async function get(url, { tries = DATEN.tries, timeoutMs = DATEN.timeoutMs, method = 'GET', check = null } = {}) {
   let err;
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(RETRY_MS * 2 ** (i - 1));
     try {
       const res = await fetch(url, { method, signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'rainbow-radar-daten' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res;
+      const buf = Buffer.from(await res.arrayBuffer());
+      check?.(buf, res.headers);
+      return { headers: res.headers, buf };
     } catch (e) {
       err = e;
     }
   }
-  throw new Error(`${url}: ${err?.message || err}`);
+  throw new Error(`${url}: ${err?.cause?.message || err?.message || err}`);
 }
+
+/** Abruf als Text (UTF-8) */
+export const getText = async (url, opts) => (await get(url, opts)).buf.toString('utf8');
 
 /** fn für alle Einträge, höchstens n gleichzeitig; Ergebnisse in der Reihenfolge der Einträge. Beim ersten Fehler
  *  beginnt nichts Neues mehr; nach dem Ende der laufenden kommt der Fehler (danach schreibt keiner mehr) */
