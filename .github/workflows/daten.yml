@@ -1,0 +1,56 @@
+# Daten für die App: holt alle 15 Minuten, was der DWD Neues hat (Satellitenbild alle 3 h, Stationsvorhersage MOSMIX
+# und Messwerte stündlich), bereitet es auf (tools/daten/run.mjs) und legt es im Zweig „data“ ab. Der Zweig hat immer
+# genau einen Commit (wird bei jeder Änderung ersetzt), damit das Repo nicht wächst. Gibt es nichts Neues, kein Commit.
+# Rot wird der Lauf nur, wenn ein Teil zu alt ist (Grenzen in tools/daten/config.mjs) – dann meldet GitHub es per Mail.
+name: Daten
+
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daten
+  cancel-in-progress: false
+
+jobs:
+  daten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Bisherigen Stand holen
+        run: |
+          mkdir -p "$RUNNER_TEMP/daten"
+          if git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data; then
+            git archive origin/data | tar -x -C "$RUNNER_TEMP/daten"
+          fi
+      - name: Erneuern
+        id: run
+        run: |
+          set +e
+          node tools/daten/run.mjs "$RUNNER_TEMP/daten" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Ablegen (Zweig data, nur bei Änderungen)
+        run: |
+          export GIT_DIR="$PWD/.git" GIT_WORK_TREE="$RUNNER_TEMP/daten" GIT_INDEX_FILE="$RUNNER_TEMP/daten.index"
+          git -C "$RUNNER_TEMP/daten" add -A
+          tree=$(git write-tree)
+          if old=$(git rev-parse -q --verify 'refs/remotes/origin/data^{tree}') && [ "$tree" = "$old" ]; then
+            echo "Keine Änderung"
+            exit 0
+          fi
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" -m "Daten $(date -u +%Y-%m-%dT%H:%MZ)")
+          git push --force origin "$commit:refs/heads/data"
+      - name: Zu alte Daten?
+        if: steps.run.outputs.code != '0'
+        run: |
+          echo "Mindestens ein Teil ist zu alt, siehe „Erneuern“."
+          exit 1
