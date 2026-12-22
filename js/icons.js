@@ -33,8 +33,8 @@ const cloud = (tx = 0, ty = 0, s = 1, fill = 'var(--ic-cloud)') =>
 // Wolke [x, y, s] nach der linken oberen Ecke ihrer Umrissbox
 const boxed = ([x, y, s]) => `translate(${(x - 6.6 * s).toFixed(2)} ${(y - 14.6 * s).toFixed(2)}) scale(${s})`;
 const cloudAt = (c, fill) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="${fill}"/>`;
-// weiße Wolke; in Listen auf hellem Grund mit dünnem Rand (--ic-cloud-line, sonst durchsichtig)
-const whiteCloud = (c) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="var(--ic-cloud-white)" stroke="var(--ic-cloud-line)" stroke-width="${(1.4 / c[2]).toFixed(2)}" stroke-linejoin="round"/>`;
+// helle Wolke; in Listen auf hellem Grund mit dünnem Rand (--ic-cloud-line, sonst durchsichtig)
+const lightCloud = (c, fill) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="${fill}" stroke="var(--ic-cloud-line)" stroke-width="${(1.4 / c[2]).toFixed(2)}" stroke-linejoin="round"/>`;
 const GAP = 2.8;
 let masks = 0;
 /** inner mit einer Lücke rund um die Wolken, die davor liegen */
@@ -47,9 +47,9 @@ const behind = (inner, clouds) => {
 const FEW_CLOUDS = [[37, 7.5, 0.45], [2.5, 36.5, 0.48]], ONE_CLOUD = [14, 27.4, 0.86];
 const FRONT = [5, 24, 0.82], BACK = [29.5, 18, 0.61];            // Stark bewölkt
 const DEEP_FRONT = [5, 21, 0.88], DEEP_BACK = [24, 9, 0.68];     // Bedeckt
-const mostlyClear = (orb) => behind(orb, FEW_CLOUDS) + FEW_CLOUDS.map(whiteCloud).join('');
-const partly = (orb) => behind(orb, [ONE_CLOUD]) + cloudAt(ONE_CLOUD, 'var(--ic-cloud-mid)');
-const mostlyCloudy = (orb) => behind(behind(orb, [BACK]) + cloudAt(BACK, 'var(--ic-cloud-mid-back)'), [FRONT]) + cloudAt(FRONT, 'var(--ic-cloud-mid)');
+const mostlyClear = (orb) => behind(orb, FEW_CLOUDS) + FEW_CLOUDS.map((c) => lightCloud(c, 'var(--ic-cloud-white)')).join('');
+const partly = (orb) => behind(orb, [ONE_CLOUD]) + lightCloud(ONE_CLOUD, 'var(--ic-cloud-mid)');
+const mostlyCloudy = (orb) => behind(behind(orb, [BACK]) + cloudAt(BACK, 'var(--ic-cloud-mid-back)'), [FRONT]) + lightCloud(FRONT, 'var(--ic-cloud-mid)');
 const overcast = behind(cloudAt(DEEP_BACK, 'var(--ic-cloud-deep-back)'), [DEEP_FRONT]) + cloudAt(DEEP_FRONT, 'var(--ic-cloud-deep)');
 
 const drop = (x, y, len = 7) =>

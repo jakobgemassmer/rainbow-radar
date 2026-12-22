@@ -147,7 +147,7 @@ main { outline: none; }
    Modus gleich, daher stehen Schrift-, Symbol- und Effektfarben hier fest */
 .on-day {
   color: #000; --label: #000; --label2: #3a3f4a;
-  --ic-cloud-line: transparent; --ic-cloud-mid: #e4e8ee; --ic-cloud-mid-back: #717d8d;
+  --ic-cloud-line: transparent; --ic-cloud-mid-back: #717d8d;
   --ic-cloud-deep: #3d4756; --ic-cloud-deep-back: #5f6a7a; --ic-rain: #1b5fc4; --ic-snow: #3f7fc9; --ic-bolt: #ffcc33;
   --fx-drop: rgba(20, 60, 130, .45); --fx-flake: #fff; --fx-flake-edge: rgba(70, 100, 150, .45);
   --fx-cloud: rgba(255, 255, 255, .45); --fx-fog: rgba(255, 255, 255, .7); --fx-flash: rgba(255, 255, 255, .75);
@@ -156,7 +156,7 @@ main { outline: none; }
 .on-night {
   color: #fff; --label: #fff; --label2: #cbd1dd;
   --ic-moon: #dfe4f2; --ic-cloud: #d3d9e2; --ic-cloud-dark: #8e99a8; --ic-cloud-line: transparent;
-  --ic-cloud-mid: #aab3bf; --ic-cloud-mid-back: #717c8c; --ic-cloud-deep: #7b8696; --ic-cloud-deep-back: #5b6575;
+  --ic-cloud-mid-back: #717c8c; --ic-cloud-deep: #7b8696; --ic-cloud-deep-back: #5b6575;
   --ic-rain: #5aa2ff; --ic-snow: #e8f1ff; --ic-bolt: #ffcc33; --ic-fog: #aab3bf;
   --fx-drop: rgba(190, 215, 255, .42); --fx-flake: rgba(255, 255, 255, .88); --fx-flake-edge: transparent;
   --fx-cloud: rgba(255, 255, 255, .12); --fx-fog: rgba(255, 255, 255, .13); --fx-flash: rgba(200, 210, 255, .3);

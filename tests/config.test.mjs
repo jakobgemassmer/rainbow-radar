@@ -107,6 +107,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     if (stops.some((c) => contrast(c, text) < 4.5) || contrast(stops.at(-1), sub) < 4.5) bad.push(`${code} ${time}: Kontrast ${contrast(stops.at(-1), sub).toFixed(1)}`);
   }
   check('Wetterkopf: jede Wetterlage hat einen Himmel (Tag, Nacht), Schrift mit Kontrast ab 4,5', !bad.length, bad.join(' | '));
+  check('Wolkig, stark bewölkt: ein Wolkenton für Kopf und Listen, hell und dunkel', (tokens + app).match(/--ic-cloud-mid:/g).length === 1);
   const icons = read('js/icons.js');
   const noIcon = CODES.flatMap((c) => [wxIconKey(c, true), wxIconKey(c, false)]).filter((k) => !new RegExp(`^  '?${k}'?:`, 'm').test(icons));
   check('Jeder Code hat Text und Symbol', !noIcon.length && CODES.every((c) => wxText(c) !== 'Unbekannt'), noIcon.join());

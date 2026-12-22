@@ -40,8 +40,8 @@
   --ic-cloud: #c3cad5;      /* Wolke mit Niederschlag oder Nebel */
   --ic-cloud-dark: #8d97a6; /* … bei starkem Niederschlag und Gewitter */
   --ic-cloud-white: #ffffff; /* überwiegend sonnig: zwei weiße Wolken … */
-  --ic-cloud-line: #a3afc0;  /* … mit dünnem Rand auf hellem Grund */
-  --ic-cloud-mid: #b1bac7;   /* wolkig, stark bewölkt: Wolke vorn */
+  --ic-cloud-line: #a3afc0;  /* … mit dünnem Rand auf hellem Grund (auch --ic-cloud-mid) */
+  --ic-cloud-mid: #e4e8ee;   /* wolkig, stark bewölkt: Wolke vorn; nur hier, damit Kopf und Listen hell wie dunkel gleich sind */
   --ic-cloud-mid-back: #808b9b;  /* stark bewölkt: Wolke dahinter */
   --ic-cloud-deep: #667182;      /* bedeckt: Wolke vorn … */
   --ic-cloud-deep-back: #8893a3; /* … und dahinter */
@@ -118,7 +118,6 @@
   --ic-cloud: #d3d9e2;
   --ic-cloud-dark: #8e99a8;
   --ic-cloud-line: transparent;
-  --ic-cloud-mid: #aab3bf;
   --ic-cloud-mid-back: #717c8c;
   --ic-cloud-deep: #7b8696;
   --ic-cloud-deep-back: #5b6575;

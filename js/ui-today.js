@@ -93,6 +93,15 @@ export function renderToday(root, ctx) {
 
   const status = statusLine(fc, error);
 
+  // anderer Ort: Stundenleiste von vorn („Jetzt“), keine Stunde aufgeklappt. Leiste neu anlegen statt zurücksetzen:
+  // „Heute“ ist beim Ortswechsel noch ausgeblendet, beim Einblenden stellt der Browser sonst ihren alten Stand her
+  const stripKey = place ? placeKey(place) : '';
+  if (stripPos.place !== stripKey) {
+    Object.assign(stripPos, { place: stripKey, left: 0 });
+    openHour = null;
+    root.querySelector('.hourly')?.remove();
+  }
+
   // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
   // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
   morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
@@ -129,16 +138,12 @@ export function renderToday(root, ctx) {
     <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>
     ${sourceLine('heute', place)}`);
 
-  const stripKey = place ? placeKey(place) : '';
   const strip = root.querySelector('.hourly');
-  // anderer Ort: Stundenleiste von vorn, keine Stunde aufgeklappt
-  const moved = stripPos.place !== stripKey;
-  if (moved) { Object.assign(stripPos, { place: stripKey, left: 0 }); openHour = null; }
-  // Stand setzen, wenn die Leiste neu angelegt ist, der Ort gewechselt hat oder sie ihn verloren hat (ausgeblendete
-  // Ansicht). Sonst kennt die Leiste ihren Stand selbst: stripPos.left folgt ihr erst mit dem nächsten scroll-Ereignis,
-  // ein Neuzeichnen dazwischen setzte sie sonst zurück
+  // Stand setzen, wenn die Leiste neu angelegt ist oder ihn verloren hat (ausgeblendete Ansicht). Sonst kennt sie
+  // ihren Stand selbst: stripPos.left folgt ihr erst mit dem nächsten scroll-Ereignis, ein Neuzeichnen dazwischen
+  // setzte sie sonst zurück
   const lost = !strip.scrollLeft && stripPos.left > 0;
-  if ((moved || lost || stripPos.el !== strip) && strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left;
+  if ((lost || stripPos.el !== strip) && strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left;
   stripPos.el = strip;
 
   const chartEl = root.querySelector('#chart24');
@@ -210,8 +215,9 @@ function showHourDetail(root, i, userAction) {
   if (userAction) {
     const strip = btn.closest('.hourly');
     const li = btn.parentElement;
+    // nur eine am Rand angeschnittene Stunde in die Mitte holen, links wie rechts
     const target = li.offsetLeft - strip.clientWidth / 2 + li.offsetWidth / 2;
-    if (target < strip.scrollLeft || li.offsetLeft + li.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+    if (li.offsetLeft < strip.scrollLeft || li.offsetLeft + li.offsetWidth > strip.scrollLeft + strip.clientWidth) {
       strip.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
     }
   }

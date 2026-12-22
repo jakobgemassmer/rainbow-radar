@@ -282,6 +282,24 @@ function watch(page, errors) {
         return { set, left: document.querySelector('.hourly').scrollLeft };
       });
       check('Stundenleiste: Neuzeichnen vor dem scroll-Ereignis setzt sie nicht zurück', race.set > 400 && Math.abs(race.left - race.set) < 2, JSON.stringify(race));
+      // Antippen: nur die am Rand angeschnittenen Stunden wandern in die Mitte, links wie rechts
+      await page.waitForTimeout(200);
+      const taps = await page.evaluate(() => {
+        const e = document.querySelector('.hourly'), x = e.scrollLeft, r = [];
+        for (const li of e.children) {
+          const l = li.offsetLeft - x, right = l + li.offsetWidth;
+          if (right <= 0 || l >= e.clientWidth) continue;
+          let to = null;
+          e.scrollTo = (o) => { to = o.left; };
+          li.firstElementChild.click();
+          li.firstElementChild.click(); // wieder zu
+          r.push({ cut: l < 0 || right > e.clientWidth, to, mid: li.offsetLeft + li.offsetWidth / 2 - e.clientWidth / 2 });
+        }
+        delete e.scrollTo;
+        return r;
+      });
+      check('Stundenleiste: Antippen holt nur angeschnittene Stunden in die Mitte, links wie rechts',
+        taps.length > 3 && taps[0].cut && taps.every((t) => (t.cut ? Math.abs(t.to - t.mid) < 1 : t.to === null)), JSON.stringify(taps));
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
@@ -676,7 +694,10 @@ function watch(page, errors) {
     const skipped = await page.evaluate(async () => Object.keys((await import('./js/state.js')).storage.read('climate', {})).length);
     check('Vorladen: kein Klima für übersprungene Orte (Tokio, Los Angeles)', skipped === 2, String(skipped));
 
-    // Favoriten: Liste, Wechsel, Entfernen
+    // Favoriten: Liste, Wechsel, Entfernen (Stundenleiste vorher weitergeschoben)
+    await page.$eval('.hourly', (e) => { e.scrollLeft = 480; });
+    await page.waitForTimeout(300);
+    const stripBefore = await page.$eval('.hourly', (e) => e.scrollLeft);
     await page.click('.tabbar a[data-view="orte"]');
     await page.waitForSelector('#fav-list .row-main');
     check('Favorit Berlin in Liste', (await page.textContent('#fav-list')).includes('Berlin'));
@@ -686,6 +707,10 @@ function watch(page, errors) {
     await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Berlin');
     // Heute: Ortszeit neben dem Untertitel; Orte: Symbol und Temperatur wie im Hero
     await page.waitForSelector('.hero-temp');
+    // der vorgeladene Ort erscheint ohne Ladeansicht: die Stundenleiste beginnt trotzdem bei „Jetzt“
+    await page.waitForTimeout(300);
+    const stripAfter = await page.$eval('.hourly', (e) => e.scrollLeft);
+    check('Anderer Ort: Stundenleiste beginnt bei „Jetzt“', stripBefore > 300 && stripAfter === 0, `${stripBefore} -> ${stripAfter}`);
     const hero = await page.evaluate(() => ({ sub: document.querySelector('.loc-sub').textContent, cond: document.querySelector('.hero-cond').textContent.trim(), temp: document.querySelector('.hero-temp').textContent.trim() }));
     check('Heute: Ortszeit neben dem Untertitel', /· \d{1,2}:\d{2}$/.test(hero.sub), hero.sub);
     await page.click('.tabbar a[data-view="orte"]');
