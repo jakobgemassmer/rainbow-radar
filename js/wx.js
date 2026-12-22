@@ -1,7 +1,7 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
 import { WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
@@ -10,6 +10,17 @@ export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
 export const isPrecipCode = (c) => WET_CODES.has(c) || isThunder(c) || FEW_CODES.has(c);
+
+/**
+ * Effektive Bewölkung (%) wie beim DWD (MOSMIX „Neff“: Mittel aus Gesamtbewölkung und tiefen/mittleren Wolken): Wo nur
+ * hohe Schleierwolken stehen, durch die die Sonne scheint, zählen sie halb (HIGH_CLOUD_WEIGHT), alle anderen voll.
+ * Tiefe und mittlere Wolken überlappen sich zufällig. Ohne Angabe zu den Schichten gilt die Gesamtbewölkung
+ */
+export function effectiveCloud(total, low, mid) {
+  if (total == null || low == null || mid == null) return total ?? null;
+  const lower = Math.min(total, 100 - ((100 - low) * (100 - mid)) / 100);
+  return Math.round(lower + HIGH_CLOUD_WEIGHT * (total - lower));
+}
 
 // Untergrenzen der Stufen ab „Überwiegend sonnig“, in der Reihenfolge von CLOUD_CODES
 const CLOUD_FROM = Object.values(CLOUD_CODE);

@@ -3,7 +3,7 @@
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
 import { spreadUrl } from './spread.js';
 import { ensembleUrl, reduceEnsemble, validEnsemble } from './ensemble.js';
-import { isPrecipCode, cloudCode, dryCode, typeCode } from './wx.js';
+import { isPrecipCode, cloudCode, dryCode, typeCode, effectiveCloud } from './wx.js';
 import { dayCode, dailyFromHours } from './days.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
@@ -179,9 +179,9 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 // ---------- Vorhersage ----------
 
 export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
-  'weather_code', 'cloud_cover', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
+  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
 export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
-  'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover',
+  'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
   'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration'];
 /** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
 export const MINUTELY_15 = ['sunshine_duration'];
@@ -213,7 +213,7 @@ export function forecastUrl(lat, lon) {
 const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
   precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
-  pressure_msl: 'pressure', cloud_cover: 'cloud', wind_speed_10m: 'wind',
+  pressure_msl: 'pressure', wind_speed_10m: 'wind',
   wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
 };
@@ -300,6 +300,15 @@ export function toHourStart(hourly) {
   return out;
 }
 
+/** Effektive Bewölkung (%) aus einer Stunde oder den Werten „jetzt“ von Open-Meteo (Feldnamen der API) */
+const cloudOf = (get) => effectiveCloud(get('cloud_cover'), get('cloud_cover_low'), get('cloud_cover_mid'));
+/** Stundenwerte von Open-Meteo -> internes Modell; cloud ist überall die effektive Bewölkung */
+function hourlyFrom(raw) {
+  const h = remap(raw, H_MAP);
+  h.cloud = h.time.map((_, i) => cloudOf((k) => raw?.[k]?.[i]));
+  return toHourStart(h);
+}
+
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 function fixCodes(hourly) {
   hourly.code = hourly.code.map((c, i) => typeCode(dryCode(c, hourly.precip[i], hourly.cloud[i]), hourly.precip[i], hourly.snow[i]));
@@ -311,7 +320,7 @@ function fixCodes(hourly) {
  */
 export function normalizeForecast(raw, nowMs = Date.now()) {
   if (!validForecast(raw)) throw new ApiError('empty', 'no hourly data');
-  const hourly = toHourStart(remap(raw.hourly, H_MAP));
+  const hourly = hourlyFrom(raw.hourly);
   const daily = fillDaily(remap(raw.daily, D_MAP), hourly);
   fixCodes(hourly);
   const d = {
@@ -349,6 +358,7 @@ function nowParts(d, nowMs) {
   const now = c.time || realNow;
   const h = (k) => hourly[k][idx];
   const pick = (v, k) => (v == null ? h(k) : v);
+  const cloud = pick(cloudOf((k) => c[k]), 'cloud');
   return {
     liveUsed: c === live,
     current: {
@@ -360,8 +370,8 @@ function nowParts(d, nowMs) {
       precip: pick(c.precipitation, 'precip'),
       // jetzt ohne Niederschlag (letzte 15 min und laufende Stunde): kein Regen-Code
       // Regen oder Schnee nach dem Anteil der laufenden Stunde
-      code: typeCode(dryCode(pick(c.weather_code, 'code'), maxOf(c.precipitation, h('precip')), pick(c.cloud_cover, 'cloud')), h('precip'), h('snow')),
-      cloud: pick(c.cloud_cover, 'cloud'),
+      code: typeCode(dryCode(pick(c.weather_code, 'code'), maxOf(c.precipitation, h('precip')), cloud), h('precip'), h('snow')),
+      cloud,
       pressure: pick(c.pressure_msl, 'pressure'),
       wind: pick(c.wind_speed_10m, 'wind'),
       windDir: pick(c.wind_direction_10m, 'windDir'),
@@ -450,7 +460,7 @@ export async function getCurrentMany(places, { signal } = {}) {
   const p = new URLSearchParams({
     latitude: places.map((x) => coord(x.lat)).join(','),
     longitude: places.map((x) => coord(x.lon)).join(','),
-    current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover',
+    current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid',
     hourly: 'precipitation,snowfall',
     daily: 'temperature_2m_max,temperature_2m_min',
     forecast_days: String(SHORT_DAYS),
@@ -464,7 +474,7 @@ export async function getCurrentMany(places, { signal } = {}) {
     res.forEach((r, i) => {
       if (!places[i] || !r?.current) return;
       // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
-      const { current: c } = nowParts({ hourly: toHourStart(remap(r.hourly, H_MAP)), live: r.current }, Date.now());
+      const { current: c } = nowParts({ hourly: hourlyFrom(r.hourly), live: r.current }, Date.now());
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',

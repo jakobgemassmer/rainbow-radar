@@ -145,7 +145,11 @@ export const MODEL_MAP_MIN_MM = 0.05;
 // 6. Wolken, Sonne, Wind
 // =====================================================================================================
 
-/** % Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
+/** So viel zählen hohe Wolken (ab 8 km), wo sie allein am Himmel stehen: durch Schleierwolken scheint die Sonne.
+ *  Wie die effektive Bewölkung des DWD (MOSMIX „Neff“), siehe effectiveCloud in js/wx.js. */
+export const HIGH_CLOUD_WEIGHT = 0.5;
+
+/** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
  *  ab mostlyCloudy „Stark bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
 export const CLOUD_CODE = frozen({ mostlyClear: 12, partly: 30, mostlyCloudy: 60, overcast: 85 });
 
