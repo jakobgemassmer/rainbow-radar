@@ -215,9 +215,11 @@ function showHourDetail(root, i, userAction) {
   if (userAction) {
     const strip = btn.closest('.hourly');
     const li = btn.parentElement;
-    // nur eine am Rand angeschnittene Stunde in die Mitte holen, links wie rechts
+    // die äußerste ganz sichtbare Stunde (Nachbar angeschnitten oder draußen) in die Mitte holen, links wie rechts;
+    // eine angeschnittene erst recht
     const target = li.offsetLeft - strip.clientWidth / 2 + li.offsetWidth / 2;
-    if (li.offsetLeft < strip.scrollLeft || li.offsetLeft + li.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+    const cut = (el) => !!el && (el.offsetLeft < strip.scrollLeft || el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth);
+    if (cut(li) || cut(li.previousElementSibling) || cut(li.nextElementSibling)) {
       strip.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
     }
   }

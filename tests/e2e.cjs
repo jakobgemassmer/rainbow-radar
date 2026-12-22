@@ -282,7 +282,7 @@ function watch(page, errors) {
         return { set, left: document.querySelector('.hourly').scrollLeft };
       });
       check('Stundenleiste: Neuzeichnen vor dem scroll-Ereignis setzt sie nicht zurück', race.set > 400 && Math.abs(race.left - race.set) < 2, JSON.stringify(race));
-      // Antippen: nur die am Rand angeschnittenen Stunden wandern in die Mitte, links wie rechts
+      // Antippen: die äußerste ganz sichtbare Stunde (und jede angeschnittene) wandert in die Mitte, links wie rechts
       await page.waitForTimeout(200);
       const taps = await page.evaluate(() => {
         const e = document.querySelector('.hourly'), x = e.scrollLeft, r = [];
@@ -298,8 +298,9 @@ function watch(page, errors) {
         delete e.scrollTo;
         return r;
       });
-      check('Stundenleiste: Antippen holt nur angeschnittene Stunden in die Mitte, links wie rechts',
-        taps.length > 3 && taps[0].cut && taps.every((t) => (t.cut ? Math.abs(t.to - t.mid) < 1 : t.to === null)), JSON.stringify(taps));
+      const full = taps.map((t, k) => (t.cut ? -1 : k)).filter((k) => k >= 0), edge = (k) => taps[k].cut || k === full[0] || k === full.at(-1);
+      check('Stundenleiste: Antippen holt die letzte ganz sichtbare Stunde in die Mitte, links wie rechts',
+        full.length > 3 && taps[0].cut && taps.every((t, k) => (edge(k) ? Math.abs(t.to - t.mid) < 1 : t.to === null)), JSON.stringify(taps));
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
