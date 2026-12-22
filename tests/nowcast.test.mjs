@@ -203,7 +203,7 @@ check('Palette: fremde Farben erkannt', !knownColor(0, 200, 0, 255) && !knownCol
   }
 }
 
-// Geglättete Darstellung: weiche Ränder, fließender Übergang Regen/Schnee, Ränder aus Nachbarkacheln
+// Geglättete Darstellung: weiche Ränder, kurzer Übergang Regen/Schnee, Ränder aus Nachbarkacheln
 {
   const W = 60, H = 20, v = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 10; x < 50; x++) v[y * W + x] = enc(25, x >= 30);
@@ -211,6 +211,7 @@ check('Palette: fremde Farben erkannt', !knownColor(0, 200, 0, 255) && !knownCol
   const A = (x) => img[(10 * W + x) * 4 + 3], R = (x) => img[(10 * W + x) * 4];
   check('Glättung: Rand weich statt hart', A(8) > 0 && A(8) < A(12) && A(12) <= 255 && A(4) === 0, `${A(4)} ${A(8)} ${A(10)} ${A(12)}`);
   check('Glättung: Regen geht in Schnee über', R(20) < R(29) && R(29) < R(31) && R(31) < R(40), `${R(20)} ${R(29)} ${R(31)} ${R(40)}`);
+  check('Glättung: Regen und Schnee sichtbar getrennt (schon 5 px neben der Grenze reine Farben)', R(24) === R(20) && R(35) === R(40), `${R(20)} ${R(24)} ${R(35)} ${R(40)}`);
   const crop = paintSmooth(v, W, H, { x: 10, y: 5, w: 20, h: 10 });
   check('Glättung: Ausschnitt', crop.length === 20 * 10 * 4 && crop[3] === img[(5 * W + 10) * 4 + 3]);
 }

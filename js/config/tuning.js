@@ -113,8 +113,10 @@ export const MODEL_GRID = frozen({
 export const DBZ_CODE = frozen({ scale: 1.5, snowBit: 128 });
 
 /** Geglättete Darstellung: Radius (px) für dBZ und Schneeanteil, weicher Rand (dBZ), Farbtabelle bis maxDbz
- *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist */
-export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
+ *  in Schritten von lutStep dBZ; Schneeanteil nur, wo mindestens minWeight Niederschlag in der Nähe ist.
+ *  blurSnow rundet die Grenze Regen/Schnee, snowEdge macht sie schmal: Faktor um den Anteil 0,5 (1 = über die ganze
+ *  Glättung gemischt, 3 = etwa 4 px Übergang, sonst reine Farben) */
+export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, snowEdge: 3, fade: 3, maxDbz: 75, lutStep: 0.25, minWeight: 1e-3 });
 
 /** „Grob zuerst“ (RainViewer, js/radar-tiles.js): Bis die feine Kachel da ist, zeigt die Karte nach waitMs die eine Stufe
  *  gröbere, vergrößert und um dbzShift dBZ schwächer (grobe Kacheln zeigen Regen etwas zu breit und zu stark; so passt
