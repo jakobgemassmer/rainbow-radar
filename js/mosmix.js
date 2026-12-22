@@ -39,7 +39,7 @@ export function parseMosmix(j) {
   const temps = new Map();
   for (const w of j.weather) {
     const t = Date.parse(w?.timestamp) / 1000;
-    if (w?.source_id === src.id && Number.isFinite(t) && Number.isFinite(w.temperature)) temps.set(t, w.temperature);
+    if ((w?.fallback_source_ids?.temperature ?? w?.source_id) === src.id && Number.isFinite(t) && Number.isFinite(w.temperature)) temps.set(t, w.temperature);
   }
   if (!temps.size) return null;
   const station = typeof src.station_name === 'string' ? src.station_name.slice(0, LIMITS.station) : '';

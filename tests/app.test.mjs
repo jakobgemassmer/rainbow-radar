@@ -779,6 +779,14 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const obs = parseStation(raw());
   check('Station: Messwert gelesen, Vorhersage der DWD (observation_type forecast) nicht', obs?.station === 'Berlin-Tempelhof' && obs.km === 4
     && parseStation(raw({ observation_type: 'forecast' })) === null && parseStation({}) === null);
+  // Feldberg: die Station oben meldet keine Temperatur, Bright Sky nimmt sie aus dem Tal
+  const berg = raw({ station_name: 'Feldberg/Schwarzwald', distance: 200, height: 1486 });
+  berg.weather.fallback_source_ids = { temperature: 8 };
+  berg.sources.push({ id: 8, station_name: 'Buchenbach', distance: 9760, height: 445, observation_type: 'synop' });
+  const tal = parseStation(berg), oben = { ...d, elevation: 1482 };
+  check('Station: Temperatur aus einer Ersatzquelle zählt mit deren Entfernung und Höhe, nicht aus der Vorhersage',
+    tal?.station === 'Buchenbach' && tal.height === 445 && tal.km === 9.76 && withStation(oben, tal, tObs) === oben
+    && parseStation({ ...berg, sources: berg.sources.map((s) => (s.id === 8 ? { ...s, observation_type: 'forecast' } : s)) }) === null);
   check('Station: URL mit Umkreis', /current_weather\?lat=52\.52.*max_dist=/.test(stationUrl(52.52, 13.41)));
   const dd = { ...d, elevation: d.elevation ?? 40 };
   const a = withStation(dd, obs, tObs + 600);
@@ -811,6 +819,8 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const mos = parseMosmix(raw());
   check('MOSMIX: nur die Vorhersage-Quelle gelesen', mos?.station === 'BERLIN-ALEX.' && mos.km === 2.6 && ![...mos.temps.values()].includes(99)
     && parseMosmix({ weather, sources: [] }) === null && parseMosmix({}) === null);
+  check('MOSMIX: Stunde mit Temperatur aus einer anderen Quelle zählt nicht', parseMosmix({ ...raw(),
+    weather: weather.map((w, i) => (i === k ? { ...w, fallback_source_ids: { temperature: 3 } } : w)) }).temps.size === mos.temps.size - 1);
   check('MOSMIX: URL mit Zeitraum und Umkreis', /\/weather\?lat=52\.52.*date=.*last_date=.*max_dist=/.test(mosmixUrl(52.52, 13.41, t0)));
   const m = withMosmix(d, mos, now);
   const at = (h) => d.hourly.time.findIndex((t) => t >= now + h * 3600);
