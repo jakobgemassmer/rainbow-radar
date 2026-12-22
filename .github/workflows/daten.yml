@@ -2,11 +2,11 @@
 # und Messwerte stündlich), bereitet es auf (tools/daten/run.mjs) und legt es im Zweig „data“ ab. Der Zweig hat immer
 # genau einen Commit (wird bei jeder Änderung ersetzt), damit das Repo nicht wächst. Gibt es nichts Neues, kein Commit.
 # Rot wird der Lauf nur, wenn ein Teil zu alt ist (Grenzen in tools/daten/config.mjs) – dann meldet GitHub es per Mail.
+# Gestartet wird er alle 15 Minuten von cron-job.org per workflow_dispatch, nicht von GitHubs eigenem Zeitplan, der Läufe
+# oft auslässt oder um Stunden verspätet.
 name: Daten
 
 on:
-  schedule:
-    - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
 
 permissions:
