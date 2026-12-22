@@ -914,10 +914,14 @@ function watch(page, errors) {
       JSON.stringify({ before, app: hits[PREFIX + 'js/app.js'], html: hits[PREFIX] }));
     // Cache als veraltet markieren, dann offline
     await page.evaluate(async () => {
-      const { storage, storeFlush } = await import('./js/state.js');
+      const { storage, storeFlush, placeKey } = await import('./js/state.js');
       for (const k of storage.read('cacheIndex', [])) if (k.startsWith('fc:')) {
-        const v = storage.read('c:' + k, null); if (v) { v.fetchedAt -= 60 * 60 * 1000; storage.write('c:' + k, v); }
+        const v = storage.read('c:' + k, null); if (v) { v.fetchedAt -= 90 * 60 * 1000; storage.write('c:' + k, v); }
       }
+      // der gewählte Ort ist Favorit, die gespeicherten Kurzwerte der Favoritenliste sagen etwas anderes
+      const { place } = storage.read('selection', {}), key = placeKey(place);
+      storage.write('favorites', [place]);
+      storage.write('favcur', { ids: key, at: Date.now(), map: { [key]: { temp: 44, code: 95, isDay: true, cloud: 100 } } });
       await storeFlush();
     });
     await ctx.setOffline(true);
@@ -926,6 +930,15 @@ function watch(page, errors) {
     await page.waitForSelector('.badge-offline');
     check('Offline: App-Shell + letzte Daten mit "Stand"', (await page.textContent('.status-line')).includes('Stand'));
     await page.screenshot({ path: path.join(OUT, '30-offline.png') });
+    {
+      const hero = await page.evaluate(() => ({ cond: document.querySelector('.hero-cond').textContent.trim(), temp: document.querySelector('.hero-temp').textContent.trim() }));
+      await page.click('.tabbar a[data-view="orte"]');
+      await page.waitForSelector('#fav-list .row-temp');
+      const fav = await page.evaluate(() => ({ cond: document.querySelector('#fav-list .wx-row').getAttribute('aria-label'), temp: document.querySelector('#fav-list .row-temp').textContent.trim() }));
+      check('Offline mit alter Vorhersage: Favorit zeigt Symbol und Temperatur wie der Hero', fav.cond === hero.cond && fav.temp === hero.temp, `${JSON.stringify(fav)} / ${JSON.stringify(hero)}`);
+      await page.click('.tabbar a[data-view="heute"]');
+      await page.waitForSelector('.hero-temp');
+    }
     await ctx.setOffline(false);
     allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::/.test(e)).map((e) => 'Offline: ' + e));
     {

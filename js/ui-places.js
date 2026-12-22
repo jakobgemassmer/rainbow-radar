@@ -238,8 +238,8 @@ function renderFavs() {
   const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
   list.innerHTML = favs.map((p, i) => {
     const k = S.placeKey(p);
-    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
+    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null, active);
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
     return `<li class="row-wrap${editMode ? ' editing' : ''}">
@@ -262,13 +262,14 @@ function renderFavs() {
 
 /**
  * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
- * TTL_MIN.favForecast alt), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
+ * TTL_MIN.favForecast alt; beim gewählten Ort in jedem Alter, denn genau sie zeigt der Hero), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
  * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
-function favNow(p, cur, rain) {
-  const fc = peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE }); // ältere gar nicht erst lesen
-  if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur && { ...cur, code: currentCode(cur, rain) };
+function favNow(p, cur, rain, active) {
+  const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
+  const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
+  if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
   // Temperatur wie im Hero: mit Stationsvorhersage und Messwert, soweit schon geholt (Vorladen holt sie mit)
   const now = Date.now() / 1000;
   const c = withStation(withMosmix(fromToday(fc.data, now), peekMosmix(p.lat, p.lon), now), peekStation(p.lat, p.lon), now).current;

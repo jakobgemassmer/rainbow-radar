@@ -427,6 +427,8 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   check('Nachts: Klar, Überwiegend klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Überwiegend klar|Wolkig|Stark bewölkt|Bedeckt');
   check('Trockene Codes weichen der Bewölkung; ohne Angabe bleiben sie, Nebel und Regen auch',
     dryCode(3, 0, 70) === MOSTLY_CLOUDY && dryCode(0, 0, 90) === 3 && dryCode(2, 0, null) === 2 && dryCode(45, 0, 10) === 45 && dryCode(61, 1, 10) === 61);
+  check('Favorit: gespeicherter Code der früheren vier Stufen folgt der Bewölkung', currentCode({ code: 2, cloud: 70 }, null) === MOSTLY_CLOUDY
+    && currentCode({ code: 2, cloud: 20 }, null) === 1 && currentCode({ code: 61, cloud: 20 }, null) === 61 && currentCode({ code: 45, cloud: 20 }, null) === 45);
   const nowTs = Math.floor(Date.now() / 1000);
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
   const H = raw.hourly;

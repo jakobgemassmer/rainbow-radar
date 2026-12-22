@@ -245,7 +245,8 @@ export function rainText(p, tz, now = null) {
  * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
  */
 export function nowCode(cur, p, near = 0) {
-  const code = TO_STEADY[cur.code] ?? cur.code;
+  // Stufe der Bewölkung auch für gespeicherte Werte (Favoriten offline) aus den Prozenten, nicht aus dem Code
+  const code = dryCode(TO_STEADY[cur.code] ?? cur.code, null, cur.cloud);
   if (!p?.length || keepCode(code)) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {
