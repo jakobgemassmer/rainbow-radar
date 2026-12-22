@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.8.11';
+export const APP_VERSION = '1.8.12';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';

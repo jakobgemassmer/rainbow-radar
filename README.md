@@ -20,7 +20,9 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Wetter und Stunden:* das fein aufgelöste Wettermodell, das Open-Meteo für den Ort wählt.
   - *Bewölkung:* fünf Stufen nach der Bewölkung in Prozent, überall gleich: unter 12 % sonnig, ab 12 % überwiegend sonnig, ab 30 % wolkig, ab 60 % stark bewölkt, ab 85 % bedeckt (nachts klar und überwiegend klar). Hohe Schleierwolken, durch die die Sonne scheint, zählen halb, wie bei der [effektiven Bewölkung des DWD](https://www.dwd.de/DE/leistungen/met_verfahren_mosmix/faq/elemente_neff.html).
   - *Regen in X Minuten:* Radar-Hochrechnung im Umkreis von 2 km, ab 50 Minuten zusammen mit dem Wettermodell.
-  - *Regenrisiko heute und morgen:* zu 50 % Anteil der Ensemble-Läufe mit Regen, zu 50 % Anteil fein aufgelöster Modelle (1–5 km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol.
+  - *Regenrisiko heute und morgen:* zu 50 % Anteil der Ensemble-Läufe mit Regen, zu 50 % Anteil fein aufgelöster Modelle (1–5 km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol, bei hoher Gefahr auch ein Hinweis.
+  - *Symbol und Risiko passen zusammen:* unter 20 % Risiko kein Regen, ab 60 % mindestens leichter Regen mit der Menge aus dem Ensemble, dazwischen gilt das Wettermodell. In den nächsten 90 Minuten hat das Radar Vorrang.
+  - *Regen oder Schnee* folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben.
   - *Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):* die nächsten 36 Stunden zu 80 % aus ihrer Stationsvorhersage (MOSMIX), bis 60 Stunden auslaufend; ihre aktuelle Messung gleicht die nächsten 6 Stunden an.
   - *Sonnenschein* der letzten Stunden: gemessen an DWD-Stationen (nur Deutschland). *Luftqualität und Pollen:* Copernicus CAMS (Pollen nur Europa).
 - **Vorschau:** Heute und morgen wie „Heute“. Ab Tag 3 aus Ensembles von 5 Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen 161 Läufe; jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend dorthin über.

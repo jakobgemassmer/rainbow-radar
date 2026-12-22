@@ -9,15 +9,13 @@
 // Ablauf: reduceEnsemble verdichtet die Antwort (rund 0,5 MB) gleich nach dem Abruf zu Kennzahlen je Stunde,
 // Tag und Tagesabschnitt (wenige KB, so wird sie gespeichert). ensembleSpread macht daraus dieselbe Form wie
 // der Vergleich einzelner Modelle (js/spread.js: computeSpread) – Spannen, Median und Einstufung laufen so durch
-// dieselben Wege. ensemblePrecip legt ab MEDIAN_FROM_DAY Niederschlag, Symbol und Risiko der Vorschau fest.
+// dieselben Wege. ensemblePrecip legt ab MEDIAN_FROM_DAY Menge und Risiko der Vorschau fest.
 import { ENSEMBLE_MODELS, LIMITS } from './config/sources.js';
-import { ENSEMBLE, MEDIAN_FROM_DAY, MIN_PRECIP, SNOW_CM_PER_MM } from './config/thresholds.js';
-import { SEGMENTS, dayHours, dayCode, dailyFromHours } from './days.js';
+import { ENSEMBLE, MEDIAN_FROM_DAY } from './config/thresholds.js';
+import { SEGMENTS, dayHours } from './days.js';
 import { dayKey, localParts, isZone, HOUR_S } from './time.js';
-import { coord } from './util.js';
-import { snowShare, snowMostly, cloudCode, isPrecipCode, withRate, precipType, codeForRate } from './wx.js';
-import { WET_CODES, isThunder } from './weathercodes.js';
-import { levelFor, tempSnow } from './spread.js';
+import { coord, finite as num } from './util.js';
+import { levelFor } from './spread.js';
 
 /** Abfrage: Temperatur und Niederschlag je Stunde aller Läufe */
 export function ensembleUrl(base, lat, lon, days) {
@@ -32,7 +30,6 @@ export function ensembleUrl(base, lat, lon, days) {
 
 const DIGITS = 100; // gespeichert mit zwei Nachkommastellen (°C, mm) – genauer messen die Modelle nicht
 const r2 = (v) => (v == null ? null : Math.round(v * DIGITS) / DIGITS);
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /**
  * Gewichtetes Quantil: pairs [[Wert, Gewicht]], q 0…1. Linear zwischen den Mitten der Gewichte
@@ -173,40 +170,24 @@ export function ensembleSpread(e) {
 }
 
 /**
- * Niederschlag der Vorschau ab MEDIAN_FROM_DAY aus dem Ensemble (shown: Daten mit Median-Temperatur, base: dieselben
- * vor dem Abgleich). Je Tagesabschnitt:
+ * Menge und Risiko der Vorschau ab MEDIAN_FROM_DAY aus dem Ensemble. Je Tagesabschnitt:
  *  - nass, wenn mindestens ENSEMBLE.minShare der Läufe dort ab wetMm bringen; Menge = Median dieser Läufe, über die
  *    Stunden verteilt wie der mittlere Niederschlag aller Läufe. Erreicht nur der ganze Tag den Anteil (die Läufe sind
  *    beim Zeitpunkt uneins), bekommt der wahrscheinlichste Abschnitt Anteil und Menge des Tages – so zeigt das
  *    Tagessymbol Niederschlag genau dann, wenn der Tag ihn erwartet, und jedes Regensymbol steht bei mindestens minShare.
- *  - sonst trocken (Symbol nach Bewölkung).
+ *  - sonst trocken.
  *  - Risiko je Stunde = Anteil im Abschnitt, Risiko des Tages = Anteil am Tag.
- * Regen oder Schnee: wie das Modell es sagt, verschoben um die neue Temperatur (wie blendForecast). Gibt eine Kopie
- * zurück; Tage ohne Ensemble bleiben, wie sie sind.
+ * Symbol, Regen oder Schnee und die übrigen Tageswerte leitet der Abschluss daraus ab (js/settle.js).
+ * @returns Kopie mit ensDays: Tage, die das Ensemble festgelegt hat (Tage ohne Ensemble bleiben, wie sie sind), oder d
  */
-export function ensemblePrecip(shown, sp, base) {
-  if (!ENSEMBLE.on || !sp?.ens) return shown;
-  const h = shown.hourly, b = base.hourly;
+export function ensemblePrecip(d, sp) {
+  if (!ENSEMBLE.on || !sp?.ens) return d;
+  const h = d.hourly;
   const mean = new Map(sp.ens.hours.time.map((t, i) => [t, sp.ens.hours.mean[i]]));
-  const hourly = { ...h, precip: [...h.precip], snow: [...h.snow], code: [...h.code], pop: [...h.pop] };
-  const done = new Set(), dayP = new Map();
-  // Schneeanteil: wie das Modell (bzw. nach Temperatur, wenn es dort nichts rechnet), verschoben um die neue Temperatur
-  const shareAt = (j) => {
-    const s0 = b.precip[j] >= MIN_PRECIP && b.snow[j] != null ? snowShare(b.precip[j], b.snow[j]) : tempSnow(b.temp[j] ?? h.temp[j]);
-    const shift = h.temp[j] != null && b.temp[j] != null ? tempSnow(h.temp[j]) - tempSnow(b.temp[j]) : 0;
-    return Math.min(1, Math.max(0, s0 + shift));
-  };
-  const codeAt = (j, mm, share) => {
-    const c = h.code[j];
-    if (!(mm >= MIN_PRECIP)) return isPrecipCode(c) ? cloudCode(h.cloud[j]) : c;
-    const snowy = snowMostly(share);
-    if (isThunder(c)) return c;
-    if (WET_CODES.has(c)) return precipType(withRate(c, mm, snowy), snowy);
-    return codeForRate(mm, snowy);
-  };
-  dayHours(shown).forEach((day, i) => {
+  const precip = [...h.precip], pop = [...h.pop], popMax = [...d.daily.popMax], ensDays = new Set();
+  dayHours(d).forEach((day, i) => {
     if (i < MEDIAN_FROM_DAY || day.hours.length < LIMITS.dayHours) return;
-    const e = sp.daily.get(shown.daily.time[i])?.ens;
+    const e = sp.daily.get(d.daily.time[i])?.ens;
     if (!e) return;
     const segs = SEGMENTS.map((s) => day.hours.filter((x) => x.h >= s.from && x.h < s.to).map((x) => x.i));
     // je Abschnitt: [Anteil, Menge]; trocken ohne Menge
@@ -217,31 +198,16 @@ export function ensemblePrecip(shown, sp, base) {
       seg[best] = [e.p, e.wetMid];
     }
     segs.forEach((idx, k) => {
-      if (!idx.length) return;
       const [p, mid] = seg[k];
       const amount = mid === 0 ? 0 : mid ?? e.wetMid ?? ENSEMBLE.wetMm;
       const w = idx.map((j) => mean.get(h.time[j]) || 0), tot = w.reduce((s, v) => s + v, 0);
       idx.forEach((j, q) => {
-        const mm = amount ? r2(amount * (tot > 0 ? w[q] / tot : 1 / idx.length)) : 0;
-        const share = mm >= MIN_PRECIP ? shareAt(j) : 0;
-        hourly.precip[j] = mm;
-        hourly.snow[j] = share * mm * SNOW_CM_PER_MM;
-        hourly.code[j] = codeAt(j, mm, share);
-        hourly.pop[j] = Math.round(p * 100);
+        precip[j] = amount ? r2(amount * (tot > 0 ? w[q] / tot : 1 / idx.length)) : 0;
+        pop[j] = Math.round(p * 100);
       });
     });
-    done.add(i);
-    dayP.set(i, Math.round(e.p * 100));
+    ensDays.add(i);
+    popMax[i] = Math.round(e.p * 100);
   });
-  if (!done.size) return shown;
-  const out = { ...shown, hourly };
-  const daily = dailyFromHours(out, done, ['precip', 'snow', 'precipHours']);
-  daily.code = [...daily.code];
-  daily.popMax = [...daily.popMax];
-  out.daily = daily;
-  for (const i of done) {
-    daily.code[i] = dayCode(out, i) ?? daily.code[i];
-    daily.popMax[i] = dayP.get(i);
-  }
-  return out;
+  return ensDays.size ? { ...d, hourly: { ...h, precip, pop }, daily: { ...d.daily, popMax }, ensDays } : d;
 }

@@ -5,20 +5,17 @@
 // Modelle Niederschlag rechnen; dann zeigt die Stunde (und damit der Tag) das Gewittersymbol.
 // Abgefragt werden nur die Modelle, deren Gebiet den Ort enthält (jedes Modell kostet Kontingent).
 // Schalter, Gewichte und Schwellen: js/config/thresholds.js (HIRES).
-import { cachedRaw } from './api.js';
+import { cachedRaw, peekReduced } from './api.js';
 import { placeKey } from './state.js';
 import { HIRES } from './config/thresholds.js';
 import { FORECAST_URL, HIRES_MODELS, LIMITS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
 import { MIN_MS, HOUR_S } from './time.js';
-import { coord } from './util.js';
+import { coord, finite as num } from './util.js';
 import { median } from './spread.js';
-import { WMO, isThunder } from './weathercodes.js';
-import { dayHours, dayCode } from './days.js';
 
 const VARS = ['precipitation', 'cape', 'lightning_potential'];
 const TTL = TTL_MIN.hires * MIN_MS;
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 
 /** Modelle, deren Gebiet [Süd, West, Nord, Ost] den Ort enthält */
@@ -81,6 +78,12 @@ export function getHires(place, { force = false, signal } = {}) {
     { ttl: TTL, valid: validHires, reduce: (raw) => reduceHires(raw, models), sameUrl: true, force, signal });
 }
 
+/** Gespeicherte Kennzahlen am Ort ohne Abruf (für die Favoritenliste); sonst null */
+export function peekHires(place) {
+  const models = hiresModels(place.lat, place.lon);
+  return HIRES.on && models.length ? peekReduced('hr:' + placeKey(place), hiresUrl(place.lat, place.lon, models)) : null;
+}
+
 /** Gewitterstufe einer Stunde: 0 keine, 1 möglich, 2 wahrscheinlich (nach Blitzpotenzial oder CAPE) */
 export function stormLevel(cape, lpi) {
   const lv = (v, [a, b]) => (v == null ? 0 : v >= b ? 2 : v >= a ? 1 : 0);
@@ -95,8 +98,9 @@ export function mixShare(ens, hi, n) {
 }
 
 /**
- * Heute und morgen (vor Tag HIRES.days): Regenrisiko je Stunde aus Ensemble und Feinmodellen, Gewittersymbol ab
- * HIRES.stormLevel, wenn zugleich mindestens HIRES.stormShare Niederschlag bringen; Tagesrisiko und -symbol folgen.
+ * Heute und morgen (vor Tag HIRES.days): Regenrisiko je Stunde aus Ensemble und Feinmodellen (hourly.pop) und
+ * Gewitterstufe (hourly.storm: 0 keine, sonst stormLevel ab HIRES.stormLevel, wenn zugleich mindestens HIRES.stormShare
+ * Niederschlag bringen). Symbol, Menge und Tageswerte leitet der Abschluss daraus ab (js/settle.js).
  * ens: Kennzahlen des Ensembles (js/ensemble.js, hours.p) oder null – ohne Ensemble (noch nicht geladen, nicht
  * erreichbar) mischen die Feinmodelle mit dem Regenrisiko der Vorhersage; on: Schalter (Tests). Gibt eine Kopie
  * zurück (oder d unverändert).
@@ -106,26 +110,15 @@ export function withHires(d, hires, ens, on = HIRES.on) {
   const end = d.daily.time[HIRES.days] ?? Infinity, h = d.hourly;
   const at = (src, key) => (src ? new Map(src.time.map((t, i) => [t, src[key]?.[i]])) : new Map());
   const ensP = ens?.hours?.p ? at(ens.hours, 'p') : null, hiP = at(hires, 'p'), hiN = at(hires, 'n'), cape = at(hires, 'cape'), lpi = at(hires, 'lpi');
-  const pop = [...h.pop], code = [...h.code];
-  let changed = false;
+  const pop = [...h.pop], storm = h.time.map(() => 0);
   h.time.forEach((t, k) => {
     if (t >= end) return;
     const base = ensP ? ensP.get(t) ?? null : h.pop[k] == null ? null : h.pop[k] / 100;
     const p = mixShare(base, hiP.get(t) ?? null, hiN.get(t) ?? 0);
     if (p == null) return;
     pop[k] = Math.round(p * 100);
-    if (p >= HIRES.stormShare && !isThunder(code[k]) && stormLevel(cape.get(t), lpi.get(t)) >= HIRES.stormLevel) code[k] = WMO.thunder;
-    changed = true;
+    const level = p >= HIRES.stormShare ? stormLevel(cape.get(t), lpi.get(t)) : 0;
+    if (level >= HIRES.stormLevel) storm[k] = level;
   });
-  if (!changed) return d;
-  const out = { ...d, hourly: { ...h, pop, code } };
-  const daily = { ...d.daily, popMax: [...d.daily.popMax], code: [...d.daily.code] };
-  dayHours(out).forEach((day, i) => {
-    if (d.daily.time[i] >= end || !day.hours.length) return;
-    const ps = day.hours.map((x) => pop[x.i]).filter((v) => v != null);
-    if (ps.length) daily.popMax[i] = Math.max(...ps);
-    if (day.hours.some((x) => code[x.i] !== h.code[x.i])) daily.code[i] = dayCode(out, i) ?? daily.code[i];
-  });
-  out.daily = daily;
-  return out;
+  return { ...d, hourly: { ...h, pop, storm } };
 }

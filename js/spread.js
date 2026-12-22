@@ -14,12 +14,11 @@
 // (einzelne Ausreißer sollen die Spannbreite nicht aufblähen). Alle Schwellen: js/config/thresholds.js.
 // Mit dem Ensemble (js/ensemble.js, ENSEMBLE.on) liefert dieses die Werte in derselben Form; der Vergleich hier
 // bleibt der Rückfall, wenn das Ensemble fehlt.
-import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, BLEND, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
-import { typeCode, snowShare } from './wx.js';
-import { dayHours, dayCode, dailyFromHours } from './days.js';
+import { SPREAD_RAIN_MM as RAIN_MM, MEDIAN_FROM_DAY, BLEND, SPREAD_TRIM_FROM, SPREAD_LEVEL, MIN_PRECIP, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+import { dayHours } from './days.js';
+import { withTemps, copyDayTemps, setDayTemp } from './temps.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord } from './util.js';
-import { relHumidity } from './math.js';
 import { HOUR_S } from './time.js';
 
 export function spreadUrl(base, lat, lon, days) {
@@ -116,18 +115,12 @@ export function blendRamp(d, sp, blend = BLEND) {
     return m == null || v == null ? v : v + (1 - (t0 - t) / ramp) * (m - v);
   });
   if (temp.every((v, k) => v === hl.temp[k])) return d;
-  const dl = d.daily, daily = { ...dl, tmax: [...dl.tmax], tmin: [...dl.tmin], feelsMax: dl.feelsMax && [...dl.feelsMax], feelsMin: dl.feelsMin && [...dl.feelsMin] };
+  const daily = copyDayTemps(d.daily);
   const i = MEDIAN_FROM_DAY - 1, idx = dayHours(d)[i]?.hours.map((x) => x.i).filter((k) => temp[k] != null) || [];
-  for (const [k, f, pick] of [['tmax', 'feelsMax', Math.max], ['tmin', 'feelsMin', Math.min]]) {
-    if (!idx.length || daily[k][i] == null) continue;
-    const v = pick(daily[k][i], ...idx.map((j) => temp[j]));
-    if (daily[f]?.[i] != null) daily[f][i] += v - daily[k][i];
-    daily[k][i] = v;
+  if (idx.length) for (const [key, pick] of [['tmax', Math.max], ['tmin', Math.min]]) {
+    if (daily[key][i] != null) setDayTemp(daily, i, key, pick(daily[key][i], ...idx.map((j) => temp[j])));
   }
-  const moved = (k) => temp[k] != null && hl.temp[k] != null && temp[k] !== hl.temp[k];
-  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && moved(k) ? v + temp[k] - hl.temp[k] : v)) : hl.feels,
-    rh: hl.rh && hl.dew ? hl.rh.map((v, k) => (moved(k) && hl.dew[k] != null ? Math.round(relHumidity(temp[k], hl.dew[k])) : v)) : hl.rh };
-  return { ...d, hourly, daily };
+  return { ...d, hourly: withTemps(hl, temp), daily };
 }
 
 /**
@@ -135,24 +128,18 @@ export function blendRamp(d, sp, blend = BLEND) {
  *  - Höchst-/Tiefstwert je Tag: Median der Tageswerte.
  *  - Temperatur je Stunde: Median je Stunde, je Tag so gestreckt, dass die Kurve genau Höchst- und Tiefstwert
  *    erreicht (der Median je Stunde glättet die Spitzen, wenn die Modelle beim Zeitpunkt uneins sind).
- *  - Gefühlte Temperatur: um dieselbe Differenz verschoben; relative Feuchte aus dem Taupunkt neu berechnet.
- *  - Regen oder Schnee: Schneeanteil der Stunde um so viel verschoben, wie die neue Temperatur den Anteil nach
- *    Temperatur (tempSnow) ändert; Schneemenge, Symbol und Tagessymbol folgen.
+ *  - Gefühlte Temperatur und relative Feuchte folgen (js/temps.js), Regen oder Schnee im Abschluss (js/settle.js).
  * Tage und Stunden ohne Modellvergleich bleiben bei der automatischen Modellwahl. Den Übergang davor macht blendRamp.
  */
 export function blendForecast(d, sp) {
   if (!sp || d.daily.time.length <= MEDIAN_FROM_DAY) return d;
   const dl = d.daily, hl = d.hourly;
-  const daily = { ...dl, tmax: [...dl.tmax], tmin: [...dl.tmin], feelsMax: [...(dl.feelsMax || [])], feelsMin: [...(dl.feelsMin || [])] };
+  const daily = copyDayTemps(dl);
   const fit = new Set(); // Tage mit Median-Höchst- und -Tiefstwert
   for (let i = MEDIAN_FROM_DAY; i < dl.time.length; i++) {
     const m = sp.daily.get(dl.time[i])?.mid;
     if (!m) continue;
-    for (const [k, f] of [['tmax', 'feelsMax'], ['tmin', 'feelsMin']]) {
-      if (m[k] == null || daily[k][i] == null) continue;
-      if (daily[f][i] != null) daily[f][i] += m[k] - daily[k][i];
-      daily[k][i] = m[k];
-    }
+    for (const key of ['tmax', 'tmin']) setDayTemp(daily, i, key, m[key]);
     if (m.tmax != null && m.tmin != null) fit.add(i);
   }
   const t0 = dl.time[MEDIAN_FROM_DAY];
@@ -170,31 +157,7 @@ export function blendForecast(d, sp) {
     const f = (daily.tmax[i] - daily.tmin[i]) / (hi - lo);
     for (const k of idx) temp[k] = daily.tmin[i] + (temp[k] - lo) * f;
   }
-  // Relative Feuchte passend zur neuen Temperatur: der Taupunkt (Wassergehalt der Luft) bleibt, wie das Modell ihn sagt
-  const moved = (k) => temp[k] != null && hl.temp[k] != null && temp[k] !== hl.temp[k];
-  const hourly = { ...hl, temp, feels: hl.feels ? hl.feels.map((v, k) => (v != null && moved(k) ? v + temp[k] - hl.temp[k] : v)) : hl.feels,
-    rh: hl.rh && hl.dew ? hl.rh.map((v, k) => (moved(k) && hl.dew[k] != null ? Math.round(relHumidity(temp[k], hl.dew[k])) : v)) : hl.rh };
-  // Regen oder Schnee passend zur neuen Temperatur
-  const wetDays = new Set();
-  days.forEach((day, i) => {
-    if (i < MEDIAN_FROM_DAY) return;
-    for (const { i: k } of day.hours) {
-      const mm = hl.precip?.[k], cm = hl.snow?.[k];
-      if (!(mm >= MIN_PRECIP) || cm == null || hl.temp[k] == null) continue;
-      const shift = tempSnow(temp[k]) - tempSnow(hl.temp[k]);
-      if (!shift) continue;
-      if (!wetDays.size) { hourly.snow = [...hl.snow]; hourly.code = [...hl.code]; }
-      wetDays.add(i);
-      hourly.snow[k] = Math.min(1, Math.max(0, snowShare(mm, cm) + shift)) * mm * SNOW_CM_PER_MM;
-      hourly.code[k] = typeCode(hl.code[k], mm, hourly.snow[k]);
-    }
-  });
-  const out = { ...d, daily, hourly };
-  if (wetDays.size) {
-    out.daily = { ...daily, snow: dailyFromHours(out, wetDays, ['snow']).snow, code: [...daily.code] };
-    for (const i of wetDays) out.daily.code[i] = dayCode(out, i) ?? out.daily.code[i];
-  }
-  return out;
+  return { ...d, daily, hourly: withTemps(hl, temp) };
 }
 
 export const LEVEL_TEXT = { hi: 'sicher', mid: 'recht sicher', lo: 'unsicher' };

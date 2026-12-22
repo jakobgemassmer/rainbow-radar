@@ -575,6 +575,14 @@ export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force =
   }
 }
 
+/** Gespeichertes Ergebnis einer Zusatzabfrage mit reduce, ohne Abruf (Favoritenliste); nichts Passendes: null */
+export function peekReduced(key, url, { maxAgeMs = Infinity } = {}) {
+  const at = cacheStamp(key);
+  if (at == null || Date.now() - at >= maxAgeMs) return null;
+  const c = cacheGet(key);
+  return c?.url === url && c.v === APP_VERSION ? c.raw : null;
+}
+
 // ---------- Unsicherheit (mehrere Modelle) ----------
 
 const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
@@ -590,10 +598,5 @@ const ensembleAddr = (place) => ensembleUrl(ENSEMBLE_URL, place.lat, place.lon, 
 /** Kennzahlen des Ensembles (js/ensemble.js: reduceEnsemble); Fehler -> ältere gespeicherte oder null (optional) */
 export const getEnsemble = (place, { force = false, signal } = {}) => cachedRaw(ensembleKey(place), ensembleAddr(place),
   { ttl: ENSEMBLE_TTL, valid: validEnsemble, reduce: reduceEnsemble, sameUrl: true, force, signal });
-/** Ein noch frisches Ensemble liegt gespeichert vor (dann kostet es nichts) */
-export function ensembleFresh(place, now = Date.now()) {
-  const key = ensembleKey(place), at = cacheStamp(key);
-  if (at == null || now - at >= ENSEMBLE_TTL) return false;
-  const c = cacheGet(key);
-  return c?.url === ensembleAddr(place) && c.v === APP_VERSION;
-}
+/** Noch frisch gespeichertes Ensemble ohne Abruf (dann kostet es nichts), sonst null */
+export const peekEnsemble = (place) => peekReduced(ensembleKey(place), ensembleAddr(place), { maxAgeMs: ENSEMBLE_TTL });

@@ -12,9 +12,10 @@ import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
-import { withRadar, heroCode, currentCode, nowCode, STEP, validRain } from '../js/rain-soon.js';
+import { withRadar, currentCode, nowCode, STEP, validRain } from '../js/rain-soon.js';
 import { computeAir } from '../js/air.js';
 import { viewData } from '../js/view-data.js';
+import { settle } from '../js/settle.js';
 import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind, cloudCode, dryCode, effectiveCloud } from '../js/wx.js';
@@ -313,8 +314,8 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const dry = { t0: nowTs - (nowTs % 300), near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0, rate: 0, peak: 0, snow: false })) };
   const v = viewData(d, dry, null, null, nowTs);
   check('Eine Datenbasis: Heute = Radarabgleich, Vorschau = dessen Median-Fassung, Hinweise daraus',
-    JSON.stringify(v.today.data) === JSON.stringify(withRadar(d, dry, nowTs).data)
-    && JSON.stringify(v.shown) === JSON.stringify(blendForecast(v.today.data, null))
+    JSON.stringify(v.today.data) === JSON.stringify(withRadar(settle(d, d, { to: MEDIAN_FROM_DAY }), dry, nowTs).data)
+    && JSON.stringify(v.shown) === JSON.stringify(settle(blendForecast(v.today.data, null), d, { from: MEDIAN_FROM_DAY }))
     && JSON.stringify(v.calc) === JSON.stringify(computeWarnings(v.shown)));
   check('Modell Starkregen jetzt, Radar trocken: kein Starkregen-Hinweis (Heute zeigt keinen Regen)',
     computeWarnings(d).some((w) => w.kind === 'rain') && !v.calc.some((w) => w.kind === 'rain') && !WET_CODES.has(v.today.data.current.code),
@@ -335,7 +336,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const t0 = nowTs - (nowTs % 300);
   const rain = { t0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 1, peak: 1, snow: false })) };
   const warnBefore = JSON.stringify(computeWarnings(d)), codes = d.hourly.code.join();
-  const hero = withRadar(d, rain, nowTs).data.current.code, fav = heroCode(d, rain, nowTs);
+  const hero = withRadar(d, rain, nowTs).data.current.code, fav = viewData(d, rain, null, null, nowTs).today.data.current.code;
   check('Der Radarabgleich arbeitet auf einer Kopie: Modellwerte (und Hinweise daraus) unverändert',
     JSON.stringify(computeWarnings(d)) === warnBefore && d.hourly.code.join() === codes);
   check('Favorit zeigt dasselbe Symbol wie der Hero (Bewölkung jetzt 40 %, Stunden 5 %, Radar nass)',
@@ -345,7 +346,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const patchy = { ...rain, steps: rain.steps.map((x) => ({ ...x, cover: 0.45 })) };
   const cases = [[rain, 40], [patchy, 40], [null, 40], [rain, 5]].map(([r, c]) => {
     const dd = { ...d, current: { ...d.current, cloud: c } };
-    return [only(c, r), heroCode(dd, r, nowTs), withRadar(dd, r, nowTs).data.current.code];
+    return [only(c, r), viewData(dd, r, null, null, nowTs).today.data.current.code, withRadar(dd, r, nowTs).data.current.code];
   });
   check('Favorit nur aus der Sammelabfrage: dasselbe Symbol wie der Hero (nass, lückenhaft, ohne Radar, Störecho)',
     cases.every(([a, b, h]) => a === b && b === h), JSON.stringify(cases));
@@ -362,7 +363,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const sum1 = (v) => Math.round(v.reduce((a, b) => a + (b || 0), 0) * 10) / 10;
   const nowTs0 = Math.floor(Date.now() / 1000);
   const fails = [];
-  let withRadarN = 0, wetHero = 0;
+  let withRadarN = 0, wetHero = 0, bulkN = 0;
   for (let n = 0; n < 150 && fails.length < 5; n++) {
     const nowTs = nowTs0 + Math.floor(rnd() * 86400);
     const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
@@ -397,9 +398,12 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     if (isPrecipCode(hero)) wetHero++;
     const bad = (what, info) => fails.push(`#${n} (${kind}${cold ? ', kalt' : ''}): ${what} ${info}`);
     // Hero = Favorit = Stundenleiste „Jetzt“
-    const fav = heroCode(d, rain, nowTs), bulk = currentCode({ code: d.current.code, cloud: d.current.cloud }, rain, nowTs);
+    const bulk = currentCode({ code: d.current.code, cloud: d.current.cloud }, rain, nowTs);
+    // Die Sammelabfrage kennt kein Regenrisiko: vergleichbar, wo der Abschluss (js/settle.js) am Modell nichts ändert
+    const plain = settle(d, d, { to: MEDIAN_FROM_DAY }).current.code === d.current.code;
+    if (plain) bulkN++;
     if (isCloudCode(hero) && hero !== cloudCode(d.current.cloud)) bad('Stufe ≠ Bewölkung jetzt', `${hero} bei ${d.current.cloud} %`);
-    if (!(fav === hero && bulk === hero && today.hourly.code[i] === hero)) bad('Hero/Favorit/Sammelabfrage/Jetzt', `${hero}/${fav}/${bulk}/${today.hourly.code[i]}`);
+    if (!((!plain || bulk === hero) && today.hourly.code[i] === hero)) bad('Hero/Sammelabfrage/Jetzt', `${hero}/${bulk}/${today.hourly.code[i]}`);
     if (today.hourly.temp[i] !== today.current.temp) bad('Temperatur Jetzt', `${today.hourly.temp[i]} vs ${today.current.temp}`);
     const di0 = dayHours(today).findIndex((day) => day.hours.some((x) => x.i === i));
     if (!(today.daily.tmin[di0] <= today.current.temp && today.current.temp <= today.daily.tmax[di0])) bad('Tagesspanne schließt jetzt ein', `${today.daily.tmin[di0]} ≤ ${today.current.temp} ≤ ${today.daily.tmax[di0]}`);
@@ -416,7 +420,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     }
   }
   check('Alle Ansichten stimmen überein: 150 zufällige Wetterlagen (Hero, Favorit, Stundenleiste, Tageszeile, Abschnitte, Vorschau)',
-    !fails.length && withRadarN > 50 && wetHero > 20, fails.length ? fails.join(' | ') : `${withRadarN} mit Radar, ${wetHero} nass jetzt`);
+    !fails.length && withRadarN > 50 && wetHero > 20 && bulkN > 50, fails.length ? fails.join(' | ') : `${withRadarN} mit Radar, ${wetHero} nass jetzt, ${bulkN} mit Sammelabfrage verglichen`);
 }
 
 // ---------- Fünf Stufen der Bewölkung, überall aus den Prozentwerten ----------
@@ -655,7 +659,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
   const H = raw.hourly;
   const dayIdx = (day) => H.time.map((t, k) => k).filter((k) => H.time[k] >= raw.daily.time[day] && H.time[k] < raw.daily.time[day + 1]);
-  const setDay = (day, fn) => dayIdx(day).forEach((k, n) => { const v = fn(n); H.precipitation[k] = v.p ?? 0; H.snowfall[k] = 0; H.weather_code[k] = v.c; H.cloud_cover[k] = v.cl; });
+  const setDay = (day, fn) => dayIdx(day).forEach((k, n) => { const v = fn(n); H.precipitation_probability[k] = v.r ?? 40; H.precipitation[k] = v.p ?? 0; H.snowfall[k] = 0; H.weather_code[k] = v.c; H.cloud_cover[k] = v.cl; });
   // Tag 7: viermal 0,1 mm, je eine Stunde pro Abschnitt (Rohwert um n+1 Uhr = Stunde n)
   setDay(7, (n) => ([3, 9, 15, 21].includes(n - 1) ? { p: 0.1, c: 61, cl: 100 } : { c: 3, cl: 100 }));
   // Tag 8: 23 Stunden klar, eine bedeckt

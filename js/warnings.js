@@ -73,6 +73,8 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       for (const l of c.levels) {
         if ((g >= l.gust || p >= l.rain) && (!hit || l.level > hit.level)) hit = { level: l.level, title: l.title };
       }
+      // ohne Begleiterscheinung nur, wenn die Feinmodelle es für wahrscheinlich halten (js/hires.js: hourly.storm)
+      if (!hit && val(h.storm, i) >= c.likely.storm) hit = { level: c.likely.level, title: c.likely.title, plain: true };
       return hit && { ...hit, peak: { type: 'wind', value: g } };
     },
     snow(i) {
@@ -82,7 +84,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   };
 
   for (const [kind, fn] of Object.entries(kinds)) {
-    let cur = null;
+    let cur = null, plain = false; // plain: bisher nur ein einfaches Gewitter, „Starkes Gewitter“ derselben Stufe geht vor
     let gap = 0;
     const flush = () => {
       if (cur) out.push(cur);
@@ -95,9 +97,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
         if (!cur) {
           cur = { id: `calc-${kind}-${h.time[i]}`, source: 'calc', kind, title: r.title, level: r.level,
             start: h.time[i], end: h.time[i] + HOUR_S, peak: r.peak };
+          plain = !!r.plain;
         } else {
           cur.end = h.time[i] + HOUR_S;
-          if (r.level > cur.level) { cur.level = r.level; cur.title = r.title; }
+          if (r.level > cur.level || (plain && !r.plain && r.level === cur.level)) { cur.level = r.level; cur.title = r.title; plain = !!r.plain; }
           cur.peak = mergePeak(cur.peak, r.peak);
         }
       } else if (cur && ++gap > WARN_GAP_H) {

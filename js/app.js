@@ -1,7 +1,7 @@
 // Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, getEnsemble, ensembleFresh, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, getEnsemble, peekEnsemble, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { computeSpread } from './spread.js';
 import { ensembleSpread } from './ensemble.js';
 import { renderToday } from './ui-today.js';
@@ -227,7 +227,7 @@ const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(pla
 // bekommt es erst, wenn er PRELOAD_MS.ensembleDwell lang gewählt bleibt (Durchklicken kostet so nichts extra).
 const isTop = (place, n) => S.getFavorites().slice(0, n).some((f) => S.placeKey(f) === S.placeKey(place));
 const isSelected = (place) => !!S.currentPlace() && S.placeKey(S.currentPlace()) === S.placeKey(place);
-const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || ensembleFresh(place)
+const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || !!peekEnsemble(place)
   || (isSelected(place) && Date.now() - selectedAt >= PRELOAD_MS.ensembleDwell));
 let ensembleTimer = 0;
 const spreadSlot = asyncSlot({
@@ -537,6 +537,7 @@ function init() {
     onSelect: (p) => { S.selectPlace(p); go('heute'); },
     onGps: () => locate({ userInitiated: true }),
     gpsState: () => ({ busy: st.gpsBusy }),
+    shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
   initRadarView($('#view-radar'));
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)

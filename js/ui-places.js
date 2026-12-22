@@ -6,15 +6,17 @@ import * as S from './state.js';
 import * as U from './units.js';
 import { THEME_OPTIONS } from './theme.js';
 import { POLLEN, pollenSelection } from './air.js';
-import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
-import { heroCode, currentCode, validRain } from './rain-soon.js';
+import { searchPlaces, getCurrentMany, peekForecast, peekEnsemble, errorText } from './api.js';
+import { currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
-import { fromToday } from './days.js';
-import { peekStation, withStation } from './station.js';
-import { peekMosmix, withMosmix } from './mosmix.js';
+import { viewData } from './view-data.js';
+import { peekStation } from './station.js';
+import { peekMosmix } from './mosmix.js';
+import { peekHires } from './hires.js';
+import { ensembleSpread } from './ensemble.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ } from './config/thresholds.js';
+import { SHOW_POP, RISK_WET, RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ } from './config/thresholds.js';
 import { dbzToRate } from './radar-tiles.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FROM, NORMAL_TO, SEA_FROM, DWD_RADAR, RV_STEP_S } from './config/sources.js';
 import { NOWCAST, SAT_CLOUDS } from './config/tuning.js';
@@ -35,7 +37,7 @@ let favLoadPending = false;
 
 export function initPlaces(el, h) {
   root = el;
-  handlers = h; // { onSelect(place), onGps(), gpsState() }
+  handlers = h; // { onSelect(place), onGps(), gpsState(), shownNow(place) }
   root.innerHTML = `
     <header class="large-title">
       <h1 id="places-title">Orte</h1>
@@ -261,19 +263,23 @@ function renderFavs() {
 }
 
 /**
- * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
- * TTL_MIN.favForecast alt; beim gewählten Ort in jedem Alter, denn genau sie zeigt der Hero), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
- * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
+ * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: beim gewählten Ort genau dessen Daten, sonst dieselbe
+ * Rechnung (js/view-data.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens TTL_MIN.favForecast
+ * alt, beim gewählten Ort in jedem Alter). Ohne Vorhersage die Sammelabfrage für die Liste – beides mit der
+ * gespeicherten Radar-Hochrechnung.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 function favNow(p, cur, rain, active) {
   const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
   const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
-  // Temperatur wie im Hero: mit Stationsvorhersage und Messwert, soweit schon geholt (Vorladen holt sie mit)
-  const now = Date.now() / 1000;
-  const c = withStation(withMosmix(fromToday(fc.data, now), peekMosmix(p.lat, p.lon), now), peekStation(p.lat, p.lon), now).current;
-  return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };
+  const d = (active && handlers.shownNow(p)) || favView(p, fc.data, rain);
+  return { ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz };
+}
+function favView(p, data, rain) {
+  const ens = peekEnsemble(p);
+  return viewData(data, rain, ens && ensembleSpread(ens),
+    { obs: peekStation(p.lat, p.lon), mos: peekMosmix(p.lat, p.lon), hires: peekHires(p) }).today.data;
 }
 
 const favIds = (favs) => favs.map(S.placeKey).join('|');
@@ -347,7 +353,9 @@ function methodText() {
       <ul>
         <li><em>Wetter und Stunden:</em> das fein aufgelöste Wettermodell, das Open-Meteo für den Ort wählt.</li>
         <li><em>Regen in X Minuten:</em> Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km, ab ${RADAR_SURE_MIN} Minuten zusammen mit dem Wettermodell.</li>
-        ${HIRES.on ? `<li><em>Regenrisiko heute und morgen:</em> zu ${pct(1 - HIRES.weight)} Anteil der Ensemble-Läufe mit Regen, zu ${pct(HIRES.weight)} Anteil fein aufgelöster Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol.</li>` : ''}
+        ${HIRES.on ? `<li><em>Regenrisiko heute und morgen:</em> zu ${pct(1 - HIRES.weight)} Anteil der Ensemble-Läufe mit Regen, zu ${pct(HIRES.weight)} Anteil fein aufgelöster Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol, bei hoher Gefahr auch ein Hinweis.</li>` : ''}
+        <li><em>Symbol und Risiko passen zusammen:</em> unter ${SHOW_POP}\u00a0% Risiko kein Regen, ab ${RISK_WET}\u00a0% mindestens leichter Regen mit der Menge aus dem Ensemble, dazwischen gilt das Wettermodell. In den nächsten ${RADAR_SPAN_MIN} Minuten hat das Radar Vorrang.</li>
+        <li><em>Regen oder Schnee</em> folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben.</li>
         <li><em>Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):</em> ${MOSMIX.on ? `die nächsten ${MOSMIX.fullH} Stunden zu ${pct(MOSMIX.weight)} aus ihrer Stationsvorhersage (MOSMIX), bis ${MOSMIX.endH} Stunden auslaufend; ` : ''}ihre aktuelle Messung gleicht die nächsten ${STATION.decayH} Stunden an.</li>
         <li><em>Sonnenschein</em> der letzten Stunden: gemessen an DWD-Stationen (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
       </ul>

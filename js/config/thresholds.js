@@ -33,13 +33,20 @@ export const MIN_PRECIP = 0.1;
  *  und damit das Tagessymbol (js/days.js). DWD: – (eigene Wahl). */
 export const SHOW_PRECIP = 0.2;
 
-/** % – Regenrisiko, ab dem es in den Tagesabschnitten angezeigt wird. DWD: – (eigene Wahl). */
+/** % – Regenrisiko, ab dem es in den Tagesabschnitten angezeigt wird. Darunter zeigt die Stunde weder Regensymbol
+ *  noch Menge, auch wenn ein einzelnes Modell welche rechnet (js/settle.js). DWD: – (eigene Wahl). */
 export const SHOW_POP = 20;
+
+/** % – Regenrisiko einer Stunde, ab dem sie mindestens leichten Niederschlag zeigt, auch wenn das angezeigte Modell
+ *  trocken ist (die mittlere Menge des Ensembles, mindestens MIN_PRECIP); Abschnitt und Tag zeigen dann das Symbol
+ *  auch unter SHOW_PRECIP (js/days.js). Zwischen SHOW_POP und RISK_WET gilt das Modell. Verhindert „Bedeckt, Risiko
+ *  88 %“ (js/settle.js). DWD: – (eigene Wahl). */
+export const RISK_WET = 60;
 
 // =====================================================================================================
 // 2. Niederschlag: Stärke – leicht / mäßig / stark („Leichter Regen“, „Schneefall“, „Starker Regen“)
 //    Gilt für das Radar („jetzt“, nächste Stunde, Satz über den Balken). Die übrigen Vorhersage-Stunden
-//    zeigen das Symbol von Open-Meteo mit dessen eigenen Schwellen (rechts genannt).
+//    mit der Menge des Modells zeigen das Symbol von Open-Meteo mit dessen eigenen Schwellen (rechts genannt).
 // =====================================================================================================
 
 /** Regen (auch Schauer), mm/h: ab moderate „Regen“, ab heavy „Starker Regen“.
@@ -73,9 +80,10 @@ export const SNOW_SHARE = 0.5;
 export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
 /** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
 export const SNOW_TEMP = 0;
-/** °C – ab Tag MEDIAN_FROM_DAY: Schneeanteil nach der Median-Temperatur verschieben, mit dem Anteil nach Temperatur:
- *  bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen, dazwischen linear (Mitte +1 °C: dort fallen über Land etwa
- *  gleich oft Regen und Schnee). DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
+/** °C – weicht die angezeigte Temperatur vom Modell ab (Messwert, MOSMIX, Median), verschiebt sich der Schneeanteil
+ *  mit dem Anteil nach Temperatur (js/settle.js): bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen (auch kein
+ *  gefrierender mehr), dazwischen linear (Mitte +1 °C: dort fallen über Land etwa gleich oft Regen und Schnee).
+ *  DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
 export const RAIN_TEMP = 2;
 
 // =====================================================================================================
@@ -242,7 +250,7 @@ export const SPREAD_RAIN_MM = 1;
 /** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle statt der automatischen Modellwahl. */
 export const MEDIAN_FROM_DAY = 2;
 /**
- * Übergang zur Median-Temperatur (js/spread.js: blendForecast). Ohne ihn springt die Stundenkurve um Mitternacht vor
+ * Übergang zur Median-Temperatur (js/spread.js: blendRamp). Ohne ihn springt die Stundenkurve um Mitternacht vor
  * Tag MEDIAN_FROM_DAY von der automatischen Modellwahl auf den Median. Mit on: true gleitet sie in den letzten hours
  * Stunden davor linear hinüber (Gewicht des Medians 0 → 1); Tiefst- und Höchstwert des Vortags folgen der Kurve.
  */
@@ -264,7 +272,8 @@ export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4,
  *   erst ab minModels (sonst nur das Ensemble),
  * - Gewitter: Stufe 1 (möglich) ab cape[0] J/kg CAPE oder lpi[0] J/kg Blitzpotenzial, Stufe 2 (wahrscheinlich) ab
  *   cape[1] bzw. lpi[1]; das Symbol erscheint ab stormLevel, wenn zugleich das Regenrisiko mindestens stormShare ist
- *   (ohne Niederschlag kein Gewitter). Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
+ *   (ohne Niederschlag kein Gewitter). Ein Hinweis kommt erst bei Stufe 2 dazu (WARN_CONFIG.thunder.likely).
+ *   Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
  */
 export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
   cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
@@ -353,11 +362,13 @@ export const WARN_CONFIG = frozen({
     { min: 38, level: 3, title: 'Extreme Hitze' },
   ],
 
-  /** Gewitter: nur mit Begleiterscheinung, wie beim DWD (ein einfaches Gewitter ist dort nur Stufe 1).
+  /** Gewitter: nur mit Begleiterscheinung, wie beim DWD (ein einfaches Gewitter ist dort nur Stufe 1), oder wenn die
+   *  Feinmodelle es für wahrscheinlich halten (likely: ab Gewitterstufe storm, siehe HIRES). Sonst nur das Symbol.
    *  Wettercode 95 = Gewitter, 96/99 = mit Hagel. Böen in km/h, Regen in mm/h – bewusst unter dem
    *  DWD-Starkregen (15 / 25), weil Stundenwerte Gewitterschauer glätten. */
   thunder: {
     codes: [95, 96, 99],
+    likely: { storm: 2, level: 2, title: 'Gewitter' },
     levels: [
       { gust: 65, rain: 10, level: 2, title: 'Starkes Gewitter' },
       { gust: 100, rain: 25, level: 3, title: 'Schweres Gewitter' },

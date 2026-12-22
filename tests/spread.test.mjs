@@ -4,6 +4,7 @@ import { daySegments } from '../js/days.js';
 import { relHumidity } from '../js/math.js';
 import { computeSpread, range, level, median, blendForecast, blendRamp, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
 import { SPREAD_MODELS, ENSEMBLE_MODELS } from '../js/config/sources.js';
+import { settle } from '../js/settle.js';
 import { wQuantile, reduceEnsemble, validEnsemble, ensembleSpread, ensemblePrecip, ensembleUrl } from '../js/ensemble.js';
 import { isPrecipCode } from '../js/wx.js';
 
@@ -80,7 +81,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
     tz: 'UTC',
     daily: { time: T, tmax: T.map(() => 3), tmin: T.map(() => -3), feelsMax: T.map(() => 1), feelsMin: T.map(() => -5), code: T.map(() => 3), precip: T.map(() => 0), snow: T.map(() => 0) },
     hourly: { time, temp: model, feels: model.map((v) => v - 2), code: time.map(() => 3), precip: time.map((_, k) => (k === W || k === R ? 2 : 0)),
-      snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 0), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
+      snow: time.map((_, k) => (k === W || k === R ? 2 * SNOW_CM_PER_MM : 0)), cloud: time.map(() => 100), pop: time.map(() => 50), wind: time.map(() => 10), gust: time.map(() => 20), windDir: time.map(() => 270), uv: time.map(() => 0), rh: time.map(() => 80), pressure: time.map(() => 1013), dew: time.map(() => 0), isDay: time.map((_, k) => +((k % 24) >= 8 && (k % 24) < 17)) },
   };
   d.hourly.code[W] = 73; d.hourly.code[R] = 73; // Einzelmodell: mäßiger Schneefall
   const orig = JSON.stringify(d);
@@ -88,7 +89,8 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
     daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 8, tmin: 0 } }])),
     hourly: new Map(), hourlyMid: new Map(time.filter((t) => t >= T[MEDIAN_FROM_DAY]).map((t, k) => [t, curve(k)])),
   };
-  const b = blendForecast(d, sp);
+  const late = { from: MEDIAN_FROM_DAY }; // Abschluss der Tage ab MEDIAN_FROM_DAY wie in js/view-data.js
+  const b = settle(blendForecast(d, sp), d, late);
   const hrs = (i) => b.hourly.temp.slice(i * 24, i * 24 + 24);
   const hi = Math.max(...hrs(2)), lo = Math.min(...hrs(2));
   check('Ab Tag 3: Stundenkurve erreicht genau Höchst- und Tiefstwert des Tages', Math.abs(hi - b.daily.tmax[2]) < 1e-9 && Math.abs(lo - b.daily.tmin[2]) < 1e-9, `${lo.toFixed(2)} … ${hi.toFixed(2)}`);
@@ -124,7 +126,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
   // umgekehrt: 8 Uhr Modell +5,2 °C Regen, Median −3,8 °C: Schnee
   const d2 = { ...d, hourly: { ...d.hourly, temp: d.hourly.temp.map((v) => v + 6), code: d.hourly.code.map((c) => (c === 73 ? 63 : c)), snow: d.hourly.snow.map(() => 0) } };
   const sp2 = { ...sp, daily: new Map(T.slice(MEDIAN_FROM_DAY).map((t) => [t, { mid: { tmax: 0, tmin: -6 } }])) };
-  const b2 = blendForecast(d2, sp2);
+  const b2 = settle(blendForecast(d2, sp2), d2, late);
   check('Regen/Schnee: Median unter 0 °C macht aus Regen Schnee', b2.hourly.code[W] === 73 && Math.abs(b2.hourly.snow[W] - 2 * SNOW_CM_PER_MM) < 1e-9, `${b2.hourly.temp[W].toFixed(1)} °C, Code ${b2.hourly.code[W]}`);
   check('Regen/Schnee: Tagessymbol folgt (Schnee)', [71, 73, 75, 85, 86].includes(b2.daily.code[2]), String(b2.daily.code[2]));
 }
@@ -182,7 +184,7 @@ check('Median je Tag und Stunde', Math.abs(d0.mid.tmax - 12.9) < 1e-9 && d1.mid.
       code: time.slice(0, hours).map((t, i) => (i >= 3 * 24 + 8 && i <= 3 * 24 + 10 ? 63 : 3)), pop: time.slice(0, hours).map(() => 10) },
   };
   const sp = ensembleSpread(e);
-  const out = ensemblePrecip(fc, sp, fc);
+  const out = settle(ensemblePrecip(fc, sp), fc, { from: MEDIAN_FROM_DAY });
   check('Ensemble: Tag mit 48 % -> Niederschlag am Nachmittag, Symbol und Risiko des Tages', isPrecipCode(out.daily.code[2]) && out.daily.precip[2] === 3 && out.daily.popMax[2] === 48 && out.hourly.pop[2 * 24 + 15] === 48,
     `${out.daily.code[2]} ${out.daily.precip[2]} ${out.daily.popMax[2]}`);
   check('Ensemble: Tag mit 28 % -> trocken, obwohl das Modell Regen sagt', !isPrecipCode(out.daily.code[3]) && out.daily.precip[3] === 0 && out.daily.popMax[3] === 28 && out.hourly.code[3 * 24 + 9] === 3,
