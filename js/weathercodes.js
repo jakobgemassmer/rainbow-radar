@@ -5,8 +5,12 @@ export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
 /** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
 export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, thunder: 95, thunderMax: 99 };
-/** Codes nur nach Bewölkung: klar, leicht, wolkig, bedeckt (Index = Stufe) */
-export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, WMO.overcast];
+/** Eigener Code „Stark bewölkt“ (nicht WMO: dort liegt zwischen 2 und 3 keine Stufe) */
+export const MOSTLY_CLOUDY = 102;
+/** Codes nur nach Bewölkung: sonnig, überwiegend sonnig, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
+export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, MOSTLY_CLOUDY, WMO.overcast];
+/** Trocken und ohne Nebel: nur Bewölkung */
+export const isCloudCode = (code) => CLOUD_CODES.includes(code);
 /** Codes mit Niederschlag (ohne Gewitter 95–99 und ohne „Vereinzelt …“ 151/161/171) */
 export const WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
 /** Schnee-Codes (einschließlich „Vereinzelt Schnee“) */
@@ -35,7 +39,8 @@ export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
 const T = {
   0: ['Sonnig', 'Klar'],
   1: ['Überwiegend sonnig', 'Überwiegend klar'],
-  2: ['Teilweise bewölkt'],
+  2: ['Wolkig'],
+  102: ['Stark bewölkt'], // eigener Code
   3: ['Bedeckt'],
   45: ['Nebel'],
   48: ['Gefrierender Nebel'],
@@ -80,6 +85,7 @@ export function wxIconKey(code, isDay = true) {
     case 0: return `clear-${dn}`;
     case 1: return `mostly-clear-${dn}`;
     case 2: return `partly-${dn}`;
+    case 102: return `mostly-cloudy-${dn}`;
     case 3: return 'cloudy';
     case 45: return 'fog';
     case 48: return 'fog-freezing';
@@ -105,15 +111,20 @@ export function wxIconKey(code, isDay = true) {
   }
 }
 
-/** Grobe Himmelsstimmung für den dezenten Hintergrundton */
+/**
+ * Himmel im Wetterkopf (Heute, Tagesdetail): Tageszeit (on-day hell, on-night dunkel – im hellen und dunklen
+ * Modus gleich) und Wetterlage (sky-…, Farben in css/tokens.css)
+ */
 export function skyClass(code, isDay) {
   if (code == null) return 'sky-none';
-  const n = isDay ? '' : '-night';
-  if (code === FEW.drizzle || code === FEW.rain) return 'sky-cloud' + n;
-  if (code === FEW.snow) return 'sky-snow' + n;
-  if (code <= WMO.mostlyClear) return 'sky-clear' + n;
-  if (code <= WMO.overcast || isFog(code)) return 'sky-cloud' + n;
-  if (isThunder(code)) return 'sky-storm' + n;
-  if (SNOW_CODES.has(code)) return 'sky-snow' + n;
-  return 'sky-rain' + n;
+  return `${isDay ? 'on-day' : 'on-night'} sky-${skyKind(code)}`;
+}
+function skyKind(code) {
+  if (code === WMO.clear || code === WMO.mostlyClear) return 'clear';
+  if (code === WMO.partly) return 'partly';
+  if (code === MOSTLY_CLOUDY || code === FEW.drizzle || code === FEW.rain) return 'cloudy';
+  if (code === WMO.overcast) return 'overcast';
+  if (isFog(code)) return 'fog';
+  if (isThunder(code)) return 'storm';
+  return SNOW_CODES.has(code) ? 'snow' : 'rain';
 }

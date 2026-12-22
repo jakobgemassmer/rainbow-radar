@@ -80,6 +80,7 @@ check('Ohne Vorhersage keine Aussage', forecastAnomaly(null, julyNormal, 'UTC') 
 check('Viel Schnee: Schneesymbol', monthIcon({ snowDays: 9, rainDays: 2, sun: 2 }, 60, 0) === 'snow');
 check('Sonnig: klar', monthIcon({ snowDays: 0, rainDays: 2, sun: 13 }, 39.5, 6) === 'clear-day');
 check('Trüb: bewölkt', monthIcon({ snowDays: 0, rainDays: 8, sun: 1.5 }, 52.5, 11) === 'cloudy');
+check('Wenig Sonne: stark bewölkt', monthIcon({ snowDays: 0, rainDays: 8, sun: 2.7 }, 52.5, 11) === 'mostly-cloudy-day');
 
 // ---------- Abfragen ----------
 const a = new URL(archiveUrl(52.52, 13.41, '1991-01-01', '2020-12-31'));

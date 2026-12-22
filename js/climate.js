@@ -299,5 +299,6 @@ export function monthIcon(mo, lat, m) {
   if (frac >= sun.clear) return 'clear-day';
   if (frac >= sun.mostlyClear) return 'mostly-clear-day';
   if (frac >= sun.partly) return 'partly-day';
+  if (frac >= sun.mostlyCloudy) return 'mostly-cloudy-day';
   return 'cloudy';
 }

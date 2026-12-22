@@ -145,9 +145,9 @@ export const MODEL_MAP_MIN_MM = 0.05;
 // 6. Wolken, Sonne, Wind
 // =====================================================================================================
 
-/** % Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Teilweise
- *  bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
-export const CLOUD_CODE = frozen({ mostlyClear: 15, partly: 45, overcast: 85 });
+/** % Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
+ *  ab mostlyCloudy „Stark bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
+export const CLOUD_CODE = frozen({ mostlyClear: 12, partly: 30, mostlyCloudy: 60, overcast: 85 });
 
 /** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
 export const DRY_DAY_FROM = 6;
@@ -226,7 +226,7 @@ export const SNOW_DAYS_MIN = 5;
 export const MONTH_ICON = frozen({
   snowDays: { few: 3, many: 8 },
   showers: { wetDays: 14, sunBelow: 0.45 },
-  sun: { clear: 0.8, mostlyClear: 0.62, partly: 0.4 },
+  sun: { clear: 0.8, mostlyClear: 0.62, partly: 0.4, mostlyCloudy: 0.25 },
 });
 
 // =====================================================================================================

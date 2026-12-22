@@ -3,9 +3,10 @@
 // damit Hell/Dunkel automatisch passt.
 import { esc } from './util.js';
 
-const SUN_RAYS = (cx, cy, r1, r2) => {
+const SUN_RAYS = (cx, cy, r1, r2, hidden) => {
   let d = '';
   for (let i = 0; i < 8; i++) {
+    if (hidden.includes(i)) continue;
     const a = (Math.PI / 4) * i;
     const x1 = cx + Math.cos(a) * r1, y1 = cy + Math.sin(a) * r1;
     const x2 = cx + Math.cos(a) * r2, y2 = cy + Math.sin(a) * r2;
@@ -14,8 +15,9 @@ const SUN_RAYS = (cx, cy, r1, r2) => {
   return d;
 };
 
-const sun = (cx, cy, s) =>
-  `<g><path d="${SUN_RAYS(cx, cy, 15 * s, 21 * s)}" stroke="var(--ic-sun)" stroke-width="${3.4 * s}" stroke-linecap="round" fill="none"/>` +
+// hidden: Strahlen, die ganz hinter einer Wolke liegen (0 = rechts, dann im Uhrzeigersinn in 45°-Schritten)
+const sun = (cx, cy, s, hidden = []) =>
+  `<g><path d="${SUN_RAYS(cx, cy, 15 * s, 21 * s, hidden)}" stroke="var(--ic-sun)" stroke-width="${3.4 * s}" stroke-linecap="round" fill="none"/>` +
   `<circle cx="${cx}" cy="${cy}" r="${10.5 * s}" fill="var(--ic-sun)"/></g>`;
 
 // Sichelmond, auf Kreis mit Radius 20 um (32,32) normiert
@@ -26,6 +28,29 @@ const moon = (cx, cy, s) =>
 const CLOUD = 'M19 50H46.5A11.5 11.5 0 0 0 48.3 27.2A16 16 0 0 0 18.6 25.4A12.4 12.4 0 0 0 19 50Z';
 const cloud = (tx = 0, ty = 0, s = 1, fill = 'var(--ic-cloud)') =>
   `<path transform="translate(${tx} ${ty}) scale(${s})" d="${CLOUD}" fill="${fill}"/>`;
+
+// ---------- Bewölkungsstufen: Sonne, Mond und Wolken durch eine Lücke voneinander getrennt ----------
+// Wolke [x, y, s] nach der linken oberen Ecke ihrer Umrissbox
+const boxed = ([x, y, s]) => `translate(${(x - 6.6 * s).toFixed(2)} ${(y - 14.6 * s).toFixed(2)}) scale(${s})`;
+const cloudAt = (c, fill) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="${fill}"/>`;
+// weiße Wolke; in Listen auf hellem Grund mit dünnem Rand (--ic-cloud-line, sonst durchsichtig)
+const whiteCloud = (c) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="var(--ic-cloud-white)" stroke="var(--ic-cloud-line)" stroke-width="${(1.4 / c[2]).toFixed(2)}" stroke-linejoin="round"/>`;
+const GAP = 2.8;
+let masks = 0;
+/** inner mit einer Lücke rund um die Wolken, die davor liegen */
+const behind = (inner, clouds) => {
+  const id = `wx-gap-${++masks}`;
+  return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M0 0H64V64H0Z" fill="#fff"/>` +
+    clouds.map((c) => `<path transform="${boxed(c)}" d="${CLOUD}" fill="#000" stroke="#000" stroke-width="${((2 * GAP) / c[2]).toFixed(2)}" stroke-linejoin="round"/>`).join('') +
+    `</mask><g mask="url(#${id})">${inner}</g>`;
+};
+const FEW_CLOUDS = [[37, 7.5, 0.45], [2.5, 36.5, 0.48]], ONE_CLOUD = [14, 27.4, 0.86];
+const FRONT = [5, 24, 0.82], BACK = [29.5, 18, 0.61];            // Stark bewölkt
+const DEEP_FRONT = [5, 21, 0.88], DEEP_BACK = [24, 9, 0.68];     // Bedeckt
+const mostlyClear = (orb) => behind(orb, FEW_CLOUDS) + FEW_CLOUDS.map(whiteCloud).join('');
+const partly = (orb) => behind(orb, [ONE_CLOUD]) + cloudAt(ONE_CLOUD, 'var(--ic-cloud-mid)');
+const mostlyCloudy = (orb) => behind(behind(orb, [BACK]) + cloudAt(BACK, 'var(--ic-cloud-mid-back)'), [FRONT]) + cloudAt(FRONT, 'var(--ic-cloud-mid)');
+const overcast = behind(cloudAt(DEEP_BACK, 'var(--ic-cloud-deep-back)'), [DEEP_FRONT]) + cloudAt(DEEP_FRONT, 'var(--ic-cloud-deep)');
 
 const drop = (x, y, len = 7) =>
   `<path d="M${x} ${y}l-2.4 ${len}" stroke="var(--ic-rain)" stroke-width="3.2" stroke-linecap="round"/>`;
@@ -44,8 +69,6 @@ const bolt = (tx, ty, s = 1) =>
 
 // Wolke nach oben gerückt, damit unten Platz für Niederschlag bleibt
 const upperCloud = (fill) => cloud(1, -6, 0.97, fill);
-const smallSun = sun(21, 21, 0.62);
-const smallMoon = moon(21, 21, 0.6);
 
 const below = {
   drizzle: dot(22, 52) + dot(32, 55) + dot(42, 52),
@@ -65,11 +88,13 @@ const below = {
 const ICONS = {
   'clear-day': sun(32, 32, 1),
   'clear-night': moon(32, 32, 1),
-  'mostly-clear-day': sun(26, 26, 0.85) + cloud(16, 20, 0.7),
-  'mostly-clear-night': moon(28, 27, 0.85) + cloud(16, 20, 0.7),
-  'partly-day': smallSun + cloud(4, 4, 0.9),
-  'partly-night': smallMoon + cloud(4, 4, 0.9),
-  cloudy: cloud(14, -2, 0.75, 'var(--ic-cloud-dark)') + cloud(0, 4, 0.95),
+  'mostly-clear-day': mostlyClear(sun(32.5, 31, 0.92, [3, 7])),
+  'mostly-clear-night': mostlyClear(moon(32.5, 31, 0.92)),
+  'partly-day': partly(sun(28.6, 23, 0.82, [1, 2])),
+  'partly-night': partly(moon(28.6, 23, 0.82)),
+  'mostly-cloudy-day': mostlyCloudy(sun(23, 24, 0.8, [0, 1, 2, 3])),
+  'mostly-cloudy-night': mostlyCloudy(moon(23, 24, 0.8)),
+  cloudy: overcast,
   fog:
     cloud(4, -6, 0.88) +
     `<path d="M12 46H52M18 53H46M12 60H40" stroke="var(--ic-fog)" stroke-width="3.4" stroke-linecap="round"/>`,

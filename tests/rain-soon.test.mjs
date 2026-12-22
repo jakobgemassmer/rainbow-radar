@@ -185,7 +185,7 @@ check('Balken: trocken 0, nass mindestens 0,15, höchstens 1',
   barHeight({ wet: false, rate: 5, cover: 1 }) === 0 && barHeight({ wet: true, rate: 0.1, cover: 0.35 }) >= 0.15 && barHeight({ wet: true, rate: 80, cover: 1 }) === 1);
 
 // ---------- Wetter-Code passend zur Menge ----------
-check('Regen-Code ohne Menge: bedeckt', dryCode(61, 0, 100) === 3 && dryCode(80, 0, 60) === 2 && dryCode(51, 0.05, null) === 3);
+check('Regen-Code ohne Menge: Stufe der Bewölkung', dryCode(61, 0, 100) === 3 && dryCode(80, 0, 60) === 102 && dryCode(51, 0.05, null) === 3);
 check('Regen-Code mit Menge bleibt', dryCode(61, 0.1, 100) === 61 && dryCode(61, null, 100) === 61 && dryCode(3, 0, 100) === 3 && dryCode(95, 0, 100) === 95);
 
 check('Typ nach Schneeanteil: überwiegend Schnee -> Schnee-Code gleicher Stärke', typeCode(61, 0.8, 0.4) === 71 && typeCode(63, 3, 2) === 73 && typeCode(81, 2, 1.4) === 85 && typeCode(51, 0.2, 0.14) === 71);
