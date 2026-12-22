@@ -25,7 +25,10 @@ export function stationUrl(lat, lon) {
  * @returns { t, temp, station, km, height } oder null
  */
 export function parseStation(j) {
-  const w = j?.weather, src = (Array.isArray(j?.sources) ? j.sources : []).find((s) => s?.id === w?.source_id);
+  // Meldet die nächste Station gerade keine Temperatur, nimmt Bright Sky sie von einer anderen (fallback_source_ids),
+  // auch aus einer ganz anderen Höhe (Feldberg: vom Tal bei Freiburg): Entfernung und Höhe dieser Station zählen
+  const w = j?.weather, id = w?.fallback_source_ids?.temperature ?? w?.source_id;
+  const src = (Array.isArray(j?.sources) ? j.sources : []).find((s) => s?.id === id);
   if (!w || !src || src.observation_type === 'forecast') return null;
   const t = Date.parse(w.timestamp) / 1000, temp = w.temperature, km = src.distance / 1000;
   if (!Number.isFinite(t) || !Number.isFinite(temp) || !Number.isFinite(km) || !Number.isFinite(src.height)) return null;
