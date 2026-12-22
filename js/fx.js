@@ -5,7 +5,7 @@
 import { WIND_FX_KMH } from './config/thresholds.js';
 import { frozen } from './config/freeze.js';
 import { lcg } from './math.js';
-import { FEW, WMO, SNOW_CODES, DRIZZLE_CODES, isFog, isThunder } from './weathercodes.js';
+import { FEW, WMO, MOSTLY_CLOUDY, SNOW_CODES, DRIZZLE_CODES, isFog, isThunder, isCloudCode } from './weathercodes.js';
 
 // Mengen und Tempi. Bereiche [von, bis]; Dauer in s, Größe als Faktor, Lage in % der Fläche.
 
@@ -23,7 +23,8 @@ export const FX = frozen({
     few: { clouds: 3, drops: 5, dur: [0.8, 1.2] },                 // „Vereinzelt Niesel/Regen“
     fewSnow: { flakes: 6, dur: [5, 8], size: [0.6, 1] },          // „Vereinzelt Schnee“
     stars: 16,                                                     // klare Nacht
-    clouds: { partly: 3, overcast: 4 },
+    /** Ziehende Wolken je Stufe: Wolkig, Stark bewölkt, Bedeckt */
+    clouds: { [WMO.partly]: 3, [MOSTLY_CLOUDY]: 4, [WMO.overcast]: 4 },
     storm: { clouds: 3, drops: 34, dur: [0.5, 0.75] },
     /** Flocken je WMO-Code (Schneefall, Schneegriesel, Schneeschauer) */
     snow: { 71: 14, 73: 22, 75: 34, 77: 14, 85: 22, 86: 34 },
@@ -93,11 +94,11 @@ export function heroFx(code, isDay) {
     cls = code === FEW.drizzle ? 'fx-drizzle' : '';
   } else if (code === FEW.snow) {
     inner = particles('flake', H.fewSnow.flakes, { seed: FX.seed.flake, dur: H.fewSnow.dur, size: H.fewSnow.size });
-  } else if (code <= WMO.mostlyClear) {
+  } else if (code === WMO.clear || code === WMO.mostlyClear) {
     inner = isDay ? '<i class="fx-glow"></i>' : stars(H.stars);
     cls = isDay ? 'fx-sun' : 'fx-night';
-  } else if (code <= WMO.overcast) {
-    inner = clouds(code === WMO.overcast ? H.clouds.overcast : H.clouds.partly);
+  } else if (isCloudCode(code)) {
+    inner = clouds(H.clouds[code]);
   } else if (isFog(code)) {
     inner = '<i class="fx-fog"></i><i class="fx-fog fx-fog2"></i>';
   } else if (isThunder(code)) {

@@ -2,19 +2,23 @@
 // Ob es eine neue Version gibt, fragt die App mit einer einzigen Anfrage nach: js/config/sources.js am Speicher
 // vorbei laden (?probe) und APP_VERSION vergleichen. Gibt es eine neue, registriert sie sw.js?v=<neu>; dieser
 // Worker lädt alle Dateien der neuen Version und wartet. Übernommen wird er, wenn die App gerade nicht bedient
-// wird – gleich beim Start, solange noch nichts angetippt wurde, sonst beim nächsten Wechsel aus der App heraus –
+// wird – gleich beim Start oder bei der Rückkehr nach längerer Zeit, solange noch nichts angetippt wurde, sonst beim
+// nächsten Wechsel aus der App heraus –
 // und die Seite lädt dann einmal neu. So laufen nie alte und neue Dateien gemischt.
 
 import { APP_VERSION } from './config/sources.js';
-import { SW_ACTIVATE_RETRY_MS, TTL_MIN } from './config/timing.js';
+import { SW_ACTIVATE_RETRY_MS, SW_ACTIVATE_TRIES, TTL_MIN } from './config/timing.js';
 import { MIN_MS } from './time.js';
 
 let reg = null;
 let registered = null;  // Version, mit der sw.js zuletzt registriert wurde
-let used = false;       // seit dem Laden angetippt oder getippt: nicht mehr ungefragt neu laden
+let used = false;       // seit dem Laden oder der Rückkehr (mit Versions-Abfrage) angetippt oder getippt: nicht mehr ungefragt neu laden
 let lastCheck = 0;
 let retry = 0;          // erneute Bitte um Übernahme (activate)
+let asked = null;       // Worker, der gebeten wird …
+let tries = 0;          // … und wie oft schon vergeblich (zählt weiter, wenn die App zwischendurch neu bittet)
 
+const RELOAD_KEY = 'rr:update-reload'; // sessionStorage: Version, für die schon neu geladen wurde
 const swUrl = (v) => `./sw.js?v=${encodeURIComponent(v)}`;
 
 const idle = () => !used || document.visibilityState === 'hidden';
@@ -23,17 +27,30 @@ const idle = () => !used || document.visibilityState === 'hidden';
  * Wartende neue Version übernehmen lassen (sw.js: 'activate'); die Seite lädt dann neu (controllerchange).
  * Startet die alte Version dabei für Anfragen der Seite neu, wechselt Chrome erst, nachdem sie wieder ein Ereignis
  * abgearbeitet hat – kommt keins, bleibt die neue liegen. Darum, solange die App nicht bedient wird: der alten eine
- * Nachricht schicken (sw.js ignoriert sie) und erneut bitten
+ * Nachricht schicken (sw.js ignoriert sie) und erneut bitten. Manchmal bleibt der Wechsel trotzdem hängen: Dann hilft
+ * einmal neu laden (reloadOnce); beim Seitenwechsel gibt Chrome die alte Version frei
  */
 function activate(w = reg?.waiting) {
   if (!w) return;
+  if (asked !== w) { asked = w; tries = 0; }
   w.postMessage('activate');
   clearTimeout(retry);
   retry = setTimeout(() => {
     if (reg?.waiting !== w || !idle()) return;
+    if (++tries >= SW_ACTIVATE_TRIES && reloadOnce(versionOf(w))) return;
     navigator.serviceWorker.controller?.postMessage('nudge');
     activate(w);
   }, SW_ACTIVATE_RETRY_MS);
+}
+
+/** Neu laden, je neuer Version höchstens einmal in dieser Sitzung (keine Schleife); false: schon versucht */
+function reloadOnce(version) {
+  try {
+    if (sessionStorage.getItem(RELOAD_KEY) === version) return false;
+    sessionStorage.setItem(RELOAD_KEY, version);
+  } catch { return false; } // kein Speicher: lieber warten als womöglich endlos neu laden
+  location.reload();
+  return true;
 }
 
 function activateIfIdle(w) {
@@ -101,10 +118,15 @@ export function initAppUpdate() {
     controlled = true;
   });
   const markUsed = () => { used = true; };
-  for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, markUsed, { capture: true, passive: true, once: true });
+  for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, markUsed, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') activate();
-    else if (Date.now() - lastCheck > TTL_MIN.appUpdate * MIN_MS) check();
+    else if (Date.now() - lastCheck > TTL_MIN.appUpdate * MIN_MS) {
+      // Rückkehr nach längerer Zeit gilt wie ein Start: Was vorher angetippt wurde, hält die neue Version nicht mehr auf
+      used = false;
+      activateIfIdle();
+      check();
+    }
   });
   start().catch(() => {}).then(check);
 }

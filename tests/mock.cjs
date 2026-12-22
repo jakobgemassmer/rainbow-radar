@@ -84,7 +84,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     H.snowfall.push(snow);
     H.weather_code.push(code);
     H.pressure_msl.push(+(1013 + 6 * Math.sin(i / 30)).toFixed(1));
-    H.cloud_cover.push(code >= 3 ? 100 : code * 30);
+    H.cloud_cover.push(code >= 3 ? 100 : code * 20);
     H.wind_speed_10m.push(+wind.toFixed(1));
     H.wind_direction_10m.push((200 + i * 3) % 360);
     H.wind_gusts_10m.push(+gust.toFixed(1));

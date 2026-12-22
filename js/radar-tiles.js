@@ -74,7 +74,7 @@ export function dbzColor(dbz, snow = false) {
 // Regen und Schnee (RainViewer bestimmt Schnee auf einem groben Raster). Für die Anzeige glätten wir
 // deshalb leicht: dBZ mit kleinem Radius (weiche Ränder), den Schneeanteil mit größerem Radius
 // (Regen geht über ~20–30 km in Schnee über). Die Hochrechnung rechnet weiter mit den Originalwerten.
-const { blurDbz: R_DBZ, blurSnow: R_SNOW, fade: FADE, maxDbz, lutStep, minWeight } = RADAR_PAINT;
+const { blurDbz: R_DBZ, blurSnow: R_SNOW, snowEdge, fade: FADE, maxDbz, lutStep, minWeight } = RADAR_PAINT;
 const SMOOTH_PAD = 2 * R_SNOW + 2; // Rand, den die (zweifache) Glättung von Nachbarkacheln braucht
 const FILL = DBZ_MIN - FADE - 1;   // „kein Niederschlag“ für die Glättung: unter dem weichen Rand
 const QN = Math.round((maxDbz - DBZ_MIN) / lutStep) + 1; // Farbtabellen in lutStep-dBZ-Schritten
@@ -110,7 +110,7 @@ let colSums = new Float64Array(0);
 function blur(a, W, H, r, tmp) { blurPass(a, tmp, W, H, r); blurPass(a, tmp, W, H, r); }
 
 /**
- * Kodierte dBZ-Werte -> RGBA, geglättet (weiche Ränder, fließender Übergang Regen/Schnee).
+ * Kodierte dBZ-Werte -> RGBA, geglättet (weiche Ränder, runde Grenze Regen/Schnee mit kurzem Übergang).
  * @param crop  {x, y, w, h}: nur diesen Ausschnitt ausgeben (für Kacheln mit Rand aus Nachbarkacheln)
  */
 export function paintSmooth(vals, W, H, crop = { x: 0, y: 0, w: W, h: H }, out = new Uint8ClampedArray(crop.w * crop.h * RGBA)) {
@@ -137,7 +137,7 @@ export function paintSmooth(vals, W, H, crop = { x: 0, y: 0, w: W, h: H }, out =
       const fade = (z - (DBZ_MIN - FADE)) / FADE;
       if (fade <= 0) continue;
       const q = Math.min(QN - 1, Math.max(0, Math.round((z - DBZ_MIN) / lutStep))) * RGBA, o = (y * crop.w + x) * RGBA;
-      const f = sf ? sf[i] : 0;
+      const f = sf ? Math.min(1, Math.max(0, (sf[i] - 0.5) * snowEdge + 0.5)) : 0;
       out[o] = RC[q] + (SC[q] - RC[q]) * f;
       out[o + 1] = RC[q + 1] + (SC[q + 1] - RC[q + 1]) * f;
       out[o + 2] = RC[q + 2] + (SC[q + 2] - RC[q + 2]) * f;

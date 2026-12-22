@@ -2,11 +2,11 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode } from './wx.js';
+import { isPrecipCode, dryCode, cloudCode } from './wx.js';
 import { MIN_PRECIP, SHOW_PRECIP, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
-import { WMO, WET_CODES, FEW_CODES, CLOUD_CODES, isThunder, isFog } from './weathercodes.js';
+import { WMO, WET_CODES, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
 
 /** Tagesabschnitte (js/config/display.js) */
 export const SEGMENTS = DAY_SEGMENTS;
@@ -79,16 +79,17 @@ function repCode(d, idx) {
   return dryRep(d, idx);
 }
 
-// Trockenes Mittel: Nebel, wenn überwiegend, sonst gerundetes Mittel der Bewölkungs-Codes 0…3
-// (Stunden mit Regen-Code unter SHOW_PRECIP zählen nach ihrer Bewölkung)
+// Trockenes Mittel: Nebel, wenn überwiegend, sonst die Stufe der mittleren Bewölkung (%) der Stunden ohne Nebel
+// (Stunden mit Regen-Code unter SHOW_PRECIP zählen mit ihrer Bewölkung)
 function dryRep(d, idx) {
   const h = d.hourly;
-  const codes = idx.filter((i) => h.code[i] != null).map((i) => dryCode(h.code[i], 0, h.cloud[i]));
-  if (!codes.length) return null;
-  if (codes.filter(isFog).length > codes.length / 2) return WMO.fog;
-  const dry = codes.filter((c) => c <= CLOUD_CODES.at(-1));
-  if (!dry.length) return Math.max(...codes);
-  return Math.round(dry.reduce((a, b) => a + b, 0) / dry.length);
+  const hours = idx.filter((i) => h.code[i] != null).map((i) => ({ code: dryCode(h.code[i], 0, h.cloud[i]), cloud: h.cloud[i] }));
+  if (!hours.length) return null;
+  if (hours.filter((x) => isFog(x.code)).length > hours.length / 2) return WMO.fog;
+  const dry = hours.filter((x) => isCloudCode(x.code));
+  if (!dry.length) return Math.max(...hours.map((x) => x.code));
+  const cloud = mean(dry.map((x) => x.cloud).filter((v) => v != null));
+  return cloud == null ? dry[Math.floor(dry.length / 2)].code : cloudCode(cloud); // ohne Bewölkung: mittlere Stunde
 }
 
 /**

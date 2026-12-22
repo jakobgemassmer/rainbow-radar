@@ -238,8 +238,8 @@ function renderFavs() {
   const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
   list.innerHTML = favs.map((p, i) => {
     const k = S.placeKey(p);
-    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
+    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null, active);
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
     return `<li class="row-wrap${editMode ? ' editing' : ''}">
@@ -262,13 +262,14 @@ function renderFavs() {
 
 /**
  * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
- * TTL_MIN.favForecast alt), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
+ * TTL_MIN.favForecast alt; beim gewählten Ort in jedem Alter, denn genau sie zeigt der Hero), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
  * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
-function favNow(p, cur, rain) {
-  const fc = peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE }); // ältere gar nicht erst lesen
-  if (!fc || Date.now() - fc.fetchedAt > FAV_FC_MAX_AGE) return cur && { ...cur, code: currentCode(cur, rain) };
+function favNow(p, cur, rain, active) {
+  const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
+  const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
+  if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
   // Temperatur wie im Hero: mit Stationsvorhersage und Messwert, soweit schon geholt (Vorladen holt sie mit)
   const now = Date.now() / 1000;
   const c = withStation(withMosmix(fromToday(fc.data, now), peekMosmix(p.lat, p.lon), now), peekStation(p.lat, p.lon), now).current;
@@ -363,7 +364,7 @@ function methodText() {
         <li><em>Übrige Welt:</em> RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.</li>
         <li><em>Am Rand des DWD-Gebiets</em> gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Regen oder Schnee erkennt überall RainViewer.</li>
         <li><em>Ist der DWD-Radar nicht erreichbar,</em> zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.</li>
-        <li><em>Farben:</em> Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Unter etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h nur ein blasser Schleier (zählt nicht als Regen).</li>
+        <li><em>Farben:</em> Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Blasses Blau-Lila = Niesel, blasses Rosa-Lila = Griesel: unter etwa ${U.fmtNum(Math.round(dbzToRate(WET_DBZ) * 10) / 10)}\u00a0mm/h, zählt nicht als Regen.</li>
         <li><em>Wolken:</em> Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an ${SAT_CLOUDS.windGrid ** 2} Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu ${pct(SAT_CLOUDS.modelShare)}, der stärkere Wert gilt); ab +${SAT_CLOUDS.blendFromMin} Minuten geht das Bild bis +${SAT_CLOUDS.blendToMin} Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.</li>
       </ul>
       <p><strong>Klima:</strong> Mittel ${NORMAL_FROM}–${NORMAL_TO} und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab ${SEA_FROM}).</p>

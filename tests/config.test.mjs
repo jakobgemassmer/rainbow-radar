@@ -12,6 +12,7 @@ import * as PAL from '../js/config/palette.js';
 import * as TUN from '../js/config/tuning.js';
 import { FX } from '../js/fx.js';
 import { SNOWFALL } from '../js/snowfall.js';
+import { skyClass, wxIconKey, wxText } from '../js/weathercodes.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -85,6 +86,31 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     `${meta('light')} / ${meta('dark')} ↔ ${bg.light} / ${bg.dark}`);
   const man = JSON.parse(read('manifest.webmanifest'));
   check('Manifest: Farben = --bg', [man.theme_color, man.background_color].every((c) => Object.values(bg).includes(c)));
+}
+
+// ---------- Wetterkopf: Farben für jede Wetterlage, Schrift lesbar ----------
+{
+  const tokens = read('css/tokens.css'), app = read('css/app.css');
+  const CODES = [0, 1, 2, 102, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99, 151, 161, 171];
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const rule = (sel) => app.split('\n' + sel + ' {')[1]?.split('}')[0] ?? '';
+  const bad = [];
+  for (const code of CODES) for (const day of [true, false]) {
+    const [time, sky] = skyClass(code, day).split(' ');
+    const own = rule(`.${time}.${sky}`), sky2 = /--sky: var\((--[\w-]+)\)/.exec(own)?.[1];
+    const stops = new RegExp(`${sky2}: linear-gradient\\(([^;]+)\\);`).exec(tokens)?.[1].match(/#[0-9a-f]{6}/g);
+    if (!stops) { bad.push(`${code}: kein Himmel für .${time}.${sky}`); continue; }
+    const text = day ? '#000000' : '#ffffff', sub = (/--label2: (#[0-9a-f]{6})/.exec(own) || /--label2: (#[0-9a-f]{6})/.exec(rule(`.${time}`)))[1];
+    // Überschrift (groß) auf dem ganzen Verlauf, Nebentext an seinem unteren Ende
+    if (stops.some((c) => contrast(c, text) < 4.5) || contrast(stops.at(-1), sub) < 4.5) bad.push(`${code} ${time}: Kontrast ${contrast(stops.at(-1), sub).toFixed(1)}`);
+  }
+  check('Wetterkopf: jede Wetterlage hat einen Himmel (Tag, Nacht), Schrift mit Kontrast ab 4,5', !bad.length, bad.join(' | '));
+  check('Wolkig, stark bewölkt: ein Wolkenton für Kopf und Listen, hell und dunkel', (tokens + app).match(/--ic-cloud-mid:/g).length === 1);
+  const icons = read('js/icons.js');
+  const noIcon = CODES.flatMap((c) => [wxIconKey(c, true), wxIconKey(c, false)]).filter((k) => !new RegExp(`^  '?${k}'?:`, 'm').test(icons));
+  check('Jeder Code hat Text und Symbol', !noIcon.length && CODES.every((c) => wxText(c) !== 'Unbekannt'), noIcon.join());
 }
 
 // ---------- Feste Texte außerhalb von js/ nennen dieselben Zeiträume wie die Konfiguration ----------

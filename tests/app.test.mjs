@@ -17,8 +17,8 @@ import { computeAir } from '../js/air.js';
 import { viewData } from '../js/view-data.js';
 import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
-import { codeForRate, isPrecipCode, precipKind } from '../js/wx.js';
-import { WET_CODES, SNOW_CODES } from '../js/weathercodes.js';
+import { codeForRate, isPrecipCode, precipKind, cloudCode, dryCode, effectiveCloud } from '../js/wx.js';
+import { WET_CODES, SNOW_CODES, CLOUD_CODES, MOSTLY_CLOUDY, isCloudCode, wxText } from '../js/weathercodes.js';
 import { SHOW_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
@@ -398,6 +398,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     const bad = (what, info) => fails.push(`#${n} (${kind}${cold ? ', kalt' : ''}): ${what} ${info}`);
     // Hero = Favorit = Stundenleiste „Jetzt“
     const fav = heroCode(d, rain, nowTs), bulk = currentCode({ code: d.current.code, cloud: d.current.cloud }, rain, nowTs);
+    if (isCloudCode(hero) && hero !== cloudCode(d.current.cloud)) bad('Stufe ≠ Bewölkung jetzt', `${hero} bei ${d.current.cloud} %`);
     if (!(fav === hero && bulk === hero && today.hourly.code[i] === hero)) bad('Hero/Favorit/Sammelabfrage/Jetzt', `${hero}/${fav}/${bulk}/${today.hourly.code[i]}`);
     if (today.hourly.temp[i] !== today.current.temp) bad('Temperatur Jetzt', `${today.hourly.temp[i]} vs ${today.current.temp}`);
     const di0 = dayHours(today).findIndex((day) => day.hours.some((x) => x.i === i));
@@ -416,6 +417,57 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   }
   check('Alle Ansichten stimmen überein: 150 zufällige Wetterlagen (Hero, Favorit, Stundenleiste, Tageszeile, Abschnitte, Vorschau)',
     !fails.length && withRadarN > 50 && wetHero > 20, fails.length ? fails.join(' | ') : `${withRadarN} mit Radar, ${wetHero} nass jetzt`);
+}
+
+// ---------- Fünf Stufen der Bewölkung, überall aus den Prozentwerten ----------
+{
+  const say = (p, day = true) => wxText(cloudCode(p), day);
+  check('Stufen: unter 12, 12, 30, 60, 85 %', [0, 11.9, 12, 29.9, 30, 59.9, 60, 84.9, 85, 100].map((p) => say(p)).join('|')
+    === 'Sonnig|Sonnig|Überwiegend sonnig|Überwiegend sonnig|Wolkig|Wolkig|Stark bewölkt|Stark bewölkt|Bedeckt|Bedeckt');
+  check('Nachts: Klar, Überwiegend klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Überwiegend klar|Wolkig|Stark bewölkt|Bedeckt');
+  check('Trockene Codes weichen der Bewölkung; ohne Angabe bleiben sie, Nebel und Regen auch',
+    dryCode(3, 0, 70) === MOSTLY_CLOUDY && dryCode(0, 0, 90) === 3 && dryCode(2, 0, null) === 2 && dryCode(45, 0, 10) === 45 && dryCode(61, 1, 10) === 61);
+  check('Favorit: gespeicherter Code der früheren vier Stufen folgt der Bewölkung', currentCode({ code: 2, cloud: 70 }, null) === MOSTLY_CLOUDY
+    && currentCode({ code: 2, cloud: 20 }, null) === 1 && currentCode({ code: 61, cloud: 20 }, null) === 61 && currentCode({ code: 45, cloud: 20 }, null) === 45);
+  const nowTs = Math.floor(Date.now() / 1000);
+  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
+  const H = raw.hourly;
+  // Open-Meteo meldet durchgehend „bedeckt“ (3), die Bewölkung sagt je Tag etwas anderes
+  const pct = (t) => [5, 20, 45, 70, 95][Math.floor((t - raw.daily.time[0]) / 86400) % 5];
+  H.time.forEach((t, k) => { H.weather_code[k] = 3; H.precipitation[k] = 0; H.snowfall[k] = 0; H.cloud_cover[k] = pct(t); });
+  raw.current = { ...raw.current, weather_code: 0, precipitation: 0, cloud_cover: 70, time: nowTs - (nowTs % 900) };
+  const d = normalizeForecast(raw);
+  check('Stunden: Stufe aus der Bewölkung', d.hourly.code.every((c, k) => c === cloudCode(d.hourly.cloud[k])));
+  check('Jetzt: Stufe aus der Bewölkung', d.current.code === MOSTLY_CLOUDY, String(d.current.code));
+  check('Tage und Abschnitte: Stufe der mittleren Bewölkung', [1, 2, 3, 4, 5].every((i) => d.daily.code[i] === CLOUD_CODES[i % 5]
+    && daySegments(d, i).every((s) => s.agg.code === cloudCode(s.agg.cloud))), d.daily.code.join());
+}
+
+// ---------- Effektive Bewölkung: hohe Schleierwolken zählen halb (wie DWD „Neff“) ----------
+{
+  check('Effektive Bewölkung: Beispiele des DWD (8/8 Cirrus -> 4/8, 8/8 Stratus -> 8/8)', effectiveCloud(100, 0, 0) === 50 && effectiveCloud(100, 100, 0) === 100
+    && effectiveCloud(100, 0, 100) === 100 && effectiveCloud(0, 0, 0) === 0);
+  check('Effektive Bewölkung: tief und mittel überlappen, nie mehr als gesamt', effectiveCloud(100, 50, 50) === 88 && effectiveCloud(60, 50, 50) === 60 && effectiveCloud(80, 40, 0) === 60);
+  check('Effektive Bewölkung: ohne Schichten gilt die Gesamtbewölkung', effectiveCloud(98, null, 0) === 98 && effectiveCloud(98, 0, undefined) === 98 && effectiveCloud(null, 0, 0) === null
+    && effectiveCloud(undefined) === null);
+  // Dakar, 22.12.2026: Gesamtbewölkung 98 %, nur hohe Wolken, volle Sonne
+  const nowTs = Math.floor(Date.now() / 1000);
+  const veil = (layers) => {
+    const raw = mock.forecast(14.69, -17.45, 'normal', nowTs), H = raw.hourly;
+    H.time.forEach((_, k) => { H.weather_code[k] = 3; H.precipitation[k] = 0; H.snowfall[k] = 0; H.cloud_cover[k] = 98; });
+    raw.current = { ...raw.current, weather_code: 3, precipitation: 0, cloud_cover: 98, time: nowTs - (nowTs % 900) };
+    if (layers) {
+      for (const k of ['cloud_cover_low', 'cloud_cover_mid']) { H[k] = H.time.map(() => 0); raw.current[k] = 0; }
+    }
+    return normalizeForecast(raw);
+  };
+  const d = veil(true), old = veil(false);
+  check('Nur Schleierwolken: Wolkig statt Bedeckt in Kopf, Stunden, Tagen und Abschnitten', d.current.code === 2 && d.current.cloud === 49
+    && d.hourly.code.every((c) => c === 2) && d.hourly.cloud.every((c) => c === 49) && d.daily.code.slice(1, 6).every((c) => c === 2)
+    && daySegments(d, 1).every((s) => s.agg.code === 2 && s.agg.cloud === 49), `${d.current.code} ${d.current.cloud} ${d.daily.code.join()}`);
+  check('Gespeicherte Vorhersage ohne Wolkenschichten: wie bisher', old.current.code === 3 && old.hourly.cloud.every((c) => c === 98));
+  const q = new URL(forecastUrl(14.69, -17.45)).searchParams;
+  check('Abfrage enthält die Wolkenschichten (jetzt und stündlich)', ['current', 'hourly'].every((k) => ['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid'].every((v) => q.get(k).split(',').includes(v))));
 }
 
 // ---------- Einheitliche Fachregeln ----------

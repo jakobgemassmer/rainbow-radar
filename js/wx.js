@@ -1,8 +1,8 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
-import { WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog } from './weathercodes.js';
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
+import { WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
@@ -11,14 +11,28 @@ export const snowToMm = (cm) => cm / SNOW_CM_PER_MM;
 /** Code mit Niederschlag oder Gewitter (auch „Vereinzelt …“ 151/161/171) */
 export const isPrecipCode = (c) => WET_CODES.has(c) || isThunder(c) || FEW_CODES.has(c);
 
-/** Code nur nach Bewölkung (%): klar, leicht, wolkig, bedeckt (CLOUD_CODE) */
-export const cloudCode = (cloud) => CLOUD_CODES[cloud == null || cloud >= CLOUD_CODE.overcast ? 3
-  : cloud >= CLOUD_CODE.partly ? 2 : cloud >= CLOUD_CODE.mostlyClear ? 1 : 0];
+/**
+ * Effektive Bewölkung (%) wie beim DWD (MOSMIX „Neff“: Mittel aus Gesamtbewölkung und tiefen/mittleren Wolken): Wo nur
+ * hohe Schleierwolken stehen, durch die die Sonne scheint, zählen sie halb (HIGH_CLOUD_WEIGHT), alle anderen voll.
+ * Tiefe und mittlere Wolken überlappen sich zufällig. Ohne Angabe zu den Schichten gilt die Gesamtbewölkung
+ */
+export function effectiveCloud(total, low, mid) {
+  if (total == null || low == null || mid == null) return total ?? null;
+  const lower = Math.min(total, 100 - ((100 - low) * (100 - mid)) / 100);
+  return Math.round(lower + HIGH_CLOUD_WEIGHT * (total - lower));
+}
+
+// Untergrenzen der Stufen ab „Überwiegend sonnig“, in der Reihenfolge von CLOUD_CODES
+const CLOUD_FROM = Object.values(CLOUD_CODE);
+/** Code nur nach Bewölkung (%): eine der fünf Stufen (CLOUD_CODE); ohne Angabe „Bedeckt“ */
+export const cloudCode = (cloud) => (cloud == null ? CLOUD_CODES.at(-1) : CLOUD_CODES[CLOUD_FROM.filter((from) => cloud >= from).length]);
 
 // Die Modelle melden mitunter Regen- oder Schnee-Codes, obwohl keine messbare Menge fällt
 // („Leichter Regen“ bei 0 mm). Dann zählt die Menge: Anzeige nach Bewölkung (meist „Bedeckt“).
-/** Wetter-Code passend zur Menge: ohne Niederschlag Code der Bewölkung */
+// Auch die trockenen WMO-Codes 0–3 (Open-Meteo kennt nur vier Stufen) weichen der Stufe aus der Bewölkung.
+/** Wetter-Code passend zu Menge und Bewölkung: ohne Niederschlag immer die Stufe der Bewölkung; Nebel bleibt */
 export function dryCode(code, precip, cloud) {
+  if (isCloudCode(code)) return cloud == null ? code : cloudCode(cloud);
   if (!WET_CODES.has(code) || precip == null || precip >= MIN_PRECIP) return code;
   return cloudCode(cloud);
 }

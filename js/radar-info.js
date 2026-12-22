@@ -21,14 +21,14 @@ function rows() {
   const span = (a, b) => `${amount(a)}–${amount(b)}`;
   return {
     rain: [
-      [mid(lo, WET_DBZ), 'Spuren (max. einzelne Tropfen)', `unter ${amount(wet)}`],
+      [mid(lo, WET_DBZ), 'Niesel (max. einzelne Tropfen)', `unter ${amount(wet)}`],
       [mid(WET_DBZ, r1), 'Leichter Regen', span(wet, RAIN_RATE.moderate)],
       [mid(r1, r2), 'Regen', span(RAIN_RATE.moderate, RAIN_RATE.heavy)],
       [mid(r2, RADAR_THUNDER_DBZ), 'Starker Regen', span(RAIN_RATE.heavy, thunder)],
       [mid(RADAR_THUNDER_DBZ, top), 'Gewitterkern, sehr starker Regen', `ab ${amount(thunder)}`],
     ],
     snow: [
-      [mid(lo, WET_DBZ), 'Spuren (max. einzelne Flocken)', `unter ${amount(cm(wet))}`],
+      [mid(lo, WET_DBZ), 'Griesel (max. einzelne Flocken)', `unter ${amount(cm(wet))}`],
       [mid(WET_DBZ, s1), 'Leichter Schneefall', span(cm(wet), cm(SNOW_RATE.moderate))],
       [mid(s1, s2), 'Schneefall', span(cm(SNOW_RATE.moderate), cm(SNOW_RATE.heavy))],
       [mid(s2, top), 'Starker Schneefall', `ab ${amount(cm(SNOW_RATE.heavy))}`],
@@ -36,9 +36,9 @@ function rows() {
   };
 }
 
-/** Legende unten rechts in der Karte: leicht, mittel, stark als gleich breite Stufen in den Farben des Infoblatts */
+/** Legende unten rechts in der Karte: Niesel/Griesel, leicht, mittel, stark als gleich breite Stufen in den Farben des Infoblatts */
 export function legendBar(snow) {
-  const steps = rows()[snow ? 'snow' : 'rain'].slice(1, 4);
+  const steps = rows()[snow ? 'snow' : 'rain'].slice(0, 4);
   return `<span class="scale-bar">${steps.map(([dbz]) => {
     const c = dbzColor(dbz, snow);
     return `<i style="background:${rgba([...c.slice(0, 3), Math.max(RADAR_LEGEND.minAlpha, c[3])])}"></i>`;

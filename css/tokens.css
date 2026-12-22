@@ -37,20 +37,38 @@
   --sun: #fab800;           /* Sonne */
   --ic-sun: var(--sun); /* Sonne im sonnigen Wetterkopf und in der Sonnenkachel */
   --ic-moon: #8793b3;       /* Mond */
-  --ic-cloud: #c3cad5;      /* Wolke vorn */
-  --ic-cloud-dark: #8d97a6; /* Wolke dahinter (bewölkt) */
+  --ic-cloud: #c3cad5;      /* Wolke mit Niederschlag oder Nebel */
+  --ic-cloud-dark: #8d97a6; /* … bei starkem Niederschlag und Gewitter */
+  --ic-cloud-white: #ffffff; /* überwiegend sonnig: zwei weiße Wolken … */
+  --ic-cloud-line: #a3afc0;  /* … mit dünnem Rand auf hellem Grund (auch --ic-cloud-mid) */
+  --ic-cloud-mid: #e4e8ee;   /* wolkig, stark bewölkt: Wolke vorn; nur hier, damit Kopf und Listen hell wie dunkel gleich sind */
+  --ic-cloud-mid-back: #808b9b;  /* stark bewölkt: Wolke dahinter */
+  --ic-cloud-deep: #667182;      /* bedeckt: Wolke vorn … */
+  --ic-cloud-deep-back: #8893a3; /* … und dahinter */
   --ic-rain: #2f7fe0;       /* Regentropfen */
   --ic-snow: #6fa6df;       /* Schneeflocken */
   --ic-bolt: #f5b400;       /* Blitz */
   --ic-fog: #96a0ad;        /* Nebelstreifen */
 
-  /* Himmel im Wetterkopf je Wetterlage */
-  --sky-clear: #d7ebff;       /* klar (Tag) */
-  --sky-clear-night: #dcdff0; /* klar (Nacht) */
-  --sky-cloud: #e4e8ee;       /* bewölkt, Nebel, vereinzelt Niesel/Regen */
-  --sky-rain: #dbe5f1;        /* Regen */
-  --sky-snow: #e8eff7;        /* Schnee */
-  --sky-storm: #dfdce9;       /* Gewitter */
+  /* Himmel im Wetterkopf je Wetterlage (js/weathercodes.js: skyClass), am Tag und in der Nacht. Er richtet sich
+     nur nach der Tageszeit und ist im hellen und dunklen Modus gleich; Schrift- und Symbolfarben dazu stehen in
+     css/app.css (.on-day, .on-night). --sky-sunny auch für die Sonnenkachel am Tag */
+  --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%); /* sonnig, überwiegend sonnig */
+  --sky-partly: linear-gradient(180deg, #9fbddd 0%, #c3d6ea 55%, #e2ebf5 100%); /* wolkig */
+  --sky-cloudy: linear-gradient(180deg, #a3adba 0%, #c3cad4 100%);   /* stark bewölkt, vereinzelt Niesel/Regen */
+  --sky-overcast: linear-gradient(180deg, #7c8898 0%, #a3adba 100%); /* bedeckt */
+  --sky-fog: linear-gradient(180deg, #b9bfc7 0%, #dfe2e6 100%);      /* Nebel */
+  --sky-rain: linear-gradient(180deg, #8ba1bb 0%, #bac8d9 100%);     /* Regen */
+  --sky-snow: linear-gradient(180deg, #c6d6e8 0%, #eaf0f7 100%);     /* Schnee */
+  --sky-storm: linear-gradient(180deg, #8682a0 0%, #b5b2c8 100%);    /* Gewitter */
+  --sky-clear-night: linear-gradient(180deg, #0f1938 0%, #26335f 100%);
+  --sky-partly-night: linear-gradient(180deg, #1d2740 0%, #38445f 100%);
+  --sky-cloudy-night: linear-gradient(180deg, #1f2631 0%, #38414f 100%);
+  --sky-overcast-night: linear-gradient(180deg, #14181f 0%, #282e38 100%);
+  --sky-fog-night: linear-gradient(180deg, #23282f 0%, #474e59 100%);
+  --sky-rain-night: linear-gradient(180deg, #14233a 0%, #2c425c 100%);
+  --sky-snow-night: linear-gradient(180deg, #23344e 0%, #445876 100%);
+  --sky-storm-night: linear-gradient(180deg, #17132a 0%, #373155 100%);
 
   /* Niederschlag und Wasser – überall gleich (Balken, Legenden, Klima, Symbole). Regen und Schnee als
      Farbkanäle, weil sie mit verschiedener Deckkraft vorkommen: rgb(var(--snow-rgb) / .6) */
@@ -61,8 +79,6 @@
   --thermo: #e0402d;        /* Thermometer-Symbol (Klima, Median-Hinweis im Tagesdetail) */
   /* Stufen niedrig … extrem (UV, Pollen) */
   --lv-low: #34c759; --lv-mod: #ffcc00; --lv-high: #ff9500; --lv-vhigh: #ff3b30; --lv-ext: #af52de;
-  /* Sonniger Himmel (Wetterkopf, Sonnenkachel am Tag) */
-  --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%);
 
   /* Maße */
   --radius: 14px;           /* Ecken von Karten und Kacheln */
@@ -101,30 +117,20 @@
   --ic-moon: #dfe4f2;
   --ic-cloud: #d3d9e2;
   --ic-cloud-dark: #8e99a8;
+  --ic-cloud-line: transparent;
+  --ic-cloud-mid-back: #717c8c;
+  --ic-cloud-deep: #7b8696;
+  --ic-cloud-deep-back: #5b6575;
   --ic-rain: #5aa2ff;
   --ic-snow: #e8f1ff;
   --ic-bolt: #ffcc33;
   --ic-fog: #aab3bf;
-
-  --sky-clear: #0e2a4a;
-  --sky-clear-night: #141a33;
-  --sky-cloud: #22262d;
-  --sky-rain: #16222f;
-  --sky-snow: #1f2a36;
-  --sky-storm: #231d33;
 }
 
-/* Wetter-Animationen (js/fx.js): Tropfen, Flocken (mit Rand), Wolken, Nebel, Sterne, Blitz, Sonnenschein */
-:root {
-  --fx-drop: rgba(30, 85, 170, .38); --fx-flake: #fff; --fx-flake-edge: rgba(70, 100, 150, .55);
-  --fx-cloud: rgba(255, 255, 255, .85); --fx-fog: rgba(255, 255, 255, .7); --fx-star: rgba(60, 70, 130, .6);
-  --fx-flash: rgba(255, 255, 255, .85); --fx-glow: rgba(255, 244, 205, .9);
-}
-:root[data-theme="dark"] {
-  --fx-drop: rgba(190, 215, 255, .38); --fx-flake: rgba(255, 255, 255, .85); --fx-flake-edge: transparent;
-  --fx-cloud: rgba(255, 255, 255, .09); --fx-fog: rgba(255, 255, 255, .1); --fx-star: #fff;
-  --fx-flash: rgba(200, 210, 255, .3); --fx-glow: rgba(255, 210, 90, .16);
-}
+/* Tropfen und Flocken (mit Rand) in der Niederschlagskachel (js/fx.js). Im Wetterkopf gelten eigene Farben je
+   Tageszeit, auch für Wolken, Nebel, Sterne, Blitz und Sonnenschein: .on-day, .on-night in css/app.css */
+:root { --fx-drop: rgba(30, 85, 170, .38); --fx-flake: #fff; --fx-flake-edge: rgba(70, 100, 150, .55); }
+:root[data-theme="dark"] { --fx-drop: rgba(190, 215, 255, .38); --fx-flake: rgba(255, 255, 255, .85); --fx-flake-edge: transparent; }
 
 /* Laufzeiten und Maße, die auch das JavaScript braucht – stehen nur hier, JavaScript liest sie über
    js/css-vars.js (tests/config.test.mjs prüft, dass jede gelesene Variable hier steht). Einheit px bzw. ms/s. */
