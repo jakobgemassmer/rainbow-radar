@@ -26,6 +26,8 @@ const hits = {};
 let serverVersion = null;
 // Registrierung einer neuen Version scheitern lassen: sw.js antwortet mit einem Serverfehler
 let swFail = false;
+// Übernahme hängen lassen: der neue Worker ignoriert die Bitte der App (skipWaiting)
+let swStuck = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
@@ -37,6 +39,7 @@ const server = http.createServer((req, res) => {
     if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     if (serverVersion && u.pathname.endsWith('/js/config/sources.js')) buf = String(buf).replace(/APP_VERSION\s*=\s*(['"])[^'"]+\1/, `APP_VERSION = '${serverVersion}'`);
+    if (swStuck && u.pathname === PREFIX + 'sw.js') buf = String(buf).replace('self.skipWaiting()', 'Promise.resolve()');
     res.end(buf);
   });
 });
@@ -193,7 +196,7 @@ async function pullToRefresh(page) {
 }
 
 function watch(page, errors) {
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}${/Failed to load resource/.test(m.text()) ? ` (${m.location().url})` : ''}`); });
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 }
 
@@ -1002,6 +1005,8 @@ function watch(page, errors) {
     });
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
+    let before = 0; // so viele Meldungen stammen noch von der Seite vor dem Neustart
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) before = errors.length; });
     await page.goto(BASE);
     await page.waitForSelector('.hero-temp');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
@@ -1037,7 +1042,53 @@ function watch(page, errors) {
     check('Erste Sitzung, dann neue Version: erneut versucht, einmal neu gestartet mit der neuen Version',
       st && !st.alt && st.ctrl.includes('v=9.9.9-erste') && version === '9.9.9-erste', JSON.stringify({ ...st, version }));
     serverVersion = null;
-    allErrors.push(...errors.filter((e) => !/sw\.js|ServiceWorker|503/.test(e)).map((e) => 'Erste Sitzung: ' + e));
+    // Beendet Chrome beim Wechsel die alte Version, bricht eine noch laufende Anfrage der alten Seite ab (ERR_FAILED,
+    // eigene Dateien): harmlos, sie lädt gerade neu. Dasselbe nach dem Neustart wäre ein Fehler
+    allErrors.push(...errors.filter((e, i) => !/sw\.js|ServiceWorker|503/.test(e) && !(i < before && e.includes('net::ERR_FAILED') && e.includes(BASE)))
+      .map((e) => 'Erste Sitzung: ' + e));
+    await ctx.close();
+  }
+  {
+    // App lief angetippt im Hintergrund weiter, inzwischen gibt es eine neue Version: Die Rückkehr nach längerer Zeit
+    // gilt wie ein Start, die neue Version übernimmt gleich (früher blieb bis zum nächsten Verlassen die alte stehen)
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
+      sessionStorage.setItem('starts', +(sessionStorage.getItem('starts') || 0) + 1);
+      let state = 'visible', dt = 0;
+      const now = Date.now;
+      Date.now = () => now() + dt;
+      Object.defineProperty(document, 'visibilityState', { get: () => state });
+      window.__show = (s, min = 0) => { state = s; dt += min * 60e3; document.dispatchEvent(new Event('visibilitychange')); };
+    });
+    const page = await ctx.newPage();
+    const stand = () => page.evaluate(async () => ({ version: (await import('./js/config/sources.js')).APP_VERSION, starts: +sessionStorage.getItem('starts'),
+      waiting: !!(await navigator.serviceWorker.getRegistration())?.waiting })).catch(() => null); // Seite lädt gerade neu
+    const until = async (ok, ms) => { let s = null; for (const t0 = Date.now(); Date.now() - t0 < ms; await page.waitForTimeout(200)) if ((s = await stand()) && ok(s)) break; return s; };
+    const tap = () => page.locator('.hourly .hr').nth(1).click();
+    await page.goto(BASE);
+    await page.waitForSelector('.hourly .hr');
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
+    const alt = await stand();
+    await tap();
+    await page.evaluate(() => window.__show('hidden'));
+    serverVersion = '9.9.9-zurueck';
+    await page.evaluate(() => window.__show('visible', 100));
+    const neu = await until((s) => s.version === serverVersion, 15000);
+    check('Rückkehr nach 100 min: neue Version übernimmt ohne erneutes Verlassen der App', alt.version !== serverVersion && neu?.version === serverVersion, JSON.stringify({ alt, neu }));
+
+    // Der Wechsel bleibt hängen (hier: der alte Worker gibt nicht ab, weil der neue die Bitte ignoriert): genau einmal neu
+    // laden, keine Schleife
+    await page.waitForSelector('.hourly .hr');
+    serverVersion = '9.9.9-haengt'; swStuck = true;
+    const vor = (await stand()).starts;
+    await page.evaluate(() => window.__show('visible', 100));
+    await until((s) => s.waiting && s.starts > vor, 15000);
+    await page.waitForTimeout(5000);
+    const fest = await stand();
+    check('Hängender Wechsel: genau einmal neu geladen, keine Schleife', fest?.waiting && fest.starts === vor + 1, JSON.stringify({ vor, fest }));
+    serverVersion = null; swStuck = false;
     await ctx.close();
   }
 
@@ -1505,20 +1556,23 @@ function watch(page, errors) {
   {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
-    await ctx.addInitScript(() => {
+    // Uhr 2 min nach einem Radarbild starten: Sonst fällt mitten im Test zufällig ein weiteres an (10-min-Takt)
+    const base = (((120 - Math.floor(Date.now() / 1000)) % 600) + 600) % 600;
+    api.rvOffset = base;
+    await ctx.addInitScript((dt) => {
+      window.__dt = dt;
       localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } }));
       // Uhr lässt sich vorstellen („10 min später“); kein Web Worker: Rückfall auf den Hauptthread
       const now = Date.now; Date.now = () => now() + (window.__dt || 0);
       window.Worker = undefined;
-    });
+    }, api.rvOffset * 1000);
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
-    api.rvOffset = 0;
     await page.goto(BASE + '#radar');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
     const setTl = (v) => page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v < 0 ? r.max : v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
     const tlState = () => page.evaluate(() => ({ time: document.querySelector('.tl-time').textContent, kind: document.querySelector('.tl-kind').textContent, val: +document.querySelector('.tl').value }));
-    const later = (min) => { api.rvOffset = min * 60; return page.evaluate((ms) => { window.__dt = ms; document.dispatchEvent(new Event('visibilitychange')); }, min * 60e3); };
+    const later = (min) => { api.rvOffset = base + min * 60; return page.evaluate((ms) => { window.__dt = ms; document.dispatchEvent(new Event('visibilitychange')); }, api.rvOffset * 1000); };
     await setTl(-1);
     await page.waitForFunction(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.complete; }, null, { timeout: 20000 }).catch(() => {});
     check('Ohne Web Worker: Hochrechnung trotzdem sichtbar', await page.evaluate(() => { const i = document.querySelector('.nowcast-overlay'); return !!i && i.src.startsWith('blob:') && i.naturalWidth >= 512; }));

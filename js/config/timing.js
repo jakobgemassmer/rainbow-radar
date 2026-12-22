@@ -110,5 +110,7 @@ export const PRELOAD_MS = frozen({
 export const PAINT_MS = frozen({ keep: 20000, neighbors: 150 });
 /** ms – neue App-Version wartet nach 'activate' noch (js/app-update.js): so lange danach erneut bitten */
 export const SW_ACTIVATE_RETRY_MS = 1000;
+/** … nach so vielen vergeblichen Bitten einmal neu laden (löst einen hängenden Wechsel in Chrome) */
+export const SW_ACTIVATE_TRIES = 3;
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;
