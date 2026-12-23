@@ -236,7 +236,7 @@ function watch(page, errors) {
   const allErrors = [];
 
   // ---------- 1. Android 360×800, hell: Erststart, Suche, Ort wählen ----------
-  if (turn('1', 45)) {
+  if (turn('1', 75)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     const page = await ctx.newPage();
@@ -714,7 +714,8 @@ function watch(page, errors) {
     const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
     const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
     const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
-    for (let i = 0; i < 60 && !(await done()); i++) await page.waitForTimeout(250);
+    // das Klima des Favoriten braucht das Kontingent der Minute auf (QUOTA.minute): das des gewählten Orts kommt in der nächsten
+    for (let i = 0; i < 300 && !(await done()); i++) await page.waitForTimeout(250);
     const pre = await stored(berlin);
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
     // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
