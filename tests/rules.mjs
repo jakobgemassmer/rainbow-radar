@@ -1,7 +1,7 @@
 // Regelbuch: Was die App zeigt, darf sich nie widersprechen. rules(v, …) prüft ein Ergebnis von viewData und nennt jeden
 // Verstoß. tests/settle.test.mjs wendet es auf viele zufällige Lagen an. Neue Funktion, neue Datenquelle? Dann gehört
 // ihre Regel hierher und ihre Daten in die Zufallslagen.
-import { MIN_PRECIP, SHOW_POP, RISK_WET, SNOW_SHARE, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, MEDIAN_FROM_DAY, WARN_CONFIG, WARN_HOURS } from '../js/config/thresholds.js';
+import { MIN_PRECIP, SHOW_POP, RISK_WET, SNOW_SHARE, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, RAIN_MIN_TEMP, MEDIAN_FROM_DAY, WARN_CONFIG, WARN_HOURS, WARN_RAIN_SUM_H } from '../js/config/thresholds.js';
 import { WET_CODES, SNOW_CODES, FEW_CODES, isThunder, isFog } from '../js/weathercodes.js';
 import { isPrecipCode } from '../js/wx.js';
 import { dayHours, daySegments } from '../js/days.js';
@@ -41,6 +41,7 @@ export function rules(v, data, { ens = false, radar = false } = {}) {
         if (SNOW_CODES.has(code) && t0 <= SNOW_TEMP && t1 >= RAIN_TEMP) bad('Schnee trotz Anpassung ins Warme', at);
         if (!SNOW_CODES.has(code) && t0 >= RAIN_TEMP && t1 <= SNOW_TEMP) bad('Regen trotz Anpassung ins Kalte', at);
       }
+      if (!measured(k) && t1 < RAIN_MIN_TEMP && WET_CODES.has(code) && !SNOW_CODES.has(code) && !FREEZING.includes(code) && !isThunder(code)) bad('Regen im Frost', at);
       if (FREEZING.includes(code) && !measured(k) && k !== now && t0 !== t1 && t1 >= RAIN_TEMP) bad('Gefrierender Regen im Warmen', at);
       if (isThunder(code) && h.storm?.[k] >= WARN_CONFIG.thunder.likely.storm && k >= now && k < now + WARN_HOURS
         && !v.calc.some((w) => w.kind === 'thunder' && w.start <= h.time[k] && w.end > h.time[k])) bad('Wahrscheinliches Gewitter ohne Hinweis', at);
@@ -65,6 +66,12 @@ export function rules(v, data, { ens = false, radar = false } = {}) {
         || hours.some(({ i: k }) => ['code', 'precip', 'snow', 'pop', 'temp'].some((f) => today.hourly[f][k] !== h[f][k]))) bad('Heute und Vorschau verschieden', day);
     }
   });
+  // Hinweis Starkregen: nur flüssiger Niederschlag zählt, Schnee hat seinen eigenen Hinweis
+  for (const w of v.calc.filter((x) => x.kind === 'rain')) {
+    const rain = (pad) => h.time.map((t, k) => (t >= w.start - pad && t < w.end + pad ? Math.max(0, h.precip[k] - (h.snow[k] || 0) / SNOW_CM_PER_MM) : 0));
+    const around = WARN_RAIN_SUM_H * 3600; // die Summe kann über eine Pause in den nächsten Zeitraum reichen
+    if (rain(around).reduce((a, b) => a + b, 0) < w.peak.sum6 - 0.05 || Math.max(...rain(0)) < w.peak.value - 0.05) bad('Starkregen zählt Schnee mit', JSON.stringify(w.peak));
+  }
   if (today.current.code !== today.hourly.code[now]) bad('Kopf und Stunde „Jetzt“ verschieden', `${today.current.code} / ${today.hourly.code[now]}`);
   if (today.current.temp !== today.hourly.temp[now]) bad('Temperatur im Kopf und in „Jetzt“ verschieden', `${today.current.temp} / ${today.hourly.temp[now]}`);
   return out;

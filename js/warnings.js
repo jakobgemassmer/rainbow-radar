@@ -3,6 +3,7 @@
 import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H, WARN_DWD_COVERS } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
+import { snowShare } from './wx.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS, HOUR_S } from './time.js';
@@ -25,7 +26,9 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   const out = [];
 
   // Starkregen (Summe über WARN_RAIN_SUM_H) und Schneefall (über WARN_SNOW_SUM_H): Stunden, die dazu beitragen
-  const rainSum = sumHits(h.precip, s, e, WARN_RAIN_SUM_H, cfg.rain, 'sum6');
+  // Starkregen zählt nur, was flüssig fällt: Schnee hat seinen eigenen Hinweis
+  const rainMm = h.precip?.map((mm, k) => (mm == null ? mm : mm * (1 - snowShare(mm, h.snow?.[k]))));
+  const rainSum = sumHits(rainMm, s, e, WARN_RAIN_SUM_H, cfg.rain, 'sum6');
   const snowSum = sumHits(h.snow, s, e, WARN_SNOW_SUM_H, cfg.snow, 'sum12');
 
   // Für jede Art: pro Stunde {level, title, peak}; danach zu Zeiträumen zusammenfassen
@@ -53,7 +56,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       return null;
     },
     rain(i) {
-      const p = val(h.precip, i) || 0;
+      const p = val(rainMm, i) || 0;
       const w = rainSum[i];
       let hit = w ? { level: w.level, title: w.title } : null;
       for (const c of cfg.rain) if (p >= c.hour && (!hit || c.level > hit.level)) hit = { level: c.level, title: c.title };

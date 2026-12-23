@@ -9,10 +9,12 @@
 //  - ab RISK_WET Risiko: mindestens leichter Niederschlag, Menge aus dem Ensemble
 //  - dazwischen gilt das Wettermodell
 //  - Gewitter nur mit Niederschlag
-//  - Regen oder Schnee folgt der angezeigten Temperatur
+//  - eine Menge hat immer ein Niederschlagssymbol (Open-Meteo nennt 0,1 bis 0,4 mm auch in trockenen
+//    Stunden; unsere Stufe der Bewölkung, etwa „Bedeckt“, stünde sonst daneben)
+//  - Regen oder Schnee folgt der angezeigten Temperatur; unter RAIN_MIN_TEMP kein Regen mehr (außer gefrierendem)
 // Ab MEDIAN_FROM_DAY legt das Ensemble Menge und Risiko je Tagesabschnitt fest (js/ensemble.js); dort bleibt die Menge.
 // Neue Datenquellen: nur Zutaten liefern, nie code, snow oder Tageswerte setzen (tests/config.test.mjs prüft das).
-import { MIN_PRECIP, SHOW_POP, RISK_WET, RAIN_TEMP, SNOW_CM_PER_MM } from './config/thresholds.js';
+import { MIN_PRECIP, SHOW_POP, RISK_WET, RAIN_TEMP, RAIN_MIN_TEMP, SNOW_CM_PER_MM } from './config/thresholds.js';
 import { WMO, WET_CODES, SNOW_CODES, FEW_CODES, TO_THAWED, isThunder } from './weathercodes.js';
 import { snowShare, snowMostly, cloudCode, isPrecipCode, withRate, precipType, codeForRate } from './wx.js';
 import { dayHours, dayCode, dailyFromHours } from './days.js';
@@ -25,8 +27,12 @@ function amountFor(mm, pop, storm, mean) {
   return mm;
 }
 
+/** Zu kalt für Regen: nur noch Schnee (gefrierender Regen und Gewitter bleiben) */
+const onlySnow = (code, temp) => temp != null && temp < RAIN_MIN_TEMP && !(code in TO_THAWED) && !isThunder(code);
+
 /** Schneeanteil (0…1): wie das Modell (ohne dessen Menge nach der Temperatur), verschoben um die neue Temperatur */
-function shareFor(mm, cm, t0, t1) {
+function shareFor(code, mm, cm, t0, t1) {
+  if (onlySnow(code, t1)) return 1;
   const model = mm >= MIN_PRECIP && cm != null ? snowShare(mm, cm) : tempSnow(t0 ?? t1);
   const shift = t0 != null && t1 != null ? tempSnow(t1) - tempSnow(t0) : 0;
   return Math.min(1, Math.max(0, model + shift));
@@ -43,27 +49,32 @@ function settleHour(h, b, k, mean, fixed) {
   const storm = !fixed && h.storm?.[k] > 0;
   const code = storm && !isThunder(b.code[k]) ? WMO.thunder : b.code[k];
   const mm = fixed ? h.precip[k] : amountFor(h.precip[k], pop, isThunder(code), mean);
-  const other = mm !== b.precip[k], touched = other || t0 !== t1; // andere Menge oder Temperatur als im Modell
-  if (mm == null || (!touched && code === b.code[k] && !(pop >= RISK_WET))) return { mm, cm: b.snow?.[k], code };
+  if (mm == null) return { mm, cm: b.snow?.[k], code };
+  // andere Menge oder Temperatur als im Modell, oder dessen Regen passt nicht zum Frost
+  const other = mm !== b.precip[k], touched = other || t0 !== t1 || onlySnow(code, t1);
   if (!(mm >= MIN_PRECIP)) return { mm, cm: 0, code: isPrecipCode(code) ? cloudCode(cloud) : code };
-  const share = shareFor(b.precip[k], b.snow?.[k], t0, t1), snowy = snowMostly(share);
+  const share = shareFor(code, b.precip[k], b.snow?.[k], t0, t1), snowy = snowMostly(share);
   const cm = touched ? share * mm * SNOW_CM_PER_MM : b.snow?.[k];
   if (isThunder(code)) return { mm, cm, code };
   if (WET_CODES.has(code)) return { mm, cm, code: touched ? typeFor(other ? withRate(code, mm, snowy) : code, share, t1) : code };
-  return { mm, cm, code: other || pop >= RISK_WET ? codeForRate(mm, snowy) : code };
+  return { mm, cm, code: codeForRate(mm, snowy) };
 }
 
 /** „Jetzt“ nach denselben Regeln; h: abgeschlossene Stunden. storm: Feinmodelle zeigen Gewitter (js/rain-soon.js: nowCode) */
 function settleNow(d, base, h) {
   const c = d.current, b = base.current, i = d.hourIndex, pop = h.pop?.[i];
-  let code = b.code;
+  let code = b.code, from = base.hourly, t0 = b.temp;
   if (pop != null && pop < SHOW_POP) { if (isPrecipCode(code)) code = cloudCode(c.cloud); }
   else if (pop >= RISK_WET && !isPrecipCode(code)) {
     // wie die Stunde; ein Gewitter nur der Feinmodelle prüft erst das Radar (storm)
     const own = !isThunder(h.code[i]) || isThunder(base.hourly.code[i]);
     code = own ? h.code[i] : codeForRate(h.precip[i], snowMostly(snowShare(h.precip[i], h.snow[i])));
+    from = h; t0 = h.temp[i];
   }
-  else if (b.temp !== c.temp && WET_CODES.has(code)) code = typeFor(code, shareFor(base.hourly.precip[i], base.hourly.snow?.[i], b.temp, c.temp), c.temp);
+  // Regen oder Schnee nach der Temperatur von jetzt (Messwert), nicht nach der des Modells oder der Stunde
+  if (WET_CODES.has(code) && (t0 !== c.temp || onlySnow(code, c.temp))) {
+    code = typeFor(code, shareFor(code, from.precip[i], from.snow?.[i], t0, c.temp), c.temp);
+  }
   return { ...c, code, storm: h.storm?.[i] > 0 };
 }
 

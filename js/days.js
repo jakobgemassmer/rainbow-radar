@@ -68,13 +68,13 @@ function repCode(d, idx) {
   if (!codes.length) return null;
   const storm = codes.filter(isThunder);
   if (storm.length) return Math.max(...storm);
-  const few = codes.filter((c) => FEW_CODES.has(c)); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
-  if (few.length && sumPrecip(h, idx.filter((i) => !FEW_CODES.has(h.code[i]))) < SHOW_PRECIP) return Math.max(...few);
   // Laut Radar in dieser Stunde sehr wahrscheinlich Regen, das Symbol sagt aber noch „jetzt trocken“ oder Nebel:
   // zählt für den Abschnitt als nass
   const soon = (i) => h.code[i] != null && !isPrecipCode(h.code[i]) && h.pop?.[i] >= RISK_WET;
   const codeOf = (i) => (soon(i) ? codeForRate(h.precip[i], isSnowy(h.precip[i], h.snow?.[i])) : h.code[i]);
   const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && (WET_CODES.has(h.code[i]) || soon(i)));
+  const few = codes.filter((c) => FEW_CODES.has(c)); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
+  if (few.length && sumPrecip(h, wet) < SHOW_PRECIP) return Math.max(...few);
   if (wet.length && (sumPrecip(h, idx) >= SHOW_PRECIP || wet.some((i) => h.pop?.[i] >= RISK_WET))) {
     const cnt = new Map();
     wet.map(codeOf).forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));

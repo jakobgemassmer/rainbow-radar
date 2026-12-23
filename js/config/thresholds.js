@@ -85,6 +85,10 @@ export const SNOW_TEMP = 0;
  *  gefrierender mehr), dazwischen linear (Mitte +1 °C: dort fallen über Land etwa gleich oft Regen und Schnee).
  *  DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
 export const RAIN_TEMP = 2;
+/** °C – darunter zeigt die App Schnee statt Regen (gefrierender Regen bleibt). Open-Meteo rechnet die Temperatur auf die
+ *  Höhe des Orts um, die Niederschlagsart aber nicht: Auf der Zugspitze stand so Regen bei −9 °C (js/settle.js).
+ *  DWD: – (eigene Wahl; bis etwa −2 °C kommt auch unterkühlter Regen vor). */
+export const RAIN_MIN_TEMP = -2;
 
 // =====================================================================================================
 // 4. Tropfen und Legende

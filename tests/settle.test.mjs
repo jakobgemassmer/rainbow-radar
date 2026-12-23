@@ -8,7 +8,7 @@ import { computeSpread } from '../js/spread.js';
 import { dayHours } from '../js/days.js';
 import { isPrecipCode, cloudCode } from '../js/wx.js';
 import { SNOW_CODES, WET_CODES, isThunder } from '../js/weathercodes.js';
-import { SHOW_POP, RISK_WET, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
+import { SHOW_POP, RISK_WET, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP } from '../js/config/thresholds.js';
 import { STEP } from '../js/rain-soon.js';
 import { rules } from './rules.mjs';
 
@@ -94,6 +94,27 @@ const inside = (k, [a, b]) => k >= a && k < b;
   check('Gewitter jetzt, Radar sieht weit und breit nichts: Kopf folgt dem Radar', dry.current.code === cloudCode(100) && dry.hourly.pop[dry.hourIndex] < RISK_WET, `${dry.current.code}, ${dry.hourly.pop[dry.hourIndex]} %`);
 }
 
+// Aus echten Vorhersagen (23.12.2026)
+{
+  const d = forecast((H) => { H.precipitation[33] = 0.35; H.precipitation[90] = 0.2; for (const k of [33, 90]) { H.weather_code[k] = 3; H.precipitation_probability[k] = 50; } });
+  const h = viewData(d, null, null, null, T0).shown.hourly; // Open-Meteo nennt die Menge der vorhergehenden Stunde
+  check('Trockene Modellstunde mit kleiner Menge: Regen statt unserer Bewölkungsstufe', isPrecipCode(h.code[32]) && h.precip[32] === 0.35 && isPrecipCode(h.code[89]), `${h.code[32]} / ${h.code[89]}`);
+}
+{
+  const d = forecast((H) => { for (let k = 0; k < 40; k++) H.temperature_2m[k] = -7; for (let k = 28; k < 36; k++) { H.precipitation[k] = 4; H.weather_code[k] = 63; H.precipitation_probability[k] = 90; } }, T0);
+  const v = viewData(d, null, null, null, T0), h = v.shown.hourly, kinds = v.calc.map((w) => w.kind);
+  check('Regen bei −7 °C (Berg): Schnee mit Neuschnee', SNOW_CODES.has(h.code[30]) && Math.abs(h.snow[30] - 4 * SNOW_CM_PER_MM) < 1e-6, `${h.code[30]}, ${h.snow[30]} cm`);
+  check('Dazu der Hinweis Schneefall, nicht Starkregen', kinds.includes('snow') && !kinds.includes('rain'), kinds.join());
+  const now = viewData(forecast((H) => { H.temperature_2m.fill(-7); H.precipitation.fill(0.5); H.weather_code.fill(61); H.precipitation_probability.fill(80); }, T0, { weather_code: 61, precipitation: 0.5, temperature_2m: -7 }), null, null, null, T0).today.data;
+  check('… auch „jetzt“', SNOW_CODES.has(now.current.code) && now.current.code === now.hourly.code[now.hourIndex], `${now.current.code}`);
+}
+{
+  // „Jetzt“ übernimmt ab RISK_WET das Symbol der Stunde. Kaltfront: um 10 Uhr +4 °C (Regen), um 11 Uhr Frost, jetzt ist 10:55 Uhr
+  const at = T0 + 55 * 60, d = forecast((H) => H.temperature_2m.fill(1.2), at, { temperature_2m: 1.2 }), i = d.hourIndex;
+  const now = viewData(d, null, ensemble(d, () => ({ p: 0.8, mean: 0.9 })), { mos: mosmix(d, (t, k) => (k <= i ? 4 : -6)) }, at).today.data;
+  check('Kaltfront: „Jetzt“ zeigt Schnee nach der Temperatur von jetzt', now.current.temp < SNOW_TEMP && SNOW_CODES.has(now.current.code), `${now.current.temp.toFixed(1)} °C, ${now.current.code}`);
+}
+
 // ---------- Regelbuch über zufällige Lagen ----------
 {
   let seed = +process.argv[3] || 20261222; // weitere Lagen: node tests/settle.test.mjs <Anzahl> <Startwert>
@@ -111,6 +132,9 @@ const inside = (k, [a, b]) => k >= a && k < b;
       H.dew_point_2m[k] = t - 1;
       H.precipitation[k] = wet ? Math.round((0.1 + rnd() ** 3 * 8) * 10) / 10 : 0;
       H.weather_code[k] = storm ? 95 : wet ? pick(frozen ? (chance(0.1) ? ICY : SNOW) : RAIN) : pick([0, 1, 2, 3, 45]);
+      // wie in echten Antworten von Open-Meteo: kleine Menge trotz trockenem Code, Regen im Frost (Berge)
+      if (wet && !storm && chance(0.06)) { H.weather_code[k] = pick([2, 3, 45]); H.precipitation[k] = pick([0.1, 0.2, 0.35]); }
+      else if (wet && frozen && !storm && chance(0.05)) H.weather_code[k] = pick(RAIN);
       H.snowfall[k] = SNOW.includes(H.weather_code[k]) ? r2(H.precipitation[k] * 0.7) : 0;
       H.cloud_cover[k] = Math.floor(rnd() * 101);
       H.precipitation_probability[k] = chance(0.02) ? null : Math.round(100 * (chance(sure) ? (wet ? 0.5 + rnd() / 2 : rnd() / 2) : rnd()));
