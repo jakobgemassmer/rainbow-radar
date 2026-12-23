@@ -41,8 +41,8 @@ export function sourceLine(view, place) {
   const radar = `Radar: ${place && dwdCovers(place.lat, place.lon) ? `${DWD_RASTER} (über ${BRIGHTSKY}), und ` : ''}${RAINVIEWER}`;
   const parts = {
     heute: [`${FORECAST} – ${MODELS}; Luft und Pollen: ${CAMS}`, radar,
-      de && `${MOSMIX.on ? 'Warnungen, Messwerte' : 'Warnungen und Messwerte'}${MOS}: ${DWD} (Messwerte${MOS} über ${BRIGHTSKY})`],
-    vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} über ${BRIGHTSKY}`],
+      de && `${MOSMIX.on ? 'Warnungen, Messwerte' : 'Warnungen und Messwerte'}${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
+    vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
     klima: [`${FORECAST} – Klima aus der ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
   return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
