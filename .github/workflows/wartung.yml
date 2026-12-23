@@ -92,7 +92,7 @@ jobs:
         id: test
         if: steps.up.outputs.new && !steps.seen.outputs.skip
         run: |
-          npm install --no-save --no-package-lock playwright >/dev/null
+          npm install --no-save --no-package-lock playwright@1.66.1 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           set +e
           node tests/e2e.cjs "$RUNNER_TEMP/e2e" > "$RUNNER_TEMP/e2e.log" 2>&1

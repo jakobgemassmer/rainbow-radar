@@ -37,47 +37,36 @@ jobs:
       - run: npx --yes c8@10.1.3 --all --src js --include 'js/**/*.js' --reporter=text-summary --reporter=json-summary npm test
       - run: node tools/coverage.mjs >> "$GITHUB_STEP_SUMMARY"
 
-  # Die Abschnitte sind unabhängig: drei Jobs zugleich, je ein Drittel (tests/e2e.cjs: E2E_PART)
+  # Die Abschnitte sind unabhängig: drei Jobs zugleich, je ein Drittel (tests/e2e.cjs: E2E_PART), dazu ein Kurztest in
+  # WebKit, der Technik hinter Safari. Das Image von Playwright enthält Browser und Systempakete; seine Version muss zu
+  # der von „npm install playwright“ unten passen
   e2e-teil:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, webkit]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Playwright installieren
-        id: pw
-        run: |
-          npm install --no-save --no-package-lock playwright esbuild@0.25.12
-          echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      # Chromium nur neu herunterladen, wenn sich die Playwright-Version ändert
-      - name: Chromium aus dem Zwischenspeicher
-        id: pw-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - name: Chromium installieren
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Systempakete für Chromium
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+      - run: npm install --no-save --no-package-lock playwright@1.66.1 esbuild@0.25.12
       - name: App-Tests
+        env:
+          E2E_PART: ${{ matrix.part != 'webkit' && format('{0}/3', matrix.part) || '' }}
+          E2E_BROWSER: ${{ matrix.part == 'webkit' && 'webkit' || '' }}
         run: |
           node tools/build-site.mjs _site
-          E2E_SITE=_site E2E_PART=${{ matrix.part }}/3 node tests/e2e.cjs "$RUNNER_TEMP/e2e"
+          E2E_SITE=_site node tests/e2e.cjs tests/out
       - name: Bildschirmfotos bei Fehlern
         if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: e2e-screenshots-${{ matrix.part }}
-          path: ${{ runner.temp }}/e2e
+          path: tests/out
           retention-days: 7
 
   # Ergebnis aller Teile unter einem Namen: Die Regel für main verlangt „unit“ und „e2e“

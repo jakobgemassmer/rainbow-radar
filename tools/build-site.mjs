@@ -16,7 +16,7 @@ import * as esbuild from 'esbuild';
 
 const OUT = process.argv[2] || '_site';
 const PARTS = ['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE', '.nojekyll', 'css', 'icons', 'vendor'];
-const CLASSIC = ['js/theme-boot.js', 'js/files.js'];
+const CLASSIC = ['js/theme-boot.js', 'js/files.js', 'js/start-guard.js'];
 const APART = ['js/config/sources.js', 'js/dwd-coverage.js'];
 const WORKERS = ['js/nowcast-worker.js', 'js/tile-worker.js'];
 /** Module, in die die E2E-Tests hineinsehen (tests/e2e.cjs): Export von js/app.js unter diesem Namen */
@@ -31,7 +31,7 @@ const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; retur
 const kb = (n) => `${Math.round(n / 1024)} KB`;
 
 const minify = { minifyWhitespace: true, minifySyntax: true, charset: 'utf8', legalComments: 'none', logLevel: 'warning' };
-const plain = (files) => esbuild.build({ entryPoints: files, outdir: OUT, outbase: '.', ...minify });
+const plain = (files, o) => esbuild.build({ entryPoints: files, outdir: OUT, outbase: '.', ...minify, ...o });
 /** Importe der eigenen Dateien (APART) stehen lassen, mit dem Pfad ab js/ */
 const apart = { name: 'eigene Dateien', setup(b) {
   b.onResolve({ filter: /(sources|dwd-coverage)\.js$/ }, (a) => (a.kind === 'entry-point' ? null : { path: `./${/sources/.test(a.path) ? 'config/sources.js' : 'dwd-coverage.js'}`, external: true }));
@@ -39,7 +39,8 @@ const apart = { name: 'eigene Dateien', setup(b) {
 const bundle = (o) => esbuild.build({ bundle: true, format: 'esm', target: 'es2022', ...minify, ...o });
 
 await Promise.all([
-  plain([...walk('css').filter((f) => f.endsWith('.css')), 'sw.js', ...CLASSIC]),
+  plain([...walk('css').filter((f) => f.endsWith('.css')), 'sw.js']),
+  plain(CLASSIC, { target: 'es2020' }), // auch auf Geräten, die für die App selbst zu alt sind
   bundle({ stdin: { resolveDir: 'js', contents: `import './app.js';\n${Object.entries(TEST_MODULES).map(([f, n]) => `export * as ${n} from './${f}.js';`).join('\n')}` }, outfile: `${OUT}/js/app.js`, plugins: [apart] }),
   bundle({ entryPoints: [...APART, ...WORKERS], outdir: OUT, outbase: '.' }),
 ]);
