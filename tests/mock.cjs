@@ -165,7 +165,22 @@ function reverse() {
   return { name: 'Potsdam', address: { city: 'Potsdam', state: 'Brandenburg', country: 'Deutschland', country_code: 'de' } };
 }
 
-module.exports = { forecast, geocode, reverse };
+/** Bright Sky /weather über 11 Tage ab gestern: gemessene und vorhergesagte Stunden; marks: Zeitpunkte mit 2 mm Regen und 0,4 mm Schnee */
+function brightForecast(nowTs) {
+  const iso = (t) => new Date(t * 1000).toISOString(), hour = Math.floor(nowTs / 3600) * 3600;
+  const day0 = Math.floor((nowTs + 3600) / 86400) * 86400 - 3600; // 0 Uhr MEZ
+  const marks = { rain: hour + 30 * 3600, snow: hour + 40 * 3600 }, weather = [];
+  for (let t = day0 - 86400; t < day0 + 11 * 86400; t += 3600) {
+    const wet = t === marks.rain ? ['rain', 2] : t === marks.snow ? ['snow', 0.4] : ['dry', 0], h = ((t + 3600) / 3600) % 24;
+    weather.push({ timestamp: iso(t), source_id: t <= hour ? 1 : 2, condition: wet[0], precipitation: wet[1], precipitation_probability: t <= hour ? null : wet[1] ? 80 : 5,
+      temperature: (t === marks.snow ? -2 : 4) + (h > 8 && h < 17 ? 1 : 0), dew_point: -3, relative_humidity: null, cloud_cover: 90, sunshine: h === 12 ? 30 : 0,
+      pressure_msl: 1015, wind_speed: 12, wind_direction: 240, wind_gust_speed: 25 });
+  }
+  return { weather, marks, sources: [{ id: 1, observation_type: 'current', distance: 5600, height: 50, station_name: 'BERLIN-TEMPELHOF' },
+    { id: 2, observation_type: 'forecast', distance: 700, height: 37, station_name: 'BERLIN-ALEX.' }, { id: 3, observation_type: 'forecast', distance: 9000, height: 40, station_name: 'FERN' }] };
+}
+
+module.exports = { brightForecast, forecast, geocode, reverse };
 
 // Modellraster (Mehrfachkoordinaten) für die Radar-Prognose: ein Regenband, das nach Osten zieht
 function grid(lats, lons, nowTs = Math.floor(Date.now() / 1000), past = 0) {

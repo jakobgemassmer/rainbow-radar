@@ -13,7 +13,7 @@ import { fmtHour, fmtTime, fmtHM, fmtAgo } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
-import { tile, errorCard } from './ui-parts.js';
+import { tile, errorCard, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
@@ -228,6 +228,7 @@ function showHourDetail(root, i, userAction) {
 
 function statusLine(fc, error) {
   // Nur ein Hinweis, wenn die Daten nicht aktuell geladen werden konnten (offline, Ratenlimit …)
+  if (fc.simple) return simpleNote(fc);
   if (!(fc.stale && error)) return '';
   const badge = `<span class="badge badge-offline">${uiIcon('offline', 'ui-ic ui-ic-inline')} ${esc(error.kind === 'offline' ? 'Offline' : 'Nicht aktuell')}</span>`;
   return `<div class="status-line" role="status">${badge}<span aria-hidden="true"> · </span><span>Stand: ${esc(fmtAgo(fc.fetchedAt))}</span></div>

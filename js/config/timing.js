@@ -41,6 +41,10 @@ export const CLOCK_SKEW_S = 300;
  *  Satellitenbild ab Aufnahme (alle 3 h, rund 1 h später da) */
 export const DATEN_MAX_AGE_H = frozen({ mosmix: 6, sat: 5 });
 
+/** h – Zusatzdaten (js/place-cache.js) ohne neuen Abruf höchstens so lange zeigen, z. B. offline nach einem Neustart: Messwerte
+ *  vergangener Stunden, aktuelle Temperatur, Stationsvorhersage, amtliche Warnungen (dazu nur, solange sie gelten) */
+export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6 });
+
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */

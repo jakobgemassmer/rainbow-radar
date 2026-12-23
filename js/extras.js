@@ -1,13 +1,13 @@
 // Zusatzdaten zur Vorhersage des gewählten Orts, nachgeladen und alle optional: Warnungen, Messwerte, Stationsvorhersage,
-// Feinmodelle, Regen in X Minuten, Luft, Ensemble. Bis zur Antwort gilt der bisherige Wert desselben Ortes, eine neue
+// Feinmodelle, Regen in X Minuten, Luft, Ensemble. Bis zur Antwort gilt der bisherige Wert desselben Ortes (nach einem Neustart der gespeicherte, js/place-cache.js), eine neue
 // Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot).
 import * as S from './state.js';
 import { getSpread, getEnsemble, peekEnsemble, peekRuns } from './api.js';
 import { ensembleSpread } from './ensemble.js';
-import { fetchDwdWarnings } from './warnings.js';
-import { fetchSunObs } from './sunobs.js';
-import { fetchStation } from './station.js';
-import { fetchMosmix } from './mosmix.js';
+import { fetchDwdWarnings, peekDwdWarnings, inForce } from './warnings.js';
+import { fetchSunObs, peekSunObs } from './sunobs.js';
+import { fetchStation, peekStation } from './station.js';
+import { fetchMosmix, peekMosmix } from './mosmix.js';
 import { getHires, peekHires } from './hires.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { rainSoon, validRain } from './rain-soon.js';
@@ -47,12 +47,13 @@ const officialFor = perForecast((place, fc, slot) => {
   const p = fetchDwdWarnings(place.lat, place.lon, { force: warnForce });
   warnForce = false;
   return p.then((list) => (list.length || slot.value.length ? list : undefined));
-}, () => []);
+}, (place) => peekDwdWarnings(place.lat, place.lon));
 // Messwerte der vergangenen Stunden von heute (nur Deutschland): Sonne, Wolken, Regen
-const pastFor = perForecast((place, fc) => fetchSunObs(place.lat, place.lon, fc.data.daily.time[todayIndex(fc.data)]).then(orKeep));
+const today0 = (fc) => fc.data.daily.time[todayIndex(fc.data)];
+const pastFor = perForecast((place, fc) => fetchSunObs(place.lat, place.lon, today0(fc)).then(orKeep), (place, fc) => peekSunObs(place.lat, place.lon, today0(fc)));
 // aktuelle Temperatur der nächsten DWD-Station und Stationsvorhersage MOSMIX (beides nur Deutschland)
-const stationFor = perForecast((place) => fetchStation(place.lat, place.lon).then(orKeep));
-const mosmixFor = perForecast((place) => fetchMosmix(place.lat, place.lon).then(orKeep));
+const stationFor = perForecast((place) => fetchStation(place.lat, place.lon).then(orKeep), (place) => peekStation(place.lat, place.lon));
+const mosmixFor = perForecast((place) => fetchMosmix(place.lat, place.lon).then(orKeep), (place) => peekMosmix(place.lat, place.lon));
 // Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; Schalter HIRES.on)
 const hiresFor = perForecast((place) => getHires(place).then(orKeep), (place) => peekHires(place));
 
@@ -143,6 +144,6 @@ export function extrasFor(fc, place) {
   const spread = spreadSlot.get(stampOf(fc), S.placeKey(place), place);
   return {
     spread, spreadPending: spreadPending(place), rain: rainFor(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
-    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), official: officialFor(fc, place),
+    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), official: inForce(officialFor(fc, place)),
   };
 }

@@ -2,7 +2,8 @@
 // Vorladen: js/prefetch.js, Standort: js/geo.js.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { peekForecast, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { loadForecast } from './dwd-forecast.js';
 import { extrasFor, forceWarnings, initExtras, stampOf } from './extras.js';
 import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
 import { selectionChanged } from './selected.js';
@@ -133,12 +134,13 @@ async function load({ force = false } = {}) {
   lastTry = Date.now();
   render();
   try {
-    const res = await getForecast(place, { force: true, signal: ctrl.signal });
+    const res = await loadForecast(place, { force: true, signal: ctrl.signal });
     if (ctrl.signal.aborted) return;
     st.fc = res;
     st.fcKey = key;
     st.error = res.error || null;
-    if (res.error) announce(res.error.kind === 'offline' ? 'Offline – zeige gespeicherte Daten.' : 'Aktualisierung fehlgeschlagen – zeige gespeicherte Daten.');
+    if (res.simple) announce('Vereinfachte Vorhersage des DWD.');
+    else if (res.error) announce(res.error.kind === 'offline' ? 'Offline – zeige gespeicherte Daten.' : 'Aktualisierung fehlgeschlagen – zeige gespeicherte Daten.');
   } catch (e) {
     if (e.kind === 'aborted') return;
     st.error = e;

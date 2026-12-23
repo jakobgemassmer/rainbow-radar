@@ -45,8 +45,9 @@ export function parseMosmix(j) {
   return { station, km: src.distance / 1000, height: src.height, temps };
 }
 
-const cache = placeCache(async (lat, lon) => await staticMosmix(lat, lon).catch(() => null)
-  ?? parseMosmix(await fetchJSON(mosmixUrl(lat, lon), { timeout: TIMEOUT_MS.mosmix })), TTL_MIN.mosmix);
+const cache = placeCache('mosmix', async (lat, lon) => await staticMosmix(lat, lon).catch(() => null)
+  ?? parseMosmix(await fetchJSON(mosmixUrl(lat, lon), { timeout: TIMEOUT_MS.mosmix })), TTL_MIN.mosmix,
+{ pack: (m) => ({ ...m, temps: [...m.temps] }), unpack: (m) => ({ ...m, temps: new Map(m.temps) }) });
 const keyOf = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.place);
 
 /** Stationsvorhersage am Ort; ausgeschaltet, außerhalb Deutschlands oder bei Fehlern null */
@@ -55,7 +56,7 @@ export async function fetchMosmix(lat, lon, { force = false } = {}) {
   return cache.get(keyOf(lat, lon), { force }, lat, lon).catch(() => null);
 }
 
-/** Zuletzt geholte Stationsvorhersage am Ort ohne Abruf (für die Favoritenliste); sonst null */
+/** Zuletzt geholte Stationsvorhersage am Ort ohne Abruf (Start, offline, Favoritenliste); sonst null */
 export const peekMosmix = (lat, lon) => cache.peek(keyOf(lat, lon));
 
 /** Anteil der Stationsvorhersage lead Sekunden voraus */

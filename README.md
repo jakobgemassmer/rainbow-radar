@@ -29,6 +29,7 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
   - *Schauer mit Sonne im Symbol* zeigen Tage und Tagesabschnitte ab einem Drittel der möglichen Sonnenstunden.
   - *Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):* die nächsten 36 Stunden zu 80 % aus ihrer Stationsvorhersage (MOSMIX), bis 60 Stunden auslaufend; ihre aktuelle Messung gleicht die nächsten 6 Stunden an.
   - *Vergangene Stunden von heute:* Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). *Luftqualität und Pollen:* Copernicus CAMS (Pollen nur Europa).
+  - *Wenn Open-Meteo ausfällt (nur Deutschland):* Ist die gespeicherte Vorhersage älter als 12 Stunden oder fehlt sie, zeigt die App die Stationsvorhersage des DWD (MOSMIX, über Bright Sky): rund 10 Tage, ohne UV-Index, als „Vereinfacht“ gekennzeichnet.
 - **Vorschau:** Heute und morgen wie „Heute“. Ab Tag 3 aus Ensembles von 5 Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen 161 Läufe; jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend dorthin über.
   - *Temperatur:* gewichteter Median der Läufe; die Spanne umfasst die mittleren 80 %.
   - *Niederschlag:* dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Ist keine einzelne Stunde für sich wahrscheinlich, steht „Uhrzeit noch offen“ dabei. Die Spanne nennt die Menge, falls es regnet.
@@ -55,7 +56,7 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Stationsvorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Vorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub** (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung mit Widerspruchsrecht. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).

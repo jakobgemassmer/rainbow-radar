@@ -36,7 +36,7 @@ export function parseStation(j) {
 }
 
 // Bright Sky misst alle 10 min; antwortet es nicht, der letzte Stundenwert aus dem Zweig „data“
-const cache = placeCache((lat, lon) => fetchJSON(stationUrl(lat, lon), { timeout: TIMEOUT_MS.station })
+const cache = placeCache('station', (lat, lon) => fetchJSON(stationUrl(lat, lon), { timeout: TIMEOUT_MS.station })
   .then(parseStation, () => staticStation(lat, lon)), TTL_MIN.station);
 const keyOf = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.place);
 
@@ -46,7 +46,7 @@ export async function fetchStation(lat, lon, { force = false } = {}) {
   return cache.get(keyOf(lat, lon), { force }, lat, lon).catch(() => null);
 }
 
-/** Zuletzt geholter Messwert am Ort ohne Abruf (für die Favoritenliste); sonst null */
+/** Zuletzt geholter Messwert am Ort ohne Abruf (Start, offline, Favoritenliste); sonst null */
 export const peekStation = (lat, lon) => cache.peek(keyOf(lat, lon));
 
 /** Vorhersage-Temperatur zum Zeitpunkt t (zwischen zwei Stunden linear) oder null */
