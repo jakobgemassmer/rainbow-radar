@@ -2,9 +2,9 @@
 // Größenänderung (gedrosselt) neu gezeichnet.
 import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
 import { fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
-import { wxIconKey, SNOW_CODES } from './weathercodes.js';
+import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
-import { snowToMm } from './wx.js';
+import { snowToMm, codeKind } from './wx.js';
 import { LEGEND_MM } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
@@ -88,6 +88,11 @@ const TEMP_LUT = (() => {
 export function tempColor(c) {
   const i = Math.round((Math.max(T_MIN, Math.min(T_MAX, +c || 0)) - T_MIN) / TEMP_STEP);
   return TEMP_LUT[i];
+}
+/** Dieselbe Farbe als Schrift (Stil-Angabe): im hellen Modus etwas dunkler, sonst wären Rosa und Flieder kaum lesbar */
+export function tempInk(c) {
+  const color = tempColor(c);
+  return `color:${color};color:color-mix(in srgb, ${color} var(--temp-ink), #000)`;
 }
 /** Waagerechter CSS-Verlauf von tMinC (links) bis tMaxC (rechts) – Legende passend zur gezeigten Linie */
 function tempRangeGradient(tMinC, tMaxC) {
@@ -287,7 +292,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
     const sv = Math.round((inch ? cmToIn(sn) : sn) * 10) / 10; // eine Nachkommastelle
     const cm = `${sv < 1 / 10 ? '< 0,1' : '≈ ' + fmtNumShort(sv)} ${inch ? 'in' : 'cm'}`;
-    tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="color:${tempColor(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
+    tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="${tempInk(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
       (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');
     tip.hidden = false;
@@ -380,10 +385,10 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
     if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + TX.min).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
     icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - TX.icon}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dayDrops(daily, i);
-    // Flocken statt Tropfen, wenn das Tagessymbol Schnee zeigt (dieselbe Grundlage wie das Symbol darüber)
-    const snowy = SNOW_CODES.has(daily.code[i]);
-    const gap = snowy ? C.dropGap.snow : C.dropGap.rain;
+    // Flocken statt Tropfen, wenn das Tagessymbol Schnee zeigt, bei Regen und Schnee im Wechsel
+    const kind = codeKind(daily.code[i]), gap = kind === 'rain' || !kind ? C.dropGap.rain : C.dropGap.snow;
     for (let k = 0; k < dc; k++) {
+      const snowy = kind === 'snow' || (kind === 'mix' && k % 2 === 1);
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;
       drops += snowy
         ? `<path transform="translate(${dx.toFixed(1)} ${H - TX.flake})" d="M0-2.8v5.6M-2.4-1.4l4.8 2.8M-2.4 1.4l4.8-2.8" class="dc-flake"/>`

@@ -5,7 +5,7 @@
 import { WIND_FX_KMH } from './config/thresholds.js';
 import { frozen } from './config/freeze.js';
 import { lcg } from './math.js';
-import { FEW, WMO, MOSTLY_CLOUDY, SNOW_CODES, DRIZZLE_CODES, isFog, isThunder, isCloudCode } from './weathercodes.js';
+import { FEW, WMO, MOSTLY_CLOUDY, SLEET, SNOW_CODES, DRIZZLE_CODES, isFog, isThunder, isCloudCode } from './weathercodes.js';
 
 // Mengen und Tempi. Bereiche [von, bis]; Dauer in s, Größe als Faktor, Lage in % der Fläche.
 
@@ -17,7 +17,7 @@ export const FX = frozen({
   /** Sterne (klare Nacht): Funkel-Dauer, Höhe bis, Größe */
   star: { dur: [2.5, 5.5], top: 55, size: [0.6, 1.5] },
   /** Startwerte des Pseudo-Zufalls (feste Positionen) */
-  seed: { drop: 7, flake: 11, cloud: 5, star: 3, tile: 21 },
+  seed: { drop: 7, flake: 11, cloud: 5, star: 3 },
   /** Wetterkopf je Wetterlage: Anzahl Teilchen (n), Wolken, Dauer, Größe */
   hero: {
     few: { clouds: 3, drops: 5, dur: [0.8, 1.2] },                 // „Vereinzelt Niesel/Regen“
@@ -29,6 +29,7 @@ export const FX = frozen({
     /** Flocken je WMO-Code (Schneefall, Schneegriesel, Schneeschauer) */
     snow: { 71: 14, 73: 22, 75: 34, 77: 14, 85: 22, 86: 34 },
     snowDefault: 22, snowDur: [4.5, 7.5], snowSize: [0.6, 1.3],
+    sleet: { drops: 9, flakes: 11 },                               // Schneeregen
     /** Tropfen je WMO-Code (Niesel, Regen, Schauer, gefrierend); sonst rainDefault */
     rain: { 51: 10, 53: 14, 55: 18, 56: 12, 57: 18, 61: 16, 63: 24, 65: 36, 66: 18, 67: 30, 80: 18, 81: 26, 82: 38 },
     rainDefault: 20,
@@ -104,6 +105,8 @@ export function heroFx(code, isDay) {
   } else if (isThunder(code)) {
     inner = clouds(H.storm.clouds) + rain(H.storm.drops, H.storm.dur) + '<i class="fx-flash"></i>';
     cls = 'fx-storm';
+  } else if (code === SLEET) {
+    inner = rain(H.sleet.drops, H.rainDur) + particles('flake', H.sleet.flakes, { seed: FX.seed.flake, dur: H.snowDur, size: H.snowSize });
   } else if (SNOW_CODES.has(code)) {
     inner = particles('flake', H.snow[code] ?? H.snowDefault, { seed: FX.seed.flake, dur: H.snowDur, size: H.snowSize });
   } else {
@@ -115,13 +118,13 @@ export function heroFx(code, isDay) {
   return `<div class="fx ${cls}" aria-hidden="true">${inner}</div>`;
 }
 
-/** Tropfen/Flocken für die Niederschlagskachel – nur wenn aktuell Niederschlag fällt (> 0) */
-export function precipFx(now, snow) {
+/** Tropfen, Flocken oder beides (kind: js/wx.js: precipKind) für die Niederschlagskachel – nur wenn aktuell Niederschlag fällt (> 0) */
+export function precipFx(now, kind) {
   if (!(now > 0)) return '';
   const T = FX.tile;
   const n = Math.round(clamp([T.min, T.max], T.base + Math.sqrt(now) * T.perSqrtMm));
-  const look = snow ? T.snow : T.rain;
-  return `<div class="fx fx-tile" aria-hidden="true">${particles(snow ? 'flake' : 'drop', n, { seed: FX.seed.tile, ...look })}</div>`;
+  const some = (type, count) => particles(type, count, { seed: FX.seed[type], ...(type === 'flake' ? T.snow : T.rain) }), half = Math.ceil(n / 2);
+  return `<div class="fx fx-tile" aria-hidden="true">${kind === 'mix' ? some('drop', half) + some('flake', half) : some(kind === 'snow' ? 'flake' : 'drop', n)}</div>`;
 }
 
 /** s je Durchlauf der Windlinien im Kompass (js/dials.js); null = keine Linien */

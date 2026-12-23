@@ -31,7 +31,9 @@
   /* Diagramme */
   --chart-temp: #d46b00;    /* Temperaturkurve */
   --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
-  --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Tropfensymbol) */
+  --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Achsen, Legende) und ihr Tropfen: dunkler als die Balken */
+  --snow-text: #8250c4;     /* … ebenso Schnee */
+  --temp-ink: 84%;          /* Temperaturfarbe als Schrift: so viel Farbe, der Rest Schwarz (js/charts.js: tempInk) */
 
   /* Wettersymbole (js/icons.js) */
   --sun: #fab800;           /* Sonne */
@@ -48,6 +50,8 @@
   --ic-rain: #2f7fe0;       /* Regentropfen */
   --ic-snow: var(--snow);   /* Schneeflocken: lila wie Balken und Risiko; auf dem Himmel eigene Töne (css/app.css) */
   --ic-hail: #6fa6df;       /* Hagelkörner */
+  --ic-ice: #8fc3e8;        /* Eisfläche unter gefrierendem Regen … */
+  --ic-ice-shine: #eef8ff;  /* … und ihr Glanz */
   --ic-bolt: #f5b400;       /* Blitz */
   --ic-fog: #96a0ad;        /* Nebelstreifen */
 
@@ -114,6 +118,8 @@
   --chart-temp: #ffa733;
   --chart-rain: #4b9dff;
   --rain-text: #5aa8ff;
+  --snow-text: #bb95ea;
+  --temp-ink: 100%;
 
   --ic-moon: #dfe4f2;
   --ic-cloud: #d3d9e2;
@@ -124,6 +130,8 @@
   --ic-cloud-deep-back: #5b6575;
   --ic-rain: #5aa2ff;
   --ic-hail: #e8f1ff;
+  --ic-ice: #a9d8f5;
+  --ic-ice-shine: #ffffff;
   --ic-bolt: #ffcc33;
   --ic-fog: #aab3bf;
 }

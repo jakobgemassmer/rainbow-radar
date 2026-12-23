@@ -1,14 +1,17 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { MEDIAN_FROM_DAY, SPREAD_RAIN_MODELS, SNOW_CM_PER_MM, BLEND, ENSEMBLE } from '../js/config/thresholds.js';
+import { MEDIAN_FROM_DAY, SPREAD_RAIN_MODELS, SNOW_CM_PER_MM, BLEND, ENSEMBLE, SPREAD_LEVEL } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
 import { relHumidity, dewPoint } from '../js/math.js';
 import { computeSpread, median, blendForecast, blendRamp, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
 import { SPREAD_MODELS, ENSEMBLE_MODELS } from '../js/config/sources.js';
-import { settle } from '../js/settle.js';
+import * as SETTLE from '../js/settle.js';
 import { withRain } from '../js/rain.js';
 import { heavyHours } from '../js/runs.js';
 import { wQuantile, reduceEnsemble, validEnsemble, ensembleSpread, ensembleUrl, levelFor } from '../js/ensemble.js';
 import { isPrecipCode } from '../js/wx.js';
+
+/** Abschließen wie in js/view-data.js: Stunden und Tageswerte, dann Himmel und Tagessymbol */
+const settle = (d, base, days) => SETTLE.closeSky(SETTLE.settle(d, base, days), days);
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
@@ -152,6 +155,14 @@ check('Median je Stunde', s.hourlyMid.get(0) === 8 && JSON.stringify(s.hourly.ge
   check('Folgetage fortgeführt (gleiche Abstände)', JSON.stringify(ds[1].tmax) === '[13,17]' && JSON.stringify(ds[2].tmin) === '[5,7]' && ds[2].carried && ds[2].level === 'mid', JSON.stringify(ds[2]));
   const at = (tmax) => daySpreads({ time: [1], tmax: [tmax], tmin: [2] }, { daily: new Map([[1, { tmax: [8, 11], tmin: [1, 3], level: 'hi', ens: {} }]]) })[0];
   check('Angezeigt 7°, Modelle 8 bis 11°: Spanne 7 bis 11°, nicht mehr „einig“', JSON.stringify(at(7).tmax) === '[7,11]' && at(7).level === 'mid' && at(4.9).level === 'lo');
+  // Regenmenge: Tag mit Regen, Temperatur einig, Spanne der Läufe wetSpan
+  const rain = (wetSpan, mm = 3, { pop = 95, code = 61, wide = 1 } = {}) => daySpreads({ time: [1], tmax: [10], tmin: [2], precip: [mm], popMax: [pop], code: [code] }, { daily: new Map([[1, { tmax: [10 - wide, 10], tmin: [1, 3], level: 'hi', ens: { p: 1, models: 5, wetSpan } }]]) })[0];
+  const { gapMm, factor: [some, much] } = SPREAD_LEVEL;
+  check(`Einigkeit nach Regenmenge: ab ${gapMm} mm Abstand zählt, ob sie das ${some}- oder ${much}-Fache erreicht`, rain([4, 4 * some - 0.1], 5).level === 'hi' && rain([4, 4 * some], 5).level === 'mid' && rain([4, 4 * much], 5).level === 'mid'
+    && rain([4, 4 * much], 5, { wide: 4 }).level === 'lo' && rain([4, 4 * some], 5, { wide: 4 }).level === 'mid' && rain([4, 4 * much], 5, { wide: 7 }).level === 'lo');
+  check('… kleine Mengen und trockene Tage nicht', rain([0.5, 0.5 + gapMm - 0.1], 1).level === 'hi' && rain([1, 40], 0, { pop: 10, code: 3 }).level === 'hi' && rain([1, 40], 0, { pop: 10, code: 3 }).rain === null);
+  check('Spanne der Menge reicht bis zum angezeigten Wert', rain([4, 8], 2).rain.join() === '2,8' && rain([4, 8], 11).rain.join() === '4,11');
+  check('Offenes Risiko, wie es dasteht: nicht „einig“, auch ohne genug Modelle', rain([1, 2], 1.5, { pop: 60 }).level === 'mid' && rain([1, 2], 1.5, { pop: 80 }).level === 'hi');
   check('Angezeigter Wert innerhalb der Modelle: Spanne und Einigkeit unverändert', JSON.stringify(at(9).tmax) === '[8,11]' && at(9).level === 'hi');
   const hb = hourBand({ time: [0, 1], temp: [10, null] }, [0, 1], sp, ds[2]);
   check('Stundenband aus Tagesspanne', hb[0][0] < 10 && hb[0][1] > 10 && hb[1] === null, JSON.stringify(hb));

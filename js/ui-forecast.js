@@ -5,14 +5,14 @@ import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
 import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
-import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, DAY_MID } from './days.js';
+import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, fromNow, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { precipKind, isPrecipCode } from './wx.js';
 import { morph } from './morph.js';
 import { tile as partTile, errorCard, pickPlaceCard, relDay, sourceLine } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
+import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, GUST_ROUGH } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
@@ -83,13 +83,16 @@ function confBadge(lv, text) {
   return `<span class="conf conf-${lv}"><i aria-hidden="true">${[0, 1, 2].map((k) => `<b${k < on ? ' class="on"' : ''}></b>`).join('')}</i>${esc(text)}</span>`;
 }
 
+/** Heute schon gefallen (mm), sonst 0 – was noch kommt, steht in daily.left (js/days.js: rainLeft) */
+const fallen = (dl, i) => { const mm = dl.precip[i] - dl.left[i].mm; return mm >= MIN_PRECIP / 2 ? mm : 0; };
+
 function dayRow(d, i, ds) {
   const t = d.daily.time[i] + DAY_MID;
   const segs = daySegments(d, i);
   const lv = ds?.level;
   const aria = `${dayName(d, i)}, ${fmtDateLong(t, d.tz)}: ${wxText(d.daily.code[i])}, ${U.temp(d.daily.tmin[i], true)} bis ${U.temp(d.daily.tmax[i], true)}` +
     (lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
-    (d.daily.precip[i] >= MIN_PRECIP ? `, ${U.precip(d.daily.precip[i])} Niederschlag` : '') + '. Details öffnen';
+    (d.daily.left[i].mm >= MIN_PRECIP ? `, ${fallen(d.daily, i) ? 'noch ' : ''}${U.precip(d.daily.left[i].mm)} Niederschlag` : '') + '. Details öffnen';
   return `<li>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
       <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
@@ -98,23 +101,32 @@ function dayRow(d, i, ds) {
   </li>`;
 }
 
-function segCell(s, full = false, range = null) {
+/** Böe an Tag i, daneben der Wind: weit voraus nur grob */
+const gustText = (i, gust, wind, withUnit) => (i >= GUST_ROUGH.fromDay ? U.gustRough(gust, wind, GUST_ROUGH.step, withUnit) : U.wind(gust, withUnit));
+
+/** So viele Zeichen Temperaturspanne passen in einen Abschnitt; längere („−17 bis −10 °C“) kleiner */
+const RANGE_FITS = 12;
+
+/** Ein Tagesabschnitt; day: Index des Tages im Tagesdetail (zeigt mehr), sonst null */
+function segCell(s, day = null, range = null) {
+  const full = day != null;
   const a = s.agg;
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
   const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= MIN_PRECIP;
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
+  const span = range ? U.tempRange(range[0], range[1]) : '';
   const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
   return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
     ${full ? `<span class="sc-label">${s.label}</span>` : ''}
     ${wxIcon(wxIconKey(a.code, s.key === 'night' ? false : a.isDay), 'wx sc-icon')}
     <span class="sc-temp">${U.temp(temp)}</span>
-    ${range ? `<span class="sc-range">${U.tempRange(range[0], range[1])}</span>` : ''}
+    ${span ? `<span class="sc-range${span.length > RANGE_FITS ? ' is-long' : ''}">${span}</span>` : ''}
     <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
     ${full ? `<span class="sc-mm">${a.precip >= MIN_PRECIP ? U.precip(a.precip) : '–'}</span>` : ''}
     <span class="sc-wind">${windArrow(a.windDir)}${U.wind(a.wind, false)}<small> ${U.windUnit()}</small></span>
-    ${full ? `<span class="sc-gust">Böen ${U.wind(a.gust, false)}</span>` : ''}
+    ${full ? `<span class="sc-gust">Böen ${gustText(day, a.gust, a.wind, false)}</span>` : ''}
     <span class="sc-uv">${uv != null ? `<i class="uv-badge ${U.uvLevel(uv).cls}">UV ${uv}</i>` : ''}</span>
   </span>`;
 }
@@ -186,22 +198,32 @@ const NB = '\u00a0';
 const mmSpan = ([lo, hi]) => (U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`);
 
 /**
- * Niederschlagskachel [Wert, Fußtext], an allen Tagen gleich: mit Regen am Tag die Menge („6 mm / 3 Std.“) und das Risiko,
- * bei Schnee auch dessen Höhe; an einem trockenen Tag das Risiko und die Menge der Läufe, die doch Regen rechnen. Regen nur
- * in der Nacht (vor DRY_DAY_FROM Uhr) zählt zur Menge, aber nicht zum Tag.
+ * Niederschlagskachel [Wert, Fußtext], an allen Tagen gleich: groß die Menge („6 mm / 3 Std.“; „~“: Uhrzeit offen), darunter das
+ * Risiko und bei Schnee dessen Höhe; an einem trockenen Tag auch die Menge der Läufe, die doch Regen rechnen. Ist heute schon
+ * etwas gefallen, steht groß, was noch kommt, und unten das bisherige. Regen nur in der Nacht (vor DRY_DAY_FROM Uhr) zählt zur
+ * Menge, aber nicht zum Tag.
  */
-function precipTile(dl, i, mm, ds) {
-  const pop = dl.popMax[i] != null ? `${Math.round(dl.popMax[i])}${NB}%` : null, span = ds?.ens?.wetSpan;
-  if (!(mm >= MIN_PRECIP)) return pop ? [`${pop} <span class="tile-sub">Risiko</span>`, span ? `ggf. ${mmSpan(span)}` : ''] : [U.precip(mm), ''];
-  const h = dl.precipHours[i], night = !isPrecipCode(dl.code[i]);
-  const foot = [night ? 'Nur nachts' : '', pop ? `Risiko${night ? ' tagsüber' : ''}:${NB}${pop}` : '', dl.snow[i] > 0 ? `${U.fmtNum(dl.snow[i], 1)}${NB}cm${NB}Schnee` : ''];
-  return [`${U.precip(mm)}${h > 0 ? ` <span class="tile-sub">/ ${U.fmtNum(h)}${NB}Std.</span>` : ''}`, foot.filter(Boolean).join(' · ')];
+function precipTile(dl, i, ds) {
+  const { mm, cm, hours } = dl.left[i], wet = mm >= MIN_PRECIP, night = wet && !isPrecipCode(dl.code[i]), past = fallen(dl, i);
+  // Die Spanne der Läufe gilt dem ganzen Tag: nur, solange er noch vor uns liegt
+  const maybe = !wet && dl.wetShare?.[i]?.day != null && ds?.ens?.wetSpan;
+  const sub = past ? 'noch' : wet && hours > 0 ? `/${NB}${dl.timeOpen[i] ? '~' : ''}${U.fmtNum(hours)}${NB}Std.` : '';
+  const foot = [night ? 'Nur nachts' : '', dl.popMax[i] != null ? `Risiko${night ? ' tagsüber' : ''}:${NB}${Math.round(dl.popMax[i])}${NB}%` : '', cm > 0 ? `${U.fmtNum(cm, 1)}${NB}cm${NB}Schnee` : '',
+    past ? `Bisher:${NB}${U.precip(past)}` : maybe ? `ggf. ${mmSpan(maybe)}` : ''];
+  return [`${U.precip(mm)}${sub && ` <span class="tile-sub">${sub}</span>`}`, foot.filter(Boolean).join('<br>')];
+}
+
+const KIND_WORD = { rain: 'Regen', snow: 'Schnee', mix: 'Regen und Schnee' };
+/** Satz unter dem Verlauf, wenn der Regen des Tages wahrscheinlich ist, aber keine seiner Stunden für sich (daily.timeOpen) */
+function openNote(dl, i) {
+  if (!dl.timeOpen[i]) return '';
+  const what = KIND_WORD[precipKind(dl.left[i].mm, dl.left[i].cm, dl.code[i])];
+  return `<p class="chart-note">${isPrecipCode(dl.code[i]) ? what : `Nachts ${what}`} wahrscheinlich, Uhrzeit noch offen</p>`;
 }
 
 /** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen darunter die Menge – immer samt dem angezeigten Wert */
 function daySpans(dl, i, ds) {
-  const wet = isPrecipCode(dl.code[i]) && dl.precip[i] >= MIN_PRECIP && ds.ens?.wetSpan;
-  const rain = wet ? `<span>Niederschlag ${mmSpan([Math.min(wet[0], dl.precip[i]), Math.max(wet[1], dl.precip[i])])}</span>` : '';
+  const rain = ds.rain ? `<span>Niederschlag ${fallen(dl, i) ? 'am ganzen Tag ' : ''}${mmSpan(ds.rain)}</span>` : '';
   return `<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${rain}`;
 }
 
@@ -217,19 +239,18 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
   const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
   const sunshine = dl.sunshine?.[i]; // wie die Sonnenkachel in „Heute“
-  const ahead = idx.filter((k) => k >= d.hourIndex);
 
   body.innerHTML = `
     <div class="day-hero ${skyClass(code, true)}">
       ${wxIcon(wxIconKey(code, true), 'wx wx-day', wxText(code))}
       <div>
         <p class="dh-temps"><span>${U.temp(dl.tmax[i])}</span><span class="dh-slash">/</span><span>${U.temp(dl.tmin[i])}</span></p>
-        <p class="dh-cond">${esc(wxText(code))}${maybeStorm(d.hourly, ahead, code) ? ' · Gewitter möglich' : ''}</p>
+        <p class="dh-cond">${esc(wxText(code))}${maybeStorm(d.hourly, fromNow(d, idx), code) ? ' · Gewitter möglich' : ''}</p>
       </div>
     </div>
     ${spreadNote}
 
-    <div class="seg-grid">${segs.map((s) => segCell(s, true, ds ? segRange(d, sp, ds, s) : null)).join('')}</div>
+    <div class="seg-grid">${segs.map((s) => segCell(s, i, ds ? segRange(d, sp, ds, s) : null)).join('')}</div>
 
     <section class="card sheet-card legend-host">
       <h3 class="card-title">Stündlicher Verlauf</h3>
@@ -239,12 +260,13 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
         ${precipLegend(d.hourly, idx[0], idx.length)}
         ${ds ? '<span><i class="lg-spread"></i>Unsicherheit</span>' : ''}
       </div>
+      ${openNote(dl, i)}
     </section>
 
     <div class="tiles">
       ${tile('Temperatur', `${U.temp(dl.tmax[i])} <span class="tile-sub">/ ${U.temp(dl.tmin[i])}</span>`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`)}
-      ${tile('Niederschlag', ...precipTile(dl, i, dl.precip[i] ?? agg.precip, ds))}
-      ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${U.wind(dl.gustMax[i] ?? agg.gust)}${dl.windDir[i] != null ? ` · ${windArrow(dl.windDir[i])} ${U.compass(dl.windDir[i])}` : ''}`)}
+      ${tile('Niederschlag', ...precipTile(dl, i, ds))}
+      ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${gustText(i, dl.gustMax[i] ?? agg.gust, dl.windMax[i] ?? agg.wind)}${dl.windDir[i] != null ? ` <span class="wind-dir">${windArrow(dl.windDir[i])}${U.compass(dl.windDir[i])}</span>` : ''}`)}
       <section class="tile"><h3 class="tile-title">UV-Index</h3>
         <p class="tile-big">${dl.uvMax[i] != null ? U.fmtNum(Math.round(dl.uvMax[i])) : '–'}</p>
         ${dl.uvMax[i] != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (dl.uvMax[i] / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : ''}

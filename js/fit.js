@@ -2,19 +2,20 @@
 //
 // Titel, große Werte und Fußtexte aller Kacheln eines Bereichs werden gemeinsam skaliert:
 // so groß wie möglich (höchstens die normale Größe aus dem CSS), aber klein genug,
-// dass auch der längste Text in eine Zeile passt. Würde die Schrift dafür zu klein (unter
-// min · Normalgröße), bleibt sie dort stehen und die Texte dürfen umbrechen. Die Größe landet als
+// dass auch der längste Text in eine Zeile passt. Würde die Schrift dafür zu klein (unter minPx,
+// große Werte unter minBig · Normalgröße), bleibt sie dort stehen und die Texte dürfen umbrechen. Die Größe landet als
 // CSS-Variable am Bereich und gilt auch für verwandte Texte (Wind-, Sonnenkarte), damit alles
 // einheitlich aussieht.
 
 import { frozen } from './config/freeze.js';
 
-/** Kacheltexte verkleinern, bis sie in eine Zeile passen: höchstens auf minScale, mit etwas Luft (margin) */
-const FIT_TEXT = frozen({ minScale: 0.75, margin: 0.97 });
+/** Kacheltexte verkleinern, bis sie in eine Zeile passen, mit etwas Luft (margin): Titel und Fußtext höchstens auf minPx,
+ *  der große Wert auf minBig seiner Größe (dann ist der Zusatz daneben, .tile-sub, bei minPx) */
+const FIT_TEXT = frozen({ minPx: 11, minBig: 0.65, margin: 0.97 });
 
 const GROUPS = [
   { sel: '.tiles .tile-title', v: '--title-fs', cls: 'fit-title' },
-  { sel: '.tiles .tile-big', v: '--big-fs', cls: 'fit-big' },
+  { sel: '.tiles .tile-big', v: '--big-fs', cls: 'fit-big', big: true },
   { sel: '.tiles .tile-foot', v: '--foot-fs', cls: 'fit-foot' },
 ];
 
@@ -22,7 +23,7 @@ const GROUPS = [
  * Gemeinsamer Faktor für alle Textarten, damit die Abstufung (Titel < Fußtext < Wert) überall
  * gleich bleibt: der kleinste Faktor, mit dem jede Textart in eine Zeile passt.
  */
-export function fitTiles(scope, min = FIT_TEXT.minScale) {
+export function fitTiles(scope) {
   if (!scope) return;
   const groups = GROUPS.map((g) => {
     scope.style.removeProperty(g.v);
@@ -36,7 +37,7 @@ export function fitTiles(scope, min = FIT_TEXT.minScale) {
   const f = s * FIT_TEXT.margin; // etwas Luft für Rundung/Kerning
   for (const g of groups) {
     if (!g.els.length) continue;
-    const base = parseFloat(getComputedStyle(g.els[0]).fontSize);
+    const base = parseFloat(getComputedStyle(g.els[0]).fontSize), min = Math.min(1, g.big ? FIT_TEXT.minBig : FIT_TEXT.minPx / base);
     scope.style.setProperty(g.v, `${(base * Math.max(min, f)).toFixed(2)}px`);
     if (f < min) scope.classList.add(`${g.cls}-wrap`);
   }

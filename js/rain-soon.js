@@ -4,8 +4,8 @@
 // gilt die Hochrechnung als verlässlich, danach heißt es „möglich“ / „unsicher“ – wie im Radar.
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden – außer das neueste Bild
 // zeigt Echos in der Nähe: Die Abdeckungskarte ist nicht überall aktuell (Indonesien fehlt dort, obwohl es Radarbilder gibt).
-import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
-import { WET_CODES, SNOW_CODES, DRIZZLE_CODES } from './weathercodes.js';
+import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowShare, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
+import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET } from './weathercodes.js';
 import { tilePixels, TILE, dec } from './radar-tiles.js';
 import { pointNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px, kmPerPx } from './math.js';
@@ -91,10 +91,11 @@ export async function rainSoon(place, { signal, urgent = false } = {}) {
 const MODEL_WET = MIN_PRECIP; // mm/h laut Modell: Stunde mit Niederschlag (wie in der Stundenleiste)
 
 /**
- * Wettermodell zu einem Zeitpunkt: { cloud, wet, temp } oder null.
+ * Wettermodell zu einem Zeitpunkt: { cloud, wet, mix, temp } oder null.
  * cloud: größerer Wert der beiden umgebenden Stunden – Echos bei wolkenlosem Himmel sind meist
  *        Störungen (Bodenechos im Gebirge, Überreichweite).
  * wet:   Niederschlag in der Stunde, unter der der Zeitpunkt in der Stundenleiste steht (10:05 -> „10 Uhr“).
+ * mix:   dort Schneeregen
  */
 export function modelAt(hourly) {
   return (t) => {
@@ -104,6 +105,7 @@ export function modelAt(hourly) {
     return {
       cloud: a == null && b == null ? null : Math.max(a ?? 0, b ?? 0),
       wet: pr == null ? null : pr >= MODEL_WET,
+      mix: MIXED_CODES.has(hourly.code?.[i - 1]),
       temp: hourly.temp?.[i - 1],
       col: hourly.time[i - 1],
     };
@@ -111,10 +113,10 @@ export function modelAt(hourly) {
 }
 
 /**
- * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, rate, snow, sure, later }], der erste ≤ jetzt.
+ * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, rate, snow, mix, sure, later }], der erste ≤ jetzt.
  * Mit Modell (modelAt): keine Echos bei klarem Himmel; im unsicheren Bereich (ab RADAR_SURE_MIN) zählt Radar-
  * Niederschlag nur, wenn auch das Modell für diese Stunde Niederschlag hat. Regen oder Schnee laut Radar, solange die
- * Temperatur beides zulässt. later: Modell hat Niederschlag.
+ * Temperatur beides zulässt. mix: Schneeregen laut Modell (das Radar misst nur die Menge). later: Modell hat Niederschlag.
  */
 export function timeline(nc, now = Date.now() / 1000, model = null) {
   const age = now - nc.t0;
@@ -127,7 +129,7 @@ export function timeline(nc, now = Date.now() / 1000, model = null) {
     if (!s) return null;
     const t = nc.t0 + lead * 60, m = model?.(t), sure = lead <= SURE;
     const clutter = m?.cloud != null && m.cloud < CLEAR_SKY;
-    out.push({ t, wet: s.cover >= WET && !clutter && (sure || m?.wet !== false), rate: s.rate, cover: s.cover, snow: snowByTemp(s.snow, m?.temp), sure, model: m?.wet ?? null, col: m?.col ?? null });
+    out.push({ t, wet: s.cover >= WET && !clutter && (sure || m?.wet !== false), rate: s.rate, cover: s.cover, snow: snowByTemp(s.snow, m?.temp), mix: !!m?.mix, sure, model: m?.wet ?? null, col: m?.col ?? null });
   }
   return out;
 }
@@ -192,14 +194,14 @@ export function rainText(p, tz, now = null) {
   const goesOn = (k) => p.some((x) => x.t >= p[k].t + RAIN_GOES_ON_MIN * 60 && x.model === true
     && (x.col !== p[k].col || p[k].t - p[k].col < RAIN_SAME_HOUR_MIN * 60));
   const strong = (x) => x.wet && isHeavy(x.rate, x.snow);
-  const icon = (pts) => codeForRate(Math.max(...pts.filter((x) => x.wet).map((x) => x.rate)), snowy(pts));
+  const icon = (pts) => { const w = pts.filter((x) => x.wet); return w.filter((x) => x.mix).length * 2 > w.length ? SLEET : codeForRate(Math.max(...w.map((x) => x.rate)), snowy(w)); };
   const at = (x) => `Ab ca. ${hm(x.t)} ${x.sure ? '' : 'evtl. '}`;
   if (p[0].wet) {
     const code = WET_CODES.has(now) || FEW_CODES.has(now) ? now : codeForRate(p[0].rate, p[0].snow), what = wxText(code);
     const stop = dryFrom(p, 1);
     if (stop < 0) {
       // Später anders: erst Wechsel Regen/Schnee (bleibt bis zum Ende), sonst stärker bzw. schwächer (Stufe stark)
-      const turn = p.findIndex((x, k) => k > 0 && x.wet && x.snow !== p[0].snow && p.slice(k).every((y) => !y.wet || y.snow === x.snow));
+      const turn = p.findIndex((x, k) => k > 0 && x.wet && !x.mix && !p[0].mix && x.snow !== p[0].snow && p.slice(k).every((y) => !y.wet || y.snow === x.snow));
       const more = strong(p[0]) ? null : p.find(strong);
       const less = strong(p[0]) ? p.findIndex((x, k) => k > 0 && p.slice(k).every((y) => !strong(y))) : -1;
       const sub = turn > 0 ? `${at(p[turn])}${WORDS[p[turn].snow ? 'snow' : 'rain'].n}`
@@ -242,7 +244,7 @@ export function rainText(p, tz, now = null) {
  * - Modell Niederschlag, Radar am Ort nicht: Echos am Ort oder in der Nähe -> vereinzelt Regen/Schnee;
  *   Modell Niesel (vom Radar schlecht erfasst) -> vereinzelt Niesel; sonst Bewölkung
  * - Radar Niederschlag, Modell nicht: lückenhaft -> vereinzelt, sonst Regen/Schnee nach Stärke
- * - beide Niederschlag: Art laut Modell (Niesel, gefrierend …), Regen/Schnee und Stärke laut Radar
+ * - beide Niederschlag: Art laut Modell (Niesel, gefrierend, Schneeregen …), Regen/Schnee und Stärke laut Radar
  * Ohne Radar bleibt der Modell-Code. Schauer heißen „jetzt“ immer wie Dauerregen bzw. -schnee gleicher
  * Stärke (TO_STEADY) – passend zum Satz und Symbol der Hochrechnung (rainText).
  * @param near nasser Anteil im Umkreis (~30 km) im neuesten Radarbild
@@ -255,7 +257,7 @@ export function nowCode(cur, p, near = 0) {
   if (!p?.length || keepCode(code)) return code;
   const x = p[0];
   if (WET_CODES.has(code)) {
-    if (x.wet) return withRate(precipType(code, x.snow), x.rate, x.snow); // Stärke wie im Satz darüber
+    if (x.wet) return MIXED_CODES.has(code) ? code : withRate(precipType(code, x.snow), x.rate, x.snow); // Stärke wie im Satz darüber
     const snow = x.cover > 0 ? x.snow : SNOW_CODES.has(code);
     if (x.cover > 0 || near >= NEAR) return snow ? FEW.snow : FEW.rain;
     if (DRIZZLE_CODES.has(code)) return FEW.drizzle;
@@ -348,12 +350,14 @@ export function radarHours(hourly, start, p, now) {
     const wet = pts.filter((x) => x.wet);
     const radarMm = wet.reduce((s, x) => s + x.rate * x.cover, 0) / pts.length;
     const model = hourly.precip[i] || 0;
-    let mm = Math.round(((1 - w) * model + w * radarMm) * 10) / 10;
+    const mix = (1 - w) * model + w * radarMm;
+    let mm = Math.round(mix * 10) / 10;
     if (mm < MIN_PRECIP) mm = 0;
-    // Schnee ebenso mischen: Modell nach seiner Schneehöhe, Radar nach seiner Art
+    // Schnee ebenso mischen: Modell nach seiner Schneehöhe, Radar nach seiner Art (bei Schneeregen nach dem Anteil des Modells)
     const modelSnowMm = Math.min(model, snowToMm(hourly.snow[i] || 0));
-    const radarSnowMm = wet.reduce((s, x) => s + (x.snow ? x.rate * x.cover : 0), 0) / pts.length;
-    const cm = Math.min(mm, (1 - w) * modelSnowMm + w * radarSnowMm) * SNOW_CM_PER_MM;
+    const radarSnowMm = MIXED_CODES.has(hourly.code[i]) ? radarMm * snowShare(model, hourly.snow[i])
+      : wet.reduce((s, x) => s + (x.snow ? x.rate * x.cover : 0), 0) / pts.length;
+    const cm = mm && Math.min(1, ((1 - w) * modelSnowMm + w * radarSnowMm) / mix) * mm * SNOW_CM_PER_MM;
     out.precip[i] = mm;
     out.snow[i] = Math.round(cm * 100) / 100;
     if (hourly.pop[i] != null) out.pop[i] = Math.round(((1 - w) * hourly.pop[i] + w * (100 * wet.length) / pts.length) / POP_STEP) * POP_STEP;
@@ -380,7 +384,7 @@ function hourCode(code, cloud, pts, mm, cm) {
   const radarWet = wet.length * 2 >= sure.length;
   const snow = wet.length ? snowMajority(wet.filter((x) => x.snow).length, wet.length) : SNOW_CODES.has(code);
   if (WET_CODES.has(code)) {
-    if (radarWet) return withRate(precipType(code, snow), mm, snow);
+    if (radarWet) return MIXED_CODES.has(code) ? code : withRate(precipType(code, snow), mm, snow);
     return DRIZZLE_CODES.has(code) ? FEW.drizzle : snow ? FEW.snow : FEW.rain;
   }
   if (!radarWet) return some ?? dryCode(code, mm, cloud);

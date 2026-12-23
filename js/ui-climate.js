@@ -5,7 +5,7 @@ import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorCard, pickPlaceCard, sourceLine } from './ui-parts.js';
-import { tempColor, autoResize } from './charts.js';
+import { tempColor, tempInk, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
 import { SKELETON } from './config/display.js';
@@ -219,7 +219,7 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
       <h2 class="card-title" id="clim-hero-t">${is25 ? `${MONTHS[cur]} ${yr}` : `${MONTHS[cur]} · üblicherweise`}</h2>
       <div class="clim-now">
         ${wxIcon(monthIcon(c, lat, cur), 'wx clim-wx', '')}
-        <div><div class="clim-temps"><span style="color:${tempColor(c.tmax)}">${deg(c.tmax)}</span><span class="clim-sl"> / </span><span class="clim-lo" style="color:${tempColor(c.tmin)}">${deg(c.tmin)}</span></div>
+        <div><div class="clim-temps"><span style="${tempInk(c.tmax)}">${deg(c.tmax)}</span><span class="clim-sl"> / </span><span class="clim-lo" style="${tempInk(c.tmin)}">${deg(c.tmin)}</span></div>
         <div class="clim-tn">Tag / Nacht</div></div>
       </div>
       <div class="clim-tiles" style="--cols:${cols}">${tiles.join('')}</div>
@@ -308,7 +308,7 @@ function placeTip(el, ms, i, { sea, snowy }) {
   tip.className = 'clim-tip';
   tip.setAttribute('role', 'status');
   tip.innerHTML = `<b>${MONTHS[i]}</b>
-    <div class="clim-tip-t"><span style="color:${tempColor(m.tmax)}">${deg(m.tmax)}</span><span class="clim-tip-s"> / </span><span style="color:${tempColor(m.tmin)}">${deg(m.tmin)}</span></div>
+    <div class="clim-tip-t"><span style="${tempInk(m.tmax)}">${deg(m.tmax)}</span><span class="clim-tip-s"> / </span><span style="${tempInk(m.tmin)}">${deg(m.tmin)}</span></div>
     <div><span class="clim-tip-s">Tage: </span>${wetTxt}</div>${more ? `<div>${more}</div>` : ''}`;
   el.append(tip);
   const svg = el.querySelector('.clim-svg');

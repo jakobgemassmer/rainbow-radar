@@ -3,7 +3,7 @@ import { hiresModels, hiresUrl, reduceHires, validHires, stormLevel, mixShare } 
 import { withRain } from '../js/rain.js';
 import { reduceEnsemble } from '../js/ensemble.js';
 import { HIRES } from '../js/config/thresholds.js';
-import { settle } from '../js/settle.js';
+import { settle, closeSky } from '../js/settle.js';
 import { isThunder } from '../js/weathercodes.js';
 
 let fail = 0;
@@ -62,7 +62,7 @@ check('Regenrisiko gemischt; Feinmodelle erst ab minModels', mixShare(0.2, 0.6, 
   const flat = (v) => time.map(() => v), near = { to: 2 };
   const ens = { hours: { time, p: flat(0.2), mean: flat(0.1), heavy: flat(0) }, days: [] };
   const hires = { time, n: flat(3), days: [], p: time.map((_, k) => (k === 30 ? 1 : 0)), mean: time.map((_, k) => (k === 30 ? 3 : 0)), heavy: flat(0), cape: time.map((_, k) => (k === 30 ? HIRES.cape[1] : 0)), lpi: time.map(() => null) };
-  const parts = withRain(d, ens, hires, near), w = settle(parts, d, near);
+  const parts = withRain(d, ens, hires, near), w = closeSky(settle(parts, d, near), near);
   check('Feinmodelle liefern nur Zutaten (Risiko, Gewitterstufe), kein Symbol', parts.hourly.storm[30] === 2 && parts.hourly.storm[5] === 0
     && parts.hourly.code === d.hourly.code && parts.daily.code === d.daily.code);
   check('Menge gemischt wie das Risiko', w.hourly.precip[30] === Math.round(((1 - HIRES.weight) * 0.1 + HIRES.weight * 3) * 10) / 10 && w.hourly.precip[5] === 0, `${w.hourly.precip[30]} mm`);

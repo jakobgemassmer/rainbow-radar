@@ -16,7 +16,8 @@ import { peekMosmix, fetchMosmix } from './mosmix.js';
 import { peekHires } from './hires.js';
 import { ensembleSpread } from './ensemble.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ, CLOUD_CODE, RAIN_SUN_MIN, RAIN_MIN_TEMP, SNOW_MAX_TEMP, SPREAD_RAIN_MODELS } from './config/thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ, CLOUD_CODE, HIGH_CLOUD_WEIGHT, RAIN_SUN_MIN, RAIN_MIN_TEMP, SNOW_MAX_TEMP, SPREAD_RAIN_MODELS,
+  KIND_SHARE, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, LONG_RAIN, SPREAD_LEVEL, GUST_ROUGH } from './config/thresholds.js';
 import { dbzToRate } from './radar-tiles.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FROM, NORMAL_TO, SEA_FROM, DWD_RADAR, RV_STEP_S } from './config/sources.js';
 import { NOWCAST, SAT_CLOUDS } from './config/tuning.js';
@@ -238,7 +239,7 @@ function renderFavs() {
   $('#edit-btn', root).hidden = favs.length === 0;
   if (!favs.length) {
     editMode = false;
-    list.innerHTML = `<li class="row row-static"><span class="row-text"><span class="row-sub">Noch keine Favoriten. Suche einen Ort und tippe auf den Stern.</span></span></li>`;
+    list.innerHTML = `<li class="row row-static"><span class="row-text"><span class="row-sub row-note">Noch keine Favoriten. Suche einen Ort und tippe auf den Stern.</span></span></li>`;
     return;
   }
   const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
@@ -362,16 +363,21 @@ function methodText() {
         <li><em>Regen in X Minuten:</em> Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km, ab ${RADAR_SURE_MIN} Minuten zusammen mit dem Wettermodell.</li>
         <li><em>Regen, an allen Tagen nach einer Regel:</em> Ab ${pct(ENSEMBLE.minShare)} Risiko zeigt die App Regensymbol und Menge, darunter keins von beidem. Das Risiko einer Stunde ist der Anteil der Rechnungen mit mind. ${U.precip(ENSEMBLE.hourMm)}, das von Tagesabschnitt und Tag (6 bis 24 Uhr) der Anteil mit mind. ${U.precip(ENSEMBLE.wetMm)}, nie kleiner als das der höchsten Stunde. Die Menge ist das Mittel aller Rechnungen. Ist nur der Zeitpunkt offen, regnet es in den wahrscheinlichsten Stunden. In den nächsten ${RADAR_SPAN_MIN} Minuten hat das Radar Vorrang.</li>
         ${HIRES.on ? `<li><em>Rechnungen für heute und morgen:</em> zu ${pct(1 - HIRES.weight)} die Läufe der Ensembles, zu ${pct(HIRES.weight)} fein aufgelöste Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, wird aus dem Regensymbol ein Gewitter; ab ${pct(HIRES.stormShare)} Regenrisiko heißt es „Gewitter möglich“.</li>` : ''}
+        <li><em>Heute gilt ab jetzt:</em> Symbol, Text, Risiko und große Mengenangabe nennen nur, was noch kommt, ebenso der laufende Tagesabschnitt. Was schon fiel, steht als „Bisher“ darunter.</li>
+        <li><em>Bewölkung</em> in fünf Stufen, überall gleich: unter ${CLOUD_CODE.mostlyClear}\u00a0% sonnig, darüber überwiegend sonnig, ab ${CLOUD_CODE.partly}\u00a0% wolkig, ab ${CLOUD_CODE.mostlyCloudy}\u00a0% stark bewölkt, ab ${CLOUD_CODE.overcast}\u00a0% bedeckt. Hohe Schleierwolken, durch die die Sonne scheint, zählen nur zu ${pct(HIGH_CLOUD_WEIGHT)}.</li>
         <li><em>Sonnenstunden</em> passen zur Bewölkung: Open-Meteo zählt sie nach der Strahlung und liegt oft zu hoch. Bei ${CLOUD_CODE.overcast}\u00a0% Wolken zählt höchstens eine halbe Stunde Sonne je Stunde, mit Regen höchstens ${RAIN_SUN_MIN} Minuten.</li>
-        <li><em>Regen oder Schnee</em> folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben. Unter ${U.fmtNum(RAIN_MIN_TEMP)}\u00a0°C zeigt die App keinen Regen (außer gefrierendem), ab ${SNOW_MAX_TEMP}\u00a0°C keinen Schnee.</li>
+        <li><em>Regen oder Schnee</em> folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben. Unter ${U.fmtNum(RAIN_MIN_TEMP)}\u00a0°C zeigt die App keinen Regen (außer gefrierendem), ab ${SNOW_MAX_TEMP}\u00a0°C keinen Schnee. Sind mehr als ${KIND_SHARE.rain * 100} und weniger als ${pct(KIND_SHARE.snow)} der Menge Schnee, heißt es „Schneeregen“, am Tag „Regen und Schnee“.</li>
+        <li><em>Wörter für Regen und Schnee</em> nach der Menge je Stunde: „Leichter Regen“ unter ${U.precip(RAIN_RATE.moderate)}, „Starker Regen“ ab ${U.precip(RAIN_RATE.heavy)}, „Leichter Schneefall“ unter ${U.precip(SNOW_RATE.moderate)}, „Starker Schneefall“ ab ${U.precip(SNOW_RATE.heavy)} Schmelzwasser, „Nieselregen“ höchstens ${U.precip(DRIZZLE_MAX)}. Ein Tag mit mind. ${U.precip(LONG_RAIN.mm)} in mind. ${LONG_RAIN.hours} Stunden heißt „Dauerregen“ bzw. „Anhaltender Schneefall“, ab ${U.precip(LONG_RAIN.darkMm)} mit dunkler Wolke.</li>
+        <li><em>Schauer mit Sonne im Symbol</em> zeigen Tage und Tagesabschnitte ab einem Drittel der möglichen Sonnenstunden.</li>
         <li><em>Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):</em> ${MOSMIX.on ? `die nächsten ${MOSMIX.fullH} Stunden zu ${pct(MOSMIX.weight)} aus ihrer Stationsvorhersage (MOSMIX), bis ${MOSMIX.endH} Stunden auslaufend; ` : ''}ihre aktuelle Messung gleicht die nächsten ${STATION.decayH} Stunden an.</li>
         <li><em>Vergangene Stunden von heute:</em> Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
       </ul>
       <p><strong>Vorschau:</strong> Heute und morgen wie „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} aus Ensembles von ${runs.length} Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen ${total} Läufe; jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend dorthin über.` : ''}</p>
       <ul>
         <li><em>Temperatur:</em> gewichteter Median der Läufe; die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
-        <li><em>Niederschlag:</em> dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Die Spanne nennt die Menge, falls es regnet.</li>
-        <li><em>Einigkeit (●●● bis ●○○):</em> aus der Temperaturspanne samt angezeigtem Wert und ob die Läufe beim Niederschlag gespalten sind.</li>
+        <li><em>Niederschlag:</em> dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Ist keine einzelne Stunde für sich wahrscheinlich, steht „Uhrzeit noch offen“ dabei. Die Spanne nennt die Menge, falls es regnet.</li>
+        <li><em>Einigkeit (●●● bis ●○○):</em> Temperatur bis ${SPREAD_LEVEL.sure}\u00a0°C Spanne einig, ab ${SPREAD_LEVEL.unsure}\u00a0°C uneinig; ein Regenrisiko zwischen ${SPREAD_LEVEL.rainSplit[0] * 100} und ${pct(SPREAD_LEVEL.rainSplit[1])} senkt das Urteil. An Regentagen zählt auch die Menge, wenn sie mind. ${U.precip(SPREAD_LEVEL.gapMm)} auseinanderliegt: ab dem ${SPREAD_LEVEL.factor[0]}-Fachen höchstens „weitgehend einig“, ab dem ${SPREAD_LEVEL.factor[1]}-Fachen eine Stufe schlechter.</li>
+        <li><em>Böen</em> ab Tag ${GUST_ROUGH.fromDay + 1} nur gerundet („~70“): Nach sieben Tagen liegen sie im Mittel 16\u00a0km/h daneben.</li>
         <li><em>Ohne Ensemble:</em> dieselbe Rechnung aus ${SPREAD_MODELS.length} einzelnen Wettermodellen, Regen nur, wo mindestens ${SPREAD_RAIN_MODELS} so weit reichen.</li>
       </ul>
       <p><strong>Radar:</strong> letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). „Morgen“ zeigt ein einzelnes Wettermodell; die Stundenleiste mischt viele und kann abweichen.</p>

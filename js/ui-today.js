@@ -15,9 +15,8 @@ import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
 import { tile, errorCard, sourceLine } from './ui-parts.js';
 import { errorText } from './api.js';
-import { isSnowy, precipKind } from './wx.js';
+import { precipKind } from './wx.js';
 import { maybeStorm } from './days.js';
-import { SNOW_CODES } from './weathercodes.js';
 import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
@@ -372,10 +371,8 @@ function tiles(d, ti, air) {
   const hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
   const shownPrecip = U.precipShown(hourPrecip);
-  // Regen oder Schnee wie der angezeigte Wert: jetzt bzw. die laufende Stunde (nicht die nächsten 24 h)
-  const hourSnow = h.snow?.[s] || 0;
-  // Schnee ohne Menge (gerundet 0 mm) zählt als Schnee
-  const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && (hourPrecip <= 0 || isSnowy(hourPrecip, hourSnow)));
+  // Regen, Schnee oder beides wie der angezeigte Wert: die laufende Stunde (nicht die nächsten 24 h)
+  const kind = precipKind(hourPrecip, h.snow?.[s], c.code);
 
   // Druck-Tendenz der nächsten PRESSURE_TREND.hours Stunden
   const next = h.pressure[s + PRESSURE_TREND.hours], ref = next != null && h.pressure[s] != null ? next - h.pressure[s] : 0;
@@ -391,7 +388,7 @@ function tiles(d, ti, air) {
     </section>
     ${aqiTile(air?.aqi)}
     ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, snowy) })}
+    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, kind) })}
     ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
 }
 

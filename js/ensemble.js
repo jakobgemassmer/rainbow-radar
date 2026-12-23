@@ -61,8 +61,8 @@ export function validEnsemble(e) {
     && e.days.every((d) => Number.isFinite(d.t) && Array.isArray(d.segs) && d.segs.length === SEGMENTS.length);
 }
 
-/** Einstufung eines Tages nach Temperaturspanne und Anteil mit Regen (0…1): 'hi' sicher, 'mid' recht sicher, 'lo' unsicher;
- *  enough: genug Modelle, um beim Regen strittig zu sein */
+/** Einstufung eines Tages nach Temperaturspanne und Regenrisiko (0…1): 'hi' sicher, 'mid' recht sicher, 'lo' unsicher;
+ *  enough: genug Modelle, um beim Regen strittig zu sein. Die Regenmenge kommt in js/spread.js dazu (daySpreads) */
 export function levelFor(tmaxR, tminR, share, enough = true) {
   const spreadT = Math.max(tmaxR[1] - tmaxR[0], tminR[1] - tminR[0]);
   const { unsure, unsureRain, sure, rainSplit: [lo, hi] } = SPREAD_LEVEL;
