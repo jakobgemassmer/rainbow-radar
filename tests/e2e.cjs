@@ -1196,6 +1196,8 @@ function watch(page, errors) {
     const hero = await page.$eval('.hero', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
     await swipe(page, 300, 60, hero);
     await page.waitForTimeout(500);
+    // bis die Überblendung fertig ist, nimmt die App keine neue Wischgeste an (js/swipe.js: busy)
+    await page.waitForFunction(() => { const v = document.querySelector('#view-vorschau'); return !v.hidden && !v.style.transition; }, null, { timeout: 5000 }).catch(() => {});
     check(`${label}: Wischen nach links → Vorschau`, location(await page.url()) === 'vorschau' && await page.isVisible('#view-vorschau'));
     await page.waitForSelector('.day-row');
     await swipe(page, 60, 300, 400);
