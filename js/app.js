@@ -134,7 +134,12 @@ async function load({ force = false } = {}) {
   lastTry = Date.now();
   render();
   try {
-    const res = await loadForecast(place, { force: true, signal: ctrl.signal });
+    const res = await loadForecast(place, { force: true, signal: ctrl.signal, onLate(late) {
+      if (ctrl.signal.aborted || !st.fc?.simple) return;
+      st.fc = late;
+      st.error = null;
+      render();
+    } });
     if (ctrl.signal.aborted) return;
     st.fc = res;
     st.fcKey = key;

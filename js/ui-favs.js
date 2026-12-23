@@ -11,13 +11,16 @@ import { peekStation, fetchStation } from './station.js';
 import { peekMosmix, fetchMosmix } from './mosmix.js';
 import { peekHires } from './hires.js';
 import { ensembleSpread } from './ensemble.js';
-import { fmtTime, MIN_MS } from './time.js';
+import { fmtTime, MIN_MS, HOUR_S } from './time.js';
 import { TTL_MIN } from './config/timing.js';
+import { FALLBACK } from './config/thresholds.js';
 
+const HOUR_MS = HOUR_S * 1000;
 let root, shownNow;
 let editMode = false;
 let favCurrent = {};
 let favLoadPending = false;
+let favFailed = false; // letzte Sammelabfrage gescheitert, nichts Junges gespeichert
 
 /** el: Ansicht mit #fav-list und #edit-btn; shown(place): in „Heute“ gezeigte Daten des Orts oder null */
 export function initFavs(el, shown) {
@@ -66,16 +69,20 @@ export function renderFavs() {
  * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: beim gewählten Ort genau dessen Daten, sonst dieselbe
  * Rechnung (js/view-data.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens TTL_MIN.favForecast
  * alt, beim gewählten Ort in jedem Alter). Ohne Vorhersage die Sammelabfrage für die Liste – beides mit der
- * gespeicherten Radar-Hochrechnung.
+ * gespeicherten Radar-Hochrechnung. Scheitert sie, genügt eine Vorhersage bis FALLBACK.afterH Stunden: deren Wert für jetzt;
+ * ohne die bleibt der Platz leer.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
+const FAV_FC_MAX_AGE_FAILED = FALLBACK.afterH * HOUR_MS;
 function favNow(p, cur, rain, active) {
-  const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
+  const shown = active && shownNow(p);
+  if (shown) return like(shown, cur);
+  const maxAgeMs = active ? Infinity : favFailed ? FAV_FC_MAX_AGE_FAILED : FAV_FC_MAX_AGE;
   const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
-  const d = (active && shownNow(p)) || favView(p, fc.data, rain);
-  return { ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz };
+  return like(favView(p, fc.data, rain), cur);
 }
+const like = (d, cur) => ({ ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz });
 function favView(p, data, rain) {
   const runs = peekRuns(p);
   return viewData(data, rain, runs && ensembleSpread(runs),
@@ -93,10 +100,13 @@ export async function loadFavCurrent() {
     // Messwert und Stationsvorhersage gehören zur Temperatur von „Heute“ (null außerhalb Deutschlands und bei Fehlern)
     const station = Promise.all(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon)]));
     favCurrent = await getCurrentMany(favs);
+    favFailed = false;
     renderFavs();
     if ((await station).some(Boolean)) renderFavs();
   } catch {
-    /* Favoritenliste funktioniert auch ohne Temperaturen */
+    favCurrent = {}; // nichts Altes als „jetzt“ zeigen
+    favFailed = true;
+    renderFavs();
   } finally {
     favLoadPending = false;
     // Liste hat sich während des Abrufs geändert (Favorit hinzugefügt): für die neue Liste nachladen

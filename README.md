@@ -29,7 +29,7 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
   - *Schauer mit Sonne im Symbol* zeigen Tage und Tagesabschnitte ab einem Drittel der möglichen Sonnenstunden.
   - *Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):* die nächsten 36 Stunden zu 80 % aus ihrer Stationsvorhersage (MOSMIX), bis 60 Stunden auslaufend; ihre aktuelle Messung gleicht die nächsten 6 Stunden an.
   - *Vergangene Stunden von heute:* Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). *Luftqualität und Pollen:* Copernicus CAMS (Pollen nur Europa).
-  - *Wenn Open-Meteo ausfällt (nur Deutschland):* Ist die gespeicherte Vorhersage älter als 12 Stunden oder fehlt sie, zeigt die App die Stationsvorhersage des DWD (MOSMIX, über Bright Sky): rund 10 Tage, ohne UV-Index, als „Vereinfacht“ gekennzeichnet.
+  - *Wenn Open-Meteo ausfällt (nur Deutschland):* Ist die gespeicherte Vorhersage älter als 12 Stunden oder fehlt sie, zeigt die App nach 6 Sekunden ohne Antwort (bei einem Fehler sofort) die Stationsvorhersage des DWD (MOSMIX, über Bright Sky): rund 10 Tage, ohne UV-Index, als „Vereinfacht“ gekennzeichnet.
 - **Vorschau:** Heute und morgen wie „Heute“. Ab Tag 3 aus Ensembles von 5 Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen 161 Läufe; jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend dorthin über.
   - *Temperatur:* gewichteter Median der Läufe; die Spanne umfasst die mittleren 80 %.
   - *Niederschlag:* dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Ist keine einzelne Stunde für sich wahrscheinlich, steht „Uhrzeit noch offen“ dabei. Die Spanne nennt die Menge, falls es regnet.
@@ -86,7 +86,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten: `npm test` (Node, alle zugleich), `node tests/e2e.cjs` (Browser; mit `E2E_PART=1/3` nur ein Drittel, mit `E2E_BROWSER=webkit` ein Kurztest in der Technik von Safari), `npx eslint .` (Regeln in `eslint.config.mjs`) |
 | `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` |
-| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 2 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
+| `tools/` | Wartungs-Check (auch: Ist der Zweig `data` aktuell?), Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 2 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 

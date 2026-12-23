@@ -2161,6 +2161,19 @@ async function shortTest(browser, base, errors) {
     await page.waitForSelector('.sheet.show .tile');
     check('Vereinfacht: Tagesdetail mit Sonnenzeiten, UV leer', /\d\d:\d\d \/ \d\d:\d\d/.test(await page.textContent('.sheet')) && !/NaN|undefined|null/.test(await page.textContent('.sheet')));
     await page.keyboard.press('Escape');
+    // Orte: der gewählte Ort wie „Heute“; der zweite ohne junge Werte bleibt leer, statt drei Tage alte zu zeigen
+    await page.evaluate(async () => {
+      const S = await import('./js/state.js');
+      const p = S.currentPlace(), q = { ...p, id: 2, name: 'Hamburg', lat: 53.55073, lon: 9.99302 };
+      const old = { temp: 44, code: 95, isDay: true, cloud: 100 }, keys = [p, q].map(S.placeKey);
+      S.addFavorite(p); S.addFavorite(q);
+      S.storage.write('favcur', { ids: S.getFavorites().map(S.placeKey).join('|'), at: Date.now() - 3 * 864e5, map: Object.fromEntries(keys.map((k) => [k, old])) });
+    });
+    const heroNow = (await page.textContent('#view-heute .hero-temp')).trim();
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.waitForTimeout(1500);
+    const favTemps = Object.fromEntries(await page.$$eval('#fav-list .row-main', (l) => l.map((e) => [e.querySelector('.row-title').firstChild.textContent.trim(), e.querySelector('.row-temp')?.textContent.trim() ?? ''])));
+    check('Ersatz-Vorhersage: Favorit wie „Heute“, alte Werte anderer Orte nicht als „jetzt“', favTemps.Berlin === heroNow && favTemps.Hamburg === '', JSON.stringify({ heroNow, favTemps }));
     api.fail = null;
     await page.click('.tabbar a[data-view="heute"]');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));

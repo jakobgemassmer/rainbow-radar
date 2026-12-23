@@ -50,11 +50,12 @@ const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? nu
 {
   const realFetch = globalThis.fetch, asked = [];
   globalThis.localStorage = mem();
-  let om = 503, bs = 200;
+  let om = 503, bs = 200, release;
   globalThis.fetch = async (u) => {
     const bright = String(u).includes('brightsky'); asked.push(bright ? 'dwd' : 'om');
+    if (!bright && om === 'hängt') await new Promise((done) => { release = done; });
     if (bright) return new Response(bs === 200 ? JSON.stringify(mock.brightForecast(now)) : '{}', { status: bs });
-    return new Response(om === 200 ? JSON.stringify(mock.forecast(berlin.lat, berlin.lon, 'normal', now)) : '{}', { status: om });
+    return new Response(om === 200 || om === 'hängt' ? JSON.stringify(mock.forecast(berlin.lat, berlin.lon, 'normal', now)) : '{}', { status: om === 'hängt' ? 200 : om });
   };
   const run = async (place = berlin) => { asked.length = 0; try { return await loadForecast(place, { force: true }); } catch (e) { return { failed: e.kind }; } };
   const stored = (h) => cachePut('fc:' + placeKey(berlin), { raw: mock.forecast(berlin.lat, berlin.lon, 'normal', now - h * H), fetchedAt: Date.now() - h * H * 1000 });
@@ -73,6 +74,30 @@ const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? nu
   check('Gespeichertes jung genug: bleibt, kein Abruf beim DWD', !r.simple && r.fromCache && asked.join() === 'om');
   om = 200; r = await run();
   check('Open-Meteo wieder da: normale Vorhersage', !r.simple && !r.stale && asked.join() === 'om');
+
+  // Open-Meteo antwortet nicht: nach FALLBACK.waitS (hier sofort) die Ersatz-Vorhersage, die späte Antwort löst sie ab
+  const realTimeout = globalThis.setTimeout, rest = (ms) => new Promise((done) => realTimeout(done, ms));
+  globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms === FALLBACK.waitS * 1000 ? 5 : ms, ...a);
+  om = 'hängt'; asked.length = 0;
+  let late = null;
+  r = await loadForecast({ ...berlin, lat: 52.6 }, { force: true, onLate: (x) => { late = x; } });
+  check('Open-Meteo hängt: Ersatz-Vorhersage, ohne auf das Zeitlimit zu warten', !!r.simple && r.error.kind === 'timeout' && asked.join() === 'om,dwd' && late === null, asked.join());
+  release(); await rest(50);
+  check('Späte Antwort von Open-Meteo löst sie ab', !!late && !late.simple && !late.stale);
+  stored(FALLBACK.afterH - 1);
+  const young = run(); await rest(50);
+  check('Junges gespeichert: keine Ersatz-Vorhersage, auch wenn Open-Meteo hängt', asked.join() === 'om', asked.join());
+  release(); await young;
+  bs = 503; asked.length = 0;
+  const both = loadForecast({ ...berlin, lat: 52.7 }, { force: true });
+  await rest(50); release();
+  r = await both;
+  check('Open-Meteo langsam, Bright Sky weg: es wird weiter gewartet', !r.simple && !r.stale && asked.join() === 'om,dwd', asked.join());
+  bs = 200;
+  const stop = new AbortController(), gone = loadForecast({ ...berlin, lat: 52.8 }, { force: true, signal: stop.signal }).then(() => 'da', (e) => e.kind);
+  await rest(1); stop.abort(); release();
+  check('Ort gewechselt: abgebrochen', await gone === 'aborted');
+  globalThis.setTimeout = realTimeout;
   globalThis.fetch = realFetch; delete globalThis.localStorage;
 }
 

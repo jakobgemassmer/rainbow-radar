@@ -2,14 +2,13 @@
 // des DWD (MOSMIX, rund 10 Tage) über Bright Sky, in die Form der Open-Meteo-Antwort gebracht – ab da läuft alles wie sonst.
 // „Vereinfacht“ und so beschriftet: eine Station statt des genauen Orts, ohne UV-Index. Ensemble und
 // Feinmodelle kommen dazu, soweit deren Server noch antworten.
-import { fetchJSON, getForecast, normalizeForecast } from './api.js';
+import { ApiError, fetchJSON, getForecast, normalizeForecast, peekForecast } from './api.js';
 import { inGermany, sunElevation, relHumidity } from './math.js';
 import { cloudCode } from './wx.js';
 import { WMO, SLEET } from './weathercodes.js';
 import { dayKey, HOUR_S, DAY_S, MIN_S, MIN_MS } from './time.js';
 import { coord, clampText, finite } from './util.js';
 import { BRIGHTSKY_URL, LIMITS } from './config/sources.js';
-import { TIMEOUT_MS } from './config/timing.js';
 import { FALLBACK, SNOW_CM_PER_MM, MIN_PRECIP } from './config/thresholds.js';
 
 const ZONE = 'Europe/Berlin';
@@ -82,7 +81,6 @@ export function fromBrightSky(j, lat, lon, tz = ZONE, now = Date.now() / 1000) {
     hourly: {
       time: hours.map((w) => w.t),
       temperature_2m: num('temperature'), relative_humidity_2m: rh, dew_point_2m: num('dew_point'),
-      
       // vergangene Stunden sind gemessen und haben kein Risiko: 100 oder 0 % wie in js/sunobs.js
       precipitation_probability: col((w) => finite(w.precipitation_probability) ?? (w.t <= now && finite(w.precipitation) != null ? (w.precipitation >= MIN_PRECIP ? 100 : 0) : null)), precipitation: num('precipitation'),
       snowfall: col((w) => (finite(w.precipitation) == null ? null : w.precipitation * (WET[w.condition] ?? WET.rain)[1] * SNOW_CM_PER_MM)),
@@ -99,29 +97,41 @@ export function fromBrightSky(j, lat, lon, tz = ZONE, now = Date.now() / 1000) {
   return { raw, station: clampText(src.station_name, LIMITS.station), km: src.distance / 1000 };
 }
 
-/**
- * Vorhersage laden wie js/api.js: getForecast. Antwortet Open-Meteo nicht und ist das Gespeicherte älter als
- * FALLBACK.afterH Stunden (oder fehlt), die Ersatz-Vorhersage mit simple: { station, km }; geht auch die nicht, wie getForecast.
- */
-export async function loadForecast(place, opts = {}) {
-  let old = null, error;
+/** Ersatz-Vorhersage für den Ort oder null (keine Station, Bright Sky gestört, abgebrochen) */
+async function substitute(place, signal) {
   try {
-    old = await getForecast(place, opts);
-    if (!old.error || Date.now() - old.fetchedAt < FALLBACK.afterH * HOUR_MS) return old;
-    error = old.error;
-  } catch (e) {
-    if (e.kind === 'aborted') throw e;
-    error = e;
+    const f = fromBrightSky(await fetchJSON(forecastAddr(place.lat, place.lon), { signal }), place.lat, place.lon, place.tz || ZONE);
+    return f && { data: normalizeForecast(f.raw), fetchedAt: Date.now(), fromCache: false, stale: true, simple: { station: f.station, km: f.km } };
+  } catch {
+    return null;
   }
-  if (inGermany(place.lat, place.lon)) {
-    try {
-      const j = await fetchJSON(forecastAddr(place.lat, place.lon), { signal: opts.signal, timeout: TIMEOUT_MS.fetch });
-      const f = fromBrightSky(j, place.lat, place.lon, place.tz || ZONE);
-      if (f) return { data: normalizeForecast(f.raw), fetchedAt: Date.now(), fromCache: false, stale: true, error, simple: { station: f.station, km: f.km } };
-    } catch (e) {
-      if (e.kind === 'aborted') throw e;
+}
+
+/**
+ * Vorhersage laden wie js/api.js: getForecast. Ist das Gespeicherte älter als FALLBACK.afterH Stunden (oder fehlt) und
+ * meldet Open-Meteo einen Fehler oder nach FALLBACK.waitS Sekunden noch nichts, die Ersatz-Vorhersage mit
+ * simple: { station, km }; geht auch die nicht, wie getForecast. Kommt Open-Meteo doch noch, geht das Ergebnis an onLate.
+ */
+export async function loadForecast(place, { onLate, ...opts } = {}) {
+  const main = getForecast(place, opts).then((res) => ({ res, error: res.error }), (error) => ({ error }));
+  const needed = inGermany(place.lat, place.lon) && !peekForecast(place, { maxAgeMs: FALLBACK.afterH * HOUR_MS });
+  let timer;
+  const slow = new Promise((done) => { timer = setTimeout(done, FALLBACK.waitS * 1000); });
+  let first = await (needed ? Promise.race([main, slow]) : main);
+  clearTimeout(timer);
+  if (needed && (!first || first.error)) {
+    const sub = substitute(place, opts.signal);
+    if (!first) first = await Promise.race([main, sub.then((r) => (r ? null : main))]); // wer zuerst da ist
+    if (!first || (first.error && first.error.kind !== 'aborted')) {
+      const res = await sub;
+      if (res && !opts.signal?.aborted) {
+        if (!first) main.then((late) => { if (late.res && !late.error) onLate?.(late.res); });
+        return { ...res, error: first?.error ?? new ApiError('timeout', 'timeout') };
+      }
+      first = await main;
     }
   }
-  if (old) return old;
-  throw error;
+  if (opts.signal?.aborted) throw new ApiError('aborted', 'aborted');
+  if (first.res) return first.res;
+  throw first.error;
 }

@@ -5,12 +5,20 @@ import { parsePoi, parseListing, onAxis } from '../tools/daten/obs.mjs';
 import { tileRange, tileRanges, tileList, tileUrl } from '../tools/daten/sat.mjs';
 import { cells, inArea, round, pool } from '../tools/daten/lib.mjs';
 import { DATEN } from '../tools/daten/config.mjs';
+import { staleParts } from '../tools/daten/alter.mjs';
 import { SAT } from '../js/config/sources.js';
 import { DWD_AREA } from '../js/config/thresholds.js';
 import { lon2m, lat2m, cellName } from '../js/math.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
+
+// ---------- Alter der Daten (Wartungs-Check) ----------
+{
+  const now = 1.8e9, H = 3600, meta = { mosmix: { issued: now - 2 * H }, obs: { t1: now - H }, sat: { t: now - 5 * H } };
+  check('Datenlauf aktuell: kein Befund', staleParts(meta, now).length === 0);
+  check('Datenlauf steht oder ein Teil fehlt: mit Alter gemeldet', staleParts({ ...meta, obs: { t1: now - 30 * H }, sat: null }, now).join() === 'Messwerte (30 h alt),Satellit (fehlt)' && staleParts(null, now).length === 3);
+}
 
 // ---------- MOSMIX (KML als Zeilen) ----------
 {

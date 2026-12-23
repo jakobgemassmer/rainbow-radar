@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { forecastUrl, normalizeForecast, geoUrl, reverseUrl, CURRENT, HOURLY, DAILY, MINUTELY_15 } from '../js/api.js';
-import { FORECAST_URL, FORECAST_DAYS, SPREAD_MODELS, DWD_URL, DWD_LAYER, OSM_URL, RV_URL } from '../js/config/sources.js';
+import { FORECAST_URL, FORECAST_DAYS, SPREAD_MODELS, DATEN_URL, DWD_URL, DWD_LAYER, OSM_URL, RV_URL } from '../js/config/sources.js';
 import { spreadUrl } from '../js/spread.js';
 import { dwdUrl, DWD_FIELDS, SEVERITY } from '../js/warnings.js';
 import { sunObsUrl, parseSunObs } from '../js/sunobs.js';
@@ -21,6 +21,7 @@ import { TILE } from '../js/radar-tiles.js';
 import { paletteCheck } from '../js/rv-palette.js';
 import { lon2px, lat2px } from '../js/math.js';
 import { airUrl, computeAir, POLLEN, AQI_FIELDS } from '../js/air.js';
+import { staleParts } from './daten/alter.mjs';
 import { decodePng } from './png.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -179,6 +180,17 @@ async function checkBrightSky() {
   ok.push(`Bright Sky: ${obs.hours.length} Stunden gemessen (${obs.station})`);
 }
 
+// ---------------- Zweig „data“ (Datenlauf alle 15 min) ----------------
+
+// Den Datenlauf startet cron-job.org, diesen Check der Zeitplan von GitHub: Fällt der eine aus, meldet es der andere.
+async function checkDaten() {
+  const { status, body: meta } = await get(`${DATEN_URL}meta.json`);
+  if (status !== 200) return find('Datenlauf', `meta.json im Zweig „data“ nicht abrufbar (HTTP ${status}).`);
+  const old = staleParts(meta, Math.floor(Date.now() / 1000));
+  if (old.length) find('Datenlauf', `Daten im Zweig „data“ sind veraltet: ${old.join(', ')}. Läuft der Workflow „Daten“ noch (Auslöser: cron-job.org)? Bis dahin fragt die App Bright Sky und den DWD direkt.`);
+  else ok.push('Datenlauf: Stationsvorhersage, Messwerte und Satellit aktuell');
+}
+
 // ---------------- Nominatim (Ortsname für GPS) ----------------
 
 async function checkNominatim() {
@@ -301,6 +313,7 @@ await check('DWD', checkDwd);
 await check('Open-Meteo', checkOpenMeteo);
 await check('Luftqualität', checkAir);
 await check('Bright Sky', checkBrightSky);
+await check('Datenlauf', checkDaten);
 await check('Nominatim', checkNominatim);
 await check('RainViewer', checkTiles);
 

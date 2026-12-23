@@ -343,8 +343,9 @@ export const STATION = frozen({ on: true, maxKm: 15, maxDh: 150, maxAgeMin: 90, 
  *  on: Schalter. Anteil vorläufig; nach einigen Wochen Vergleich mit Messwerten (63 Orte) anpassen. */
 export const MOSMIX = frozen({ on: true, weight: 0.8, fullH: 36, endH: 60, maxKm: 15, maxDh: 100, maxDelta: 4 });
 /** Ersatz-Vorhersage (js/dwd-forecast.js, nur Deutschland), wenn Open-Meteo ausfällt: DWD-Stationsvorhersage über days Tage
- *  bis maxKm Entfernung, sobald die gespeicherte Vorhersage älter als afterH Stunden ist oder fehlt. */
-export const FALLBACK = frozen({ afterH: 12, days: 11, maxKm: 30 });
+ *  bis maxKm Entfernung, sobald die gespeicherte Vorhersage älter als afterH Stunden ist oder fehlt – bei
+ *  einem Fehler sofort, ohne Antwort nach waitS Sekunden. */
+export const FALLBACK = frozen({ afterH: 12, waitS: 6, days: 11, maxKm: 30 });
 /** Gebiet der amtlichen DWD-Warnungen (Deutschland, grob): Breite / Länge. */
 export const DWD_AREA = frozen({ lat: [47.2, 55.1], lon: [5.8, 15.1] });
 /** Gebiet des europäischen Pollenmodells (CAMS Europa): Breite / Länge. */
