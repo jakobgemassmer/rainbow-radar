@@ -1,31 +1,67 @@
-// Seite für GitHub Pages zusammenstellen: nur die App (ohne tests/, tools/, Testdaten), JavaScript und CSS je Datei
-// minimiert – esbuild ohne Bündeln und ohne Umbenennen: Dateinamen, Exporte und Variablennamen bleiben wie im
-// Quelltext, nur Kommentare und Leerraum fallen weg. Prüft danach, dass jede Datei der Offline-Liste dabei ist.
+// Seite für GitHub Pages zusammenstellen: nur die App (ohne tests/, tools/, Testdaten), JavaScript gebündelt, CSS und
+// klassische Skripte minimiert. Variablennamen bleiben wie im Quelltext (lesbare Fehlermeldungen).
+//   js/app.js                  alle Module der App in einer Datei; TEST_MODULES gibt sie als Export weiter
+//   js/config/sources.js       eigene Datei: Hier fragen laufende Apps – auch ältere – nach einer neuen Version (js/app-update.js)
+//   js/dwd-coverage.js         eigene Datei: wird erst bei Bedarf geladen (js/dwd-radar.js)
+//   js/nowcast-worker.js, js/tile-worker.js   je ein Bündel (eigener Kontext)
+//   js/files.js                Liste der Dateien entsprechend gekürzt
+// Danach prüft das Skript, dass jede Datei der Offline-Liste da ist und kein Bündel eine fehlende Datei importiert.
 // Die E2E-Tests laufen in CI gegen genau diesen Stand (E2E_SITE), der Quelltext im Repository bleibt unverändert.
 // Aufruf: node tools/build-site.mjs [Ziel, Vorgabe _site]   (braucht esbuild: npm install --no-save esbuild@0.25.12)
-import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import vm from 'node:vm';
+import * as esbuild from 'esbuild';
 
 const OUT = process.argv[2] || '_site';
-const PARTS = ['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE', '.nojekyll', 'js', 'css', 'icons', 'vendor'];
+const PARTS = ['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE', '.nojekyll', 'css', 'icons', 'vendor'];
+const CLASSIC = ['js/theme-boot.js', 'js/files.js'];
+const APART = ['js/config/sources.js', 'js/dwd-coverage.js'];
+const WORKERS = ['js/nowcast-worker.js', 'js/tile-worker.js'];
+/** Module, in die die E2E-Tests hineinsehen (tests/e2e.cjs): Export von js/app.js unter diesem Namen */
+const TEST_MODULES = { state: 'state', sheet: 'sheet', charts: 'charts', 'rain-soon': 'rainSoon' };
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 for (const f of PARTS) cpSync(f, `${OUT}/${f}`, { recursive: true });
 
+const shell = (file) => { const ctx = { self: {} }; vm.runInNewContext(readFileSync(file, 'utf8'), ctx); return ctx.self.RR_FILES; };
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : [p]; });
-const files = [...walk(`${OUT}/js`), ...walk(`${OUT}/css`), `${OUT}/sw.js`].filter((f) => /\.(js|css)$/.test(f));
-const size = () => files.reduce((s, f) => s + statSync(f).size, 0);
-const before = size();
-execFileSync('npx', ['--no-install', 'esbuild', ...files, `--outdir=${OUT}`, `--outbase=${OUT}`, '--allow-overwrite',
-  '--minify-whitespace', '--minify-syntax', '--charset=utf8', '--log-level=warning'], { stdio: 'inherit' });
-console.log(`${files.length} Dateien minimiert: ${Math.round(before / 1024)} KB -> ${Math.round(size() / 1024)} KB`);
+const kb = (n) => `${Math.round(n / 1024)} KB`;
 
-// jede Datei der Offline-Liste muss in der Seite sein
-const ctx = { self: {} };
-vm.runInNewContext(readFileSync(`${OUT}/js/files.js`, 'utf8'), ctx);
-const shell = [...ctx.self.RR_FILES.more, ...ctx.self.RR_FILES.start].filter(Boolean);
-const missing = shell.filter((f) => !existsSync(`${OUT}/${f}`));
+const minify = { minifyWhitespace: true, minifySyntax: true, charset: 'utf8', legalComments: 'none', logLevel: 'warning' };
+const plain = (files) => esbuild.build({ entryPoints: files, outdir: OUT, outbase: '.', ...minify });
+/** Importe der eigenen Dateien (APART) stehen lassen, mit dem Pfad ab js/ */
+const apart = { name: 'eigene Dateien', setup(b) {
+  b.onResolve({ filter: /(sources|dwd-coverage)\.js$/ }, (a) => (a.kind === 'entry-point' ? null : { path: `./${/sources/.test(a.path) ? 'config/sources.js' : 'dwd-coverage.js'}`, external: true }));
+} };
+const bundle = (o) => esbuild.build({ bundle: true, format: 'esm', target: 'es2022', ...minify, ...o });
+
+await Promise.all([
+  plain([...walk('css').filter((f) => f.endsWith('.css')), 'sw.js', ...CLASSIC]),
+  bundle({ stdin: { resolveDir: 'js', contents: `import './app.js';\n${Object.entries(TEST_MODULES).map(([f, n]) => `export * as ${n} from './${f}.js';`).join('\n')}` }, outfile: `${OUT}/js/app.js`, plugins: [apart] }),
+  bundle({ entryPoints: [...APART, ...WORKERS], outdir: OUT, outbase: '.' }),
+]);
+
+// Offline-Liste: statt der einzelnen Module die Bündel
+const src = shell('js/files.js'), start = ['js/app.js', 'js/config/sources.js'];
+const listed = readFileSync(`${OUT}/js/files.js`, 'utf8').replace(/start:\s*\[[^\]]*\]/, `start:${JSON.stringify(start)}`);
+writeFileSync(`${OUT}/js/files.js`, listed);
+const site = shell(`${OUT}/js/files.js`), all = [...site.more, ...site.start].filter(Boolean);
+const missing = all.filter((f) => !existsSync(`${OUT}/${f}`));
+// jeder Import und jeder Worker eines Bündels muss in der Offline-Liste stehen
+for (const f of walk(`${OUT}/js`)) {
+  const js = readFileSync(f, 'utf8');
+  for (const [, , p] of js.matchAll(/(from|import|import\(|new URL\()\s*["'](\.[^"'?]+\.js)["']/g)) {
+    const target = join(dirname(f), p).slice(join(OUT).length + 1);
+    if (!all.includes(target)) missing.push(`${target} (in ${f})`);
+  }
+}
+if (site.start.join() !== start.join()) missing.push('js/files.js: „start“ nicht ersetzt');
 if (missing.length) { console.error('Fehlt in der Seite:', missing.join(', ')); process.exit(1); }
-console.log(`${shell.length} Dateien der Offline-Liste vorhanden`);
+
+const sum = (files, size) => files.reduce((s, f) => s + size(readFileSync(f)), 0);
+const before = [...src.start, ...WORKERS], after = [...start.map((f) => `${OUT}/${f}`), ...WORKERS.map((f) => `${OUT}/${f}`)];
+console.log(`JavaScript: ${src.start.length} Module beim Start -> ${start.length} Dateien; ${kb(sum(before, (b) => b.length))} -> ${kb(sum(after, (b) => b.length))}, gepackt ${kb(sum(before, (b) => gzipSync(b).length))} -> ${kb(sum(after, (b) => gzipSync(b).length))}`);
+console.log(`${all.length} Dateien der Offline-Liste vorhanden`);

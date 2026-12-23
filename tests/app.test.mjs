@@ -661,7 +661,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   // reicht sw.js am Speicher vorbei durch, sonst sähe die App nie eine neue Version
   const upd = readFileSync(join(ROOT, 'js/app-update.js'), 'utf8');
   check('Service Worker bekommt die Version von der App (keine Kopie in sw.js), Versions-Abfrage geht ans Netz',
-    upd.includes('sw.js?v=${encodeURIComponent(v)}') && upd.includes("import(`./config/sources.js?probe=")
+    upd.includes('sw.js?v=${encodeURIComponent(v)}') && upd.includes("probe = `./config/sources.js?probe=") && upd.includes('import(probe)')
     && !/rr-shell-v\d/.test(sw) && /searchParams/.test(sw) && sw.includes("url.searchParams.has('probe')) return;"));
   check('Service Worker: neue Version wartet, bis die App sie übernehmen lässt',
     !sw.includes('skipWaiting();\n  e.waitUntil') && sw.includes("if (e.data === 'activate') e.waitUntil(self.skipWaiting());") && upd.includes("postMessage('activate')"));

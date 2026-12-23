@@ -22,6 +22,21 @@ fs.mkdirSync(OUT, { recursive: true });
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
+// In der gebündelten Seite stecken die Module in js/app.js; die, in die ein Test hineinsieht, gibt es dort als Export
+// (tools/build-site.mjs: TEST_MODULES). Der Testserver liefert unter dem alten Pfad eine Weiterleitung auf dieselben Objekte.
+const BRIDGE = { 'js/state.js': 'state', 'js/sheet.js': 'sheet', 'js/charts.js': 'charts', 'js/rain-soon.js': 'rainSoon' };
+function bridge(file) {
+  const names = [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/^export (?:const|let|(?:async )?function) (\w+)/gm)].map((m) => m[1]);
+  return `import { ${BRIDGE[file]} as m } from './app.js';\nexport const { ${names.join(', ')} } = m;`;
+}
+
+/** Datei (in der gebündelten Seite das Bündel bundle, in dem sie steckt) für diesen Kontext verändern: hinter re kommt code */
+async function patchFile(ctx, file, bundle, re, code) {
+  const f = fs.existsSync(path.join(SITE, file)) ? file : bundle, js = fs.readFileSync(path.join(SITE, f), 'utf8');
+  if (!re.test(js)) throw new Error(`${f}: Stelle für die Änderung nicht gefunden`);
+  await ctx.route((u) => u.pathname === PREFIX + f, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js.replace(re, (m) => m + code) }));
+}
+
 const notFound = [];
 const hits = {};
 // Veröffentlichung einer neuen App-Version nachstellen: der Server liefert js/config/sources.js mit dieser APP_VERSION
@@ -37,6 +52,8 @@ const server = http.createServer((req, res) => {
   if (swFail && u.pathname === PREFIX + 'sw.js') { res.writeHead(503); return res.end('unavailable'); }
   let p = path.join(SITE, decodeURIComponent(u.pathname.slice(PREFIX.length)));
   if (p.endsWith(path.sep) || p === SITE) p = path.join(p, 'index.html');
+  const file = path.relative(SITE, p).split(path.sep).join('/');
+  if (BRIDGE[file] && !fs.existsSync(p)) { res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-cache' }); return res.end(bridge(file)); }
   fs.readFile(p, (err, buf) => {
     if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -1004,22 +1021,23 @@ function watch(page, errors) {
       // Neue Version veröffentlicht: Start noch aus dem Speicher, dann erkennt die App die neue Version, lädt sie im
       // Hintergrund und – solange nichts angetippt wurde – startet einmal neu mit der neuen Version
       serverVersion = '9.9.9-test';
+      let starts = 0; // dieser Neustart und der, den die App auslöst
+      page.on('domcontentloaded', () => { starts++; });
       await page.reload();
       await page.waitForSelector('.hero-temp');
-      await page.evaluate(() => { window.__alt = true; });
       let st = null;
-      for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-test') && !st.alt); t++) {
+      for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-test') && starts > 1); t++) {
         await page.waitForTimeout(250);
         st = await page.evaluate(async () => ({
-          alt: !!window.__alt,
           ctrl: navigator.serviceWorker.controller?.scriptURL || '',
           caches: (await caches.keys()).filter((k) => k.startsWith('rr-shell-')),
           version: (await import('./js/config/sources.js')).APP_VERSION,
         })).catch(() => null); // Seite lädt gerade neu
       }
+      await page.waitForTimeout(500); // ein weiterer Neustart wäre einer zu viel
       await page.waitForSelector('.hero-temp');
       check('Neue Version: erkannt, im Hintergrund geladen, einmal neu gestartet, alter Speicher gelöscht',
-        st && !st.alt && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify(st));
+        st && starts === 2 && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify({ starts, ...st }));
       serverVersion = null;
     }
     await ctx.close();
@@ -1753,9 +1771,8 @@ function watch(page, errors) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     // Worker, der Bilder und Ortsverläufe nie liefert (z. B. vom Browser angehalten)
-    const hang = fs.readFileSync(path.join(ROOT, 'js/nowcast-worker.js'), 'utf8')
-      .replace('self.onmessage = async ({ data: m }) => {', "self.onmessage = async ({ data: m }) => {\n  if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return console.log('Worker hängt');");
-    await ctx.route(/\/js\/nowcast-worker\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: hang }));
+    await patchFile(ctx, 'js/nowcast-worker.js', '', /self\.onmessage\s*=\s*async\s*\(\{\s*data:\s*m\s*\}\)\s*=>\s*\{/,
+      "if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return console.log('Worker hängt');");
     await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
@@ -2026,9 +2043,7 @@ function watch(page, errors) {
   if (turn('5e', 1)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
-    const broken = fs.readFileSync(path.join(ROOT, 'js/ui-forecast.js'), 'utf8')
-      .replace(/export function renderForecast\(([^)]*)\) \{/, "export function renderForecast($1) {\n  throw new Error('Absichtlich kaputt');");
-    await ctx.route(/\/js\/ui-forecast\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: broken }));
+    await patchFile(ctx, 'js/ui-forecast.js', 'js/app.js', /function renderForecast\([^)]*\)\s*\{/, "throw new Error('Absichtlich kaputt');");
     await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
