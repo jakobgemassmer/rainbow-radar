@@ -38,7 +38,7 @@ jobs:
       - run: node tools/coverage.mjs >> "$GITHUB_STEP_SUMMARY"
 
   # Die Abschnitte sind unabhängig: drei Jobs zugleich, je ein Drittel (tests/e2e.cjs: E2E_PART)
-  e2e:
+  e2e-teil:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -79,6 +79,15 @@ jobs:
           name: e2e-screenshots-${{ matrix.part }}
           path: ${{ runner.temp }}/e2e
           retention-days: 7
+
+  # Ergebnis aller Teile unter einem Namen: Die Regel für main verlangt „unit“ und „e2e“
+  e2e:
+    needs: e2e-teil
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.e2e-teil.result }}" = success
 
   # Seite zusammenstellen und hochladen. Ein eigener Job vor „deploy“: Im selben Job findet deploy-pages
   # das eben hochgeladene Artefakt manchmal noch nicht („No artifacts named github-pages“,
