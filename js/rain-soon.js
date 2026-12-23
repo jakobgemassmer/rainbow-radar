@@ -379,7 +379,7 @@ function hourCode(code, cloud, pts, mm, cm) {
   const sure = pts.filter((x) => x.sure);
   // Modell trocken, das Radar bringt aber eine Menge in die Stunde: „Vereinzelt …“, sonst stünde sie neben „Bedeckt“
   const some = mm >= MIN_PRECIP && !WET_CODES.has(code) ? (isSnowy(mm, cm) ? FEW.snow : FEW.rain) : null;
-  if (sure.length < SURE_MIN) return some ?? withRate(typeCode(dryCode(code, mm, cloud), mm, cm), mm, isSnowy(mm, cm));
+  if (sure.length < SURE_MIN) return some ?? typeCode(dryCode(code, mm, cloud), mm, cm);
   const wet = sure.filter((x) => x.wet);
   const radarWet = wet.length * 2 >= sure.length;
   const snow = wet.length ? snowMajority(wet.filter((x) => x.snow).length, wet.length) : SNOW_CODES.has(code);

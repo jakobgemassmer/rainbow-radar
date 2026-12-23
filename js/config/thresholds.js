@@ -55,16 +55,17 @@ export const RAIN_RATE = frozen({ moderate: 2.5, heavy: 7.6 });
  *  Open-Meteo: 0,2 / 0,8 cm/h ≈ 0,3 / 1,1 mm/h (Schneeschauer nur leicht / stark ab 0,8 cm/h). */
 export const SNOW_RATE = frozen({ moderate: 1, heavy: 4 });
 
-/** mm/h – bis hierher bleibt „Nieselregen“ (auch gefrierender), wenn das Modell ihn meldet, darüber ist es Regen
- *  (js/wx.js: withRate). Niesel hat keine eigenen Stufen.
- *  DWD (Sprühregen): leicht < 0,1, mäßig 0,1–0,5, stark ≥ 0,5 mm/h – unterschieden nach Tropfengröße.
- *  Open-Meteo: alles unter 1,3 mm/h ohne Schauer ist Niesel (51/53/55 bis 0,5 / 1,0 / 1,3). */
-export const DRIZZLE_MAX = 0.5;
+/** mm/h – bis hierher heißt Regen „Nieselregen“ (auch gefrierender), darüber „Leichter Regen“ (js/wx.js: withRate), für Tag
+ *  und Abschnitt im Mittel der nassen Stunden. Nur die Menge zählt, nicht der Code des Modells: Sonst hieße gleich viel
+ *  Regen mal so, mal so. Dieselbe Grenze zieht die Karte (WET_DBZ ≈ 0,2 mm/h, darunter „Niesel“). Schauer bleiben Schauer.
+ *  DWD: – (nach der Tropfengröße, bis 0,5 mm; die sagt kein Modell für alle Tage voraus). */
+export const DRIZZLE_MAX = 0.2;
 
 /** „Dauerregen“ bzw. „Anhaltender Schneefall“ als Tagestext (js/days.js: dayCode): ab mm in mindestens hours Stunden,
  *  ab darkMm mit dunkler statt heller Wolke. Gezählt wird wie beim Tagessymbol ab DRY_DAY_FROM Uhr, ohne die Nacht, heute
- *  samt den vergangenen Stunden. Mit hours regnet es mehr als die Hälfte dieser 18 Stunden. Die Stärke einer Stunde sagt darüber nichts: 30 mm in 22 Stunden sind
- *  Stunde für Stunde „Leichter Regen“. DWD: Warnung vor Dauerregen ab 25 mm in 12 oder 30 mm in 24 Stunden. */
+ *  samt den vergangenen Stunden. Mit hours regnet es mehr als die Hälfte dieser 18 Stunden. Die Stärke einer Stunde sagt
+ *  darüber nichts: 30 mm in 22 Stunden sind Stunde für Stunde „Leichter Regen“. DWD: „mehrere Stunden mit geringer
+ *  Intensität“ ohne Menge; Warnung vor Dauerregen ab 25 mm in 12 oder 30 mm in 24 Stunden (darkMm). */
 export const LONG_RAIN = frozen({ mm: 10, hours: 10, darkMm: 25 });
 
 // =====================================================================================================

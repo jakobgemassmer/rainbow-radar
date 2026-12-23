@@ -4,7 +4,7 @@
 export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
 /** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
-export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, freezingRain: 66, snowGrains: 77, thunder: 95, thunderMax: 99 };
+export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, drizzle: 51, freezingDrizzle: 56, lightRain: 61, freezingRain: 66, snowGrains: 77, thunder: 95, thunderMax: 99 };
 /** Eigener Code „Stark bewölkt“ (nicht WMO: dort liegt zwischen 2 und 3 keine Stufe) */
 export const MOSTLY_CLOUDY = 102;
 /** Regen und Schnee zugleich: eine Stunde „Schneeregen“ (WMO 68, das Modell meldet ihn nicht) */
@@ -23,6 +23,8 @@ export const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86, FEW.snow, ...DAY.snow
 export const MIXED_CODES = new Set([SLEET, DAY.mixed]);
 /** Niesel (vom Radar schlecht erfasst), auch gefrierender */
 export const DRIZZLE_CODES = new Set([51, 53, 55, 56, 57]);
+/** Niesel und leichter Regen: welcher von beiden, sagt die Menge (js/wx.js: lightCode) */
+export const LIGHT_CODES = new Set([51, 53, 55, WMO.lightRain]);
 /** Gleiche Art in den Stärken leicht / mäßig / stark (Schneeschauer kennt nur 85 leicht und 86 stark) */
 export const RATE_ROWS = { rain: [61, 63, 65], snow: [71, 73, 75], showers: [80, 81, 82], snowShowers: [85, 85, 86] };
 /** Eigene Codes „Vereinzelt …“ als Menge */

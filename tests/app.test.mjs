@@ -284,7 +284,7 @@ const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
   const dayOf = (r) => dayHours(r).findIndex((x) => x.hours.some((h) => h.i === r.hourIndex));
   {
     // Modell: 17–19 Uhr Starkregen (Open-Meteo stempelt das Ende der Stunde)
-    for (const h of [18, 19]) { H.precipitation[late(h)] = 6; H.weather_code[late(h)] = 65; }
+    for (const h of [18, 19]) { H.precipitation[late(h)] = 8; H.weather_code[late(h)] = 65; }
     const r = closeSky(withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data);
     const di = dayOf(r), seg = daySegments(r, di).find((x) => x.idx.includes(r.hourIndex));
     check('Jetzt vereinzelt, später Starkregen: Tag und Abschnitt zeigen den Starkregen (passend zu den Tropfen)',
@@ -685,7 +685,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const d = normalizeForecast(raw);
   const seg = (day) => daySegments(d, day).map((x) => x.agg?.code);
   check('Eine nasse Stunde genügt: Abschnitt und Tag mit Regen, ein Tropfen',
-    d.daily.code[7] === 61 && dayDrops(d.daily, 7) === 1 && seg(7).join() === '3,3,61,3', `${d.daily.code[7]} | ${seg(7).join()}`);
+    d.daily.code[7] === 51 && dayDrops(d.daily, 7) === 1 && seg(7).join() === '3,3,51,3', `${d.daily.code[7]} | ${seg(7).join()}`);
   check('23 h klar, 1 h bedeckt: Tag „Sonnig“ wie die Abschnitte (nicht die schlechteste Stunde)', d.daily.code[8] === 0, `${d.daily.code[8]} | ${seg(8).join()}`);
   check('Regen nur nachts: Tag trocken ohne Tropfen, der Abschnitt Nacht zeigt ihn, die Tagesmenge enthält ihn', d.daily.code[9] === 1 && seg(9)[0] === 61 && dayDrops(d.daily, 9) === 0 && d.daily.precip[9] === 3, `${d.daily.code[9]} | ${seg(9).join()}`);
   const bad = d.daily.time.map((_, i) => i).filter((i) => {

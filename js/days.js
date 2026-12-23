@@ -2,11 +2,11 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind, withRate } from './wx.js';
+import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind, lightCode } from './wx.js';
 import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES, LONG_RAIN, SHOWER_SUN } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
-import { WMO, DAY, WET_CODES, FEW_CODES, DRIZZLE_CODES, TO_STEADY, TO_SHOWERS, isThunder, isFog, isFreezing, isCloudCode } from './weathercodes.js';
+import { WMO, DAY, WET_CODES, FEW_CODES, LIGHT_CODES, TO_STEADY, TO_SHOWERS, isThunder, isFog, isFreezing, isCloudCode } from './weathercodes.js';
 
 /** Tagesabschnitte (js/config/display.js) */
 export const SEGMENTS = DAY_SEGMENTS;
@@ -89,13 +89,13 @@ const withSun = (code, sun) => (sun == null ? code : (sun ? TO_SHOWERS : TO_STEA
 
 /**
  * Symbol für mehrere nasse Stunden idx: Regen, Schnee oder beides nach dem Schneeanteil ihrer ganzen Menge (js/wx.js: kindOf);
- * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. „Nieselregen“ heißen
- * sie nur, wenn auch im Mittel ihrer nassen Stunden nicht mehr fällt (DRIZZLE_MAX, js/wx.js: withRate).
+ * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. sun: siehe withSun.
+ * „Nieselregen“ oder „Leichter Regen“ sagt die mittlere Menge ihrer nassen Stunden (js/wx.js: lightCode).
  */
-function wetCode(d, idx, codes) {
+function wetCode(d, idx, codes, sun) {
   const share = shareIn(d.hourly, idx), kind = kindOf(share), { mm, hours } = rainOf(d.hourly, idx);
-  const code = isFreezing(codes[0]) ? codes[0] : kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share);
-  return DRIZZLE_CODES.has(code) ? withRate(code, mm / hours, false) : code;
+  const code = withSun(isFreezing(codes[0]) ? codes[0] : kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share), sun);
+  return hours && (LIGHT_CODES.has(code) || isFreezing(code)) ? lightCode(mm / hours, isFreezing(code)) : code;
 }
 
 /** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde
@@ -116,7 +116,7 @@ function repCode(d, idx, sun = null) {
   if (wet.length) {
     const cnt = new Map();
     wet.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
-    return withSun(wetCode(d, idx, [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([c]) => c)), sun);
+    return wetCode(d, idx, [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([c]) => c), sun);
   }
   const few = codes.filter((c) => FEW_CODES.has(c));
   return few.length ? Math.max(...few) : dryRep(d, idx);
@@ -151,12 +151,11 @@ export function dayCode(d, di) {
   if (storm.length) return Math.max(...storm.map((s) => s.code));
   const wet = coded.filter((s) => WET_CODES.has(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
   if (!wet.length) return coded.find((s) => FEW_CODES.has(s.code))?.code ?? dryRep(d, idx);
-  const code = wetCode(d, idx, wet.map((s) => s.code)), whole = byDay(day.hours).map((x) => x.i), rain = rainOf(d.hourly, whole);
+  const code = wetCode(d, idx, wet.map((s) => s.code), sunny(d, di, left) ?? false), whole = byDay(day.hours).map((x) => x.i), rain = rainOf(d.hourly, whole);
   if (isFreezing(code)) return code;
   // War es erst Regen und kommt jetzt Schnee (oder umgekehrt), ist es weder „Dauerregen“ noch „Anhaltender Schneefall“
   const long = rain.mm >= LONG_RAIN.mm && rain.hours >= LONG_RAIN.hours && kindOf(shareIn(d.hourly, whole)) === codeKind(code);
-  if (long) return DAY[codeKind(code)]?.[+(rain.mm >= LONG_RAIN.darkMm)] ?? code;
-  return withSun(code, sunny(d, di, left) ?? false);
+  return (long && DAY[codeKind(code)]?.[+(rain.mm >= LONG_RAIN.darkMm)]) || code;
 }
 
 /** „Gewitter möglich“ neben dem Symbol code der Stunden idx: Risiko und Luftschichtung geben es her, für das Symbol reicht

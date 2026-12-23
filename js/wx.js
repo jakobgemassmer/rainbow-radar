@@ -3,7 +3,7 @@
 
 import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, RAIN_MIN_TEMP, SNOW_MAX_TEMP } from './config/thresholds.js';
 import { tempSnow } from './temps.js';
-import { WMO, WET_CODES, SNOW_CODES, MIXED_CODES, SLEET, TO_SNOW, TO_RAIN, TO_STEADY, DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFreezing, isCloudCode } from './weathercodes.js';
+import { WMO, WET_CODES, SNOW_CODES, MIXED_CODES, SLEET, TO_SNOW, TO_RAIN, TO_STEADY, LIGHT_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFreezing, isCloudCode } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
@@ -53,22 +53,27 @@ function rateLevel(rate, snow) {
 /** Stark (Stufe 2): „Starker Regen“ / „Starker Schneefall“ */
 export const isHeavy = (rate, snow) => rateLevel(rate, snow) === 2;
 
-/** Code nach Stärke: Regen 61/63/65, Schnee 71/73/75 */
+const NEAR = 1e-9; // Rechenrest: 0,56 cm ÷ 0,7 ÷ 1 mm soll genau 0,8 sein, (0,1 + 0,2 + 0,3) ÷ 3 genau 0,2
+/** Leichter Regen nach mm/h: bis DRIZZLE_MAX „Nieselregen“, gefrierend ebenso */
+export const lightCode = (rate, freezing = false) => (rate <= DRIZZLE_MAX + NEAR ? (freezing ? WMO.freezingDrizzle : WMO.drizzle) : freezing ? WMO.freezingRain : WMO.lightRain);
+
+/** Code nach Stärke: Niesel 51, Regen 61/63/65, Schnee 71/73/75 */
 export function codeForRate(rate, snow) {
-  return (snow ? RATE_ROWS.snow : RATE_ROWS.rain)[rateLevel(rate, snow)];
+  const code = (snow ? RATE_ROWS.snow : RATE_ROWS.rain)[rateLevel(rate, snow)];
+  return LIGHT_CODES.has(code) ? lightCode(rate) : code;
 }
 
 // Gleiche Art, Stärke nach Stufe: Regen, Schnee, Schauer, Schneeschauer (85 leicht, 86 stark)
 const LEVELS = Object.values(RATE_ROWS);
 /**
- * Code gleicher Art mit der Stärke nach mm/h (Radar misst, Modell rechnet). Niesel wird über DRIZZLE_MAX zu Regen,
- * Schneegriesel ab mäßiger Stärke zu Schnee; Schneeregen und gefrierender Regen haben keine Stufen.
+ * Code gleicher Art mit der Stärke nach mm/h (Radar misst, Modell rechnet). Niesel ist die unterste Stufe von Regen (lightCode),
+ * auch gefrierend; Schneegriesel wird ab mäßiger Stärke zu Schnee, Schneeregen hat keine Stufen.
  */
 export function withRate(code, rate, snow) {
-  const lv = rateLevel(rate, snow);
-  const row = LEVELS.find((r) => r.includes(code));
+  if (isFreezing(code)) return lightCode(rate, true);
+  if (LIGHT_CODES.has(code) || RATE_ROWS.rain.includes(code)) return codeForRate(rate, snow);
+  const lv = rateLevel(rate, snow), row = LEVELS.find((r) => r.includes(code));
   if (row) return row[lv];
-  if (DRIZZLE_CODES.has(code)) return !(rate > DRIZZLE_MAX) ? code : isFreezing(code) ? WMO.freezingRain : codeForRate(rate, snow);
   return code === WMO.snowGrains && lv ? codeForRate(rate, snow) : code;
 }
 /** Schauer-Code ohne Sonne: anhaltender Niederschlag gleicher Stärke (alle anderen Codes bleiben) */
@@ -90,7 +95,6 @@ export const snowByTemp = (snow, temp) => (temp == null ? snow : temp < RAIN_MIN
 export const isSnowy = (mm, cm) => snowMostly(snowShare(mm, cm));
 /** Mehrheit Schnee: n von total Punkten (bzw. Modellen) sind Schnee */
 export const snowMajority = (n, total) => n >= total * SNOW_SHARE;
-const NEAR = 1e-9; // Rechenrest: 0,56 cm ÷ 0,7 ÷ 1 mm soll genau 0,8 sein
 /** Die eine Regel für Regen, Schnee oder beides ('rain' | 'snow' | 'mix') nach dem Schneeanteil (KIND_SHARE) – für Symbole,
  *  Texte und das Zeichen vor dem Risiko, von der Stunde bis zum Tag */
 export const kindOf = (share) => (share >= KIND_SHARE.snow - NEAR ? 'snow' : share <= KIND_SHARE.rain + NEAR ? 'rain' : 'mix');
@@ -102,8 +106,12 @@ export function kindCode(code, share) {
   const kind = kindOf(share);
   return kind === 'mix' ? SLEET : precipType(code, kind === 'snow');
 }
-/** Wetter-Code nach dem Schneeanteil der Menge; ohne Menge oder Schneeangabe unverändert */
-export const typeCode = (code, mm, cm) => (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null ? code : kindCode(code, snowShare(mm, cm)));
+/** Wetter-Code zur Menge einer Stunde: Art nach dem Schneeanteil, Stärke nach mm; ohne Menge oder Schneeangabe unverändert */
+export function typeCode(code, mm, cm) {
+  if (!WET_CODES.has(code) || !(mm >= MIN_PRECIP) || cm == null) return code;
+  const share = snowShare(mm, cm);
+  return withRate(kindCode(code, share), mm, kindOf(share) === 'snow');
+}
 /** Art des Niederschlags für die Risiko-Angabe (kindOf): nach der Menge, ohne Menge nach dem Symbol, sonst der Temperatur */
 export function precipKind(mm, cm, code, temp) {
   if (mm >= MIN_PRECIP) return kindOf(snowShare(mm, cm));
