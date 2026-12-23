@@ -1,48 +1,39 @@
-// Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
+// Einstieg: Tab-Navigation, Datenfluss, Zeichnen, Pull-to-Refresh, Service Worker. Zusatzdaten: js/extras.js,
+// Vorladen: js/prefetch.js, Standort: js/geo.js.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpread, getEnsemble, peekEnsemble, peekRuns, atNow, isFresh, FORECAST_TTL } from './api.js';
-import { ensembleSpread } from './ensemble.js';
+import { getForecast, peekForecast, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { extrasFor, forceWarnings, initExtras, stampOf } from './extras.js';
+import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
+import { selectionChanged } from './selected.js';
+import { initGeo, gpsBusy, locate, relocateOnStart } from './geo.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz, prepareRadar } from './radar.js';
-import { sourceDue } from './radar-source.js';
-import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
 import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
-import { fetchSunObs } from './sunobs.js';
-import { fetchStation } from './station.js';
-import { fetchMosmix } from './mosmix.js';
-import { getHires, peekHires } from './hires.js';
-import { initPlaces, onShowPlaces, refreshFavs, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
+import { initPlaces, onShowPlaces, refreshFavs, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
 import { openShare } from './share.js';
-import { $, $$, toast, asyncSlot, isOffline, report } from './util.js';
+import { $, $$, toast, isOffline, report } from './util.js';
 import { errorCard } from './ui-parts.js';
 import { initTheme } from './theme.js';
-import { rainSoon, validRain } from './rain-soon.js';
-import { getAirRaw, peekAir, computeAir } from './air.js';
-import { getClimate, climateComplete } from './climate.js';
-import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
-import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
-import { TTL_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS, RADAR_REFRESH_MS } from './config/timing.js';
-import { STORE } from './config/tuning.js';
-import { TOAST_MS } from './config/display.js';
-import { GEO_ERROR } from './config/sources.js';
+import { CLOCK_MS, RADAR_REFRESH_MS } from './config/timing.js';
 
 /** ms – Bildschirmleser: kurze Pause, damit dieselbe Meldung erneut vorgelesen wird */
 const ANNOUNCE_MS = 30;
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
-const st = { fc: null, fcKey: null, loading: false, error: null, gpsBusy: false, warnings: [] };
+const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [] };
 let loadCtrl = null;
 let lastTry = 0; // letzter Abruf der Vorhersage vom Netz (ms)
 
@@ -104,231 +95,23 @@ function render() {
   // Die Kopie behält den Stempel des Abrufs (stampOf): Zusatzdaten (Slots) laden nur bei einer neuen Vorhersage neu,
   // nicht zu jeder vollen Stunde
   if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data, stamp: stampOf(fc) }; }
-  const spread = fc ? spreadFor(fc, ctx.place) : null;
-  const rain = fc ? rainFor(ctx.place) : null;
-  const obs = fc ? stationFor(fc, ctx.place) : null;
-  const mos = fc ? mosmixFor(fc, ctx.place) : null;
-  const hires = fc ? hiresFor(fc, ctx.place) : null;
-  const past = fc ? pastFor(fc, ctx.place) : null;
-  const air = fc ? airFor(fc, ctx.place) : null;
+  const x = fc ? extrasFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
-  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires, mos, past }) : null;
-  st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
-  lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
-    warnings: st.warnings, spread, rain, air };
+  const vd = x && viewData(fc.data, x.rain, x.spread, x);
+  st.warnings = x ? mergeWarnings(x.official, vd.calc) : [];
+  lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
+    warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, air: x?.air ?? null };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
   paintFavs();
   if (fc) setRadarTz(fc.data.tz);
 }
 
-// Asynchron nachgeladene Zusatzdaten (optional): bis zur Antwort gilt der bisherige Wert desselben Ortes,
-// eine neue Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot)
-const offline = isOffline;
-/** Stempel einer Vorhersage für die Slots: der Abruf selbst, auch nach dem Nachführen von „jetzt“ (render) */
-const stampOf = (fc) => fc.stamp ?? fc;
-
-// Warnungen: berechnet (sofort) + amtlich vom DWD (asynchron, nur Deutschland)
-let warnForce = false; // manuelles Aktualisieren umgeht den DWD-Zwischenspeicher
-const officialWarn = asyncSlot({
-  initial: () => [],
-  load(slot, place) {
-    if (offline()) return null;
-    const p = fetchDwdWarnings(place.lat, place.lon, { force: warnForce });
-    warnForce = false;
-    // leer bleibt leer: dann nicht neu zeichnen
-    return p.then((list) => (list.length || slot.value.length ? list : undefined));
-  },
-  onUpdate: () => render(),
-});
-
-// Messwerte der vergangenen Stunden von heute (nur Deutschland): Sonne, Wolken, Regen (js/sunobs.js)
-const pastSlot = asyncSlot({
-  load(slot, place, fc) {
-    if (offline()) return null;
-    return fetchSunObs(place.lat, place.lon, fc.data.daily.time[todayIndex(fc.data)]).then((obs) => obs || undefined);
-  },
-  onUpdate: () => render(),
-});
-const pastFor = (fc, place) => pastSlot.get(stampOf(fc), S.placeKey(place), place, fc);
-
-// Messwert-Anpassung (nur Deutschland): aktuelle Temperatur der nächsten DWD-Station; neu mit jeder Vorhersage
-const stationSlot = asyncSlot({
-  load(slot, place) {
-    if (offline()) return null;
-    return fetchStation(place.lat, place.lon).then((obs) => obs || undefined);
-  },
-  onUpdate: () => render(),
-});
-const stationFor = (fc, place) => stationSlot.get(stampOf(fc), S.placeKey(place), place);
-
-// Stationsvorhersage (nur Deutschland, Schalter MOSMIX.on): DWD-MOSMIX in die Temperatur der nächsten Stunden mischen
-const mosmixSlot = asyncSlot({
-  load(slot, place) {
-    if (offline()) return null;
-    return fetchMosmix(place.lat, place.lon).then((mos) => mos || undefined);
-  },
-  onUpdate: () => render(),
-});
-const mosmixFor = (fc, place) => mosmixSlot.get(stampOf(fc), S.placeKey(place), place);
-
-// Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; js/hires.js, Schalter HIRES.on)
-const hiresSlot = asyncSlot({
-  initial: (place) => peekHires(place),
-  load(slot, place) {
-    if (offline()) return null;
-    return getHires(place).then((x) => x || undefined);
-  },
-  onUpdate: () => render(),
-});
-const hiresFor = (fc, place) => hiresSlot.get(stampOf(fc), S.placeKey(place), place);
-
-// „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
-// (angestoßen durch das minütliche Neuzeichnen von „Heute“).
-// Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
-// die neue Hochrechnung ersetzt es dann
-const RAIN_KEEP = STORE.rain; // alle Favoriten (vorgeladen) und die zuletzt gesuchten Orte
-const rainSaved = (key) => { const r = S.storage.read('rain', {})[key]; return validRain(r) ? r : null; };
-function saveRain(key, data) {
-  const all = S.storage.read('rain', {});
-  delete all[key];
-  if (data) all[key] = data;
-  const keys = Object.keys(all);
-  for (const k of keys.slice(0, Math.max(0, keys.length - RAIN_KEEP))) delete all[k];
-  S.storage.write('rain', all);
-}
-const rainSlot = asyncSlot({
-  initial: (place) => rainSaved(S.placeKey(place)),
-  // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
-  load: (slot, place) => (offline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
-    .then((data) => { saveRain(slot.key, data); return data; })),
-  onUpdate: () => render(),
-  // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
-  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * 60) { slot.value = null; render(); } },
-});
-let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
-/** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
-const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
-function rainFor(place) {
-  const key = S.placeKey(place), cur = rainSlot.current;
-  if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
-  return rainSlot.get(key, key, place);
-}
-
-// Luftqualität und Pollen (Zwischenspeicher TTL_MIN.air; gespeicherte Werte sofort zeigen)
-const airSlot = asyncSlot({
-  initial: (place) => peekAir(place),
-  load: (slot, place) => getAirRaw(place).then((raw) => raw || undefined),
-  onUpdate: () => render(),
-});
-const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(place), place));
-
-// Unsicherheit (bis dahin ohne Spannbreiten): Ensemble mit rund 160 Läufen (js/ensemble.js), sonst – oder wenn es
-// fehlt – der Vergleich einzelner Modelle. Das Ensemble kostet bei Open-Meteo rund 32 Abrufe je Ort: sofort für die
-// obersten Favoriten (STORE.ensemblePreload) und wenn es noch frisch gespeichert ist; ein anderer gewählter Ort
-// bekommt es erst, wenn er PRELOAD_MS.ensembleDwell lang gewählt bleibt (Durchklicken kostet so nichts extra).
-const isTop = (place, n) => S.getFavorites().slice(0, n).some((f) => S.placeKey(f) === S.placeKey(place));
-const isSelected = (place) => !!S.currentPlace() && S.placeKey(S.currentPlace()) === S.placeKey(place);
-const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || !!peekEnsemble(place)
-  || (isSelected(place) && Date.now() - selectedAt >= PRELOAD_MS.ensembleDwell));
-let ensembleTimer = 0;
-const spreadSlot = asyncSlot({
-  initial: (place) => { const e = peekRuns(place); return e && ensembleSpread(e); },
-  async load(slot, place) {
-    if (ensembleNow(place)) {
-      const e = await getEnsemble(place);
-      if (e) return ensembleSpread(e);
-    } else if (ENSEMBLE.on && isSelected(place)) {
-      // später erneut anfragen, falls der Ort dann noch gewählt ist
-      clearTimeout(ensembleTimer);
-      ensembleTimer = setTimeout(() => {
-        if (isSelected(place) && spreadSlot.current?.key === slot.key) { spreadSlot.renew(); render(); }
-      }, selectedAt + PRELOAD_MS.ensembleDwell - Date.now());
-    }
-    const e = await getSpread(place);
-    return e ? ensembleSpread(e) : undefined;
-  },
-  onUpdate: () => render(),
-});
-const spreadFor = (fc, place) => spreadSlot.get(stampOf(fc), S.placeKey(place), place);
-
-// ---------------- Vorladen im Hintergrund ----------------
-// Alle Reiter für die Favoriten und jeden neu gewählten Ort, damit ein Wechsel sofort fertig ist.
-// Jeder Schritt lässt aus, was noch frisch gespeichert ist.
-
-// Klima kostet bei Open-Meteo pro Ort einmalig rund 900 Abrufe (30 Jahre Tageswerte; frei sind etwa
-// 5000 pro Stunde): darum nur für die obersten Favoriten und den gewählten Ort (gesucht oder in der
-// Favoritenliste angetippt) vorladen – diesen erst, wenn er PRELOAD_MS.climateDwell lang gewählt bleibt.
-// Wer schnell weiterwechselt, lädt das Klima der übersprungenen Orte nicht (die Klima-Ansicht lädt es sofort).
-const CLIMATE_PRELOAD = STORE.climatePreload;
-let selectedAt = Date.now(); // seit wann der gewählte Ort gewählt ist (beim Start: seit dem Laden)
-let climateTimer = 0;
-async function climateStep(p) {
-  const key = S.placeKey(p);
-  const selected = () => S.currentPlace() && S.placeKey(S.currentPlace()) === key;
-  if (!S.getFavorites().slice(0, CLIMATE_PRELOAD).some((f) => S.placeKey(f) === key)) {
-    if (!selected()) return null;
-    const left = selectedAt + PRELOAD_MS.climateDwell - Date.now();
-    if (left > 0) {
-      // Nicht hier warten – das hielte das Vorladen aller übrigen Orte auf. Stattdessen nach Ablauf nur diesen
-      // Schritt erneut anmelden, falls der Ort dann noch gewählt ist
-      clearTimeout(climateTimer);
-      climateTimer = setTimeout(() => {
-        if (selected()) preload([p], { first: true, key: S.placeKey, from: PRELOAD_STEPS.indexOf(climateStep) });
-      }, left);
-      return null;
-    }
-  }
-  return climateComplete(p) ? null : getClimate(p);
-}
-const PRELOAD_STEPS = [
-  async (p) => {                                           // Heute, Vorschau
-    const res = await getForecast(p);
-    if (res?.error?.kind === 'ratelimit') throw res.error;
-  },
-  async (p) => {                                           // Vorschau: Ensemble (oberste Favoriten), sonst Modellvergleich
-    if (ENSEMBLE.on && isTop(p, STORE.ensemblePreload) && await getEnsemble(p)) return;
-    await getSpread(p);
-  },
-  (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
-  (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
-  (p) => fetchMosmix(p.lat, p.lon),                        // Heute und Favoriten: Stationsvorhersage (nur Deutschland)
-  (p) => fetchStation(p.lat, p.lon),                       // Heute und Favoriten: Messwert der Station (nur Deutschland)
-  (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
-  async (p) => {                                           // Heute: Regen in X Minuten (Radar)
-    const key = S.placeKey(p);
-    if (rainSlot.current?.key === key) return; // gewählter Ort: rainFor kümmert sich
-    const saved = rainSaved(key);
-    if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
-    saveRain(key, await rainSoon(p));
-  },
-  () => paintFavs(),                                       // Favoriten: alles für „Jetzt“ ist da
-  climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
-];
-
-// Radar des gewählten Orts (Messungen und Hochrechnung) bereitlegen, damit es beim Öffnen sofort flüssig abspielt
-// (js/radar.js: prepareRadar) – gleich nach dem Start bzw. der Wahl des Orts: erst Heute (höchstens PRELOAD_MS.radarWait
-// darauf warten), dann das Radar; solange die App offen ist, regelmäßig (lädt nur, wenn ein neues Radarbild fällig ist).
-let radarPrepTimer = 0;
-function prepRadar() {
-  clearTimeout(radarPrepTimer);
-  const p = S.currentPlace();
-  if (!p || view.current === 'radar' || document.visibilityState !== 'visible') return;
-  const left = selectedAt + PRELOAD_MS.radarWait - Date.now();
-  if (left > 0 && st.loading) { radarPrepTimer = setTimeout(prepRadar, Math.min(left, PRELOAD_MS.readyPoll)); return; }
-  prepareRadar(p, { ncAfter: () => rainDone(p) }); // die Hochrechnung des Radars erst nach der für Heute (ein Worker)
-}
-
-/** Gewählter Ort zuerst, dann alle Favoriten */
-function preloadAll() {
-  preload([S.currentPlace(), ...S.getFavorites()], { key: S.placeKey });
-}
-
 // ---------------- Daten laden ----------------
 
 async function load({ force = false } = {}) {
-  if (force) warnForce = true;
+  if (force) forceWarnings();
   const place = S.currentPlace();
   if (!place) { st.fc = null; st.fcKey = null; render(); return; }
   const key = S.placeKey(place);
@@ -370,95 +153,6 @@ async function load({ force = false } = {}) {
 function announce(msg) {
   const el = $('#sr-announce');
   if (el) { el.textContent = ''; setTimeout(() => (el.textContent = msg), ANNOUNCE_MS); }
-}
-
-// ---------------- Geolocation ----------------
-
-const GEO_MSG = {
-  blocked: 'Standortzugriff ist für diese Seite blockiert. Erlaube ihn in den Website-Einstellungen des Browsers (Schloss-Symbol neben der Adresse) oder suche einen Ort.',
-  deviceOff: 'Der Standort ist am Gerät ausgeschaltet. Schalte Standort/GPS in den Schnelleinstellungen ein und tippe erneut auf „Aktueller Standort".',
-  unavailable: 'Der Standort konnte nicht bestimmt werden. Ist Standort/GPS am Gerät eingeschaltet?',
-  timeout: 'Die Standortbestimmung hat zu lange gedauert. Ist Standort/GPS am Gerät eingeschaltet? Bitte erneut versuchen.',
-};
-
-const geoPermission = async () => {
-  try { return (await navigator.permissions?.query({ name: 'geolocation' }))?.state || 'unknown'; }
-  catch { return 'unknown'; }
-};
-
-/** Position holen: erst schnell (Netz/Cache), bei Timeout/Fehler einmal mit GPS (hohe Genauigkeit). */
-function getPosition() {
-  const once = (opts) => new Promise((res, rej) => {
-    // ohne Antwort des Browsers (siehe GEO_MS.answer) wie eine Zeitüberschreitung behandeln
-    const t = setTimeout(() => rej({ code: GEO_ERROR.timeout }), opts.timeout + GEO_MS.answer);
-    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); res(p); }, (e) => { clearTimeout(t); rej(e); }, opts);
-  });
-  return once({ enableHighAccuracy: false, timeout: GEO_MS.quick, maximumAge: GEO_MS.maxAge }).catch(async (err) => {
-    // Chrome/Android meldet "verweigert" auch, wenn nur der Geräte-Standort aus ist –
-    // dann (und bei Timeout/Fehler) einmal mit GPS erneut versuchen. Echte Ablehnung: sofort aufgeben.
-    if (err.code === 1 && (await geoPermission()) !== 'granted') throw err;
-    return once({ enableHighAccuracy: true, timeout: GEO_MS.precise, maximumAge: 0 });
-  });
-}
-
-function locate({ userInitiated = true } = {}) {
-  setGpsMessage('');
-  if (!('geolocation' in navigator) || !window.isSecureContext) {
-    setGpsMessage('Dein Browser unterstützt keine Standortbestimmung (oder die Seite ist nicht per HTTPS geladen).');
-    return;
-  }
-  if (st.gpsBusy) return;
-  st.gpsBusy = true;
-  renderGps();
-  render();
-  getPosition().then(
-    async (pos) => {
-      st.gpsBusy = false;
-      const { latitude: lat, longitude: lon } = pos.coords;
-      // innerhalb von GPS_SAME_M (js/config/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
-      const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
-      if (S.getSelection()?.type !== 'gps') S.selectGps(place);
-      else if (moved) S.updateGpsPlace(place);
-      else render(); // Ort unverändert: kein Auswahl-Ereignis, nur die Ladeanzeige beenden
-      if (userInitiated) go('heute');
-      renderGps();
-      if (moved || !place.name) {
-        const info = await reverseGeocode(lat, lon);
-        const cur = S.getSelection();
-        if (info && cur?.type === 'gps' && S.placeKey(cur.place) === S.placeKey(place)) {
-          S.updateGpsPlace({ ...place, ...info });
-          renderGps();
-        }
-      }
-    },
-    async (err) => {
-      st.gpsBusy = false;
-      renderGps();
-      render();
-      let msg;
-      if (err.code === GEO_ERROR.denied) {
-        // "verweigert" trotz erteilter Berechtigung => Ortungsdienst des Geräts ist aus
-        const perm = await geoPermission();
-        msg = perm === 'granted' ? GEO_MSG.deviceOff : GEO_MSG.blocked;
-      } else {
-        msg = err.code === GEO_ERROR.timeout ? GEO_MSG.timeout : GEO_MSG.unavailable;
-      }
-      setGpsMessage(msg);
-      if (!userInitiated || view.current !== 'orte') toast(msg, { duration: TOAST_MS.geoError });
-    },
-  );
-}
-
-/** Beim Start: nur wenn zuletzt "Aktueller Standort" gewählt war, neu bestimmen. */
-async function relocateOnStart() {
-  try {
-    const p = await navigator.permissions?.query({ name: 'geolocation' });
-    if (p && p.state === 'denied') {
-      toast('Standortzugriff ist blockiert – zeige den zuletzt bekannten Standort.', { duration: TOAST_MS.geoBlocked });
-      return;
-    }
-  } catch { /* Permissions-API fehlt (ältere Safari): einfach versuchen */ }
-  locate({ userInitiated: false });
 }
 
 // ---------------- Navigation ----------------
@@ -538,10 +232,12 @@ function wireGlobalActions() {
 function init() {
   initTheme();
   injectSprite();
+  initExtras(render);
+  initGeo({ render, showToday: () => go('heute'), placesOpen: () => view.current === 'orte' });
   initPlaces($('#view-orte'), {
     onSelect: (p) => { S.selectPlace(p); go('heute'); },
     onGps: () => locate({ userInitiated: true }),
-    gpsState: () => ({ busy: st.gpsBusy }),
+    gpsState: () => ({ busy: gpsBusy() }),
     shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
   initRadarView($('#view-radar'));
@@ -549,14 +245,13 @@ function init() {
   setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(view.current); });
   wireGlobalActions();
 
-  // erst vorladen, wenn die sichtbare Ansicht ihre Vorhersage hat
-  initPreload({ steps: PRELOAD_STEPS, isReady: () => !st.loading && !st.gpsBusy });
+  initPrefetch({ ready: () => !st.loading && !gpsBusy(), loading: () => st.loading, radarOpen: () => view.current === 'radar', favsReady: paintFavs });
   let selKey = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
   S.on('selection', () => {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
-    if (key !== selKey) { selKey = key; selectedAt = Date.now(); clearTimeout(climateTimer); clearTimeout(ensembleTimer); view.scroll = {}; }
-    load(); preload([S.currentPlace()], { first: true, key: S.placeKey }); prepRadar();
+    if (key !== selKey) { selKey = key; selectionChanged(); view.scroll = {}; }
+    load(); preloadSelected(); prepRadar();
     if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
   });
   S.on('settings', render);

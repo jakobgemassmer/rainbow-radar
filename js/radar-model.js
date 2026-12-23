@@ -75,7 +75,7 @@ export async function modelFor(bb, maxPoints, zoom) {
 export async function renderModel(m, seriesName, k) {
   const { W, H, nx, ny, bounds: b } = m;
   const hourly = m.hourly;
-  let rate, conv = null, snow = null, off = { ox: 0, oy: 0 };
+  let rate, conv, snow, off = { ox: 0, oy: 0 };
   if (seriesName === 'hourly') {
     rate = hourly.v[k]; conv = hourly.conv?.[k] || null; snow = hourly.snow?.[k] || null; off = hourly.off?.[k] || off;
   } else {

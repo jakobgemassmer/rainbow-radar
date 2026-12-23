@@ -3,13 +3,14 @@
 // bleibt flüssig und die freien Kontingente der Wetterdienste werden geschont. Was im Zwischenspeicher
 // noch frisch ist, lädt jeder Schritt selbst nicht neu.
 
-import { backgroundPaused } from './api.js';
+import { backgroundPaused, minuteWait } from './api.js';
 import { isOffline } from './util.js';
 import { PRELOAD_MS } from './config/timing.js';
 
 const GAP = PRELOAD_MS.gap; // ms Pause zwischen zwei Abrufen
 
 let steps = [];
+let lateFrom = Infinity;
 let ready = () => true;
 const queue = [];
 let running = false;
@@ -18,14 +19,15 @@ let running = false;
  * steps: [async (place) => void] – je ein Reiter/Datensatz; Fehler werden ignoriert (alles optional). Nach einem
  * Ratenlimit oder ab der Kontingent-Bremse (js/api.js: backgroundPaused) ruht das Vorladen – was du selbst öffnest,
  * fragt weiter direkt an.
+ * late: ab diesem Schritt (Index) erst, wenn alle wartenden Orte die Schritte davor haben (teuer, z. B. Klima).
  * isReady: () => boolean – erst loslegen, wenn die sichtbare Ansicht fertig geladen ist.
  */
-export function initPreload({ steps: s, isReady }) {
+export function initPreload({ steps: s, isReady, late = s.length }) {
   steps = s;
+  lateFrom = late;
   if (isReady) ready = isReady;
 }
 
-const offline = isOffline;
 const saveData = () => navigator.connection?.saveData === true;
 
 const idle = () => new Promise((res) => {
@@ -61,12 +63,15 @@ async function run() {
     while (queue.length) {
       // warten, bis die sichtbare Ansicht ihre Daten hat und der Browser Luft hat
       while (!ready()) await wait(PRELOAD_MS.readyPoll);
-      if (offline()) { queue.length = 0; break; }
-      const { p, from } = queue.shift();
-      for (const step of steps.slice(from)) {
+      if (isOffline()) { queue.length = 0; break; }
+      const { k, p, from } = queue.shift();
+      const later = from < lateFrom && queue.some((q) => q.from < lateFrom);
+      if (later) queue.push({ k, p, from: lateFrom });
+      for (const step of steps.slice(from, later ? lateFrom : undefined)) {
         await idle();
-        if (offline()) break;
+        if (isOffline()) break;
         if (backgroundPaused()) { queue.length = 0; break; }
+        for (let ms; (ms = minuteWait()) > 0;) await wait(ms);
         try { await step(p); } catch { /* optional */ }
         await wait(GAP);
       }

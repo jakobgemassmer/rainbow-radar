@@ -48,7 +48,7 @@ const two = days(2001, 2002, (iso, m, dd) => ({ hi: 10, lo: 0, ...(m === 4 && dd
 check('Mittel über mehrere Jahre', near(monthlyFromDaily(two)[4].rainDays, 3));
 
 // Unvollständiger letzter Monat zählt bei den Summen nicht
-const part = days(2001, 2001, (iso, m) => ({ hi: 10, lo: 0, p: 2 }));
+const part = days(2001, 2001, () => ({ hi: 10, lo: 0, p: 2 }));
 const cut = { ...part };
 for (const k of Object.keys(cut)) cut[k] = part[k].slice(0, part.time.indexOf('2001-12-10'));
 const np = monthlyFromDaily(cut);
@@ -148,7 +148,7 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
 
 {
   // Antwort in unerwarteter Form: keine Ausnahme, nur die brauchbaren Tage zählen
-  let ok = true;
+  let ok;
   try {
     const m = monthlyFromDaily({ time: [123, null, '2020-01-05', 'kaputt'], temperature_2m_max: [1, 2, 3, 4], temperature_2m_min: [0, 0, 0, 0] });
     const s = seaFromDaily({ time: [1, 'x', '2020-02-01'], sea_surface_temperature_mean: [5, 6, 7] });

@@ -6,20 +6,24 @@
 // des Wettermodells dazu (SAT_CLOUDS.modelShare, der stärkere Wert zählt), mit einem gröberen Raster
 // (SAT_CLOUDS.nightPoints). Ab +SAT_CLOUDS.blendFromMin geht das Bild langsam ins Modell über (Wolken entstehen und
 // lösen sich auf, das kann ein verschobenes Bild nicht), bei +SAT_CLOUDS.blendToMin ganz.
+// Es kommt als fertige Kacheln aus dem Zweig „data“ (js/daten.js: schnell, ohne Rechenarbeit beim DWD), sonst – Gebiet ohne
+// feine Kacheln, Kacheln fehlen – als ein Bild vom Geodienst.
 // Bild und neueste Uhrzeit liegen im eigenen Speicher (SAT_STORE): Beim nächsten Öffnen sind sie sofort da.
 // Die Rechenfunktionen sind ohne Browser testbar (tests/satellite.test.mjs).
 import { fetchJSON } from './api.js';
+import { staticSat, satTileUrl } from './daten.js';
 import { lon2px, lat2px, px2lat, px2lon, lon2m, lat2m, sunElevation, KM_PER_DEG } from './math.js';
 import { cloudImage } from './model-render.js';
 import { rgbaToBlobUrl } from './util.js';
 import { HOUR_S } from './time.js';
-import { SAT, SAT_WIND_H, SAT_STORE, FORECAST_URL } from './config/sources.js';
+import { SAT, SAT_WIND_H, SAT_STORE, FORECAST_URL, TILE_PX } from './config/sources.js';
 import { SAT_MS, TIMEOUT_MS } from './config/timing.js';
 import { SAT_CLOUDS as C, MODEL_CLOUDS, MODEL_ZOOM } from './config/tuning.js';
 import { CLOUDS } from './config/palette.js';
 
 const RAD = Math.PI / 180;
 const Z = MODEL_ZOOM; // Weltpixel für Lage und Größe
+const EDGE = 1e-6; // Anteil einer Kachel, der als Rundung gilt
 
 // ---------------- Zeit, Gebiet, Abfrage ----------------
 
@@ -80,6 +84,28 @@ export function satUrl(region, W, H, t) {
     width: String(W), height: String(H), format: 'image/jpeg', time: new Date(t * 1000).toISOString(),
   });
   return `${SAT.url}?${p}`;
+}
+
+/**
+ * Kacheln für das Bild des Gebiets region, W Pixel breit: die gröbste Zoomstufe aus ranges ({ zoom: [x0, x1, y0, y1] }), die so fein
+ * ist wie das Bild, sonst die feinste vorhandene.
+ * @returns { z, tiles: [{ z, x, y }], x0, y0, cols, rows, sx, sy, sw, sh } – sx … sh: Lage des Gebiets (px) in den aneinandergelegten
+ *   Kacheln; null, wenn eine davon fehlt
+ */
+export function satTiles(region, W, ranges) {
+  const zooms = Object.keys(ranges).map(Number).sort((a, b) => a - b);
+  const wide = (z) => lon2px(region.e, z) - lon2px(region.w, z);
+  const z = zooms.find((k) => Math.round(wide(k)) >= W) ?? zooms.at(-1);
+  if (z == null) return null;
+  const l = lon2px(region.w, z), t = lat2px(region.n, z), sw = wide(z), sh = lat2px(region.s, z) - t;
+  const first = (v) => Math.floor(v / TILE_PX + EDGE), x0 = first(l), y0 = first(t);
+  // liegt der Rand genau auf einer Kachelgrenze, gehört die Nachbarkachel nicht dazu (ε: Rundung der Umrechnung)
+  const last = (v) => Math.ceil(v / TILE_PX - EDGE) - 1, x1 = last(l + sw), y1 = last(t + sh);
+  const [a, b, c, d] = ranges[z];
+  if (x0 < a || x1 > b || y0 < c || y1 > d) return null;
+  const tiles = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles.push({ z, x, y });
+  return { z, tiles, x0, y0, cols: x1 - x0 + 1, rows: y1 - y0 + 1, sx: l - x0 * TILE_PX, sy: t - y0 * TILE_PX, sw, sh };
 }
 
 // ---------------- Höhenwind ----------------
@@ -315,17 +341,19 @@ function keep(url, body, type) {
   }).catch(() => {});
 }
 
-let caps = null, capsLoad = null; // caps: { at, t }
-/** Uhrzeit (s) des neuesten Satellitenbilds (SAT_MS.caps lang gemerkt, auch über einen Neustart) */
+let caps = null, capsLoad = null; // caps: { at, t, ranges }
+/** Neuestes Satellitenbild (SAT_MS.caps lang gemerkt, auch über einen Neustart): { t (s), ranges: vorhandene Kacheln oder null } */
 async function satLatest() {
   if (!caps) caps = await (await stored(SAT.caps))?.json().catch(() => null) ?? null;
-  if (caps && Date.now() - caps.at < SAT_MS.caps) return caps.t;
-  capsLoad ||= fetchTimed(SAT.caps, (r) => r.text()).then((xml) => {
-    const t = satLatestTime(xml);
+  if (caps && Date.now() - caps.at < SAT_MS.caps) return caps;
+  capsLoad ||= staticSat().catch(async () => {
+    const t = satLatestTime(await fetchTimed(SAT.caps, (r) => r.text()));
     if (!t) throw new Error('Satellitenbild: keine Zeitangabe');
-    caps = { at: Date.now(), t };
+    return { t, ranges: null };
+  }).then((latest) => {
+    caps = { at: Date.now(), ...latest };
     keep(SAT.caps, JSON.stringify(caps), 'application/json');
-    return t;
+    return caps;
   }).finally(() => { capsLoad = null; });
   return capsLoad;
 }
@@ -347,23 +375,41 @@ async function satWind(region) {
   } catch { return { ...g, series: [] }; }
 }
 
-/** Bild (Blob) -> Bedeckung im Raster W×H des Gebiets region zur Zeit t */
-async function coverOf(blob, W, H, region, t) {
+const bitmap = (blob) => {
   if (!/^image\//.test(blob.type)) throw new Error('Satellitenbild: keine Bilddaten');
-  const bmp = await createImageBitmap(blob);
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  g.drawImage(bmp, 0, 0, W, H);
-  bmp.close?.();
+  return createImageBitmap(blob);
+};
+const canvas = (W, H) => Object.assign(document.createElement('canvas'), { width: W, height: H });
+/** Bild (draw(g) zeichnet es auf die Leinwand W×H) -> Bedeckung des Gebiets region zur Zeit t */
+function coverOf(draw, W, H, region, t) {
+  const g = canvas(W, H).getContext('2d', { willReadFrequently: true });
+  draw(g);
   return satCover(g.getImageData(0, 0, W, H).data, W, H, region, t);
+}
+
+/** Kacheln (satTiles) zur Zeit t holen – aus dem eigenen Speicher, sonst aus dem Zweig „data“ – und aneinanderlegen: Leinwand */
+async function tileSheet(set, t) {
+  const sheet = canvas(set.cols * TILE_PX, set.rows * TILE_PX), g = sheet.getContext('2d');
+  await Promise.all(set.tiles.map(async (k) => {
+    const url = satTileUrl(t, k);
+    let blob = await (await stored(url))?.blob().catch(() => null);
+    if (!blob) {
+      blob = await fetchTimed(url, (r) => r.blob());
+      if (!/^image\//.test(blob.type)) blob = new Blob([blob], { type: 'image/jpeg' }); // Typ steht je nach Server nicht dabei
+      keep(url, blob, blob.type);
+    }
+    const bmp = await bitmap(blob);
+    g.drawImage(bmp, (k.x - set.x0) * TILE_PX, (k.y - set.y0) * TILE_PX);
+    bmp.close?.();
+  }));
+  return sheet;
 }
 
 const sharpLoads = new Map(); // Adresse -> Promise<Blob>: ein scharfes Bild wird nur einmal zugleich geholt
 
 /**
  * Satellitenbild für den Ausschnitt view (Grad) bei Zoom zoom, so groß, dass es für alle Zeiten ts (s) – um seinen
- * Weg mit dem Wind verschoben – den Ausschnitt deckt.
+ * Weg mit dem Wind verschoben – den Ausschnitt deckt. Aus Kacheln (satTiles), sonst als ein Bild vom Geodienst.
  * Deckt prev (dasselbe scharfe Bild) schon alles, bleibt es. Liegt das Bild nicht im eigenen Speicher, kommt mit onSharp
  * zuerst ein grobes (1/SAT_CLOUDS.coarse so breit, der Server liefert es deutlich schneller); das scharfe folgt über
  * onSharp(bild). Gespeichert wird nur das scharfe.
@@ -371,7 +417,7 @@ const sharpLoads = new Map(); // Adresse -> Promise<Blob>: ein scharfes Bild wir
  */
 export async function loadSat(view, zoom, ts, prev = null, onSharp = null) {
   // Uhrzeit und Höhenwind zugleich; ohne Wind (Fehler, nach TIMEOUT_MS.wind) kommt das Bild ungezogen
-  const [t, wind] = await Promise.all([satLatest(), satWind(satRegion(view, []))]);
+  const [{ t, ranges }, wind] = await Promise.all([satLatest(), satWind(satRegion(view, []))]);
   if (Date.now() - t * 1000 > SAT_MS.maxAge) throw new Error('Satellitenbild zu alt');
   // jeder Bildpunkt zieht um seinen eigenen Weg: das Gebiet muss für jedes Feld und jede Zeit reichen
   const region = snapRegion(satRegion(view, ts.flatMap((x) => driftField(wind, t, x).grid)), zoom);
@@ -379,7 +425,16 @@ export async function loadSat(view, zoom, ts, prev = null, onSharp = null) {
   if (prev && !prev.coarse && prev.t === t && prev.zoom === zoom && contains(prev.region, region)) return Object.assign(prev, { at: Date.now() });
   const { W, H } = satSize(region, zoom);
   const url = satUrl(region, W, H, t);
-  const make = async (blob, w, h, coarse) => ({ id: ++loads, t, region, W: w, H: h, zoom, wind, cov: await coverOf(blob, w, h, region, t), at: Date.now(), coarse });
+  const picture = (draw, w, h, coarse) => ({ id: ++loads, t, region, W: w, H: h, zoom, wind, cov: coverOf(draw, w, h, region, t), at: Date.now(), coarse });
+  const set = ranges && satTiles(region, W, ranges);
+  if (set) {
+    const sheet = await tileSheet(set, t).catch(() => null); // Kachel fehlt: der Geodienst hat das ganze Bild
+    if (sheet) return picture((g) => { g.imageSmoothingQuality = 'high'; g.drawImage(sheet, set.sx, set.sy, set.sw, set.sh, 0, 0, W, H); }, W, H, false);
+  }
+  const make = async (blob, w, h, coarse) => {
+    const bmp = await bitmap(blob);
+    try { return picture((g) => g.drawImage(bmp, 0, 0, w, h), w, h, coarse); } finally { bmp.close?.(); }
+  };
   const hit = await (await stored(url))?.blob().catch(() => null);
   if (hit) return make(hit, W, H, false);
   let load = sharpLoads.get(url);

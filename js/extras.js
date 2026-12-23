@@ -1,0 +1,148 @@
+// Zusatzdaten zur Vorhersage des gewählten Orts, nachgeladen und alle optional: Warnungen, Messwerte, Stationsvorhersage,
+// Feinmodelle, Regen in X Minuten, Luft, Ensemble. Bis zur Antwort gilt der bisherige Wert desselben Ortes, eine neue
+// Vorhersage stößt jeweils einen neuen Abruf an (js/util.js: asyncSlot).
+import * as S from './state.js';
+import { getSpread, getEnsemble, peekEnsemble, peekRuns } from './api.js';
+import { ensembleSpread } from './ensemble.js';
+import { fetchDwdWarnings } from './warnings.js';
+import { fetchSunObs } from './sunobs.js';
+import { fetchStation } from './station.js';
+import { fetchMosmix } from './mosmix.js';
+import { getHires, peekHires } from './hires.js';
+import { getAirRaw, peekAir, computeAir } from './air.js';
+import { rainSoon, validRain } from './rain-soon.js';
+import { sourceDue } from './radar-source.js';
+import { todayIndex } from './days.js';
+import { MIN_S } from './time.js';
+import { asyncSlot, isOffline } from './util.js';
+import { isSelected, isTop, dwellLeft, afterDwell, dwelling } from './selected.js';
+import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
+import { PRELOAD_MS, TTL_MIN } from './config/timing.js';
+import { STORE } from './config/tuning.js';
+
+let rerender = () => {};
+/** render: zeichnet neu, sobald ein Wert eintrifft */
+export function initExtras(render) { rerender = render; }
+
+/** Stempel einer Vorhersage: der Abruf selbst, auch nach dem Nachführen von „jetzt“ (js/app.js: render) */
+export const stampOf = (fc) => fc.stamp ?? fc;
+
+/** Ein Wert je Vorhersage und Ort: load(place, fc, slot) -> Promise (undefined = bisherigen behalten), offline kein Abruf */
+function perForecast(load, initial = () => null) {
+  const slot = asyncSlot({
+    initial,
+    load: (me, place, fc) => (isOffline() ? null : load(place, fc, me)),
+    onUpdate: () => rerender(),
+  });
+  return (fc, place) => slot.get(stampOf(fc), S.placeKey(place), place, fc);
+}
+/** nichts Neues: bisherigen Wert behalten */
+const orKeep = (x) => x || undefined;
+
+// Amtliche Warnungen (DWD, nur Deutschland); leer bleibt leer, dann nicht neu zeichnen
+let warnForce = false;
+/** Manuelles Aktualisieren umgeht den Zwischenspeicher der Warnungen */
+export function forceWarnings() { warnForce = true; }
+const officialFor = perForecast((place, fc, slot) => {
+  const p = fetchDwdWarnings(place.lat, place.lon, { force: warnForce });
+  warnForce = false;
+  return p.then((list) => (list.length || slot.value.length ? list : undefined));
+}, () => []);
+// Messwerte der vergangenen Stunden von heute (nur Deutschland): Sonne, Wolken, Regen
+const pastFor = perForecast((place, fc) => fetchSunObs(place.lat, place.lon, fc.data.daily.time[todayIndex(fc.data)]).then(orKeep));
+// aktuelle Temperatur der nächsten DWD-Station und Stationsvorhersage MOSMIX (beides nur Deutschland)
+const stationFor = perForecast((place) => fetchStation(place.lat, place.lon).then(orKeep));
+const mosmixFor = perForecast((place) => fetchMosmix(place.lat, place.lon).then(orKeep));
+// Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; Schalter HIRES.on)
+const hiresFor = perForecast((place) => getHires(place).then(orKeep), (place) => peekHires(place));
+
+// „Regen in X Minuten“: Radar-Hochrechnung am Ort; neu, sobald ein neues Radarbild fällig ist
+// (angestoßen durch das minütliche Neuzeichnen von „Heute“).
+// Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
+// die neue Hochrechnung ersetzt es dann
+const rainSaved = (key) => { const r = S.storage.read('rain', {})[key]; return validRain(r) ? r : null; };
+function saveRain(key, data) {
+  const all = S.storage.read('rain', {});
+  delete all[key];
+  if (data) all[key] = data;
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - STORE.rain))) delete all[k];
+  S.storage.write('rain', all);
+}
+const rainSlot = asyncSlot({
+  initial: (place) => rainSaved(S.placeKey(place)),
+  // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
+  load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
+    .then((data) => { saveRain(slot.key, data); return data; })),
+  onUpdate: () => rerender(),
+  // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
+  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * MIN_S) { slot.value = null; rerender(); } },
+});
+let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
+/** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
+export const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
+function rainFor(place) {
+  const key = S.placeKey(place), cur = rainSlot.current;
+  if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
+  return rainSlot.get(key, key, place);
+}
+
+/** Hochrechnung zum Vorladen (Favoriten): nur, wenn die gespeicherte älter als TTL_MIN.rainPreload ist */
+export async function preloadRain(place) {
+  const key = S.placeKey(place);
+  if (rainSlot.current?.key === key) return; // gewählter Ort: rainFor kümmert sich
+  const saved = rainSaved(key);
+  if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * MIN_S) return;
+  saveRain(key, await rainSoon(place));
+}
+
+// Luftqualität und Pollen (Zwischenspeicher TTL_MIN.air; gespeicherte Werte sofort zeigen)
+const airSlot = asyncSlot({
+  initial: (place) => peekAir(place),
+  load: (slot, place) => getAirRaw(place).then(orKeep),
+  onUpdate: () => rerender(),
+});
+const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(place), place));
+
+// Unsicherheit (bis dahin ohne Spannbreiten): Ensemble mit rund 160 Läufen (js/ensemble.js), sonst – oder wenn es
+// fehlt – der Vergleich einzelner Modelle. Das Ensemble kostet bei Open-Meteo rund 32 Abrufe je Ort: sofort für die
+// obersten Favoriten (STORE.ensemblePreload) und wenn es noch frisch gespeichert ist; ein anderer gewählter Ort
+// bekommt es erst, wenn er PRELOAD_MS.ensembleDwell lang gewählt bleibt.
+const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || !!peekEnsemble(place)
+  || (isSelected(place) && dwellLeft(PRELOAD_MS.ensembleDwell) <= 0));
+const fromEnsemble = new WeakSet(); // Werte aus dem Ensemble (nicht aus dem Vergleich einzelner Modelle)
+const spreadOf = (e, isEnsemble) => { const s = ensembleSpread(e); if (isEnsemble) fromEnsemble.add(s); return s; };
+const spreadSlot = asyncSlot({
+  initial: (place) => { const e = peekRuns(place); return e && spreadOf(e, !!peekEnsemble(place)); },
+  async load(slot, place) {
+    try {
+      if (ensembleNow(place)) {
+        const e = await getEnsemble(place);
+        if (e) return spreadOf(e, true);
+      } else if (ENSEMBLE.on && isSelected(place)) {
+        // später erneut anfragen, falls der Ort dann noch gewählt ist
+        afterDwell('ensemble', place, PRELOAD_MS.ensembleDwell, () => { if (spreadSlot.current?.key === slot.key) { spreadSlot.renew(); rerender(); } });
+      }
+      const e = await getSpread(place);
+      return e ? spreadOf(e, false) : slot.value; // auch ohne neuen Wert neu zeichnen: „wird abgeglichen“ endet
+    } finally {
+      slot.done = true;
+    }
+  },
+  onUpdate: () => rerender(),
+  onError: () => rerender(),
+});
+/** Steht das Ensemble noch aus? Dann ändern sich die Tage ab MEDIAN_FROM_DAY gleich noch (Vorschau: „wird abgeglichen“). */
+function spreadPending(place) {
+  const cur = spreadSlot.current;
+  return ENSEMBLE.on && !isOffline() && !fromEnsemble.has(cur?.value) && (!cur?.done || dwelling('ensemble', place));
+}
+
+/** Alles zur Vorhersage fc am Ort (null, solange es fehlt); stößt fehlende Abrufe an */
+export function extrasFor(fc, place) {
+  const spread = spreadSlot.get(stampOf(fc), S.placeKey(place), place);
+  return {
+    spread, spreadPending: spreadPending(place), rain: rainFor(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
+    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), official: officialFor(fc, place),
+  };
+}

@@ -20,7 +20,7 @@ import { rgbaToBlobUrl, revokeLater, smallDevice } from './util.js';
 import { lon2px, lat2px, px2lon, px2lat, kmPerPx, lcg, smoothstep, parabolaMin, substeps, lastCell } from './math.js';
 import { WET_DBZ } from './config/thresholds.js';
 import { snowMostly, snowMajority } from './wx.js';
-import { NOWCAST, NOISE } from './config/tuning.js';
+import { NOWCAST, NOISE, WORKER } from './config/tuning.js';
 import { RV_STEP_S, RV_TILE } from './config/sources.js';
 import { NOWCAST_STEP_MIN, TIMEOUT_MS } from './config/timing.js';
 import { workerClient, workerFailure } from './worker-client.js';
@@ -245,8 +245,8 @@ export function trajectory(field, gw, gh, maxSub) {
   };
 }
 
+let DX = 0, DY = 0; // Ergebnis von dispAt
 /** Verschiebung (Zellen) an Pixelposition, bilinear zwischen den Zellmitten -> DX, DY (gemeinsame Ablage: nicht verschachtelt aufrufen) */
-let DX = 0, DY = 0;
 function dispAt(disp, gw, gh, C, x, y) {
   const fy = Math.max(0, Math.min(lastCell(gh), (y + 0.5) / C - 0.5)), fx = Math.max(0, Math.min(lastCell(gw), (x + 0.5) / C - 0.5));
   const j0 = Math.floor(fy), ty = fy - j0, j1 = Math.min(gh - 1, j0 + 1);
@@ -480,7 +480,7 @@ export function renderNowcastFrame(p, lead, ext = null) {
 
 // Zeitlimit je Anfrage: hängt der Worker, startet er neu, zuletzt rechnet der Hauptthread
 const PREPARE_TIMEOUT = TIMEOUT_MS.ncPrepare, ASK_TIMEOUT = TIMEOUT_MS.ncAsk;
-const client = workerClient(() => (typeof Worker === 'undefined' ? null : new Worker(new URL('./nowcast-worker.js', import.meta.url), { type: 'module' })), NOWCAST.workerStrikes);
+const client = workerClient(() => (typeof Worker === 'undefined' ? null : new Worker(new URL('./nowcast-worker.js', import.meta.url), { type: 'module' })), WORKER.strikes);
 if (globalThis.document) {
   if (document.hidden) client.pause();
   document.addEventListener('visibilitychange', () => (document.hidden ? client.pause() : client.resume()));

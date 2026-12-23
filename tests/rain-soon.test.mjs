@@ -1,11 +1,10 @@
 // „Regen in X Minuten“ (Auswertung des Radars, js/rain-soon.js) und die Niederschlags-Regeln dazu (js/wx.js),
 // ohne Browser. Aufruf: node tests/rain-soon.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
-import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { wxText, wxIconKey, SLEET, DAY } from '../js/weathercodes.js';
 import { dbzToRate } from '../js/radar-tiles.js';
 import { dryCode, typeCode, precipType, precipKind, isSnowy, snowMajority, withRate, kindOf, codeKind, steady } from '../js/wx.js';
-import { SNOW_SHARE, SNOW_CM_PER_MM, KIND_SHARE, DRIZZLE_MAX, WET_DBZ } from '../js/config/thresholds.js';
+import { SNOW_SHARE, SNOW_CM_PER_MM, KIND_SHARE, DRIZZLE_MAX, WET_DBZ, RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
 import { radarDue } from '../js/radar-source.js';
 
 let fail = 0;

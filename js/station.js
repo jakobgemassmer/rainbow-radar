@@ -3,18 +3,16 @@
 // Stunden aus – so beginnen Hero, Stundenleiste und Tageswerte von heute bei dem, was gerade gemessen wird.
 // Nur bei naher Station auf ähnlicher Höhe und frischem Messwert; der Unterschied ist gedeckelt.
 import { fetchJSON } from './api.js';
+import { staticStation } from './daten.js';
 import { inGermany } from './math.js';
 import { withTemps, moistureAt, copyDayTemps, setDayTemp } from './temps.js';
 import { dayHours } from './days.js';
 import { STATION } from './config/thresholds.js';
 import { BRIGHTSKY_CURRENT_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { STORE } from './config/tuning.js';
-import { MIN_MS, MIN_S, HOUR_S } from './time.js';
-import { coord, coordKey, lru } from './util.js';
-
-const TTL = TTL_MIN.station * MIN_MS;
-const cache = lru(STORE.memPlaces); // Ort -> { at, obs }
+import { MIN_S, HOUR_S } from './time.js';
+import { coord, coordKey } from './util.js';
+import { placeCache } from './place-cache.js';
 
 export function stationUrl(lat, lon) {
   const p = new URLSearchParams({ lat: coord(lat), lon: coord(lon), max_dist: String(STATION.maxKm * 1000) });
@@ -37,25 +35,19 @@ export function parseStation(j) {
   return { t, temp, station, km, height: src.height };
 }
 
+// Bright Sky misst alle 10 min; antwortet es nicht, der letzte Stundenwert aus dem Zweig „data“
+const cache = placeCache((lat, lon) => fetchJSON(stationUrl(lat, lon), { timeout: TIMEOUT_MS.station })
+  .then(parseStation, () => staticStation(lat, lon)), TTL_MIN.station);
+const keyOf = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.place);
+
 /** Aktueller Messwert der nächsten Station; außerhalb Deutschlands oder bei Fehlern null */
 export async function fetchStation(lat, lon, { force = false } = {}) {
   if (!STATION.on || !inGermany(lat, lon)) return null;
-  const key = coordKey(lat, lon, KEY_DECIMALS.place);
-  const c = cache.get(key);
-  if (c && !force && Date.now() - c.at < TTL) return c.obs;
-  try {
-    const obs = parseStation(await fetchJSON(stationUrl(lat, lon), { timeout: TIMEOUT_MS.station }));
-    cache.set(key, { at: Date.now(), obs });
-    return obs;
-  } catch {
-    return c?.obs ?? null;
-  }
+  return cache.get(keyOf(lat, lon), { force }, lat, lon).catch(() => null);
 }
 
 /** Zuletzt geholter Messwert am Ort ohne Abruf (für die Favoritenliste); sonst null */
-export function peekStation(lat, lon) {
-  return cache.get(coordKey(lat, lon, KEY_DECIMALS.place))?.obs ?? null;
-}
+export const peekStation = (lat, lon) => cache.peek(keyOf(lat, lon));
 
 /** Vorhersage-Temperatur zum Zeitpunkt t (zwischen zwei Stunden linear) oder null */
 function tempAt(h, t) {

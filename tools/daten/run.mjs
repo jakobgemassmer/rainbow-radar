@@ -20,9 +20,9 @@ ersetzt. Bitte nichts von Hand ändern.
 
 | Pfad | Inhalt | Quelle |
 |---|---|---|
-| \`sat/<z>/<x>/<y>.jpg\` | Satellitenbild Meteosat (tagsüber Farbbild, nachts Infrarot) als Kacheln 256 × 256, Web-Mercator | © EUMETSAT, Deutscher Wetterdienst (Geodienst) |
+| \`sat/<Unixzeit>/<z>/<x>/<y>.jpg\` | Die zwei neuesten Satellitenbilder Meteosat (tagsüber Farbbild, nachts Infrarot) als Kacheln 256 × 256, Web-Mercator | © EUMETSAT, Deutscher Wetterdienst (Geodienst) |
 | \`mosmix/<Zelle>.json\` | Stationsvorhersage MOSMIX_S: Temperatur je Stunde | Deutscher Wetterdienst |
-| \`obs/<Zelle>.json\` | Messwerte der Stationen: Temperatur und Sonnenscheindauer je Stunde | Deutscher Wetterdienst |
+| \`obs/<Zelle>.json\` | Messwerte der Stationen: Temperatur, Bewölkung, Sonnenscheindauer und Niederschlag je Stunde | Deutscher Wetterdienst |
 | \`stationen.json\` | Stationen (Kennung, Name, Lage, Höhe) | Deutscher Wetterdienst |
 | \`meta.json\` | Stand der einzelnen Teile (Unixzeit in Sekunden) | |
 

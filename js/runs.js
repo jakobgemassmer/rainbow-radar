@@ -56,7 +56,7 @@ export function heavyHours(precip) {
   precip.forEach((_, i) => {
     let sum = 0;
     for (let k = i; k < Math.min(precip.length, i + WARN_RAIN_SUM_H); k++) sum += precip[k] || 0;
-    if (sum >= HEAVY.sum6) for (let k = i; k < Math.min(precip.length, i + WARN_RAIN_SUM_H); k++) if (precip[k] >= MIN_PRECIP) out[k] = true;
+    if (sum >= HEAVY.sum) for (let k = i; k < Math.min(precip.length, i + WARN_RAIN_SUM_H); k++) if (precip[k] >= MIN_PRECIP) out[k] = true;
   });
   return out;
 }

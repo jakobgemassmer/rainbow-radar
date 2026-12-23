@@ -2,8 +2,7 @@
 // Modell – ohne Browser. Aufruf: node tests/satellite.test.mjs
 import { satLatestTime, shifted, satRegion, satCovers, satArea, satSize, satUrl, windUrl, windSeries, drift, satCover, modelOnGrid, satPaint,
   snapRegion, windGrid, windSeriesAll, driftField, satWarp, satWarps, blendWeight } from '../js/radar-satellite.js';
-import { lon2px, lat2px } from '../js/math.js';
-import { sunElevation, KM_PER_DEG } from '../js/math.js';
+import { lon2px, lat2px, sunElevation, KM_PER_DEG } from '../js/math.js';
 import { SAT, SAT_WIND_H } from '../js/config/sources.js';
 import { SAT_CLOUDS } from '../js/config/tuning.js';
 import { CLOUDS } from '../js/config/palette.js';

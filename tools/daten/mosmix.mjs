@@ -4,13 +4,14 @@
 // und stationen.json (alle behaltenen Stationen mit Lage und Höhe – die Messwerte nutzen dieselbe Liste).
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { rmSync, readdirSync } from 'node:fs';
+import { rmSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DWD_AREA } from '../../js/config/thresholds.js';
 import { DATEN } from './config.mjs';
-import { get, cells, inArea, round, writeJSON, writeFile } from './lib.mjs';
+import { get, cells, inArea, round, readJSON, writeJSON, writeFile } from './lib.mjs';
 
 const KELVIN = 273.15;
+const HOUR_S = 3600;
 const tag = (line, name) => { const m = new RegExp(`<${name}>([^<]*)</${name}>`).exec(line); return m ? m[1].trim() : null; };
 
 /**
@@ -64,6 +65,27 @@ async function download(tmp) {
 }
 
 /**
+ * Eine neue Ausgabe beginnt erst mit der nächsten vollen Stunde. Die laufende (und back − 1 davor) kommt aus der vorigen,
+ * sonst fehlte der App „jetzt“ von der neuen Ausgabe bis zur vollen Stunde.
+ * @param old Map(Kennung -> { t0, temp }) der vorigen Ausgabe
+ */
+export function withPast(m, old, back = DATEN.mosmix.back) {
+  const t0 = m.t0 - back * HOUR_S;
+  const past = (o) => Array.from({ length: back }, (_, i) => o?.temp[(t0 - o.t0) / HOUR_S + i] ?? null);
+  return { ...m, t0, stations: m.stations.map((s) => ({ ...s, temp: [...past(old.get(s.id)), ...s.temp] })) };
+}
+
+/** Stationen der abgelegten Zelldateien: Map(Kennung -> { t0, temp }) */
+function stored(dir) {
+  const out = new Map(), at = join(dir, 'mosmix');
+  for (const f of existsSync(at) ? readdirSync(at) : []) {
+    const j = readJSON(join(at, f));
+    for (const s of j.stations) out.set(s.id, { t0: j.t0, temp: s.temp });
+  }
+  return out;
+}
+
+/**
  * MOSMIX neu aufbereiten, wenn es eine neue Datei gibt.
  * @returns { src, issued, t0, stations } – unverändert prev, wenn die Datei dieselbe ist
  */
@@ -73,7 +95,8 @@ export async function buildMosmix(dir, prev, tmpDir) {
   const tmp = join(tmpDir, 'mosmix.kmz');
   const { lines, done } = await download(tmp);
   const keep = (lat, lon) => inArea(lat, lon, DWD_AREA, DATEN.areaMargin);
-  const [m] = await Promise.all([parseMosmixKml(lines, keep), done]);
+  const [next] = await Promise.all([parseMosmixKml(lines, keep), done]);
+  const m = withPast(next, stored(dir));
   rmSync(tmp, { force: true });
   rmSync(join(dir, 'mosmix'), { recursive: true, force: true });
   for (const [cell, list] of cells(m.stations)) {

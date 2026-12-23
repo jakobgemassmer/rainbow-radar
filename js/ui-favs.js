@@ -1,0 +1,133 @@
+// Favoritenliste in der Ansicht Orte: aktuelles Wetter je Ort, Bearbeiten (entfernen, verschieben).
+import { uiIcon, wxIcon } from './icons.js';
+import { wxIconKey, wxText } from './weathercodes.js';
+import * as S from './state.js';
+import * as U from './units.js';
+import { getCurrentMany, peekForecast, peekRuns } from './api.js';
+import { currentCode, validRain } from './rain-soon.js';
+import { esc, placeSubtitle, $ } from './util.js';
+import { viewData } from './view-data.js';
+import { peekStation, fetchStation } from './station.js';
+import { peekMosmix, fetchMosmix } from './mosmix.js';
+import { peekHires } from './hires.js';
+import { ensembleSpread } from './ensemble.js';
+import { fmtTime, MIN_MS } from './time.js';
+import { TTL_MIN } from './config/timing.js';
+
+let root, shownNow;
+let editMode = false;
+let favCurrent = {};
+let favLoadPending = false;
+
+/** el: Ansicht mit #fav-list und #edit-btn; shown(place): in „Heute“ gezeigte Daten des Orts oder null */
+export function initFavs(el, shown) {
+  root = el;
+  shownNow = shown;
+}
+
+/** Favoritenliste zeichnen */
+export function renderFavs() {
+  const list = $('#fav-list', root);
+  if (!list) return;
+  const favs = S.getFavorites();
+  const sel = S.getSelection();
+  $('#edit-btn', root).hidden = favs.length === 0;
+  if (!favs.length) {
+    editMode = false;
+    list.innerHTML = `<li class="row row-static"><span class="row-text"><span class="row-sub row-note">Noch keine Favoriten. Suche einen Ort und tippe auf den Stern.</span></span></li>`;
+    return;
+  }
+  const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
+  list.innerHTML = favs.map((p, i) => {
+    const k = S.placeKey(p);
+    const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
+    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null, active);
+    const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
+    const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
+    return `<li class="row-wrap${editMode ? ' editing' : ''}">
+      ${editMode ? `<button type="button" class="icon-btn row-del" data-action="remove" data-i="${i}" aria-label="${esc(p.name)} entfernen">${uiIcon('minus')}</button>` : ''}
+      <button type="button" class="row row-main" data-action="pick-fav" data-i="${i}" ${active ? 'aria-current="true"' : ''} ${editMode ? 'tabindex="-1" aria-hidden="true"' : ''}>
+        <span class="row-text">
+          <span class="row-title">${esc(p.name)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
+          <span class="row-sub">${esc(placeSubtitle(p))}${time ? ` · ${time}` : ''}</span>
+        </span>
+        ${editMode ? '' : `<span class="row-wx">${wx}</span>`}
+        ${active && !editMode ? `<span class="row-dot" aria-hidden="true"></span>` : ''}
+      </button>
+      ${editMode ? `<span class="row-move">
+        <button type="button" class="icon-btn" data-action="up" data-i="${i}" aria-label="${esc(p.name)} nach oben" ${i === 0 ? 'disabled' : ''}>${uiIcon('arrow', 'ui-ic rot180')}</button>
+        <button type="button" class="icon-btn" data-action="down" data-i="${i}" aria-label="${esc(p.name)} nach unten" ${i === favs.length - 1 ? 'disabled' : ''}>${uiIcon('arrow')}</button>
+      </span>` : ''}
+    </li>`;
+  }).join('');
+}
+
+/**
+ * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: beim gewählten Ort genau dessen Daten, sonst dieselbe
+ * Rechnung (js/view-data.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens TTL_MIN.favForecast
+ * alt, beim gewählten Ort in jedem Alter). Ohne Vorhersage die Sammelabfrage für die Liste – beides mit der
+ * gespeicherten Radar-Hochrechnung.
+ */
+const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
+function favNow(p, cur, rain, active) {
+  const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
+  const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
+  if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
+  const d = (active && shownNow(p)) || favView(p, fc.data, rain);
+  return { ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz };
+}
+function favView(p, data, rain) {
+  const runs = peekRuns(p);
+  return viewData(data, rain, runs && ensembleSpread(runs),
+    { obs: peekStation(p.lat, p.lon), mos: peekMosmix(p.lat, p.lon), hires: peekHires(p) }).today.data;
+}
+
+const favIds = (favs) => favs.map(S.placeKey).join('|');
+/** Aktuelle Werte aller Favoriten holen und die Liste neu zeichnen */
+export async function loadFavCurrent() {
+  const favs = S.getFavorites();
+  if (!favs.length || favLoadPending) return;
+  favLoadPending = true;
+  const ids = favIds(favs);
+  try {
+    // Messwert und Stationsvorhersage gehören zur Temperatur von „Heute“ (null außerhalb Deutschlands und bei Fehlern)
+    const station = Promise.all(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon)]));
+    favCurrent = await getCurrentMany(favs);
+    renderFavs();
+    if ((await station).some(Boolean)) renderFavs();
+  } catch {
+    /* Favoritenliste funktioniert auch ohne Temperaturen */
+  } finally {
+    favLoadPending = false;
+    // Liste hat sich während des Abrufs geändert (Favorit hinzugefügt): für die neue Liste nachladen
+    if (favIds(S.getFavorites()) !== ids) loadFavCurrent();
+  }
+}
+
+function setEdit(on) {
+  editMode = on;
+  const b = $('#edit-btn', root);
+  b.textContent = on ? 'Fertig' : 'Bearbeiten';
+  b.setAttribute('aria-pressed', String(on));
+  b.classList.toggle('bold', on);
+  renderFavs();
+}
+
+/** Knopf in der Liste: action ('remove' | 'up' | 'down' | 'edit') für Favorit i */
+export function favAction(action, i) {
+  const n = S.getFavorites().length;
+  const move = (to) => {
+    if (to < 0 || to >= n) return;
+    S.moveFavorite(i, to);
+    $(`[data-action="${action}"][data-i="${to}"]`, root)?.focus();
+  };
+  switch (action) {
+    case 'edit': setEdit(!editMode); break;
+    case 'remove': S.removeFavorite(S.getFavorites()[i]); if (n === 1) setEdit(false); break;
+    case 'up': move(i - 1); break;
+    case 'down': move(i + 1); break;
+  }
+}
+
+/** Favorit i, falls er sich gerade wählen lässt (nicht beim Bearbeiten), sonst null */
+export const pickableFav = (i) => (editMode ? null : S.getFavorites()[i]);

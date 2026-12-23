@@ -8,7 +8,7 @@ import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.j
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -21,13 +21,13 @@ import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind, cloudCode, dryCode, effectiveCloud } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES, CLOUD_CODES, MOSTLY_CLOUDY, isCloudCode, wxText } from '../js/weathercodes.js';
-import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM, GUST_ROUGH } from '../js/config/thresholds.js';
+import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM, GUST_ROUGH, STATION, MOSMIX } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
-import { STATION, MOSMIX } from '../js/config/thresholds.js';
 import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
-import { gpsPlace, placeKey, distKm, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
+import { distKm } from '../js/math.js';
+import { gpsPlace, placeKey, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -769,7 +769,7 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const place = { lat: 51.18, lon: -115.57 };
   let calls = 0;
-  globalThis.fetch = async (u) => { calls++; return new Response(JSON.stringify(mock.spread(place.lat, place.lon, 'normal')), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify(mock.spread(place.lat, place.lon, 'normal')), { status: 200, headers: { 'content-type': 'application/json' } }); };
   // frisch gespeichert, aber unverdichtet (Abfrage einer älteren Version)
   cachePut('sp:' + placeKey(place), { raw: { daily: { time: [1] } }, fetchedAt: Date.now() });
   const e = await getSpread(place), again = await getSpread(place);
@@ -835,6 +835,14 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Bremse: Hinweis nennt die Pause, Ende in der nächsten Stunde', e.kind === 'ratelimit' && /Pause bis/.test(errorText(e)) && e.until > Date.now() && e.until <= Date.now() + 3600e3,
     errorText(e));
   check('Bremse: nach einer Stunde wieder frei', quotaUsed(Date.now() + 3600e3) === 0 && !backgroundPaused(Date.now() + 3600e3 + 1));
+  // Minute: Nach dem Klima eines Orts (783) wartet das Vorladen bis zur nächsten Minute
+  const now = Date.now(), left = 60e3 - (now % 60e3);
+  check('Minutenbremse: Hintergrund wartet bis zur nächsten Minute', minuteWait(now) === left && minuteWait(now + left) === 0, `${minuteWait(now)} / ${left}`);
+  // Tag (UTC): ab 60 % von 10000 ruht der Hintergrund bis Mitternacht UTC, auch wenn die letzte Stunde ruhig war
+  for (let i = 0; i < 4; i++) await fetchJSON(archive);
+  const midnight = (Math.floor(Date.now() / 864e5) + 1) * 864e5;
+  check('Tagesbremse: Hintergrund ruht bis Mitternacht UTC', quotaToday() > 6000 && backgroundPaused(midnight - 1) && !backgroundPaused(midnight)
+    && quotaError(midnight - 1).until === midnight, String(quotaToday()));
   globalThis.fetch = realFetch;
 }
 

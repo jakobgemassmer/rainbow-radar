@@ -6,9 +6,9 @@ import { inGermany } from './math.js';
 import { snowShare, precipKind } from './wx.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { MIN_MS, HOUR_S } from './time.js';
-import { coord, coordKey, clampText, lru } from './util.js';
-import { STORE } from './config/tuning.js';
+import { HOUR_S } from './time.js';
+import { coord, coordKey, clampText } from './util.js';
+import { placeCache } from './place-cache.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
 
@@ -30,8 +30,8 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   // Starkregen (Summe über WARN_RAIN_SUM_H) und Schneefall (über WARN_SNOW_SUM_H): Stunden, die dazu beitragen
   // Starkregen zählt nur, was flüssig fällt: Schnee hat seinen eigenen Hinweis
   const rainMm = h.precip?.map((mm, k) => (mm == null ? mm : mm * (1 - snowShare(mm, h.snow?.[k]))));
-  const rainSum = sumHits(rainMm, s, e, WARN_RAIN_SUM_H, cfg.rain, 'sum6');
-  const snowSum = sumHits(h.snow, s, e, WARN_SNOW_SUM_H, cfg.snow, 'sum12');
+  const rainSum = sumHits(rainMm, s, e, WARN_RAIN_SUM_H, cfg.rain);
+  const snowSum = sumHits(h.snow, s, e, WARN_SNOW_SUM_H, cfg.snow);
 
   // Für jede Art: pro Stunde {level, title, peak}; danach zu Zeiträumen zusammenfassen
   const kinds = {
@@ -62,10 +62,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       const w = rainSum[i];
       let hit = w ? { level: w.level, title: w.title } : null;
       for (const c of cfg.rain) if (p >= c.hour && (!hit || c.level > hit.level)) hit = { level: c.level, title: c.title };
-      if (hit) return { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6: w?.sum ?? 0 } };
+      if (hit) return { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum: w?.sum ?? 0 } };
       // die angezeigte Menge ist das Mittel aller Läufe: Einzelne Güsse zeigt nur ihr Anteil
-      const { level, title } = cfg.rainMaybe, { hour, sum6 } = cfg.rain[0];
-      return maybeHeavy(i) ? { level, title, plain: true, peak: { type: 'heavy', hour, sum6 } } : null;
+      const { level, title } = cfg.rainMaybe, { hour, sum } = cfg.rain[0];
+      return maybeHeavy(i) ? { level, title, plain: true, peak: { type: 'heavy', hour, sum } } : null;
     },
     heat(i) {
       const a = val(h.feels, i);
@@ -93,7 +93,9 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   };
 
   for (const [kind, fn] of Object.entries(kinds)) {
-    let cur = null, plain = false; // plain: bisher nur ein einfaches Gewitter bzw. „möglich“, die Angabe mit Werten geht bei gleicher Stufe vor
+    let cur = null;
+    let plain = false; // bisher nur ein einfaches Gewitter bzw. „möglich“, die Angabe mit Werten geht bei gleicher Stufe vor
+    let min = 0;       // erreichte Schwelle: Bei gleicher Stufe gibt die höhere den Titel („Schwere Sturmböen“)
     let gap = 0;
     const flush = () => {
       if (cur) out.push(cur);
@@ -106,10 +108,13 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
         if (!cur) {
           cur = { id: `calc-${kind}-${h.time[i]}`, source: 'calc', kind, title: r.title, level: r.level,
             start: h.time[i], end: h.time[i] + HOUR_S, peak: r.peak };
-          plain = !!r.plain;
+          plain = !!r.plain; min = r.min ?? 0;
         } else {
           cur.end = h.time[i] + HOUR_S;
-          if (r.level > cur.level || (plain && !r.plain && r.level === cur.level)) { cur.level = r.level; cur.title = r.title; plain = !!r.plain; }
+          if (r.level > cur.level || (r.level === cur.level && ((plain && !r.plain) || (r.min ?? 0) > min))) {
+            cur.level = r.level; cur.title = r.title;
+            plain = !!r.plain; min = r.min ?? 0;
+          }
           cur.peak = mergePeak(cur.peak, r.peak);
         }
       } else if (cur && ++gap > WARN_GAP_H) {
@@ -123,18 +128,18 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
 
 function pickMin(list, v, peak) {
   let hit = null;
-  for (const c of list) if (v >= c.min) hit = { level: c.level, title: c.title, peak };
+  for (const c of list) if (v >= c.min) hit = { level: c.level, title: c.title, min: c.min, peak };
   return hit;
 }
 
 /**
- * Summen-Hinweis über ein gleitendes Fenster von n Stunden: Erreicht ein Fenster eine Stufe (levels[].key,
+ * Summen-Hinweis über ein gleitendes Fenster von n Stunden: Erreicht ein Fenster eine Stufe (levels[].sum,
  * aufsteigend), bekommt jede Stunde darin mit Niederschlag diese Stufe – die höchste aller Fenster, zu denen sie
  * gehört, dazu die größte Summe. So beginnt der Hinweis mit der ersten Stunde, die zur Summe beiträgt, und endet
  * mit der letzten, statt erst bei erreichter Summe zu beginnen oder vor dem Ende aufzuhören.
  * @returns je Stunde { level, title, sum } oder undefined
  */
-function sumHits(arr, s, e, n, levels, key) {
+function sumHits(arr, s, e, n, levels) {
   const hits = [];
   if (!arr) return hits;
   for (let a = s; a < e; a++) {
@@ -142,7 +147,7 @@ function sumHits(arr, s, e, n, levels, key) {
     let sum = 0;
     for (let k = a; k < b; k++) sum += arr[k] || 0;
     let lv = null;
-    for (const c of levels) if (sum >= c[key]) lv = c;
+    for (const c of levels) if (sum >= c.sum) lv = c;
     if (!lv) continue;
     for (let k = a; k < b; k++) {
       if (!((arr[k] || 0) > 0)) continue;
@@ -162,7 +167,7 @@ function mergePeak(a, b) {
   if (!b) return a;
   if (a.type === 'tempMin' || a.type === 'temp') return b.value < a.value ? b : a;
   if (a.type === 'heavy' || b.type === 'heavy') return a.type === 'heavy' ? b : a; // „möglich“: angezeigte Mengen gehen vor
-  if (a.type === 'rate') return { ...a, value: Math.max(a.value, b.value), sum6: Math.max(a.sum6 || 0, b.sum6 || 0) };
+  if (a.type === 'rate') return { ...a, value: Math.max(a.value, b.value), sum: Math.max(a.sum || 0, b.sum || 0) };
   return b.value > a.value ? b : a;
 }
 
@@ -178,8 +183,6 @@ const short = (v) => txt(v, LIMITS.warnShort);
 /** Zeitangabe (ISO) in Sekunden; fehlt sie oder ist sie ungültig: null */
 const seconds = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t / 1000 : null; };
 
-const dwdCache = lru(STORE.memPlaces); // Ort -> { at, list }
-
 /** WFS-Abfrage der Warnungen für einen Punkt */
 export function dwdUrl(lat, lon) {
   const p = new URLSearchParams({
@@ -191,12 +194,8 @@ export function dwdUrl(lat, lon) {
   return `${DWD_URL}?${p}`;
 }
 
-export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {}) {
-  if (!inGermany(lat, lon)) return [];
-  const key = coordKey(lat, lon, KEY_DECIMALS.warnings);
-  const c = dwdCache.get(key);
-  if (c && !force && Date.now() - c.at < TTL_MIN.warnings * MIN_MS) return c.list;
-  const res = await fetchJSON(dwdUrl(lat, lon), { signal, timeout: TIMEOUT_MS.warnings });
+/** Warnungen aus der WFS-Antwort: gültig, ab Stufe MIN_LEVEL, ohne Doppelte */
+function parseDwd(res) {
   const now = Date.now() / 1000;
   const seen = new Set();
   const list = [];
@@ -220,8 +219,14 @@ export async function fetchDwdWarnings(lat, lon, { signal, force = false } = {})
     });
   }
   list.sort((a, b) => b.level - a.level || (a.start ?? -Infinity) - (b.start ?? -Infinity) || 0);
-  dwdCache.set(key, { at: Date.now(), list });
   return list;
+}
+
+const dwdCache = placeCache(async (lat, lon) => parseDwd(await fetchJSON(dwdUrl(lat, lon), { timeout: TIMEOUT_MS.warnings })), TTL_MIN.warnings);
+
+/** Amtliche Warnungen am Ort (nur Deutschland); wirft, wenn der Dienst nicht antwortet und nichts gespeichert ist */
+export async function fetchDwdWarnings(lat, lon, { force = false } = {}) {
+  return inGermany(lat, lon) ? dwdCache.get(coordKey(lat, lon, KEY_DECIMALS.warnings), { force }, lat, lon) : [];
 }
 
 // "SCHWERES GEWITTER mit ORKANBÖEN" -> "Schweres Gewitter mit Orkanböen"

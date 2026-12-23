@@ -3,19 +3,18 @@
 // typische Fehler der Modelle besser (z. B. zu warme Nächte unter Wolken oder zu kalte Täler). Die App mischt sie
 // zu MOSMIX.weight in die Modelltemperatur der nächsten Stunden; nach MOSMIX.fullH Stunden läuft der Anteil bis
 // MOSMIX.endH aus. Danach gleicht die Messwert-Anpassung (js/station.js) die ersten Stunden noch an die
-// aktuelle Messung an. Abruf über Bright Sky, nur mit nahem Vorhersagepunkt auf ähnlicher Höhe.
+// aktuelle Messung an. Abruf aus dem Zweig „data“ (js/daten.js), sonst über Bright Sky; nur mit nahem Vorhersagepunkt auf
+// ähnlicher Höhe.
 import { fetchJSON } from './api.js';
+import { staticMosmix } from './daten.js';
 import { inGermany } from './math.js';
 import { shiftTemps } from './station.js';
 import { MOSMIX } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { STORE } from './config/tuning.js';
-import { MIN_MS, HOUR_S } from './time.js';
-import { coord, coordKey, lru } from './util.js';
-
-const TTL = TTL_MIN.mosmix * MIN_MS;
-const cache = lru(STORE.memPlaces); // Ort -> { at, mos }
+import { HOUR_S } from './time.js';
+import { coord, coordKey } from './util.js';
+import { placeCache } from './place-cache.js';
 
 /** Abfrage der nächsten MOSMIX-Werte ab der Stunde von t (Unix-s) */
 export function mosmixUrl(lat, lon, t = Date.now() / 1000) {
@@ -46,25 +45,18 @@ export function parseMosmix(j) {
   return { station, km: src.distance / 1000, height: src.height, temps };
 }
 
+const cache = placeCache(async (lat, lon) => await staticMosmix(lat, lon).catch(() => null)
+  ?? parseMosmix(await fetchJSON(mosmixUrl(lat, lon), { timeout: TIMEOUT_MS.mosmix })), TTL_MIN.mosmix);
+const keyOf = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.place);
+
 /** Stationsvorhersage am Ort; ausgeschaltet, außerhalb Deutschlands oder bei Fehlern null */
 export async function fetchMosmix(lat, lon, { force = false } = {}) {
   if (!MOSMIX.on || !inGermany(lat, lon)) return null;
-  const key = coordKey(lat, lon, KEY_DECIMALS.place);
-  const c = cache.get(key);
-  if (c && !force && Date.now() - c.at < TTL) return c.mos;
-  try {
-    const mos = parseMosmix(await fetchJSON(mosmixUrl(lat, lon), { timeout: TIMEOUT_MS.mosmix }));
-    cache.set(key, { at: Date.now(), mos });
-    return mos;
-  } catch {
-    return c?.mos ?? null;
-  }
+  return cache.get(keyOf(lat, lon), { force }, lat, lon).catch(() => null);
 }
 
 /** Zuletzt geholte Stationsvorhersage am Ort ohne Abruf (für die Favoritenliste); sonst null */
-export function peekMosmix(lat, lon) {
-  return cache.get(coordKey(lat, lon, KEY_DECIMALS.place))?.mos ?? null;
-}
+export const peekMosmix = (lat, lon) => cache.peek(keyOf(lat, lon));
 
 /** Anteil der Stationsvorhersage lead Sekunden voraus */
 export function mosmixWeight(lead) {

@@ -122,13 +122,17 @@ export const SAT = frozen({
 });
 /** Höhenwind (700 hPa) für das Mitziehen des Satellitenbilds: so viele Stunden zurück und voraus */
 export const SAT_WIND_H = frozen({ past: 6, ahead: 6 });
-/** Eigener Speicher der Satellitenbilder (Cache API): so viele Bilder, dazu die neueste Uhrzeit */
-export const SAT_STORE = frozen({ name: 'rr-sat', max: 6 });
+/** Eigener Speicher der Satellitenbilder (Cache API): so viele Kacheln oder Bilder (ein Ausschnitt hat bis zu 25 Kacheln), dazu
+ *  die neueste Uhrzeit */
+export const SAT_STORE = frozen({ name: 'rr-sat', max: 60 });
 
 /** Gemessener Sonnenschein (DWD-Stationen über Bright Sky) */
 export const BRIGHTSKY_URL = 'https://api.brightsky.dev/weather';
 /** Aktueller Messwert der nächsten DWD-Station (js/station.js), über Bright Sky */
 export const BRIGHTSKY_CURRENT_URL = 'https://api.brightsky.dev/current_weather';
+
+/** Aufbereitete DWD-Daten im Zweig „data“ dieses Repos (js/daten.js; tools/daten/ schreibt ihn): statische Dateien */
+export const DATEN_URL = 'https://raw.githubusercontent.com/jakobgemassmer/rainbow-radar/data/';
 
 /** DWD-Radar (Komposit RV: 1 km, alle 5 min, mit Vorhersage bis +2 h) über Bright Sky; Datenbasis: Deutscher Wetterdienst */
 export const BRIGHTSKY_RADAR_URL = 'https://api.brightsky.dev/radar';

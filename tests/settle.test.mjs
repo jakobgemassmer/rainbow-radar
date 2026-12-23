@@ -154,7 +154,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const less = viewData(d, null, ensemble(d, (k) => (on(k) ? { p: 0.7, mean: 5, heavy: 0.2 } : {})), null, T0).calc.filter((w) => w.kind === 'rain');
   check('Starkregen in 30 % der Läufe: Hinweis „möglich“, nicht bei Schnee oder 20 %', maybe.length === 1 && maybe[0].title === 'Starkregen möglich' && !snow.length && !less.length && maybe[0].peak.type === 'heavy', show({ maybe, snow, less }));
   const sure = viewData(d, null, ensemble(d, (k) => (on(k) ? { p: 0.9, mean: 9, heavy: 0.6 } : {})), null, T0).calc.filter((w) => w.kind === 'rain');
-  check('Angezeigte Menge erreicht die Schwelle: „Starkregen“ mit Menge', sure.length === 1 && sure[0].title === 'Starkregen' && sure[0].peak.sum6 === 27, show(sure));
+  check('Angezeigte Menge erreicht die Schwelle: „Starkregen“ mit Menge', sure.length === 1 && sure[0].title === 'Starkregen' && sure[0].peak.sum === 27, show(sure));
 }
 {
   // Vergangene Stunden: gemessen 2 mm und keine Sonne, die Vorhersage war trocken und sonnig

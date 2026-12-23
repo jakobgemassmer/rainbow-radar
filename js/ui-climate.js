@@ -4,9 +4,11 @@ import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
-import { errorCard, pickPlaceCard, sourceLine } from './ui-parts.js';
+import { errorCard, pickPlaceCard } from './ui-parts.js';
+import { sourceLine } from './credits.js';
 import { tempColor, tempInk, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
+import { mean } from './stats.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
 import { SKELETON } from './config/display.js';
 import { frozen } from './config/freeze.js';
@@ -118,22 +120,22 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   }
 
   const yr = d.yearNo;
-  const is25 = st.mode === 'year' && !!d.year;
-  const ms = is25 ? d.year : d.normal;
-  const sea = d.sea ? (is25 ? d.sea.year : d.sea.normal) : null;
+  const oneYear = st.mode === 'year' && !!d.year;
+  const ms = oneYear ? d.year : d.normal;
+  const sea = d.sea ? (oneYear ? d.sea.year : d.sea.normal) : null;
   const snowy = hasSnow(d.normal);
   const tz = fc?.data?.tz || place.tz;
   const cur = curMonth(tz);
 
   const seg = `<div class="seg clim-seg" role="radiogroup" aria-label="Zeitraum">
-      <label class="seg-opt"><input type="radio" name="klima-mode" value="normal" ${!is25 ? 'checked' : ''}><span>Ø ${NORMAL_FROM}–${NORMAL_TO}</span></label>
-      <label class="seg-opt"><input type="radio" name="klima-mode" value="year" ${is25 ? 'checked' : ''} ${d.year ? '' : 'disabled'}><span>${yr}</span></label>
+      <label class="seg-opt"><input type="radio" name="klima-mode" value="normal" ${!oneYear ? 'checked' : ''}><span>Ø ${NORMAL_FROM}–${NORMAL_TO}</span></label>
+      <label class="seg-opt"><input type="radio" name="klima-mode" value="year" ${oneYear ? 'checked' : ''} ${d.year ? '' : 'disabled'}><span>${yr}</span></label>
     </div>`;
 
-  root.innerHTML = head + seg + hero(ms, d, { is25, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
-    + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${is25 ? ' · ' + yr : ''}</h2>
+  root.innerHTML = head + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
+    + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${oneYear ? ' · ' + yr : ''}</h2>
         <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
-    + table(ms, { is25, yr, cur, sea, snowy, seaFrom: d.sea?.from })
+    + table(ms, { oneYear, yr, cur, sea, snowy, seaFrom: d.sea?.from })
     + sourceLine('klima', place);
 
   const el = root.querySelector('#clim-chart');
@@ -194,7 +196,7 @@ function tile(label, icon, value, sub) {
     <div class="clim-tile-v">${value}</div><div class="clim-tile-s">${sub}</div></div>`;
 }
 
-function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
+function hero(ms, d, { oneYear, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const c = ms[cur];
   const tiles = [];
   tiles.push(tile('Regen', IC.drop(CC.icon.tile), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
@@ -206,17 +208,17 @@ function hero(ms, d, { is25, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   let line = '';
   // mit denselben Temperaturen wie die Vorschau (heute mit „Jetzt“, ab Tag MEDIAN_FROM_DAY Median der Modelle)
   const fd = fc && shown;
-  const anomaly = is25 ? yearAnomaly(d.year, d.normal) : forecastAnomaly(fd?.daily, d.normal, tz);
+  const anomaly = oneYear ? yearAnomaly(d.year, d.normal) : forecastAnomaly(fd?.daily, d.normal, tz);
   if (anomaly != null) {
-    const v = diffValue(anomaly), r = is25 ? Math.round(Math.abs(v) * 10) / 10 : Math.round(Math.abs(v));
-    const amount = is25 ? f1(r) : String(r);
+    const v = diffValue(anomaly), r = oneYear ? Math.round(Math.abs(v) * 10) / 10 : Math.round(Math.abs(v));
+    const amount = oneYear ? f1(r) : String(r);
     const what = r === 0 ? 'so warm wie' : `Ø <b>${amount}° ${v > 0 ? 'wärmer' : 'kälter'}</b> als`;
-    const txt = is25 ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste ${CLIMATE_ANOMALY.days} Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
+    const txt = oneYear ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste ${CLIMATE_ANOMALY.days} Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
     line = `<p class="clim-line"><i style="background:${tempColor(anomaly > 0 ? CLIMATE_TEMP.warm : anomaly < 0 ? CLIMATE_TEMP.cold : CLIMATE_TEMP.normal)}"></i><span>${txt}</span></p>`;
   }
 
   return `<section class="card clim-hero" aria-labelledby="clim-hero-t">
-      <h2 class="card-title" id="clim-hero-t">${is25 ? `${MONTHS[cur]} ${yr}` : `${MONTHS[cur]} · üblicherweise`}</h2>
+      <h2 class="card-title" id="clim-hero-t">${oneYear ? `${MONTHS[cur]} ${yr}` : `${MONTHS[cur]} · üblicherweise`}</h2>
       <div class="clim-now">
         ${wxIcon(monthIcon(c, lat, cur), 'wx clim-wx', '')}
         <div><div class="clim-temps"><span style="${tempInk(c.tmax)}">${deg(c.tmax)}</span><span class="clim-sl"> / </span><span class="clim-lo" style="${tempInk(c.tmin)}">${deg(c.tmin)}</span></div>
@@ -333,7 +335,7 @@ function placeTip(el, ms, i, { sea, snowy }) {
   tip.style.setProperty('--ay', `${Math.max(TP.arrowMin, Math.min(h - TP.arrowMin, mid - t))}px`);
 }
 
-function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
+function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
   const wet = (m) => Math.round((m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0));
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
   const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
@@ -347,18 +349,18 @@ function table(ms, { is25, yr, cur, sea, snowy, seaFrom }) {
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
       <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
       ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`)}</tr>`).join('');
-  const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const avg = (arr) => mean(arr.filter((x) => x != null));
   const yt = (k) => avg(ms.map((m) => m[k]));
   const seaAvg = sea ? avg(sea) : null;
   const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? td(seaAvg != null ? deg(seaAvg) : '–') : ''}
       ${td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0)))}${td(ms.reduce((a, m) => a + wet(m), 0))}${td(f1(yt('sun') || 0))}</tr>`;
   const pu = U.precipUnit();
   const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
-  const src = is25
+  const src = oneYear
     ? `Jahr ${yr}`
     : `Mittel ${NORMAL_FROM}–${NORMAL_TO}${sea ? ` · Meer: Ø ${seaFrom}–${yr}` : ''}`;
   return `<section class="card" id="clim-table" aria-labelledby="clim-table-t">
-      <h2 class="card-title" id="clim-table-t">Klimatabelle${is25 ? ' · ' + yr : ''}</h2>
+      <h2 class="card-title" id="clim-table-t">Klimatabelle${oneYear ? ' · ' + yr : ''}</h2>
       <div class="clim-tw"><table class="clim-table">
         <thead>
           <tr><td></td>${g('Temperatur', tempCols, IC.thermo(CC.icon.tile))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(CC.icon.tile))}${g('Sonne', 1, IC.sun(CC.icon.tile))}</tr>

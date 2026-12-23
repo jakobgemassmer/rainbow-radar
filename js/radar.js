@@ -22,6 +22,7 @@ import { fmtTime, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { esc, reducedMotion, isOffline } from './util.js';
 import { buildNowcast, nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
+import { RADAR_CREDIT, MAP_MODEL, MAP_SAT } from './credits.js';
 import { radarList, radarListFits, radarListKey, dwdMissing } from './radar-source.js';
 import { TILE, peekTileVals, isSnow, radarGridLayer, prepaintTile, tileBudget, tileStored, favorTile, weakened } from './radar-tiles.js';
 import { createSnowfall } from './snowfall.js';
@@ -35,7 +36,7 @@ import { satPrefetch } from './radar-satellite.js';
 import { storage } from './state.js';
 import { onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, M15_S, LEAFLET_DIR as LEAFLET } from './config/sources.js';
-import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN, PRELOAD_MS } from './config/timing.js';
+import { RADAR_REFRESH_MS, PRELOAD_MS } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM, TIMELINE } from './config/display.js';
 
@@ -165,7 +166,7 @@ export async function showRadar(p, zone) {
   tz = zone || tz;
   try {
     L = await loadLeaflet();
-  } catch (e) {
+  } catch {
     status('Die Kartenbibliothek konnte nicht geladen werden.', 'error');
     return;
   }
@@ -410,7 +411,7 @@ function createMap() {
     if (document.hidden) snow.stop();
     else if (visible) { snow.start(); refresh({ auto: true }); }
   });
-  // neue Radarbilder kommen alle 10 min: nur solange das Radar sichtbar ist nachsehen – alle 10 s, ob
+  // neue Radarbilder kommen alle 5 min (DWD) bzw. 10 min (RainViewer): nur solange das Radar sichtbar ist nachsehen – alle 10 s, ob
   // ein Bild fällig ist (dann Radarliste laden), sonst einmal pro Minute die Bilderfolge auffrischen
   let lastAuto = 0;
   setInterval(() => {
@@ -496,17 +497,6 @@ function mapQuery() {
 /** Bildliste neu holen? (neues Bild fällig, oder der Ausschnitt braucht eine andere Quelle bzw. einen größeren DWD-Ausschnitt) */
 const listDue = (q = mapQuery()) => !rv || rv.src.due(rv) || !radarListFits(rv, q);
 
-const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
-const ATTR_RV = link('https://www.rainviewer.com/', 'RainViewer');
-const ATTR = {
-  rainviewer: `Radar: ${ATTR_RV}`,
-  // Quellenvermerk nach den Nutzungsbedingungen des DWD (CC BY 4.0)
-  dwd: `Radar: Datenbasis: ${link('https://www.dwd.de/', 'Deutscher Wetterdienst')}, Rasterdaten bildlich wiedergegeben`
-    + ` (${link('https://brightsky.dev/', 'Bright Sky')}), ${ATTR_RV}`,
-};
-const ATTR_OM = link('https://open-meteo.com/', 'Open-Meteo');
-// Satellitenbild: Vermerk des DWD („Deutscher Wetterdienst, EUMETSAT“), kurz; ausgeschrieben unter Orte → Info
-const ATTR_SAT = `${link('https://www.dwd.de/', 'DWD')}/EUMETSAT`;
 let attr = '', attrId = '';
 /** Quellenangabe: gezeigte Radarquelle id, dazu Modell (Regen nach der Hochrechnung, „Morgen“) und Wolken */
 function setAttribution(id) {
@@ -516,7 +506,7 @@ function setAttribution(id) {
 function updateAttribution() {
   if (!map) return; // ohne Karte (Vorladen): beim Anlegen der Karte
   const cs = layers.cloud ? clouds?.source : '', sat = cs === 'sat' || cs === 'mix';
-  const a = `${ATTR[attrId] || ATTR.rainviewer} · ${layers.cloud ? 'Modell und Wolken' : 'Modell'}: ${ATTR_OM}${sat ? `, ${ATTR_SAT}` : ''}`;
+  const a = `${RADAR_CREDIT[attrId] || RADAR_CREDIT.rainviewer} · ${layers.cloud ? 'Modell und Wolken' : 'Modell'}: ${MAP_MODEL}${sat ? `, ${MAP_SAT}` : ''}`;
   if (a === attr) return;
   if (attr) map.attributionControl.removeAttribution(attr);
   map.attributionControl.addAttribution((attr = a));

@@ -5,7 +5,7 @@ import { fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm, codeKind } from './wx.js';
-import { LEGEND_MM } from './config/thresholds.js';
+import { LEGEND_MM, MIN_PRECIP } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
@@ -131,7 +131,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const temps = tempsC.map((v) => (v == null ? null : tempValue(v)));
   const precsMm = idx.map((i) => hourly.precip[i] || 0);
   const snowCm = idx.map((i) => hourly.snow?.[i] || 0);
-  // Schneeanteil am Niederschlag: Schneehöhe (cm) ≈ 0,7 × Schmelzwasser (mm)
+  // Schneeanteil am Niederschlag: Schneehöhe (cm) = SNOW_CM_PER_MM × Schmelzwasser (mm)
   const snowShare = precsMm.map((p, k) => (p > 0 ? splitPrecip(p, snowCm[k])[1] / p : 0));
   const valid = temps.filter((v) => v != null);
   const validC = tempsC.filter((v) => v != null);
@@ -291,7 +291,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     const sn = snowCm[k];
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
     const sv = Math.round((inch ? cmToIn(sn) : sn) * 10) / 10; // eine Nachkommastelle
-    const cm = `${sv < 1 / 10 ? '< 0,1' : '≈ ' + fmtNumShort(sv)} ${inch ? 'in' : 'cm'}`;
+    const cm = `${sv < MIN_PRECIP ? `< ${fmtNumShort(MIN_PRECIP)}` : '≈ ' + fmtNumShort(sv)} ${inch ? 'in' : 'cm'}`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="${tempInk(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
       (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');

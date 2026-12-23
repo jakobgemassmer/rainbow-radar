@@ -143,7 +143,7 @@ export function cloudAt(hourly, t) {
   const ts = hourly?.t || [], c = hourly?.cloud;
   const half = HOUR_S / 2; // eine halbe Stunde über die erste und letzte hinaus
   if (!c || !ts.length || t < ts[0] - half || t > ts[ts.length - 1] + half) return null;
-  let k = ts.findIndex((x) => x >= t);
+  const k = ts.findIndex((x) => x >= t);
   if (k <= 0) return { cover: c[Math.max(0, k)].map((v) => v / 100), off: hourly.off?.[Math.max(0, k)] || { ox: 0, oy: 0 } };
   const f = (t - ts[k - 1]) / (ts[k] - ts[k - 1]);
   const a = c[k - 1], b = c[k], o0 = hourly.off?.[k - 1] || { ox: 0, oy: 0 }, o1 = hourly.off?.[k] || o0;

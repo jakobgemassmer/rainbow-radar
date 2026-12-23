@@ -1,17 +1,16 @@
 // Datenläufe (tools/daten/): Lesen von MOSMIX, Messwerten und Dateiliste, Zellen, Kacheln – ohne Netz.
 // Aufruf: node tests/daten.test.mjs
-import { parseMosmixKml } from '../tools/daten/mosmix.mjs';
+import { parseMosmixKml, withPast } from '../tools/daten/mosmix.mjs';
 import { parsePoi, parseListing, onAxis } from '../tools/daten/obs.mjs';
 import { tileRange, tileRanges, tileList, tileUrl } from '../tools/daten/sat.mjs';
-import { cells, cellName, inArea, round, pool } from '../tools/daten/lib.mjs';
+import { cells, inArea, round, pool } from '../tools/daten/lib.mjs';
 import { DATEN } from '../tools/daten/config.mjs';
 import { SAT } from '../js/config/sources.js';
 import { DWD_AREA } from '../js/config/thresholds.js';
-import { lon2m, lat2m } from '../js/math.js';
+import { lon2m, lat2m, cellName } from '../js/math.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
-const H = 3600;
 
 // ---------- MOSMIX (KML als Zeilen) ----------
 {
@@ -37,6 +36,10 @@ const H = 3600;
   check('MOSMIX: Lage, Höhe und Name', b.lat === 52.47 && b.lon === 13.4 && b.h === 50 && b.name === 'BERLIN-TEMPELHOF' && m.stations[1].name === 'MÜNSTER');
   const gaps = await parseMosmixKml(lines, () => true, 3);
   check('MOSMIX: fehlender Wert („-“) wird null', gaps.stations[0].temp[2] === null && gaps.stations.length === 3);
+  // neue Ausgabe ab 12 Uhr, vorige ab 11 Uhr: 11 Uhr bleibt, 10 Uhr fehlt, unbekannte Station ohne Vergangenheit
+  const kept = withPast(m, new Map([['10384', { t0: m.t0 - 3600, temp: [4.4, 5] }]]), 2);
+  check('MOSMIX: laufende Stunde kommt aus der vorigen Ausgabe', kept.t0 === m.t0 - 7200 && JSON.stringify(kept.stations.map((s) => s.temp)) === '[[null,4.4,6,6.1],[null,null,0,-1]]',
+    JSON.stringify(kept.stations.map((s) => s.temp)));
   let threw = false;
   try { await parseMosmixKml(lines.slice(0, 3), () => true); } catch { threw = true; }
   check('MOSMIX: Datei ohne Stationen ist ein Fehler (alter Stand bleibt)', threw);
@@ -45,17 +48,18 @@ const H = 3600;
 // ---------- Messwerte (POI-CSV) ----------
 {
   const csv = [
-    'surface observations;Parameter description;cloud_cover_total;dry_bulb_temperature_at_2_meter_above_ground;sunshine_duration_last_hour',
+    'surface observations;Parameter description;cloud_cover_total;dry_bulb_temperature_at_2_meter_above_ground;sunshine_duration_last_hour;precipitation_amount_last_hour',
     '10384;Unit;%;Grad C;min',
-    'Datum;Uhrzeit (UTC);Wolkenbedeckung;Temperatur (2m);Sonnenscheindauer (letzte Stunde)',
-    '21.12.26;11:00;13;5,4;42',
-    '21.12.26;10:00;0;---;48',
-    '21.12.26;09:00;50;-0,5;---',
+    'Datum;Uhrzeit (UTC);Wolkenbedeckung;Temperatur (2m);Sonnenscheindauer (letzte Stunde);Niederschlag (letzte Stunde)',
+    '21.12.26;11:00;13;5,4;42;0',
+    '21.12.26;10:00;0;---;48;0,2',
+    '21.12.26;09:00;50;-0,5;---;---',
     'kaputt;;;',
   ].join('\r\n');
   const rows = parsePoi(csv);
   check('Messwerte: drei Stunden, älteste zuerst', rows.length === 3 && rows[0].t === Date.UTC(2026, 11, 21, 9) / 1000 && rows[2].t === Date.UTC(2026, 11, 21, 11) / 1000);
   check('Messwerte: Komma, Minus und „---“', rows[0].temp === -0.5 && rows[0].sun === null && rows[1].temp === null && rows[1].sun === 48 && rows[2].temp === 5.4);
+  check('Messwerte: Bewölkung und Niederschlag', rows.map((r) => r.cloud).join() === '50,0,13' && JSON.stringify(rows.map((r) => r.rain)) === '[null,0.2,0]', JSON.stringify(rows));
   check('Messwerte: ohne Kopfzeile leer', parsePoi('a;b\n1;2').length === 0);
   const ax = onAxis(rows, Date.UTC(2026, 11, 21, 11) / 1000, 4);
   check('Messwerte: gemeinsame Stundenachse, fehlende Stunden null', ax.t0 === Date.UTC(2026, 11, 21, 8) / 1000

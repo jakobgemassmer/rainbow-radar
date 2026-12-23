@@ -205,8 +205,8 @@ export const SKY_GLOW_MIN = 90;
 /** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
 export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]);
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
- *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
-export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
+ *  wächst von 6 km/h am nächsten Tag auf 16 km/h (errKmh) nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
+export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph: 5, ms: 2 } });
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
@@ -223,7 +223,7 @@ export const UV_SHOW = 3;
 // 8. Luftdruck
 // =====================================================================================================
 
-/** Luftdruck-Tendenz: ab hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
+/** Luftdruck-Tendenz: mehr als hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
 export const PRESSURE_TREND = frozen({ hpa: 1, hours: 3 });
 
 // =====================================================================================================
@@ -359,18 +359,20 @@ export const WARN_HOURS = 48;
 export const MIN_LEVEL = 2;
 /** Stunden Pause, ab denen eine Warnung als neuer Zeitraum zählt (mehr als 1 Stunde). */
 export const WARN_GAP_H = 1;
-/** h – Starkregen: Summe über so viele Stunden (sum6 in WARN_CONFIG.rain) */
+/** h – Starkregen: Summe über so viele Stunden (sum in WARN_CONFIG.rain) */
 export const WARN_RAIN_SUM_H = 6;
-/** h – Neuschnee: Summe über so viele Stunden (sum12 in WARN_CONFIG.snow) */
+/** h – Neuschnee: Summe über so viele Stunden (sum in WARN_CONFIG.snow) */
 export const WARN_SNOW_SUM_H = 12;
 
-/** Berechnete Warnungen je Art: ab welchem Wert (min/max/hour/sum6/sum12) welche Stufe (level) mit welchem
+/** Berechnete Warnungen je Art: ab welchem Wert (min/max/hour/sum) welche Stufe (level) mit welchem
  *  Titel (title, so in der App angezeigt). Die Einheiten stehen bei jeder Art. */
 export const WARN_CONFIG = frozen({
-  /** Windböen in km/h. DWD: Sturmböen ab 75 (Bft 9), orkanartige Böen ab 103 (Bft 11). */
+  /** Windböen in km/h, wie beim DWD: Sturmböen 65–89 und schwere Sturmböen 90–104 (Stufe 2), orkanartige Böen ab 105
+   *  (Stufe 3). Orkanböen ab 120 (3) und extreme ab 140 (4) heißen hier auch „Orkanartige Böen“, der Spitzenwert steht dabei. */
   gust: [
-    { min: 75, level: 2, title: 'Sturmböen' },
-    { min: 103, level: 3, title: 'Orkanartige Böen' },
+    { min: 65, level: 2, title: 'Sturmböen' },
+    { min: 90, level: 2, title: 'Schwere Sturmböen' },
+    { min: 105, level: 3, title: 'Orkanartige Böen' },
   ],
 
   /** Frost: Lufttemperatur in °C. */
@@ -388,8 +390,8 @@ export const WARN_CONFIG = frozen({
    *  DWD: 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4).
    *  Dauerregen (DWD ab 25 mm in 12 h) gibt es hier nicht. */
   rain: [
-    { hour: 15, sum6: 20, level: 2, title: 'Starkregen' },
-    { hour: 25, sum6: 35, level: 3, title: 'Heftiger Starkregen' },
+    { hour: 15, sum: 20, level: 2, title: 'Starkregen' },
+    { hour: 25, sum: 35, level: 3, title: 'Heftiger Starkregen' },
   ],
   /** Starkregen möglich: Die angezeigte Menge ist das Mittel aller Läufe, einzelne Güsse gehen darin unter. Darum ein
    *  Hinweis, sobald ein Anteil von share der Läufe und Feinmodelle die unterste Stufe von rain erreicht (js/runs.js:
@@ -420,8 +422,8 @@ export const WARN_CONFIG = frozen({
    *  DWD (bis 800 m): 12 h: 10–15 (Stufe 2), 15–25 (3), > 25 (4); 6 h: 5–10 / 10–20 / > 20;
    *  24 h: 15–30 / 30–40 / > 40. Darüber höhere Werte. */
   snow: [
-    { sum12: 10, level: 2, title: 'Schneefall' },
-    { sum12: 15, level: 3, title: 'Starker Schneefall' },
+    { sum: 10, level: 2, title: 'Schneefall' },
+    { sum: 15, level: 3, title: 'Starker Schneefall' },
   ],
 });
 /** Welche amtliche DWD-Gruppe (EC_GROUP, klein geschrieben; mehrere durch „;“ getrennt) welche berechnete Art

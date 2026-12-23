@@ -37,6 +37,10 @@ export const RATE_RETRY_MIN = frozen({ minute: 1, unknown: 5 });
 /** s – Radarbilder dürfen so weit „in der Zukunft“ liegen (Uhren von Gerät und Server weichen ab) */
 export const CLOCK_SKEW_S = 300;
 
+/** h – Daten aus dem Zweig „data“ (js/daten.js) nur bis zu diesem Alter, sonst die Ersatzquelle: MOSMIX ab Ausgabe (stündlich neu),
+ *  Satellitenbild ab Aufnahme (alle 3 h, rund 1 h später da) */
+export const DATEN_MAX_AGE_H = frozen({ mosmix: 6, sat: 5 });
+
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
@@ -50,6 +54,7 @@ export const TIMEOUT_MS = frozen({
   sunObs: 10000,       // Messwerte der vergangenen Stunden von heute
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   mosmix: 10000,       // DWD-Stationsvorhersage über Bright Sky
+  daten: 6000,         // Datei aus dem Zweig „data“ (js/daten.js), danach die Ersatzquelle
   warnings: 10000,     // amtliche Warnungen
   satellite: 20000,    // Satellitenbild der Wolken (ein Ausschnitt)
   wind: 6000,          // Höhenwind der Satellitenwolken (ohne ihn kommt das Bild ungezogen, statt zu warten)
