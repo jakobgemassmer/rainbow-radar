@@ -8,8 +8,8 @@
 // Median, Spannen und Regenrisiko kommen aus dem Ensemble (js/ensemble.js). Fehlt es, treten einzelne Wettermodelle
 // (SPREAD_MODELS, ein Aufruf mit "models") an seine Stelle: jedes Modell zählt wie ein Dienst mit einem Lauf, alles
 // Weitere ist dieselbe Rechnung (js/runs.js) – so ändern sich nur die Werte, nicht die Regeln, wenn das Ensemble eintrifft.
-import { MEDIAN_FROM_DAY, BLEND, SNOW_TEMP, RAIN_TEMP, SPREAD_LEVEL, SPREAD_RAIN_MODELS } from './config/thresholds.js';
-import { dayHours } from './days.js';
+import { MEDIAN_FROM_DAY, BLEND, MIN_PRECIP, SPREAD_LEVEL, SPREAD_RAIN_MODELS } from './config/thresholds.js';
+import { dayHours, dayDrops } from './days.js';
 import { withTemps, copyDayTemps, setDayTemp, widenDay } from './temps.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord, finite as num } from './util.js';
@@ -55,8 +55,7 @@ export function median(vals) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-/** Schneeanteil nach der Temperatur: 1 bis SNOW_TEMP, 0 ab RAIN_TEMP, dazwischen linear */
-export const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_TEMP - SNOW_TEMP)));
+export { tempSnow } from './temps.js'; // das Repo „Rainbow Radar Messung“ holt es hier ab (tests/messung.test.mjs)
 
 /**
  * Übergang zur Median-Temperatur (js/config/thresholds.js: BLEND): die letzten blend.hours Stunden vor Tag
@@ -114,12 +113,21 @@ export const LEVEL_DETAIL = { hi: 'Wettermodelle einig', mid: 'Wettermodelle wei
 /** Spanne, bis zum angezeigten Wert v erweitert */
 const upTo = ([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)];
 
+const LEVELS = Object.keys(LEVEL_TEXT); // von einig bis uneinig
+/** Einigkeit nach Temperatur und Risiko (level) mit der Spanne der Regenmenge rain (mm, null: trockener Tag): siehe SPREAD_LEVEL */
+function withRainLevel(level, rain) {
+  const { gapMm, factor: [some, much] } = SPREAD_LEVEL, at = LEVELS.indexOf(level);
+  if (!rain || rain[1] - rain[0] < gapMm) return level;
+  const times = rain[1] / Math.max(MIN_PRECIP, rain[0]);
+  return times < some ? level : LEVELS[times < much ? Math.max(at, 1) : Math.min(at + 1, LEVELS.length - 1)];
+}
+
 /**
- * Spannen je Tag passend zur Anzeige: { tmax: [u, o], tmin: [u, o], level, ens, carried }. Heute und morgen zeigt die App
- * nicht den Median (fein aufgelöstes Modell, Stationsvorhersage, Messwert): Die Spanne reicht dann bis zum angezeigten
- * Wert, und die Einigkeit folgt aus dieser Breite – sonst stünde „7°“ neben „8 bis 11°“ oder „einig“ neben einem Wert,
- * den kaum ein Lauf erreicht. Tage, die kaum noch ein Modell erreicht, übernehmen die letzte Spanne (carried), um den
- * angezeigten Wert gelegt.
+ * Spannen je Tag passend zur Anzeige: { tmax: [u, o], tmin: [u, o], rain, level, ens, carried }; rain: Menge des ganzen Tages
+ * [u, o] in mm, nur an Regentagen, sonst null. Heute und morgen zeigt die App nicht den Median (fein aufgelöstes Modell,
+ * Stationsvorhersage, Messwert): Die Spanne reicht dann bis zum angezeigten Wert, und die Einigkeit folgt aus dieser Breite –
+ * sonst stünde „7°“ neben „8 bis 11°“ oder „einig“ neben einem Wert, den kaum ein Lauf erreicht. Auch das Regenrisiko ist das
+ * angezeigte. Tage, die kaum noch ein Modell erreicht, übernehmen die letzte Spanne (carried), um den angezeigten Wert gelegt.
  */
 export function daySpreads(daily, sp) {
   if (!sp) return null;
@@ -128,12 +136,11 @@ export function daySpreads(daily, sp) {
     const s = sp.daily.get(t) ?? last;
     if (!s || daily.tmax[i] == null || daily.tmin[i] == null) return null;
     last = s;
-    if (!sp.daily.has(t)) {
-      const around = (key) => s[key].map((x) => x + daily[key][i] - s.mid[key]);
-      return { tmax: around('tmax'), tmin: around('tmin'), level: s.level, ens: null, carried: true };
-    }
-    const tmax = upTo(s.tmax, daily.tmax[i]), tmin = upTo(s.tmin, daily.tmin[i]);
-    return { tmax, tmin, level: levelFor(tmax, tmin, s.ens.p, s.ens.models >= SPREAD_LEVEL.rainModels), ens: s.ens, carried: false };
+    const own = sp.daily.has(t), around = (key) => (own ? upTo(s[key], daily[key][i]) : s[key].map((x) => x + daily[key][i] - s.mid[key]));
+    const tmax = around('tmax'), tmin = around('tmin'), pop = daily.popMax?.[i], mm = daily.precip?.[i];
+    const rain = own && mm >= MIN_PRECIP && dayDrops(daily, i) && s.ens.wetSpan ? upTo(s.ens.wetSpan, mm) : null;
+    const level = pop == null ? levelFor(tmax, tmin, s.ens.p, s.ens.models >= SPREAD_LEVEL.rainModels) : levelFor(tmax, tmin, pop / 100);
+    return { tmax, tmin, rain, level: withRainLevel(level, rain), ens: own ? s.ens : null, carried: !own };
   });
 }
 

@@ -76,6 +76,16 @@ export function wind(kmh, withUnit = true) {
   return num(v, getSettings().wind === 'ms' && v < 10 ? 1 : 0) + (withUnit ? ' ' + windUnit() : '');
 }
 
+/**
+ * Böen weit voraus, in der eingestellten Einheit auf step gerundet: „~70 km/h“. Nie unter dem Wind, der daneben steht
+ * („23 km/h, Böen ~20“).
+ */
+export function gustRough(kmh, windKmh, step, withUnit = true) {
+  if (!valid(kmh)) return '–';
+  const by = step[getSettings().wind] ?? step.kmh, floor = valid(windKmh) ? Math.ceil(Math.round(windValue(windKmh)) / by) * by : 0;
+  return '~' + num(Math.max(floor, Math.round(windValue(kmh) / by) * by)) + (withUnit ? ' ' + windUnit() : '');
+}
+
 export function pressure(hpa) {
   if (!valid(hpa)) return '–';
   return getSettings().pressure === 'inhg' ? num(hpa * INHG_PER_HPA, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';

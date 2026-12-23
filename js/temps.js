@@ -2,6 +2,10 @@
 // Übergang, Median der Modelle), gehen hier durch – sonst passten gefühlte Temperatur, Feuchte oder Tageswerte nur
 // nach einem Teil von ihnen. Regen oder Schnee und das Symbol leitet am Ende js/settle.js ab.
 import { relHumidity, dewPoint } from './math.js';
+import { SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+
+/** Schneeanteil nach der Temperatur: 1 bis SNOW_TEMP, 0 ab RAIN_TEMP, dazwischen linear */
+export const tempSnow = (t) => Math.min(1, Math.max(0, (RAIN_TEMP - t) / (RAIN_TEMP - SNOW_TEMP)));
 
 /**
  * Feuchte zur neuen Temperatur t: { rh, dew }. Messwert und Stationsvorhersage verschieben nur die Temperatur derselben

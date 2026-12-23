@@ -7,8 +7,8 @@ import { ensembleSpread } from '../js/ensemble.js';
 import { computeSpread } from '../js/spread.js';
 import { dayHours, daySegments, maybeStorm } from '../js/days.js';
 import { isPrecipCode, cloudCode } from '../js/wx.js';
-import { SNOW_CODES, WET_CODES, isThunder } from '../js/weathercodes.js';
-import { RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP } from '../js/config/thresholds.js';
+import { SNOW_CODES, WET_CODES, SLEET, DAY, wxText, isThunder } from '../js/weathercodes.js';
+import { RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP, LONG_RAIN } from '../js/config/thresholds.js';
 import { STEP } from '../js/rain-soon.js';
 import { rules } from './rules.mjs';
 
@@ -107,6 +107,32 @@ const inside = (k, [a, b]) => k >= a && k < b;
   check('Die Menge verteilt sich auf die Regenstunden, trockene Abschnitte bleiben bei 0 mm', segs[1].agg.precip === 0 && !isPrecipCode(segs[1].agg.code) && Math.abs(segs[2].agg.precip - 1.2) < 1e-9, segs.map((s) => s.agg.precip).join());
 }
 {
+  // Uhrzeit offen: alle Regenstunden nur angehoben; ist eine für sich wahrscheinlich, steht sie fest
+  const d = forecast(() => {}), day = (i) => (i === 4 ? { segs: [0, 0, 0.7, 0], p: 0.75 } : {}), at = (p) => viewData(d, null, ensemble(d, (k) => (inside(k, [4 * 24 + 12, 4 * 24 + 18]) ? { p, mean: 0.3 } : {}), day), null, T0).shown.daily;
+  check('„Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
+  // Dauerregen: viele Stunden, viel Menge – jede Stunde für sich ist „Leichter Regen“
+  const long = (hours, mean, t = 8, from = 6) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + from, 24 + from + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
+  const text = (x) => wxText(x.daily.code[1]), { mm, hours, darkMm } = LONG_RAIN;
+  check(`Dauerregen ab ${mm} mm in ${hours} Stunden, dunkle Wolke ab ${darkMm} mm`, long(hours, 1.1).daily.code[1] === DAY.rain[0] && long(hours + 2, 2.2).daily.code[1] === DAY.rain[1] && text(long(hours, 0.9)) === 'Leichter Regen' && text(long(hours - 1, 1.2)) === 'Leichter Regen'
+    && text(long(hours, 1.1, -5)) === 'Anhaltender Schneefall' && long(hours, 1.1).hourly.code[34] === 61, `${text(long(hours, 1.1))}, ${long(hours, 1.1).daily.precip[1]} mm`);
+  const overnight = long(hours + 4, 1, 8, 0); // 0 bis 14 Uhr: genug am ganzen Tag, aber nur acht Stunden davon ab 6 Uhr
+  check('Nachtregen zählt nicht zum „Dauerregen“', overnight.daily.precip[1] === hours + 4 && text(overnight) === 'Leichter Regen' && text(long(hours + 6, 1, 8, 0)) === 'Dauerregen', `${text(overnight)}, ${overnight.daily.precip[1]} mm`);
+  // Heute zählen die vergangenen Stunden mit: 17 Uhr, Regen seit 7 Uhr; kommt keiner mehr, ist es auch kein „Dauerregen“
+  const today = (end, t = () => 8) => { const now = T0 + 7 * 3600, x = forecast((H) => H.time.forEach((u, k) => { H.temperature_2m[k] = t(k); if (k > 7 && k <= end) Object.assign(H.precipitation, { [k]: 1.2 }), (H.snowfall[k] = t(k) < 0 ? 0.84 : 0), (H.weather_code[k] = t(k) < 0 ? 73 : 61), (H.precipitation_probability[k] = 90); }), now); return wxText(viewData(x, null, null, null, now).shown.daily.code[0]); };
+  const days = [today(20), today(17), today(20, (k) => (k > 16 ? -4 : 8))];
+  check('Dauerregen heute zählt ab 6 Uhr, solange noch Regen kommt', days[0] === 'Dauerregen' && days[1] === 'Bedeckt' && !/Dauerregen|Anhaltend/.test(days[2]), days.join(' | '));
+  // Stunde, Abschnitt und Tag heißen nach der Menge, egal ob das Modell Niesel oder Regen meldet
+  const drizzle = (strong) => { const x = forecast((H) => [32, 33, 34, 35, 36].forEach((k, j) => { H.weather_code[k] = j % 2 ? 61 : 51; H.precipitation[k] = j < 2 && strong ? 1.5 : j < 4 ? 0.2 : 0.1; H.precipitation_probability[k] = 90; })), v = viewData(x, null, null, null, T0).shown; return [v.daily.code[1], daySegments(v, 1)[1].agg.code, ...v.hourly.code.slice(31, 33)].map((c) => wxText(c)); };
+  check('„Nieselregen“ genau bis 0,2 mm in der Stunde, auch für Abschnitt und Tag', drizzle(false).every((x) => x === 'Nieselregen') && drizzle(true).every((x) => x === 'Leichter Regen'), `${drizzle(false)} | ${drizzle(true)}`);
+  // Regen und Schnee: bei 1 °C halb und halb
+  const mixed = long(4, 1, 1);
+  check('Halb Schnee, halb Regen: „Schneeregen“, am Tag „Regen und Schnee“', mixed.hourly.code[31] === SLEET && mixed.daily.code[1] === DAY.mixed && Math.abs(mixed.daily.snow[1] - mixed.daily.precip[1] * SNOW_CM_PER_MM / 2) < 0.02, show([mixed.hourly.code[31], mixed.daily.code[1], mixed.daily.snow[1]]));
+  // Sonne im Regensymbol nach den Sonnenstunden, nicht nach dem Modell
+  const sky = (sec, code) => { const x = forecast((H) => { H.sunshine_duration = H.time.map(() => sec); H.cloud_cover.fill(sec ? 40 : 100); H.precipitation[36] = 0.5; H.weather_code[36] = code; H.precipitation_probability[36] = 80; }); return viewData(x, null, null, null, T0).shown; };
+  const bright = sky(3000, 61), dull = sky(0, 80);
+  check('Sonne im Regensymbol genau dann, wenn sie lange genug scheint', bright.daily.code[1] === 80 && daySegments(bright, 1)[1].agg.code === 80 && dull.daily.code[1] === 61 && dull.hourly.code[35] === 61 && daySegments(dull, 1)[1].agg.code === 61, show([bright.daily.code[1], dull.daily.code[1], dull.hourly.code[35]]));
+}
+{
   const d = forecast(() => {}), night = (k) => inside(k, [3 * 24, 3 * 24 + 5]), v = viewData(d, null, ensemble(d, (k) => (night(k) ? { p: 0.9, mean: 1 } : {}), (i) => (i === 3 ? { segs: [0.9, 0.1, 0, 0], p: 0.1 } : {})), null, T0).shown;
   const [n, ...rest] = daySegments(v, 3).map((s) => s.agg);
   check('Regen nur nachts: trockener Tag, Abschnitt „Nacht“ nass, Tagesmenge enthält ihn', !isPrecipCode(v.daily.code[3]) && v.daily.popMax[3] === 10 && isPrecipCode(n.code) && n.pop === 90 && rest.every((s) => !isPrecipCode(s.code)) && v.daily.precip[3] === 5, `${v.daily.code[3]}, ${v.daily.popMax[3]} %, ${v.daily.precip[3]} mm`);
@@ -135,7 +161,9 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const d = forecast((H) => { H.cloud_cover.fill(10); H.sunshine_duration = H.time.map(() => 3600); }), v = viewData(d, null, null, { past: past(d, (t) => (t >= T0 - 2 * 3600 ? { sec: 0, cloud: 100, mm: 2 } : { sec: 0, cloud: 100, mm: 0 })) }, T0).shown;
   const k = d.hourIndex - 1;
   check('Gemessener Regen der letzten Stunden: Symbol, Menge, Risiko, Wolken und Sonne von heute folgen', isPrecipCode(v.hourly.code[k]) && v.hourly.pop[k] === 100 && v.hourly.precip[k] === 2 && v.hourly.cloud[k] === 100 && v.hourly.sunshine[k + 1] === 0
-    && v.hourly.pop[k - 3] === 0 && isPrecipCode(v.daily.code[0]) && v.daily.sunshine[0] < d.daily.sunshine[0], `${v.hourly.code[k]}, ${v.daily.precip[0]} mm`);
+    && v.hourly.pop[k - 3] === 0 && v.daily.precip[0] === 6 && v.daily.sunshine[0] < d.daily.sunshine[0], `${v.hourly.code[k]}, ${v.daily.precip[0]} mm`);
+  check('Heute gilt ab jetzt: Gefallener Regen zählt zur Tagesmenge, aber nicht zu Symbol, Risiko und Rest', !isPrecipCode(v.daily.code[0]) && v.daily.popMax[0] === 5 && v.daily.left[0].mm === 0 && isPrecipCode(daySegments(v, 0)[1].agg.code) === false,
+    show({ code: v.daily.code[0], pop: v.daily.popMax[0], left: v.daily.left[0] }));
 }
 {
   const d = forecast(() => {}), on = (k) => inside(k, [38, 42]);
@@ -185,7 +213,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const warm = (t, model = t) => { const d = forecast((H) => { for (const k of [33, 34, 35]) { H.precipitation[k] = 1.8; H.snowfall[k] = 0.98; H.weather_code[k] = 86; H.precipitation_probability[k] = 84; } H.temperature_2m.fill(model); });
     return viewData(d, null, null, { mos: mosmix(d, () => t) }, T0).shown.hourly; };
   const hot = warm(6, 2.3), cool = warm(2.3), k = 33;
-  check('Ab 3 °C kein Schnee, darunter wie das Modell', hot.temp[k] > 3 && !SNOW_CODES.has(hot.code[k]) && WET_CODES.has(hot.code[k]) && hot.snow[k] === 0 && SNOW_CODES.has(cool.code[k]) && cool.snow[k] > 0, `${hot.temp[k].toFixed(1)} °C: Code ${hot.code[k]}, ${cool.temp[k].toFixed(1)} °C: Code ${cool.code[k]}`);
+  check('Ab 3 °C kein Schnee, darunter wie das Modell', hot.temp[k] > 3 && !SNOW_CODES.has(hot.code[k]) && WET_CODES.has(hot.code[k]) && hot.snow[k] === 0 && cool.code[k] === SLEET && cool.snow[k] > 0, `${hot.temp[k].toFixed(1)} °C: Code ${hot.code[k]}, ${cool.temp[k].toFixed(1)} °C: Code ${cool.code[k]}`);
   const at = (t) => { const d = forecast((H) => H.temperature_2m.fill(t), T0, { temperature_2m: t }); return viewData(d, radar(T0 - 60, () => ({ cover: 1, rate: 3, peak: 3, snow: t > 0 }), 1), null, null, T0).today.data; };
   const mild = at(5), icy = at(-5);
   check('Radar meldet Schnee bei 5 °C oder Regen bei −5 °C: Die Temperatur entscheidet', !SNOW_CODES.has(mild.current.code) && WET_CODES.has(mild.current.code) && SNOW_CODES.has(icy.current.code), `${mild.current.code}, ${icy.current.code}`);

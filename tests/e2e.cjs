@@ -45,7 +45,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -77,10 +77,12 @@ async function routeApis(ctx) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(w.length === 1 ? w[0] : w) });
     }
     if (u.searchParams.has('models')) {
+      if (api.edit) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '{}' }); // geänderte Vorhersage: allein, ohne Vergleich
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.spread(lats[0], lons[0], api.scenario, api.now?.())) });
     }
     api.forecast++;
     const out = lats.map((la, i) => mock.forecast(la, lons[i], api.scenario, api.now?.()));
+    if (api.edit) out.forEach(api.edit); // ein Test ändert die Vorhersage
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(out.length === 1 ? out[0] : out) });
   });
@@ -1117,7 +1119,8 @@ function watch(page, errors) {
       await page.click('.day-row >> nth=1');
       await page.waitForSelector('.sheet.show .chart-svg');
       await page.waitForTimeout(400);
-      check(`${label}: Tagesdetail mit Stundenverlauf`, (await page.$$('.sheet.show .chart-svg')).length > 0);
+      // Neue Daten zeichnen das Detail neu, das Diagramm folgt im nächsten Bild: warten statt einmal nachsehen
+      check(`${label}: Tagesdetail mit Stundenverlauf`, await page.waitForSelector('.sheet.show .chart-svg', { timeout: 5000 }).then(() => true, () => false));
       await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
       await page.keyboard.press('Escape');
       await page.click('.tabbar a[data-view="radar"]');
@@ -1219,10 +1222,10 @@ function watch(page, errors) {
     check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
     check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
     {
-      // Niederschlagskachel: mit Regen „Menge / Stunden“ (wie die Tageszeile aus den Stunden), darunter „Risiko: … %“; sonst nur das Risiko
+      // Niederschlagskachel ab morgen: groß die Menge mit ungefährer Dauer („2,3 mm / ~2 Std.“), darunter das Risiko; trocken auch, was es gäbe, wenn es doch regnet
       const pt = await page.evaluate(() => { const t = [...document.querySelectorAll('.sheet .tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
-        return { big: t.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(), foot: t.querySelector('.tile-foot').textContent.replace(/\s+/g, ' ').trim() }; });
-      check(`${label}: Niederschlagskachel „Menge / Stunden“ und „Risiko“, ohne Regen nur „Risiko“`, (/^[\d,]+ mm( \/ \d+ Std\.)?$/.test(pt.big) && /^(Nur nachts · )?Risiko( tagsüber)?: \d+ %/.test(pt.foot)) || (/^\d+ % Risiko$/.test(pt.big) && /^(ggf\. .+)?$/.test(pt.foot)), JSON.stringify(pt));
+        return { big: t.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(), foot: t.querySelector('.tile-foot').innerText.trim() }; });
+      check(`${label}: Niederschlagskachel groß die Menge, darunter „Risiko“`, /^0 mm$/.test(pt.big) ? /^Risiko:\s\d+\s%(\nggf\. .+)?$/.test(pt.foot) : /^[\d,]+ mm \/ ~\d+ Std\.$/.test(pt.big) && /^(Nur nachts\n)?Risiko( tagsüber)?:\s\d+\s%(\n[\d,]+\scm\sSchnee)?$/.test(pt.foot), JSON.stringify(pt));
     }
     await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
     await page.click('.sheet [data-nav="1"]');
@@ -1722,19 +1725,26 @@ function watch(page, errors) {
     await routeApis(ctx);
     // Worker, der Bilder und Ortsverläufe nie liefert (z. B. vom Browser angehalten)
     const hang = fs.readFileSync(path.join(ROOT, 'js/nowcast-worker.js'), 'utf8')
-      .replace('self.onmessage = async ({ data: m }) => {', "self.onmessage = async ({ data: m }) => {\n  if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return;");
+      .replace('self.onmessage = async ({ data: m }) => {', "self.onmessage = async ({ data: m }) => {\n  if (m.type === 'frame' || m.type === 'inter' || m.type === 'series') return console.log('Worker hängt');");
     await ctx.route(/\/js\/nowcast-worker\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: hang }));
     await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
+    // Erst vorspulen, wenn ein Worker den Auftrag wirklich hat – vorher läuft kein Zeitlimit
+    let stuck = 0;
+    page.on('console', (m) => { if (m.text() === 'Worker hängt') stuck++; });
+    const stuckAgain = async (n) => { for (let k = 0; k < 150 && stuck <= n; k++) await page.waitForTimeout(100); };
     await page.clock.install();
     await page.goto(BASE + '#radar');
     await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 24; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    await stuckAgain(0);
     await page.waitForTimeout(1500);
     const hung = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
     // Zeitlimit (20 s) abgelaufen: Worker startet neu, hängt wieder; nach dem zweiten Ausfall rechnet der Hauptthread
+    const before = stuck;
     await page.clock.fastForward(25000);
+    await stuckAgain(before);
     await page.waitForTimeout(1500);
     const again = await page.evaluate(() => !!document.querySelector('.nowcast-overlay')?.src.startsWith('blob:'));
     await page.clock.fastForward(25000);
@@ -1860,7 +1870,7 @@ function watch(page, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d2. Ensemble (oberster Favorit): Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter nur das Risiko; eine Prozentzahl ----------
+  // ---------- 5d2. Ensemble (oberster Favorit): Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter 0 mm; eine Prozentzahl ----------
   {
     api.ensemble = true; api.ensembleCalls = 0;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
@@ -1886,23 +1896,71 @@ function watch(page, errors) {
         const tile = [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
         return { title: s.querySelector('.sheet-title').textContent, cond: s.querySelector('.dh-cond').textContent,
           line: spans.at(-1), segs: [...s.querySelectorAll('.seg-cell .sc-rain')].map((e) => parseInt(e.textContent, 10) || 0), big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(),
-          foot: tile.querySelector('.tile-foot')?.textContent.trim() || '' };
+          foot: tile.querySelector('.tile-foot')?.innerText.trim() || '', open: s.querySelector('.chart-note')?.textContent || '' };
       }));
       await page.click('.sheet [data-nav="1"]');
     }
-    const wetWord = /Regen|Schnee|Niesel|Schauer|Gewitter|Graupel/;
+    const wetWord = /regen|schnee|niesel|schauer|gewitter|graupel/i;
     const bad = days.filter((d) => {
-      const wet = wetWord.test(d.cond), night = /^Nur nachts/.test(d.foot), pop = parseInt((/(\d+)\s%/.exec(/mm/.test(d.big) ? d.foot : d.big) || [])[1], 10);
-      if (/%/.test(d.line) || !(pop >= 0) || wet !== pop >= 50 || /mm/.test(d.big) !== (wet || night) || wet !== /Niederschlag/.test(d.line)) return true;
+      const wet = wetWord.test(d.cond), night = /^Nur nachts/.test(d.foot), pop = parseInt((/(\d+)\s%/.exec(d.foot) || [])[1], 10);
+      if (/%/.test(d.line + d.big) || !(pop >= 0) || wet !== pop >= 50 || !/^0 mm/.test(d.big) !== (wet || night) || wet !== /Niederschlag/.test(d.line)) return true;
+      if (!/^(0 mm|[\d,]+ mm \/ ~\d+ Std\.)$/.test(d.big) || (d.open && !/wahrscheinlich, Uhrzeit noch offen$/.test(d.open))) return true; // Dauer ab morgen immer ungefähr
       return d.segs.length !== 4 || Math.max(...d.segs.slice(1)) > pop; // Tag nie unter seinen Abschnitten (ohne Nacht)
     });
-    check('Ensemble: ab Tag 3 Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter nur „x % Risiko“; eine Prozentzahl, nie kleiner als die der Abschnitte',
+    check('Ensemble: ab Tag 3 Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter 0 mm; eine Prozentzahl, nie kleiner als die der Abschnitte',
       api.ensembleCalls >= 1 && days.length === 6 && !bad.length && days.some((d) => wetWord.test(d.cond)) && days.some((d) => !wetWord.test(d.cond)),
       JSON.stringify(bad.length ? bad : days.map((d) => `${d.cond} | ${d.big} | ${d.foot} | ${d.line}`)));
     await page.screenshot({ path: path.join(OUT, '45-ensemble-detail.png') });
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Ensemble: ' + e));
     await ctx.close();
     api.ensemble = false;
+  }
+
+  // ---------- 5d3. Heute ab jetzt: immer „noch“, darunter „Bisher“; ab morgen ungefähre Dauer; Böen weit voraus nur grob ----------
+  {
+    const sim = Date.parse('2026-12-12T18:05:00Z'), errors = []; // die Testdaten rechnen an diesem Ort in UTC
+    api.now = () => Math.floor(sim / 1000);
+    // Heute 8 bis 11 Uhr je gone mm, dazu rest mm in der Stunde bis at Uhr, morgen 8 bis 11 Uhr je 3 mm (Open-Meteo stempelt das Ende der Stunde)
+    const rainy = (rest, gone, at) => (raw) => raw.hourly.time.forEach((t, k) => {
+      const h = (t - raw.daily.time[0]) / 3600, mm = h > 8 && h <= 11 ? gone : h === at ? rest : h > 32 && h <= 35 ? 3 : 0, H = raw.hourly;
+      H.precipitation[k] = mm; H.snowfall[k] = 0; H.weather_code[k] = mm ? 63 : 3; H.cloud_cover[k] = 100; H.precipitation_probability[k] = mm ? 80 : 10; H.temperature_2m[k] = 8; H.wind_gusts_10m[k] = 47;
+    });
+    const look = async (rest, gone = 3, at = 22) => {
+      const edit = rainy(rest, gone, at);
+      api.edit = (raw) => { edit(raw); if (at === 19 && raw.current) Object.assign(raw.current, { precipitation: rest, weather_code: 63, cloud_cover: 100 }); }; // bis 19 Uhr: es regnet gerade
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+      await routeApis(ctx);
+      await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 78, name: 'Regenhausen', admin: '', country: 'Deutschland', cc: 'DE', lat: 51.3, lon: 9.4, tz: 'Europe/Berlin' } })));
+      const page = await ctx.newPage();
+      watch(page, errors);
+      await page.clock.install({ time: sim });
+      await page.goto(BASE + '#vorschau');
+      await page.waitForSelector('.day-row', { timeout: 15000 });
+      await page.waitForTimeout(600);
+      const aria = await page.$eval('.day-row', (e) => e.getAttribute('aria-label') || e.textContent);
+      await page.click('.day-row >> nth=0');
+      await page.waitForSelector('.sheet.show .tiles');
+      const read = () => page.evaluate(() => {
+        const s = document.querySelector('.sheet'), t = (name) => [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === name), text = (e) => e.innerText.replace(/\u00a0/g, ' ').replace(/[ ]+/g, ' ').trim();
+        return { cond: s.querySelector('.dh-cond').textContent, big: text(t('Niederschlag').querySelector('.tile-big')), foot: text(t('Niederschlag').querySelector('.tile-foot')), wind: text(t('Wind').querySelector('.tile-foot')), gust: text(s.querySelector('.sc-gust')) };
+      });
+      const today = await read(), next = async () => { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(60); };
+      await next();
+      const tomorrow = await read();
+      for (let k = 1; k < 6; k++) await next();
+      const late = await read();
+      await ctx.close();
+      return { aria, today, tomorrow, late };
+    };
+    const more = await look(0.6), over = await look(0), first = await look(0.6, 0), wetNow = await look(0.6, 0, 19);
+    check('Heute 18 Uhr, noch Regen erwartet: groß der Rest, darunter das Gefallene', more.today.big === '0,6 mm noch' && more.today.foot === 'Risiko: 80 %\nBisher: 9,0 mm' && /Regen/.test(more.today.cond) && /noch 0,6 mm Niederschlag/.test(more.aria), JSON.stringify(more));
+    check('Heute 18 Uhr, Regen vorbei: „0 mm noch“, Symbol und Risiko ohne den gefallenen Regen', over.today.big === '0 mm noch' && over.today.foot === 'Risiko: 10 %\nBisher: 9,0 mm' && over.today.cond === 'Bedeckt' && !/Niederschlag/.test(over.aria), JSON.stringify(over));
+    check('Heute noch nichts gefallen: dieselbe Kachel mit „Bisher: 0 mm“, außer es regnet gerade; ab morgen Dauer mit „~“',
+      first.today.big === '0,6 mm noch' && first.today.foot === 'Risiko: 80 %\nBisher: 0 mm' && /Regen/.test(wetNow.today.cond) && / mm noch$/.test(wetNow.today.big) && /^Risiko: \d+ %$/.test(wetNow.today.foot) && first.tomorrow.big === '9,0 mm / ~3 Std.' && first.tomorrow.foot === 'Risiko: 80 %',
+      JSON.stringify([first.today, wetNow.today, first.tomorrow]));
+    check('Böen ab Tag 6 gerundet mit „~“, vorher genau', /^Böen 47 km\/h/.test(more.today.wind) && /^Böen ~50 km\/h/.test(more.late.wind) && more.today.gust === 'Böen 47' && more.late.gust === 'Böen ~50', JSON.stringify([more.today.wind, more.late.wind, more.late.gust]));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Heute ab jetzt: ' + e));
+    api.edit = null; api.now = null;
   }
 
   // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------

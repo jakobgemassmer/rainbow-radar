@@ -2,11 +2,11 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy } from './wx.js';
-import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES } from './config/thresholds.js';
+import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind, lightCode } from './wx.js';
+import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES, LONG_RAIN, SHOWER_SUN } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
-import { WMO, WET_CODES, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
+import { WMO, DAY, WET_CODES, FEW_CODES, LIGHT_CODES, TO_STEADY, TO_SHOWERS, isThunder, isFog, isFreezing, isCloudCode } from './weathercodes.js';
 
 /** Tagesabschnitte (js/config/display.js) */
 export const SEGMENTS = DAY_SEGMENTS;
@@ -59,7 +59,44 @@ function computeDayHours(d) {
 /** Stundenindizes je Tagesabschnitt (SEGMENTS) aus den Stunden eines Tages (dayHours) */
 export const segmentHours = (hours) => SEGMENTS.map((seg) => hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i));
 
-const sumPrecip = (h, idx) => idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
+/**
+ * Stunden von idx ab der laufenden; ist alles vorbei, alle. Was die App über Regen sagt (Symbol, Risiko, Menge), gilt für heute
+ * und den laufenden Abschnitt ab jetzt: Gefallener Regen ist keine Vorhersage mehr. An allen anderen Tagen sind es alle.
+ */
+export function fromNow(d, idx) {
+  const rest = idx.filter((k) => k >= (d.hourIndex ?? 0));
+  return rest.length ? rest : idx;
+}
+
+const total = (a, idx) => idx.reduce((s, i) => s + (a?.[i] || 0), 0);
+const sumPrecip = (h, idx) => total(h.precip, idx);
+/** Schneeanteil der ganzen Menge der Stunden idx */
+const shareIn = (h, idx) => snowShare(sumPrecip(h, idx), total(h.snow, idx));
+
+/**
+ * Genug Sonne für Schauer (SHOWER_SUN)? Vergleicht die angezeigten Sonnenstunden der Stunden idx am Tag di mit der Zeit
+ * zwischen Auf- und Untergang; null: zu wenig Tageslicht, um es zu sagen.
+ */
+export function sunny(d, di, idx) {
+  const h = d.hourly, rise = d.daily.sunrise?.[di], set = d.daily.sunset?.[di];
+  const light = (t, k) => (rise && set ? Math.max(0, Math.min(t + HOUR_S, set) - Math.max(t, rise)) : h.isDay[k] === 1 ? HOUR_S : 0);
+  const possible = idx.reduce((s, k) => s + light(h.time[k], k), 0);
+  if (!h.sunshine || possible < SHOWER_SUN.minH * HOUR_S) return null;
+  return total(h.sunshine, idx.map((k) => k + 1)) >= SHOWER_SUN.share * possible; // Sonnenschein steht am Ende der Stunde
+}
+/** Regen- oder Schneesymbol mit Sonne (Schauer) oder ohne (anhaltend); null: wie der Code es sagt */
+const withSun = (code, sun) => (sun == null ? code : (sun ? TO_SHOWERS : TO_STEADY)[code] ?? code);
+
+/**
+ * Symbol für mehrere nasse Stunden idx: Regen, Schnee oder beides nach dem Schneeanteil ihrer ganzen Menge (js/wx.js: kindOf);
+ * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. sun: siehe withSun.
+ * „Nieselregen“ oder „Leichter Regen“ sagt die mittlere Menge ihrer nassen Stunden (js/wx.js: lightCode).
+ */
+function wetCode(d, idx, codes, sun) {
+  const share = shareIn(d.hourly, idx), kind = kindOf(share), { mm, hours } = rainOf(d.hourly, idx);
+  const code = withSun(isFreezing(codes[0]) ? codes[0] : kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share), sun);
+  return hours && (LIGHT_CODES.has(code) || isFreezing(code)) ? lightCode(mm / hours, isFreezing(code)) : code;
+}
 
 /** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde
  *  erwartet */
@@ -67,8 +104,8 @@ export const isRainHour = (d, i) => isPrecipCode(d.hourly.code[i]) || (i === d.h
 
 // Repräsentativer Wettercode einer Stundengruppe: Gewitter vor Niederschlag (häufigster nasser Code) vor „Vereinzelt …“
 // (nur jetzt, aus dem Radarabgleich: ein paar Tropfen) vor trockenem Mittel. Eine nasse Stunde genügt – sonst stünde ihr
-// Regen über einem trockenen Abschnitt.
-function repCode(d, idx) {
+// Regen über einem trockenen Abschnitt. sun: Sonne im Regensymbol (sunny).
+function repCode(d, idx, sun = null) {
   const h = d.hourly;
   const codes = idx.map((i) => h.code[i]).filter((c) => c != null);
   if (!codes.length) return null;
@@ -79,7 +116,7 @@ function repCode(d, idx) {
   if (wet.length) {
     const cnt = new Map();
     wet.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
-    return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+    return wetCode(d, idx, [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([c]) => c), sun);
   }
   const few = codes.filter((c) => FEW_CODES.has(c));
   return few.length ? Math.max(...few) : dryRep(d, idx);
@@ -99,18 +136,26 @@ function dryRep(d, idx) {
 
 /**
  * Tagessymbol passend zu den Abschnitten ab DRY_DAY_FROM Uhr (die Nacht davor zählt nicht, ihr Regen steht im Abschnitt
- * „Nacht“): Gewitter oder Niederschlag, wenn ein Abschnitt es zeigt (dann der Code des nassesten), sonst das trockene
- * Mittel. Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
+ * „Nacht“), heute ab jetzt: Gewitter oder Niederschlag, wenn ein Abschnitt es zeigt (dann der Code des nassesten), sonst das
+ * trockene Mittel. Kommt noch Regen und fällt am Tag viel über viele Stunden, heute samt den
+ * vergangenen, heißt er „Dauerregen“ (LONG_RAIN); Sonne zeigt das Regensymbol nur mit
+ * genug Sonnenstunden (sunny). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
  */
 export function dayCode(d, di) {
   const day = dayHours(d)[di];
   if (!day?.hours.length) return null;
-  const daytime = day.hours.filter((x) => x.h >= DRY_DAY_FROM), hours = daytime.length ? daytime : day.hours;
-  const coded = segmentHours(hours).filter((idx) => idx.length).map((idx) => ({ code: repCode(d, idx), mm: sumPrecip(d.hourly, idx) }));
+  const left = fromNow(d, day.hours.map((x) => x.i)), open = day.hours.slice(-left.length);
+  const byDay = (list) => list.filter((x) => x.h >= DRY_DAY_FROM), hours = byDay(open).length ? byDay(open) : open, idx = hours.map((x) => x.i);
+  const coded = segmentHours(hours).filter((seg) => seg.length).map((seg) => ({ code: repCode(d, seg), mm: sumPrecip(d.hourly, seg) }));
   const storm = coded.filter((s) => isThunder(s.code));
   if (storm.length) return Math.max(...storm.map((s) => s.code));
-  const wet = coded.filter((s) => isPrecipCode(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
-  return wet.length ? wet[0].code : dryRep(d, hours.map((x) => x.i));
+  const wet = coded.filter((s) => WET_CODES.has(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
+  if (!wet.length) return coded.find((s) => FEW_CODES.has(s.code))?.code ?? dryRep(d, idx);
+  const code = wetCode(d, idx, wet.map((s) => s.code), sunny(d, di, left) ?? false), whole = byDay(day.hours).map((x) => x.i), rain = rainOf(d.hourly, whole);
+  if (isFreezing(code)) return code;
+  // War es erst Regen und kommt jetzt Schnee (oder umgekehrt), ist es weder „Dauerregen“ noch „Anhaltender Schneefall“
+  const long = rain.mm >= LONG_RAIN.mm && rain.hours >= LONG_RAIN.hours && kindOf(shareIn(d.hourly, whole)) === codeKind(code);
+  return (long && DAY[codeKind(code)]?.[+(rain.mm >= LONG_RAIN.darkMm)]) || code;
 }
 
 /** „Gewitter möglich“ neben dem Symbol code der Stunden idx: Risiko und Luftschichtung geben es her, für das Symbol reicht
@@ -133,13 +178,13 @@ function meanDir(dirs, weights) {
 }
 
 
-/** Kennzahlen für eine Liste von Stundenindizes */
-export function aggregate(d, idx) {
+/** Kennzahlen für eine Liste von Stundenindizes; sun: Sonne im Regensymbol (sunny) */
+export function aggregate(d, idx, sun = null) {
   const h = d.hourly;
   if (!idx.length) return null;
   const winds = idx.map((i) => h.wind[i]);
   return {
-    code: repCode(d, idx),
+    code: repCode(d, idx, sun),
     isDay: idx.filter((i) => h.isDay[i] === 1).length * 2 >= idx.length,
     tmax: max(vals(h.temp, idx)),
     tmin: min(vals(h.temp, idx)),
@@ -193,22 +238,35 @@ export function dailyFromHours(d, which = null, keys = DAY_FROM_HOURS.map(([k]) 
   return daily;
 }
 
-/** Vier Tagesabschnitte für Tag di; past=true, wenn Abschnitt schon vorbei ist */
+/** Niederschlag der Stunden idx: { mm, cm, hours } */
+const rainOf = (h, idx) => ({ mm: round(sumPrecip(h, idx), PRECIP_DIGITS), cm: round(total(h.snow, idx), SNOW_DIGITS), hours: idx.filter((k) => h.precip[k] >= MIN_PRECIP).length });
+/** Niederschlag eines Tages ab jetzt (fromNow): { mm, cm, hours }; daily: seine Tageswerte (dailyFromHours) */
+export function rainLeft(d, daily, i) {
+  const idx = dayHours(d)[i].hours.map((x) => x.i), left = fromNow(d, idx);
+  if (left.length === idx.length) return { mm: daily.precip?.[i], cm: daily.snow?.[i], hours: daily.precipHours?.[i] };
+  return rainOf(d.hourly, left);
+}
+
+/** Vier Tagesabschnitte für Tag di; past=true, wenn Abschnitt schon vorbei ist. Symbol, Risiko und Menge des laufenden Abschnitts
+ *  gelten ab jetzt (fromNow), Temperatur und Wind für den ganzen */
 export function daySegments(d, di) {
   const day = dayHours(d)[di];
   if (!day) return [];
   const nowTs = Date.now() / 1000, risk = d.daily.segPop?.[di];
   return segmentHours(day.hours).map((idx, j) => {
-    const agg = aggregate(d, idx);
-    if (agg && risk) agg.pop = risk[j]; // Risiko des Abschnitts (js/rain.js: rainRisk)
+    const left = fromNow(d, idx), agg = aggregate(d, idx);
+    if (agg) {
+      const { code, pop, precip, snow } = aggregate(d, left, sunny(d, di, left));
+      Object.assign(agg, { code, pop: risk ? risk[j] : pop, precip, snow }); // Risiko des Abschnitts: js/rain.js (rainRisk)
+    }
     const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + HOUR_S : 0;
     return { ...SEGMENTS[j], idx, agg, past: lastT <= nowTs };
   });
 }
 
-/** Tropfen eines Tages (0–3): genau dann, wenn das Tagessymbol Niederschlag zeigt, sonst nach der Menge */
+/** Tropfen eines Tages (0–3): genau dann, wenn das Tagessymbol Niederschlag zeigt, so viele wie zur Menge passen (heute ab jetzt) */
 export function dayDrops(daily, i) {
-  const mm = daily.precip[i] ?? 0;
+  const mm = daily.left?.[i]?.mm ?? daily.precip[i] ?? 0;
   return isPrecipCode(daily.code[i]) ? 1 + (mm >= DROPS_MM.two) + (mm >= DROPS_MM.three) : 0;
 }
 

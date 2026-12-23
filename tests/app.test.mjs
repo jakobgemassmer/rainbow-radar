@@ -21,7 +21,7 @@ import * as ST from '../js/stats.js';
 import { blendForecast, computeSpread } from '../js/spread.js';
 import { codeForRate, isPrecipCode, precipKind, cloudCode, dryCode, effectiveCloud } from '../js/wx.js';
 import { WET_CODES, SNOW_CODES, CLOUD_CODES, MOSTLY_CLOUDY, isCloudCode, wxText } from '../js/weathercodes.js';
-import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM } from '../js/config/thresholds.js';
+import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM, GUST_ROUGH } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
 import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
@@ -213,8 +213,9 @@ const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
   check(`Unter ${RAIN_FROM} % Risiko: Tagessymbol trocken wie Tropfen und Abschnitte, keine Menge`,
     !WET_CODES.has(d.daily.code[day]) && dayDrops(d.daily, day) === 0 && d.daily.precip[day] === 0 && segCodes.every((c) => !WET_CODES.has(c)), `${d.daily.code[day]} | ${segCodes.join()}`);
   check('Darunter: trockenes Tagessymbol aus den Stunden (Bewölkung)', d.daily.code[day] === 2, String(d.daily.code[day]));
-  check(`Ab ${RAIN_FROM} %: Regensymbol, Menge und ein Tropfen`, d.daily.code[day + 1] === 61 && d.daily.precip[day + 1] === 0.5 && dayDrops(d.daily, day + 1) === 1
-    && daySegments(d, day + 1).some((sg) => sg.agg?.code === 61), String(d.daily.code[day + 1]));
+  // Regen am sonnigen Tag: Die Stunde heißt „Leichter Regen“, das Tagessymbol zeigt den Schauer mit Sonne (SHOWER_SUN)
+  check(`Ab ${RAIN_FROM} %: Regensymbol, Menge und ein Tropfen`, d.daily.code[day + 1] === 80 && d.hourly.code[wet6 - 1] === 61 && d.daily.precip[day + 1] === 0.5 && dayDrops(d.daily, day + 1) === 1
+    && daySegments(d, day + 1).some((sg) => isPrecipCode(sg.agg?.code)), String(d.daily.code[day + 1]));
   // Open-Meteo: Wert um 14:00 = 13–14 Uhr -> Stundenleiste „13“
   check('Menge steht unter der Stunde, in der sie fällt', raw5.hourly.code[wetHour - 1] === 61 && raw5.hourly.precip[wetHour - 1] === 0.5 && raw5.hourly.code[wetHour] !== 61
     && d.hourly.precip[wet6 - 1] === 0.5);
@@ -244,7 +245,7 @@ const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
   const shower = { ...d, current: { ...d.current, code: 80 } };
   const sh = withRadar(shower, null, nowTs).data;
   check('Ohne Radar: Schauer heißen „jetzt“ wie Regen, auch in der Stunde „Jetzt“', sh.current.code === 61 && sh.hourly.code[d.hourIndex] === 61);
-  const { data: r, p } = withRadar(d, rain, nowTs);
+  const { data, p } = withRadar(d, rain, nowTs), r = closeSky(data); // erst der Himmel setzt das Tagessymbol
   const s = d.hourIndex;
   check(`Zeitleiste deckt ${RADAR_SPAN_MIN} Minuten ab`, p && (p.at(-1).t - p[0].t) / 60 === RADAR_SPAN_MIN, p && String((p.at(-1).t - p[0].t) / 60));
   check('„jetzt“: Regen laut Radar', WET_CODES.has(r.current.code) && r.current.code === nowCode(d.current, p, rain.near), String(r.current.code));
@@ -283,8 +284,8 @@ const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
   const dayOf = (r) => dayHours(r).findIndex((x) => x.hours.some((h) => h.i === r.hourIndex));
   {
     // Modell: 17–19 Uhr Starkregen (Open-Meteo stempelt das Ende der Stunde)
-    for (const h of [18, 19]) { H.precipitation[late(h)] = 6; H.weather_code[late(h)] = 65; }
-    const r = withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data;
+    for (const h of [18, 19]) { H.precipitation[late(h)] = 8; H.weather_code[late(h)] = 65; }
+    const r = closeSky(withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data);
     const di = dayOf(r), seg = daySegments(r, di).find((x) => x.idx.includes(r.hourIndex));
     check('Jetzt vereinzelt, später Starkregen: Tag und Abschnitt zeigen den Starkregen (passend zu den Tropfen)',
       r.current.code === 161 && r.daily.code[di] === 65 && seg.agg.code === 65 && dayDrops(r.daily, di) >= 2,
@@ -292,7 +293,7 @@ const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
     for (const h of [18, 19]) { H.precipitation[late(h)] = 0; H.weather_code[late(h)] = 3; }
   }
   {
-    const r = withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data;
+    const r = closeSky(withRadar(normalizeForecast(raw, nowTs * 1000), rain, nowTs).data);
     const di = dayOf(r);
     check('Sonst kein Regen im Abschnitt: „Vereinzelt Regen“ bleibt Tagessymbol', r.daily.code[di] === 161, String(r.daily.code[di]));
   }
@@ -484,6 +485,15 @@ check('Stärke -> Code: Regen 61/63/65, Schnee 71/73/75', [1, 3, 8].map((r) => c
 
 // ---------- Darstellung: ein Minuszeichen überall ----------
 check('Minus einheitlich: −3° (Kachel) wie −3 °C (Bereich)', U.temp(-2.6) === '−3°' && U.tempRange(-3, -3) === '−3 °C' && U.tempRange(-5, 2) === '−5 bis 2 °C', `${U.temp(-2.6)} / ${U.tempRange(-5, 2)}`);
+{
+  // Böen weit voraus: gerundet mit „~“, aber nie unter dem Wind daneben
+  const by = GUST_ROUGH.step, was = getSettings().wind;
+  const kmh = [U.gustRough(47, 20, by), U.gustRough(47, 20, by, false), U.gustRough(23, 22, by), U.gustRough(null, 5, by)].join('|');
+  setSetting('wind', 'ms');
+  const ms = U.gustRough(47, 20, by);
+  setSetting('wind', was);
+  check('Böen weit voraus gerundet, nie unter dem Wind', kmh === '~50 km/h|~50|~30 km/h|–' && ms === '~14 m/s', `${kmh} | ${ms}`);
+}
 check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '−1,3' && U.fmtNum(-0.04, 1) === '0,0' && U.fmtNum(-0.4) === '0', `${U.fmtNum(-1.25, 1)} / ${U.fmtNum(-0.04, 1)} / ${U.fmtNum(-0.4)}`);
 
 // ---------- Nachladen (asyncSlot): überholte Antworten verwerfen, Wert bis zur Antwort behalten ----------
@@ -675,16 +685,16 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const d = normalizeForecast(raw);
   const seg = (day) => daySegments(d, day).map((x) => x.agg?.code);
   check('Eine nasse Stunde genügt: Abschnitt und Tag mit Regen, ein Tropfen',
-    d.daily.code[7] === 61 && dayDrops(d.daily, 7) === 1 && seg(7).join() === '3,3,61,3', `${d.daily.code[7]} | ${seg(7).join()}`);
+    d.daily.code[7] === 51 && dayDrops(d.daily, 7) === 1 && seg(7).join() === '3,3,51,3', `${d.daily.code[7]} | ${seg(7).join()}`);
   check('23 h klar, 1 h bedeckt: Tag „Sonnig“ wie die Abschnitte (nicht die schlechteste Stunde)', d.daily.code[8] === 0, `${d.daily.code[8]} | ${seg(8).join()}`);
   check('Regen nur nachts: Tag trocken ohne Tropfen, der Abschnitt Nacht zeigt ihn, die Tagesmenge enthält ihn', d.daily.code[9] === 1 && seg(9)[0] === 61 && dayDrops(d.daily, 9) === 0 && d.daily.precip[9] === 3, `${d.daily.code[9]} | ${seg(9).join()}`);
   const bad = d.daily.time.map((_, i) => i).filter((i) => {
     const codes = seg(i).slice(1);
     if (!codes.some((c) => c != null)) return false;
     const wet = isPrecipCode(d.daily.code[i]);
-    return (wet && !codes.includes(d.daily.code[i])) || (!wet && codes.some(isPrecipCode)) || (dayDrops(d.daily, i) > 0) !== wet;
+    return codes.some(isPrecipCode) !== wet || (dayDrops(d.daily, i) > 0) !== wet;
   });
-  check('Alle Tage: Niederschlags-Symbol des Tages steht in einem Abschnitt, Tropfen nur mit Niederschlags-Symbol', !bad.length, bad.join());
+  check('Alle Tage: Niederschlags-Symbol genau dann, wenn ein Abschnitt eins zeigt, Tropfen nur mit Niederschlags-Symbol', !bad.length, bad.join());
 }
 
 // ---------- Zeitbasis: Open-Meteo-Stundenwerte gelten für die vorhergehende Stunde ----------

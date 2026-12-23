@@ -20,7 +20,7 @@
 import { HIRES, MIN_PRECIP, RAIN_FROM, ENSEMBLE, DRY_DAY_FROM, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { mixShare, stormLevel } from './hires.js';
 import { heavyHours } from './runs.js';
-import { SEGMENTS, dayHours, segmentHours } from './days.js';
+import { SEGMENTS, dayHours, segmentHours, fromNow, isRainHour } from './days.js';
 import { max } from './stats.js';
 
 const percent = (share) => (share == null ? null : Math.round(share * 100));
@@ -76,19 +76,20 @@ const DAY_FROM = SEGMENTS.findIndex((s) => s.from >= DRY_DAY_FROM); // erster Ab
 /**
  * Die Regel für einen Tag: legt in pop (%) und precip (mm) – Kopien der Zutaten – fest, welche seiner Stunden nass sind.
  * hours: Stunden des Tages i ab heute (js/days.js: dayHours), share: { day, segs } (daily.wetShare) oder null.
+ * Gibt die angehobenen Stunden zurück: Für sich allein sind sie nicht wahrscheinlich, ihr Zeitpunkt ist offen.
  */
 export function rainDay(hours, pop, precip, share, i) {
   const segs = segmentHours(hours), wet = (k) => isWet(pop[k], precip[k]);
   const day = segs.slice(DAY_FROM).flat();
   const total = (idx, a = precip) => idx.reduce((s, k) => s + (a[k] ?? 0), 0);
-  const late = i >= MEDIAN_FROM_DAY;
+  const late = i >= MEDIAN_FROM_DAY, lifted = [];
   /** So viele nasse Stunden, wie die Läufe im Abschnitt erwarten: die wahrscheinlichsten am Stück auf mindestens RAIN_FROM */
   const lift = (idx) => {
     const n = Math.max(1, Math.round(total(idx, pop) / 100));
     if (!idx.length || idx.filter(wet).length >= n) return;
     const spells = idx.slice(n - 1).map((_, a) => idx.slice(a, a + n));
     const likelier = (a, b) => ((total(b, pop) - total(a, pop) || total(b) - total(a)) > 0 ? b : a);
-    for (const k of spells.reduce(likelier)) pop[k] = Math.max(pop[k] ?? 0, RAIN_FROM);
+    for (const k of spells.reduce(likelier)) if (!(pop[k] >= RAIN_FROM)) { pop[k] = RAIN_FROM; lifted.push(k); }
   };
   /** Regnet es im Zeitraum, dann zusammen mindestens so viel mm */
   const atLeast = (idx, mm) => {
@@ -112,19 +113,22 @@ export function rainDay(hours, pop, precip, share, i) {
     precip[k] = Math.max(MIN_PRECIP, Math.round(mm * 10) / 10);
     rest = mm - precip[k];
   }
+  return lifted;
 }
 
 /**
- * Risiko (%) je Abschnitt und für den Tag, passend zu den Stunden: { segs, day }. isRain(k): zeigt die Stunde Regen? Zeigt
- * keine Stunde Regen (das Radar hat ihn gestrichen), gilt der Anteil des Zeitraums nicht mehr, wenn er ihn verlangte. null:
- * Regen, dessen Risiko niemand nennt.
+ * Risiko (%) je Abschnitt und für den Tag, passend zu den Stunden: { segs, day }; heute und im laufenden Abschnitt ab jetzt
+ * (js/days.js: fromNow). Zeigt keine Stunde Regen (das Radar hat ihn gestrichen), gilt der Anteil des Zeitraums nicht mehr,
+ * wenn er ihn verlangte. null: Regen, dessen Risiko niemand nennt.
  */
-export function rainRisk(hours, pop, share, isRain) {
+export function rainRisk(d, i) {
+  const { pop } = d.hourly, share = d.daily.wetShare?.[i];
   const risk = (own, his, wet) => {
     const v = max([...his, wet || own < RAIN_FROM ? own : null].filter((x) => x != null));
     return wet && !(v >= RAIN_FROM) ? null : v;
   };
-  const idx = segmentHours(hours), wet = idx.map((list) => list.some(isRain));
+  const idx = segmentHours(dayHours(d)[i].hours).map((list) => fromNow(d, list)), wet = idx.map((list) => list.some((k) => isRainHour(d, k)));
   const segs = idx.map((list, j) => risk(share?.segs[j], list.map((k) => pop[k]), wet[j]));
-  return { segs, day: risk(share?.day, segs.slice(DAY_FROM), wet.slice(DAY_FROM).some(Boolean)) };
+  const due = (_, j) => j >= DAY_FROM && idx[j].at(-1) >= (d.hourIndex ?? 0); // Abschnitte des Tages, die noch nicht vorbei sind
+  return { segs, day: risk(share?.day, segs.filter(due), wet.filter(due).some(Boolean)) };
 }

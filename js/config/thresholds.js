@@ -55,10 +55,18 @@ export const RAIN_RATE = frozen({ moderate: 2.5, heavy: 7.6 });
  *  Open-Meteo: 0,2 / 0,8 cm/h ≈ 0,3 / 1,1 mm/h (Schneeschauer nur leicht / stark ab 0,8 cm/h). */
 export const SNOW_RATE = frozen({ moderate: 1, heavy: 4 });
 
-// Niesel: keine eigenen Stufen (immer „Nieselregen“). Meldet das Modell Niesel, das Radar aber mindestens
-// RAIN_RATE.moderate, wird daraus Regen (js/wx.js: withRate).
-// DWD (Sprühregen): leicht < 0,1, mäßig 0,1–0,5, stark ≥ 0,5 mm/h – unterschieden nach Tropfengröße.
-// Open-Meteo: alles unter 1,3 mm/h ohne Schauer ist Niesel (51/53/55 bis 0,5 / 1,0 / 1,3).
+/** mm/h – bis hierher heißt Regen „Nieselregen“ (auch gefrierender), darüber „Leichter Regen“ (js/wx.js: withRate), für Tag
+ *  und Abschnitt im Mittel der nassen Stunden. Nur die Menge zählt, nicht der Code des Modells: Sonst hieße gleich viel
+ *  Regen mal so, mal so. Dieselbe Grenze zieht die Karte (WET_DBZ ≈ 0,2 mm/h, darunter „Niesel“). Schauer bleiben Schauer.
+ *  DWD: – (nach der Tropfengröße, bis 0,5 mm; die sagt kein Modell für alle Tage voraus). */
+export const DRIZZLE_MAX = 0.2;
+
+/** „Dauerregen“ bzw. „Anhaltender Schneefall“ als Tagestext (js/days.js: dayCode): ab mm in mindestens hours Stunden,
+ *  ab darkMm mit dunkler statt heller Wolke. Gezählt wird wie beim Tagessymbol ab DRY_DAY_FROM Uhr, ohne die Nacht, heute
+ *  samt den vergangenen Stunden. Mit hours regnet es mehr als die Hälfte dieser 18 Stunden. Die Stärke einer Stunde sagt
+ *  darüber nichts: 30 mm in 22 Stunden sind Stunde für Stunde „Leichter Regen“. DWD: „mehrere Stunden mit geringer
+ *  Intensität“ ohne Menge; Warnung vor Dauerregen ab 25 mm in 12 oder 30 mm in 24 Stunden (darkMm). */
+export const LONG_RAIN = frozen({ mm: 10, hours: 10, darkMm: 25 });
 
 // =====================================================================================================
 // 3. Regen oder Schnee
@@ -68,13 +76,13 @@ export const SNOW_RATE = frozen({ moderate: 1, heavy: 4 });
  *  DWD: Neuschnee 50–150 kg/m³, also 1 mm ≈ 0,7–2 cm (Faustregel 1 cm). */
 export const SNOW_CM_PER_MM = 0.7;
 
-/** Anteil Schnee an der Menge, ab dem Symbol, Radar, Modellkarte, Kachel und Klima Schnee zeigen. DWD: –. */
+/** Anteil Schnee an der Menge, ab dem Radar, Modellkarte und Klima Schnee zeigen (sie kennen nur Regen oder Schnee). DWD: –. */
 export const SNOW_SHARE = 0.5;
 
-/** Art für die Risiko-Angabe (Tropfen, Flocke oder beides) nach Schneeanteil der Menge: Schnee ab snow, Regen
- *  bis rain, dazwischen gemischt (Schneeregen). DWD: –. */
+/** Art nach dem Schneeanteil der Menge, für Symbol, Text und das Zeichen vor dem Risiko (js/wx.js: kindOf): Schnee ab snow,
+ *  Regen bis rain, dazwischen beides („Schneeregen“, am Tag „Regen und Schnee“). DWD: –. */
 export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
-/** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
+/** °C – Schneeanteil nach der Temperatur, wo es keine Menge gibt: bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen. */
 export const SNOW_TEMP = 0;
 /** °C – weicht die angezeigte Temperatur vom Modell ab (Messwert, MOSMIX, Median), verschiebt sich der Schneeanteil
  *  mit dem Anteil nach Temperatur (js/settle.js): bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen (auch kein
@@ -177,6 +185,11 @@ export const RAIN_SUN_MIN = 10;
  *  2,6 (Sommer) und 1,4 statt 1,6 Stunden (Herbst) daneben. DWD: –. */
 export const SUN_LIMIT = frozen([[CLOUD_CODE.mostlyCloudy, 1], [75, 0.75], [CLOUD_CODE.overcast, 0.5], [100, 0.15]]);
 
+/** Schauer („zwischendurch trocken, mit Sonne“) oder anhaltender Niederschlag? Mit mindestens share der möglichen Sonne zeigen
+ *  Tag und Tagesabschnitt die Sonne im Regensymbol, darunter nicht – so passt es immer zu den Sonnenstunden (js/days.js:
+ *  sunny). Unter minH Stunden Tageslicht entscheidet in den Abschnitten der Wettercode. DWD: – (eigene Wahl). */
+export const SHOWER_SUN = frozen({ share: 1 / 3, minH: 1 });
+
 /** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
 export const DRY_DAY_FROM = 6;
 
@@ -191,6 +204,9 @@ export const SKY_GLOW_MIN = 90;
 
 /** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
 export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]);
+/** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
+ *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
+export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
@@ -293,10 +309,13 @@ export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: RAIN
  */
 export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
   cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
-/** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins
- *  sind), sicher bis sure °C ohne Regen-Uneinigkeit. Uneins beim Regen: zwischen rainSplit[0] und
- *  rainSplit[1] der Modelle melden Regen (ab rainModels Modellen). */
-export const SPREAD_LEVEL = frozen({ unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 });
+/** Einstufung „einig“, „weitgehend einig“, „uneinig“ (js/spread.js: daySpreads).
+ *  Temperatur und Risiko: uneinig ab unsure °C Spannbreite (oder ab unsureRain, wenn offen ist, ob es regnet), einig bis sure °C
+ *  bei klarer Regenlage. Offen: angezeigtes Risiko zwischen rainSplit[0] und rainSplit[1]
+ *  (ohne Anzeige der Anteil der Modelle, ab rainModels).
+ *  Regenmenge an Regentagen: Liegt die Spanne mindestens gapMm auseinander, zählt das Verhältnis der höchsten zur niedrigsten
+ *  Menge – ab factor[0] höchstens „weitgehend einig“, ab factor[1] eine Stufe schlechter als nach Temperatur und Risiko. */
+export const SPREAD_LEVEL = frozen({ unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3, gapMm: 5, factor: [3, 5] });
 /** Einzelne Wettermodelle statt des Ensembles (js/spread.js): Ihr Regenrisiko zählt nur, wo mindestens so viele so weit
  *  reichen, sonst das der Vorhersage. Ab Tag 11 sind es noch zwei, dann hieße „eins von beiden“ schon 50 %. */
 export const SPREAD_RAIN_MODELS = 4;

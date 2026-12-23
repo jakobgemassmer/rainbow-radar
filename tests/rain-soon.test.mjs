@@ -2,9 +2,10 @@
 // ohne Browser. Aufruf: node tests/rain-soon.test.mjs
 import { timeline, rainText, barHeight, modelAt, nowCode, radarHours, spanWords, STEP } from '../js/rain-soon.js';
 import { RADAR_SPAN_MIN as SPAN } from '../js/config/thresholds.js';
-import { wxText } from '../js/weathercodes.js';
-import { dryCode, typeCode, precipType, precipKind, isSnowy, snowMajority } from '../js/wx.js';
-import { SNOW_SHARE, SNOW_CM_PER_MM } from '../js/config/thresholds.js';
+import { wxText, wxIconKey, SLEET, DAY } from '../js/weathercodes.js';
+import { dbzToRate } from '../js/radar-tiles.js';
+import { dryCode, typeCode, precipType, precipKind, isSnowy, snowMajority, withRate, kindOf, codeKind, steady } from '../js/wx.js';
+import { SNOW_SHARE, SNOW_CM_PER_MM, KIND_SHARE, DRIZZLE_MAX, WET_DBZ } from '../js/config/thresholds.js';
 import { radarDue } from '../js/radar-source.js';
 
 let fail = 0;
@@ -129,7 +130,11 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   check('Jetzt: einig oder ohne Radar -> Modell', nowCode({ code: 63, cloud: 90 }, wet) === 63 && nowCode({ code: 51, cloud: 90 }, null) === 51 && nowCode({ code: 95, cloud: 90 }, dry) === 95);
   const heavyNow = timeline(nc([[0, 121]], { rate: 9 }), T0 + 60), lightNow = timeline(nc([[0, 55, 1.5], [55, 121, 9]]), T0 + 60);
   check('Jetzt: beide Regen -> Stärke laut Radar, Art laut Modell', nowCode({ code: 61, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 65, cloud: 100 }, wet) === 63
-    && nowCode({ code: 82, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 51);
+    && nowCode({ code: 82, cloud: 100 }, heavyNow) === 65 && nowCode({ code: 51, cloud: 100 }, wet) === 63 && nowCode({ code: 51, cloud: 100 }, lightNow) === 61);
+  const drizzle = timeline(nc([[0, 121]], { rate: DRIZZLE_MAX }), T0 + 60);
+  check(`„Nieselregen“ bis ${DRIZZLE_MAX} mm je Stunde, auch gefrierend`, nowCode({ code: 51, cloud: 100 }, drizzle) === 51 && [51, 53, 55, 61].every((c) => withRate(c, DRIZZLE_MAX, false) === 51 && withRate(c, DRIZZLE_MAX + 0.1, false) === 61) && withRate(80, 0.1, false) === 80
+    && [56, 57, 66, 67].every((c) => withRate(c, DRIZZLE_MAX, false) === 56 && withRate(c, DRIZZLE_MAX + 0.1, false) === 66) && withRate(61, (0.1 + 0.2 + 0.3) / 3, false) === 51 && dbzToRate(WET_DBZ) > DRIZZLE_MAX && wxText(66) === 'Gefrierender Regen');
+  check('Schneeregen laut Modell bleibt, wenn das Radar Niederschlag misst', nowCode({ code: SLEET, cloud: 100 }, wet) === SLEET && nowCode({ code: SLEET, cloud: 100 }, dry, 0.2) === 161);
   // Fall Kreuzberg: Modell „Leichte Regenschauer“, Radar leichter Regen -> Hero, „Jetzt“ und Satz sagen „Leichter Regen“
   const light = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
   check('Jetzt: Schauer heißen „jetzt“ wie Dauerregen/-schnee gleicher Stärke, auch ohne Radar',
@@ -189,8 +194,15 @@ check('Balken: trocken 0, nass mindestens 0,15, höchstens 1',
 check('Regen-Code ohne Menge: Stufe der Bewölkung', dryCode(61, 0, 100) === 3 && dryCode(80, 0, 60) === 102 && dryCode(51, 0.05, null) === 3);
 check('Regen-Code mit Menge bleibt', dryCode(61, 0.1, 100) === 61 && dryCode(61, null, 100) === 61 && dryCode(3, 0, 100) === 3 && dryCode(95, 0, 100) === 95);
 
-check('Typ nach Schneeanteil: überwiegend Schnee -> Schnee-Code gleicher Stärke', typeCode(61, 0.8, 0.4) === 71 && typeCode(63, 3, 2) === 73 && typeCode(81, 2, 1.4) === 85 && typeCode(51, 0.2, 0.14) === 71);
-check('Typ nach Schneeanteil: überwiegend Regen -> Regen-Code', typeCode(71, 1, 0.2) === 61 && typeCode(86, 5, 0) === 81 && typeCode(61, 1, 0.3) === 61);
+check('Typ nach Schneeanteil: überwiegend Schnee -> Schnee-Code gleicher Stärke', typeCode(61, 0.8, 0.5) === 71 && typeCode(63, 3, 2) === 73 && typeCode(81, 2, 1.4) === 85 && typeCode(51, 0.2, 0.14) === 71);
+check('Typ nach Schneeanteil: überwiegend Regen -> Regen-Code', typeCode(71, 1, 0.14) === 61 && typeCode(86, 5, 0) === 81 && typeCode(61, 1, 0.1) === 61);
+check('Typ nach Schneeanteil: dazwischen Schneeregen, genau an den Grenzen Regen bzw. Schnee', typeCode(61, 1, 0.3) === SLEET && typeCode(86, 1, 0.5) === SLEET
+  && kindOf(KIND_SHARE.rain) === 'rain' && kindOf(KIND_SHARE.snow) === 'snow' && kindOf(0.5) === 'mix' && typeCode(SLEET, 1, 0) === 61 && typeCode(SLEET, 0.9, 0.63) === 71);
+check('Typ: Stärke nach der Menge der Stunde, wie in „Heute“', typeCode(61, 0.1, 0) === 51 && typeCode(51, 0.4, 0) === 61 && typeCode(61, 3, 0) === 63 && typeCode(80, 0.1, 0) === 80);
+check('Symbol, Text und Zeichen vor dem Risiko nennen dieselbe Art', [[61, 'rain'], [71, 'snow'], [SLEET, 'mix'], [DAY.mixed, 'mix'], [DAY.rain[0], 'rain'], [DAY.snow[1], 'snow']].every(([c, k]) => codeKind(c) === k && precipKind(0, 0, c, 9) === k)
+  && wxText(SLEET) === 'Schneeregen' && wxText(DAY.mixed) === 'Regen und Schnee' && [SLEET, DAY.mixed].every((c) => wxIconKey(c, true) === 'sleet') && [56, 57, 66, 67].every((c) => wxIconKey(c, true) === 'freezing-rain'));
+check('Dauerregen: dunkle Wolke nur in der oberen Stufe', wxIconKey(DAY.rain[0]) === 'rain' && wxIconKey(DAY.rain[1]) === 'heavy-rain' && wxIconKey(DAY.snow[0]) === 'snow' && wxIconKey(DAY.snow[1]) === 'heavy-snow' && DAY.rain.every((c) => wxText(c) === 'Dauerregen') && DAY.snow.every((c) => wxText(c) === 'Anhaltender Schneefall'));
+check('Schauer ohne Sonne: gleiche Stärke, ohne Sonne im Symbol', steady(80, 1) === 61 && steady(82, 9) === 65 && steady(86, 5) === 75 && steady(63, 3) === 63);
 check('Typ nach Schneeanteil: ohne Menge/Angabe, Gewitter, gefrierend unverändert', typeCode(61, 0, 0.5) === 61 && typeCode(71, 1, null) === 71 && typeCode(95, 2, 2) === 95 && typeCode(66, 1, 1) === 66 && typeCode(3, 1, 1) === 3);
 check('Typ: vereinzelt Regen <-> Schnee', precipType(161, true) === 171 && precipType(171, false) === 161 && precipType(151, true) === 171);
 

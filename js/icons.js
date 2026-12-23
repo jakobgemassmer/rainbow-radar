@@ -63,6 +63,8 @@ const flake = (x, y, r = 3.6) => {
   }
   return `<path d="${d}" stroke="var(--ic-snow)" stroke-width="2.2" stroke-linecap="round"/>`;
 };
+/** Eisfläche mit Glanz: Darauf wird Regen zu Glatteis */
+const ice = '<path d="M12 59.2H52" stroke="var(--ic-ice)" stroke-width="5.4" stroke-linecap="round"/><path d="M18 58.2h9M32 58.2h4" stroke="var(--ic-ice-shine)" stroke-width="1.7" stroke-linecap="round"/>';
 const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-hail)"/>`;
 const bolt = (tx, ty, s = 1) =>
   `<path transform="translate(${tx} ${ty}) scale(${s})" d="M35 36 26 50h7l-3 11 11-16h-7l4-9Z" fill="var(--ic-bolt)" stroke="var(--ic-bolt)" stroke-width="1" stroke-linejoin="round"/>`;
@@ -110,7 +112,8 @@ const ICONS = {
   'rain-light': upperCloud() + below.rain2,
   rain: upperCloud() + below.rain,
   'heavy-rain': upperCloud('var(--ic-cloud-dark)') + below.heavy,
-  sleet: upperCloud() + below.sleet,
+  'freezing-rain': upperCloud() + drop(26, 46.5, 5.5) + drop(40, 46.5, 5.5) + ice,
+  sleet: upperCloud() + below.sleet, // Regen und Schnee
   'snow-light': upperCloud() + below.snow2,
   snow: upperCloud() + below.snow,
   'heavy-snow': upperCloud('var(--ic-cloud-dark)') + below.snow5,
@@ -124,8 +127,6 @@ const ICONS = {
   thunder: upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + drop(18, 49) + drop(48, 49),
   'thunder-hail': upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + below.hail3,
   'thunder-hail-heavy': upperCloud('var(--ic-cloud-dark)') + bolt(0, -2, 1) + below.hail5,
-  wind:
-    `<path d="M8 24H38a7 7 0 1 0-7-7M8 34H48a7 7 0 1 1-7 7M8 44H30" stroke="var(--ic-fog)" stroke-width="3.6" stroke-linecap="round" fill="none"/>`,
   unknown: cloud(0, 4, 0.95) + `<text x="32" y="44" text-anchor="middle" font-size="18" font-weight="700" fill="var(--label2)">?</text>`,
 };
 
