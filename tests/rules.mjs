@@ -103,14 +103,16 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     if (!wetDay && left.mm >= MIN_PRECIP && !segs.some((s) => s.key === 'night' && !over(s.idx) && isPrecipCode(s.agg.code)) && !(radar && di === 0)) bad('Regen kommt noch, steht aber in keinem Abschnitt', `${day}, ${JSON.stringify(left)}`);
     if (dayDrops(dl, di) > 0 !== wetDay) bad('Tropfen und Tagessymbol uneins', day);
     // Das Tagessymbol: Art nach der Menge am Tag, Sonne nach den Sonnenstunden, „Dauerregen“ nach Menge und Dauer
-    const light = hours.filter((x) => x.h >= DRY_DAY_FROM && rest.includes(x.i)).map((x) => x.i), by = light.length ? light : rest, of = (f) => sum(by.map((k) => h[f][k] || 0));
+    const light = hours.filter((x) => x.h >= DRY_DAY_FROM && rest.includes(x.i)).map((x) => x.i), of = (f) => sum((light.length ? light : rest).map((k) => h[f][k] || 0));
     if (wrongKind(dl.code[di], of('precip'), of('snow'))) bad('Art im Tagessymbol passt nicht zur Menge', `${day}, ${of('snow').toFixed(1)} cm`);
     const part = sunPart(di, rest);
     if (wrongSun(dl.code[di], part ?? 0)) bad('Sonne im Tagessymbol passt nicht zu den Sonnenstunden', `${day}, ${Math.round(part * 100)} %`);
     if (WET_CODES.has(dl.code[di]) && !FREEZING.includes(dl.code[di]) && !MIXED_CODES.has(dl.code[di])) {
-      // … von DRY_DAY_FROM bis 24 Uhr: Nachtregen zählt nicht zum Tag
-      const mm = of('precip') + EPS, long = mm >= LONG_RAIN.mm && by.filter((k) => h.precip[k] >= MIN_PRECIP).length >= LONG_RAIN.hours;
-      if (long !== LONG.includes(dl.code[di]) || (long && [DAY.rain[1], DAY.snow[1]].includes(dl.code[di]) !== mm >= LONG_RAIN.darkMm)) bad('„Dauerregen“ passt nicht zu Menge und Dauer', `${day}, tagsüber ${mm.toFixed(1)} mm`);
+      // … von DRY_DAY_FROM bis 24 Uhr (Nachtregen zählt nicht zum Tag), heute samt den vergangenen Stunden, wenn alles von einer Art ist
+      const tag = hours.filter((x) => x.h >= DRY_DAY_FROM).map((x) => x.i), mm = sum(tag.map((k) => h.precip[k] || 0)) + EPS, cm = sum(tag.map((k) => h.snow[k] || 0));
+      const long = mm >= LONG_RAIN.mm && tag.filter((k) => h.precip[k] >= MIN_PRECIP).length >= LONG_RAIN.hours && !wrongKind(dl.code[di], mm, cm);
+      const share = (cm / SNOW_CM_PER_MM) / mm, near = Object.values(KIND_SHARE).some((x) => Math.abs(share - x) < 0.01); // genau an der Grenze ist beides richtig
+      if ((long !== LONG.includes(dl.code[di]) && !(long && near)) || (LONG.includes(dl.code[di]) && [DAY.rain[1], DAY.snow[1]].includes(dl.code[di]) !== mm >= LONG_RAIN.darkMm)) bad('„Dauerregen“ passt nicht zu Menge und Dauer', `${day}, tagsüber ${mm.toFixed(1)} mm, ${(share * 100).toFixed(1)} % Schnee`);
     }
     // „Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist
     const rainy = rest.filter((k) => isPrecipCode(h.code[k]));

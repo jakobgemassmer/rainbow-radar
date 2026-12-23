@@ -113,10 +113,14 @@ const inside = (k, [a, b]) => k >= a && k < b;
   // Dauerregen: viele Stunden, viel Menge – jede Stunde für sich ist „Leichter Regen“
   const long = (hours, mean, t = 8, from = 6) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + from, 24 + from + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
   const text = (x) => wxText(x.daily.code[1]), { mm, hours, darkMm } = LONG_RAIN;
-  check(`Dauerregen ab ${mm} mm in ${hours} Stunden, dunkle Wolke ab ${darkMm} mm`, long(hours, 0.9).daily.code[1] === DAY.rain[0] && long(hours, 2.2).daily.code[1] === DAY.rain[1] && text(long(hours, 0.8)) === 'Leichter Regen' && text(long(hours - 1, 1)) === 'Leichter Regen'
-    && text(long(hours, 0.9, -5)) === 'Anhaltender Schneefall' && long(hours, 0.9).hourly.code[34] === 61, `${text(long(hours, 0.9))}, ${long(hours, 0.9).daily.precip[1]} mm`);
-  const overnight = long(hours + 4, 1, 8, 0); // 0 bis 16 Uhr: genug am ganzen Tag, aber nur zehn Stunden davon ab 6 Uhr
+  check(`Dauerregen ab ${mm} mm in ${hours} Stunden, dunkle Wolke ab ${darkMm} mm`, long(hours, 1.1).daily.code[1] === DAY.rain[0] && long(hours + 2, 2.2).daily.code[1] === DAY.rain[1] && text(long(hours, 0.9)) === 'Leichter Regen' && text(long(hours - 1, 1.2)) === 'Leichter Regen'
+    && text(long(hours, 1.1, -5)) === 'Anhaltender Schneefall' && long(hours, 1.1).hourly.code[34] === 61, `${text(long(hours, 1.1))}, ${long(hours, 1.1).daily.precip[1]} mm`);
+  const overnight = long(hours + 4, 1, 8, 0); // 0 bis 14 Uhr: genug am ganzen Tag, aber nur acht Stunden davon ab 6 Uhr
   check('Nachtregen zählt nicht zum „Dauerregen“', overnight.daily.precip[1] === hours + 4 && text(overnight) === 'Leichter Regen' && text(long(hours + 6, 1, 8, 0)) === 'Dauerregen', `${text(overnight)}, ${overnight.daily.precip[1]} mm`);
+  // Heute zählen die vergangenen Stunden mit: 17 Uhr, Regen seit 7 Uhr; kommt keiner mehr, ist es auch kein „Dauerregen“
+  const today = (end, t = () => 8) => { const now = T0 + 7 * 3600, x = forecast((H) => H.time.forEach((u, k) => { H.temperature_2m[k] = t(k); if (k > 7 && k <= end) Object.assign(H.precipitation, { [k]: 1.2 }), (H.snowfall[k] = t(k) < 0 ? 0.84 : 0), (H.weather_code[k] = t(k) < 0 ? 73 : 61), (H.precipitation_probability[k] = 90); }), now); return wxText(viewData(x, null, null, null, now).shown.daily.code[0]); };
+  const days = [today(20), today(17), today(20, (k) => (k > 16 ? -4 : 8))];
+  check('Dauerregen heute zählt ab 6 Uhr, solange noch Regen kommt', days[0] === 'Dauerregen' && days[1] === 'Bedeckt' && !/Dauerregen|Anhaltend/.test(days[2]), days.join(' | '));
   // Regen und Schnee: bei 1 °C halb und halb
   const mixed = long(4, 1, 1);
   check('Halb Schnee, halb Regen: „Schneeregen“, am Tag „Regen und Schnee“', mixed.hourly.code[31] === SLEET && mixed.daily.code[1] === DAY.mixed && Math.abs(mixed.daily.snow[1] - mixed.daily.precip[1] * SNOW_CM_PER_MM / 2) < 0.02, show([mixed.hourly.code[31], mixed.daily.code[1], mixed.daily.snow[1]]));
