@@ -1,6 +1,7 @@
 // Gemeinsame Helfer der Datenläufe: Abruf mit Wiederholung, begrenzt parallele Arbeit, Dateien schreiben, Zellen.
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { cellName } from '../../js/math.js';
 import { DATEN } from './config.mjs';
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -57,9 +58,6 @@ export function writeFile(path, data) {
 export const writeJSON = (path, obj) => writeFile(path, JSON.stringify(obj));
 
 export const readJSON = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
-
-/** Name der Zelle (1° × 1°, Südwestecke) eines Punkts, z. B. „52_13“; negative Werte mit „m“ */
-export const cellName = (lat, lon) => `${Math.floor(lat)}_${Math.floor(lon)}`.replaceAll('-', 'm');
 
 /**
  * Stationen auf Zellen verteilen: jede Station in ihre Zelle und in jede Nachbarzelle, der sie näher als margin

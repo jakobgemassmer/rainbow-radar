@@ -73,10 +73,14 @@ export function retryAt(err, now = Date.now()) {
 }
 
 // ---------- Kontingent-Bremse ----------
-// Gewichtete Open-Meteo-Abrufe je Minute (Minutenindex -> Gewicht), nur die letzte Stunde; überlebt Neustarts.
+// Gewichtete Open-Meteo-Abrufe je Minute (Minutenindex -> Gewicht), nur die letzte Stunde, und die Summe des Tages (UTC,
+// so zählt auch Open-Meteo); überlebt Neustarts.
 const QUOTA_HOST = /(^|\.)open-meteo\.com$/;
 const MIN_PER_HOUR = HOUR_S / 60;
 let quota = Object.fromEntries(Object.entries(storage.read('quota', {})).filter(([, w]) => Number.isFinite(w)));
+let quotaDay = storage.read('quotaDay', null); // { day: Tage seit 1970 (UTC), used }
+const DAY_MS = DAY_S * 1000;
+const dayOf = (now) => Math.floor(now / DAY_MS);
 
 /** Gewicht eines Abrufs wie bei Open-Meteo: Orte × Anteil Werte (je Modell) × Anteil Zeitraum; andere Dienste 0 */
 export function callWeight(url) {
@@ -89,7 +93,7 @@ export function callWeight(url) {
   const models = (q.get('models') || '').split(',').reduce((n, m) => n + (ENSEMBLE_MODELS[m] ?? 1), 0);
   const vars = models * ['current', 'minutely_15', 'hourly', 'daily'].reduce((n, k) => n + (q.get(k) ? q.get(k).split(',').length : 0), 0);
   const from = Date.parse(q.get('start_date')), to = Date.parse(q.get('end_date'));
-  const days = Number.isFinite(from) && Number.isFinite(to) ? (to - from) / (DAY_S * 1000) + 1
+  const days = Number.isFinite(from) && Number.isFinite(to) ? (to - from) / DAY_MS + 1
     : (+q.get('forecast_days') || +q.get('forecast_hours') / 24 || 0) + (+q.get('past_days') || +q.get('past_hours') / 24 || 0);
   return places * Math.max(1, vars / QUOTA.perCallVars) * Math.max(1, days / QUOTA.perCallDays);
 }
@@ -100,15 +104,25 @@ function countCall(url, now) {
   quota = Object.fromEntries(Object.entries(quota).filter(([k, v]) => +k > m - MIN_PER_HOUR && Number.isFinite(v)));
   quota[m] = (quota[m] || 0) + w;
   storage.write('quota', quota);
+  quotaDay = { day: dayOf(now), used: quotaToday(now) + w };
+  storage.write('quotaDay', quotaDay);
 }
 /** Gewichtete Abrufe der letzten Stunde */
 export function quotaUsed(now = Date.now()) {
   const m = Math.floor(now / MIN_MS);
   return Object.entries(quota).reduce((s, [k, w]) => s + (+k > m - MIN_PER_HOUR && Number.isFinite(w) ? w : 0), 0);
 }
-const BRAKE = QUOTA.hour * QUOTA.brake;
-/** Ab wann (ms) die Bremse wieder löst: wenn genug Abrufe aus der letzten Stunde herausgefallen sind */
+/** Gewichtete Abrufe heute (UTC) */
+export const quotaToday = (now = Date.now()) => (quotaDay?.day === dayOf(now) && Number.isFinite(quotaDay.used) ? quotaDay.used : 0);
+const BRAKE = QUOTA.hour * QUOTA.brake, DAY_BRAKE = QUOTA.day * QUOTA.brake, MINUTE_BRAKE = QUOTA.minute * QUOTA.brake;
+/** ms, die Hintergrund-Abrufe warten sollen, weil diese Minute schon viel geladen wurde (0: nicht warten) */
+export function minuteWait(now = Date.now()) {
+  const m = Math.floor(now / MIN_MS);
+  return (quota[m] ?? 0) >= MINUTE_BRAKE ? (m + 1) * MIN_MS - now : 0;
+}
+/** Ab wann (ms) die Bremse wieder löst: am nächsten Tag (UTC) bzw. wenn genug Abrufe aus der letzten Stunde herausgefallen sind */
 function quotaFreeAt(now) {
+  if (quotaToday(now) >= DAY_BRAKE) return (dayOf(now) + 1) * DAY_MS;
   let used = quotaUsed(now);
   const m = Math.floor(now / MIN_MS);
   for (const k of Object.keys(quota).map(Number).filter((k) => k > m - MIN_PER_HOUR).sort((a, b) => a - b)) {
@@ -119,7 +133,7 @@ function quotaFreeAt(now) {
   return now;
 }
 /** Hintergrund-Abrufe (Vorladen, Modellraster) ruhen: nach einem Ratenlimit oder ab der Kontingent-Bremse */
-export const backgroundPaused = (now = Date.now()) => now < limitUntil || quotaUsed(now) >= BRAKE;
+export const backgroundPaused = (now = Date.now()) => now < limitUntil || quotaUsed(now) >= BRAKE || quotaToday(now) >= DAY_BRAKE;
 /** Fehler für einen Hintergrund-Abruf, der wegen der Bremse ausfällt */
 export function quotaError(now = Date.now()) {
   if (now < limitUntil) return Object.assign(new ApiError('ratelimit', 'paused'), { scope: 'paused', until: limitUntil });

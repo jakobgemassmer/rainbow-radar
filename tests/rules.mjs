@@ -195,7 +195,7 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     }
     const rain = (pad) => h.time.map((t, k) => (t >= w.start - pad && t < w.end + pad ? Math.max(0, h.precip[k] - (h.snow[k] || 0) / SNOW_CM_PER_MM) : 0));
     const around = WARN_RAIN_SUM_H * 3600; // die Summe kann über eine Pause in den nächsten Zeitraum reichen
-    if (sum(rain(around)) < w.peak.sum6 - 0.05 || Math.max(...rain(0)) < w.peak.value - 0.05) bad('Starkregen zählt Schnee mit', JSON.stringify(w.peak));
+    if (sum(rain(around)) < w.peak.sum - 0.05 || Math.max(...rain(0)) < w.peak.value - 0.05) bad('Starkregen zählt Schnee mit', JSON.stringify(w.peak));
   }
   for (const key of ['code', 'temp', 'cloud', 'rh', 'dew']) {
     if (today.current[key] !== today.hourly[key]?.[now]) bad(`Kopf und Stunde „Jetzt“ verschieden (${key})`, `${today.current[key]} / ${today.hourly[key]?.[now]}`);

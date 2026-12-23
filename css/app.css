@@ -628,6 +628,8 @@ button.row:active { background: var(--fill); }
 .large-title-sub { align-items: flex-start; }
 .lt-sub { color: var(--label2); font-size: 0.9375rem; margin-top: 2px; }
 
+/* beim ersten Zeichnen ist die Ansicht noch ausgeblendet: bis das Diagramm seine Breite kennt, nicht aus der Seite ragen */
+#daychart { overflow: hidden; }
 .daychart-card { padding-left: 8px; padding-right: 8px; padding-bottom: 6px; }
 .day-svg { display: block; }
 .day-svg text { font-size: 11px; font-family: var(--font); text-anchor: middle; font-variant-numeric: tabular-nums; }
@@ -930,6 +932,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .conf i { display: inline-flex; gap: 2px; }
 .conf i b { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .28; }
 .conf i b.on { opacity: 1; }
+.conf-wait { font-weight: 500; }
 .unc-note { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 4px 10px; font-size: 0.8125rem; color: var(--label2); }
 .unc-note .conf { margin-left: 0; font-size: 0.8125rem; }
 .unc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

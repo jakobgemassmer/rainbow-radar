@@ -25,6 +25,16 @@ export const px2lat = (y, z) => Math.atan(Math.sinh(Math.PI - (2 * Math.PI * y) 
 export const kmPerPx = (lat, z) => (EARTH_CIRCUMFERENCE_KM * Math.cos(lat * RAD)) / world(z);
 /** km je Breitengrad (und je Längengrad am Äquator) */
 export const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
+/** Name der Zelle von 1° × 1° (Südwestecke) eines Punkts im Zweig „data“, z. B. „52_13“; negative Werte mit „m“ */
+export const cellName = (lat, lon) => `${Math.floor(lat)}_${Math.floor(lon)}`.replaceAll('-', 'm');
+/** km – mittlerer Erdradius */
+const EARTH_RADIUS_KM = 6371;
+/** Abstand zweier Orte ({ lat, lon }) in km (Großkreis) */
+export function distKm(a, b) {
+  const dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
 /** Web-Mercator in Metern (EPSG:3857, für WMS-Abfragen) */
 const MERCATOR_R = 6378137;
 export const lon2m = (lon) => lon * RAD * MERCATOR_R;

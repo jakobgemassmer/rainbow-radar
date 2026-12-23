@@ -4,7 +4,8 @@
 // Die Mittelwerte ändern sich nicht: sie werden je Ort dauerhaft gespeichert (nur die zwölf Monatswerte,
 // nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
 import { fetchJSON } from './api.js';
-import { placeKey, distKm, storage } from './state.js';
+import { placeKey, storage } from './state.js';
+import { distKm } from './math.js';
 import { isSnowy } from './wx.js';
 import { WET_DAY_MM, SNOW_DAYS_MIN, MONTH_ICON, CLIMATE_SAME_KM, CLIMATE_FULL_MONTH_DAYS, CLIMATE_ANOMALY } from './config/thresholds.js';
 import { ARCHIVE_URL, MARINE_URL, NORMAL_FROM, NORMAL_TO, SEA_FROM } from './config/sources.js';
@@ -77,7 +78,7 @@ export function monthlyFromDaily(daily) {
       else { ym.rainDays++; ym.rainMm += p; }
     }
   }
-  return acc.map((a, m) => {
+  return acc.map((a) => {
     // nur (fast) vollständige Monate zählen, damit fehlende Tage am Ende keine Summen verfälschen
     const full = [...a.years.values()].filter((v) => v.days >= CLIMATE_FULL_MONTH_DAYS);
     // auf die volle Monatslänge hochrechnen, falls einzelne Tage fehlen
@@ -171,13 +172,13 @@ export function peekClimate(place, now = new Date()) {
 
 const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
+// laufende Abrufe je Ort: Vorladen und Klima-Ansicht teilen sich einen
+const inflight = new Map();
 /**
  * Klimadaten eines Ortes: { normal, year, yearNo, sea: { normal, year } | null }.
  * Fehlt die Meerestemperatur (kein Meer, Dienst nicht erreichbar), bleibt sea null.
  * Wirft bei Fehlern des Archivs (ohne gespeicherte Mittelwerte), damit die Ansicht den Grund zeigen kann.
  */
-// laufende Abrufe je Ort: Vorladen und Klima-Ansicht teilen sich einen
-const inflight = new Map();
 export function getClimate(place, { signal, now = new Date() } = {}) {
   if (signal) return fetchClimate(place, { signal, now });
   const { key } = storedFor(place);

@@ -5,14 +5,13 @@
 // Wo RainViewer kein Radar hat (Abdeckungskarte), bleibt die Zeile weg, statt „trocken“ zu melden – außer das neueste Bild
 // zeigt Echos in der Nähe: Die Abdeckungskarte ist nicht überall aktuell (Indonesien fehlt dort, obwohl es Radarbilder gibt).
 import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowShare, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
-import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET } from './weathercodes.js';
+import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET, FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { tilePixels, TILE, dec } from './radar-tiles.js';
 import { pointNowcast, nowcastZoom } from './nowcast.js';
 import { lon2px, lat2px, kmPerPx } from './math.js';
 import { fmtTime, HOUR_S, MIN_S } from './time.js';
 import { lru } from './util.js';
 import { fmtNumShort } from './units.js';
-import { FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { dayHours, nowColumn } from './days.js';
 import { closeRadar, closeDays } from './settle.js';
 import { RADAR, radarList } from './radar-source.js';
@@ -25,8 +24,6 @@ import { NOWCAST_STEP_MIN, CLOCK_SKEW_S } from './config/timing.js';
 import { STORE, NOWCAST } from './config/tuning.js';
 import { RAIN_BARS, POP_STEP } from './config/display.js';
 
-// Abdeckung: schwarz = kein Radar, durchsichtig = abgedeckt
-
 export const STEP = NOWCAST_STEP_MIN; // Minuten zwischen zwei Punkten
 // angezeigter Zeitraum SPAN, verlässlich bis SURE (ab dem neuesten Radarbild), wie im Radar (js/config/thresholds.js)
 const MAX_AGE = RADAR_MAX_AGE_MIN * MIN_S; // ältere Radarbilder: keine Aussage
@@ -36,7 +33,7 @@ const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, 
 // ---------------- Daten (Browser) ----------------
 
 const covCache = lru(STORE.coverage); // Kachel-URL -> Promise<Pixel|null>
-/** Hat die Radarquelle am Ort Radar? Unbekannt (Fehler) zählt als ja */
+/** Hat die Radarquelle am Ort Radar? Abdeckungskarte: schwarz = kein Radar, durchsichtig = abgedeckt. Unbekannt (Fehler) zählt als ja */
 async function covered(list, lat, lon) {
   const z = RADAR.coverageZoom, px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
@@ -175,7 +172,7 @@ function duration(min) {
  * Was sich danach ändert, steht darunter: stärker, schwächer (Stufe stark, wx.js: isHeavy), Wechsel zu Schnee
  * bzw. Regen, nach einer Pause „wieder starker Regen“.
  * Regel: Titel = jetzt (oder die kommende Phase), Untertitel = was folgt. Jede Zeile nennt Regen oder Schnee nach
- * ihrem eigenen Abschnitt, nicht nach den ganzen zwei Stunden.
+ * ihrem eigenen Abschnitt, nicht nach dem ganzen Zeitraum.
  */
 export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
@@ -327,9 +324,9 @@ const SURE_MIN = RADAR_HOUR_SURE_MIN / STEP; // so viele verlässliche Punkte br
 
 /**
  * Menge, Regenrisiko und Symbol der Stunden „Jetzt“ und der folgenden Stunde mit der Hochrechnung
- * abgleichen (das Modell rechnet nur alle paar Stunden neu, das Radar misst alle 10 min).
- * Gemischt wird nach Gewicht w = 0,8 × abgedeckter Anteil der (restlichen) Stunde × Verlässlichkeit
- * (Punkte ab RADAR_SURE_MIN halb): „Jetzt“ ≈ 80 % Radar, die nächste Stunde meist 30–60 %.
+ * abgleichen (das Modell rechnet nur alle paar Stunden neu, das Radar misst alle 5 bis 10 min).
+ * Gemischt wird nach Gewicht w = RADAR_WEIGHT.sure × abgedeckter Anteil der (restlichen) Stunde × Verlässlichkeit
+ * (Punkte ab RADAR_SURE_MIN zählen RADAR_WEIGHT.unsure): „Jetzt“ ≈ 80 % Radar, die nächste Stunde meist 30–60 %.
  * - Menge: Radar = mm/h am Ort (Stärke × nasser Anteil), gemittelt über die Punkte der Stunde
  * - Regenrisiko: Radar = Anteil der nassen Punkte
  * - Symbol der nächsten Stunde (das von „Jetzt“ bestimmt nowCode): siehe hourCode

@@ -2,18 +2,17 @@
 // Bewölkung und Niederschlag aus einer Antwort. withPast setzt sie statt der Vorhersage ein – einmal, vor allen anderen
 // Schritten (js/view-data.js), so passen Sonnenkachel, Tagesmenge und Symbol von heute zueinander.
 import { fetchJSON } from './api.js';
+import { staticPast } from './daten.js';
 import { inGermany } from './math.js';
 import { SUN_STATION_KM, STATION, MIN_PRECIP } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { MIN_MS, HOUR_S } from './time.js';
+import { HOUR_S } from './time.js';
 import { dayHours } from './days.js';
-import { coord, coordKey, lru } from './util.js';
-import { STORE } from './config/tuning.js';
+import { coord, coordKey } from './util.js';
+import { placeCache } from './place-cache.js';
 
 const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
-const TTL = TTL_MIN.sunObs * MIN_MS;
-const cache = lru(STORE.memPlaces); // Ort und Beginn -> { at, obs }
 
 export function sunObsUrl(lat, lon, from, to) {
   const p = new URLSearchParams({
@@ -71,19 +70,14 @@ export function withPast(d, obs) {
   return { ...d, hourly: out, daily };
 }
 
+// antwortet Bright Sky nicht: dieselben Messwerte aus dem Zweig „data“
+const cache = placeCache((lat, lon, from, now) => fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: TIMEOUT_MS.sunObs })
+  .then(parseSunObs, () => staticPast(lat, lon, from)), TTL_MIN.sunObs);
+
 /** Messwerte von `from` bis jetzt; außerhalb Deutschlands oder bei Fehlern null */
 export async function fetchSunObs(lat, lon, from, { force = false } = {}) {
   if (!inGermany(lat, lon)) return null;
   const now = Math.floor(Date.now() / 1000);
   if (from >= now) return null;
-  const key = `${coordKey(lat, lon, KEY_DECIMALS.place)},${from}`;
-  const c = cache.get(key);
-  if (c && !force && Date.now() - c.at < TTL) return c.obs;
-  try {
-    const obs = parseSunObs(await fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: TIMEOUT_MS.sunObs }));
-    cache.set(key, { at: Date.now(), obs });
-    return obs;
-  } catch {
-    return c?.obs ?? null;
-  }
+  return cache.get(`${coordKey(lat, lon, KEY_DECIMALS.place)},${from}`, { force }, lat, lon, from, now).catch(() => null);
 }

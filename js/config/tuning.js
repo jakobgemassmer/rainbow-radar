@@ -33,7 +33,6 @@ export const NOWCAST = frozen({
   minZoom: 3,           // gerechnet wird bei Zoom minZoom … RV_TILE.maxZoom (js/config/sources.js)
   margin: { km: 150, minPx: 192, maxPx: 512 }, // Rand für hereinziehende Niederschläge
   tiles: { small: 6, large: 10, smallDevice: 4 }, // Kacheln je Richtung; small auf Geräten mit ≤ smallDevice GB/Kernen
-  workerStrikes: 2,     // so oft darf der Hintergrund-Worker ausfallen (Fehler, Zeitlimit), dann rechnet der Hauptthread
   point: { radiusKm: 2, nearKm: 30, zoom: 7, viewDeg: 0.02, maxTiles: 3, minRadiusPx: 1.5 }, // „Regen in X Minuten“
 });
 
@@ -124,25 +123,27 @@ export const RADAR_PAINT = frozen({ blurDbz: 1, blurSnow: 6, snowEdge: 3, fade: 
  *  feine auch (wird nicht abgerufen) */
 export const RADAR_COARSE = frozen({ dbzShift: 3, waitMs: 120, retryMs: 300 });
 
-// ---------------- Kontingent (Open-Meteo, frei: 5000 Abrufe je Stunde) ----------------
+// ---------------- Kontingent (Open-Meteo, frei: 600 Abrufe je Minute, 5000 je Stunde, 10000 je Tag) ----------------
 
 /**
- * Kontingent-Bremse (js/api.js): Abrufe der letzten Stunde, gewichtet wie bei Open-Meteo (je Ort ein Abruf;
- * mehr als perCallVars Werte oder perCallDays Tage zählen anteilig mehr). Ab brake × hour ruhen Vorladen und
- * Modellraster, damit Vorhersage, Radar und Klima für den gewählten Ort weiter laden.
+ * Kontingent-Bremse (js/api.js): Abrufe, gewichtet wie bei Open-Meteo (je Ort ein Abruf; mehr als perCallVars Werte
+ * oder perCallDays Tage zählen anteilig mehr). Ab brake × hour in der letzten Stunde oder brake × day am Tag (UTC) ruhen
+ * Vorladen und Modellraster, damit Vorhersage, Radar und Klima für den gewählten Ort weiter laden. Ab brake × minute
+ * wartet das Vorladen nur die Minute ab (das Klima eines Orts zählt allein rund 800).
  */
-export const QUOTA = frozen({ hour: 5000, brake: 0.6, perCallVars: 10, perCallDays: 14 });
+export const QUOTA = frozen({ minute: 600, hour: 5000, day: 10000, brake: 0.6, perCallVars: 10, perCallDays: 14 });
 
 // ---------------- Speicher ----------------
 
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
 export const STORAGE_NS = 'rr:v1:';
-/** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
-/** Worker für Radarkacheln (js/tile-worker.js): tilePool Worker, wenn das Gerät außerdem spareCores Kerne hat
+/** Worker für Radarkacheln (js/tile-worker.js) und Hochrechnung (js/nowcast-worker.js): tilePool Worker, wenn das Gerät außerdem spareCores Kerne hat
  *  (Hauptthread, Hochrechnung); tileJobs Aufgaben zugleich je Worker (eine wartet schon, während er die andere rechnet;
- *  mehr nicht, sonst entschiede er statt der App, was zuerst dran ist); nach strikes Ausfällen rechnet der Hauptthread */
+ *  mehr nicht, sonst entschiede er statt der App, was zuerst dran ist); nach strikes Ausfällen (Fehler, Zeitlimit) rechnet der
+ *  Hauptthread, auch bei der Hochrechnung */
 export const WORKER = frozen({ tilePool: 2, spareCores: 2, tileJobs: 2, strikes: 2 });
 
+/** Höchstzahl gespeicherter Einträge je Art (die ältesten fallen heraus) */
 export const STORE = frozen({
   tiles: 500,           // Radarkacheln je Speicher: geladene und selbst gerechnete (DWD), je ~32 MB
   painted: 320,         // gemalte Radarkacheln (je 256 KB; ein Film des DWD-Radars hat etwa 19 Bilder × 15 Kacheln)

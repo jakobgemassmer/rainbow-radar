@@ -1,8 +1,9 @@
 // Satellitenbild als Kacheln: neueste Uhrzeit aus den Capabilities, dann je Zoomstufe alle Kacheln des Gebiets als
-// JPEG (256 × 256, Web-Mercator) vom Geodienst des DWD. Ablage: sat/<z>/<x>/<y>.jpg; Uhrzeit und Kachelbereiche
-// gibt run.mjs in meta.json an. Ist die Uhrzeit unverändert, bleibt alles, wie es ist.
+// JPEG (256 × 256, Web-Mercator) vom Geodienst des DWD. Ablage: sat/<Uhrzeit>/<z>/<x>/<y>.jpg; Uhrzeit und Kachelbereiche
+// gibt run.mjs in meta.json an. Das vorige Bild bleibt daneben liegen: Wer meta.json noch aus einem Zwischenspeicher hat,
+// findet dessen Kacheln – nie Kacheln zweier Zeiten in einem Bild. Ist die Uhrzeit unverändert, bleibt alles, wie es ist.
 // Alles oder nichts: Fehlt nach den Wiederholungen eine Kachel, bleibt der vorige Stand (Löcher im Bild wären schlimmer).
-import { rmSync, renameSync, existsSync } from 'node:fs';
+import { rmSync, renameSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { satLatestTime, satUrl } from '../../js/radar-satellite.js';
 import { px2lon, px2lat, lon2px, lat2px } from '../../js/math.js';
@@ -56,7 +57,7 @@ export async function satTime() {
  */
 export async function buildSat(dir, prev) {
   const t = await satTime();
-  if (prev?.t === t && existsSync(join(dir, 'sat'))) return prev;
+  if (prev?.t === t && existsSync(join(dir, 'sat', String(t)))) return prev;
   const ranges = tileRanges(), list = tileList(ranges), tmp = join(dir, 'sat.neu');
   rmSync(tmp, { recursive: true, force: true });
   const isJpeg = (buf, h) => {
@@ -71,7 +72,9 @@ export async function buildSat(dir, prev) {
     writeFile(join(tmp, String(k.z), String(k.x), `${k.y}.jpg`), buf);
     if (++done % C.logEvery === 0) console.log(`sat: ${done}/${list.length} Kacheln (${((Date.now() - started) / 1000).toFixed(0)} s)`);
   }).catch((e) => { rmSync(tmp, { recursive: true, force: true }); throw e; });
-  rmSync(join(dir, 'sat'), { recursive: true, force: true });
-  renameSync(tmp, join(dir, 'sat'));
+  const sat = join(dir, 'sat'), keep = new Set([String(prev?.t)]);
+  mkdirSync(sat, { recursive: true });
+  for (const f of readdirSync(sat)) if (!keep.has(f)) rmSync(join(sat, f), { recursive: true, force: true });
+  renameSync(tmp, join(sat, String(t)));
   return { t, ranges, tiles: list.length };
 }

@@ -161,7 +161,7 @@ function geocode(name) {
   return results.length ? { results } : { generationtime_ms: 0.1 };
 }
 
-function reverse(lat, lon) {
+function reverse() {
   return { name: 'Potsdam', address: { city: 'Potsdam', state: 'Brandenburg', country: 'Deutschland', country_code: 'de' } };
 }
 
@@ -440,3 +440,15 @@ function dwdRadar(bbox, from, to, nowTs = Math.floor(Date.now() / 1000)) {
   return { radar, geometry: null, bbox: [top, left, bottom, right], latlon_position: null };
 }
 module.exports.dwdRadar = dwdRadar;
+
+/** Dateien des Zweigs „data“ (js/daten.js): Berlin misst 30 °C und bekommt 30 °C vorhergesagt */
+module.exports.daten = (path, now) => {
+  const hour = Math.floor(now / 3600) * 3600, st = { id: '10384', name: 'BERLIN-TEMPELHOF', lat: 52.47, lon: 13.4, h: 48 };
+  if (path === 'meta.json') {
+    const all = [2, 3, 4, 5, 6, 7].map((z) => [z, [0, 2 ** z - 1, 0, 2 ** z - 1]]);
+    return { v: 1, sat: { t: Math.floor((now - 3600) / 10800) * 10800, ranges: Object.fromEntries(all), tiles: 1 } };
+  }
+  if (path.startsWith('mosmix/')) return { issued: hour - 3600, t0: hour - 3600, stations: [{ ...st, temp: Array(72).fill(30) }] };
+  if (path.startsWith('obs/')) return { t0: hour - 24 * 3600, step: 3600, stations: [{ ...st, temp: Array(25).fill(30), sun: Array(25).fill(30), cloud: Array(25).fill(50), rain: Array(25).fill(0) }] };
+  return null;
+};

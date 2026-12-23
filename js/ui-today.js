@@ -9,14 +9,15 @@ import { LOGO_MARK } from './logo-mark.js';
 import { heroFx, precipFx, swayStyle } from './fx.js';
 import { sunArc, compassRose } from './dials.js';
 import { HOUR_COUNT, SKELETON, RAIN_BARS, PRECIP_SUM_H } from './config/display.js';
-import { fmtHour, fmtTime, fmtHM, fmtAgo, dayKey } from './time.js';
+import { fmtHour, fmtTime, fmtHM, fmtAgo } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
-import { tile, errorCard, sourceLine } from './ui-parts.js';
+import { tile, errorCard } from './ui-parts.js';
+import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
-import { maybeStorm } from './days.js';
+import { maybeStorm, todayIndex } from './days.js';
 import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
@@ -89,7 +90,7 @@ export function renderToday(root, ctx) {
   const tz = d.tz;
   const iconKey = wxIconKey(c.code, c.isDay);
   const cond = wxText(c.code, c.isDay);
-  const todayIdx = Math.max(0, d.daily.time.findIndex((t) => dayKey(t, tz) === dayKey(c.time, tz)));
+  const todayIdx = todayIndex(d, c.time);
 
   const status = statusLine(fc, error);
 

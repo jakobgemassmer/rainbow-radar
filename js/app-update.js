@@ -96,7 +96,8 @@ async function start() {
 async function check() {
   lastCheck = Date.now();
   try {
-    const { APP_VERSION: latest } = await import(`./config/sources.js?probe=${lastCheck}`);
+    const probe = `./config/sources.js?probe=${lastCheck}`; // eigene Datei, auch in der gebündelten Seite (tools/build-site.mjs)
+    const { APP_VERSION: latest } = await import(probe);
     // neue Version laden; ist die Registrierung dieser Version beim Start gescheitert, sie nachholen.
     // Nichts, wenn die Version schon geladen wird oder wartet
     if (latest && latest !== APP_VERSION) await register(latest);

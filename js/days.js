@@ -278,8 +278,8 @@ const NOW_DAY = [['temp', 'tmax', 'tmin'], ['feels', 'feelsMax', 'feelsMin'], ['
 /**
  * Stundenspalte „Jetzt“ mit den Augenblickswerten (current) – so zeigen Kopf, Stundenleiste, Stundendetail,
  * Diagramm und Kacheln für „Jetzt“ dieselbe Zahl. Höchst- und Tiefstwert (auch gefühlt) sowie stärkster Wind
- * und stärkste Böe des Tages schließen „jetzt“ ein. Nur für die Anzeige: Warnungen und die übrigen Tageswerte
- * rechnen mit den Stundenwerten des Modells. Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
+ * und stärkste Böe des Tages schließen „jetzt“ ein. Die berechneten Hinweise lesen dieselben Daten
+ * (js/view-data.js). Liefert ein neues Objekt (d bleibt unverändert) oder d selbst.
  */
 export function nowColumn(d) {
   const i = d.hourIndex, c = d.current;

@@ -21,6 +21,7 @@ export const DATEN = Object.freeze({
   mosmix: Object.freeze({
     url: 'https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_S/all_stations/kml/MOSMIX_S_LATEST_240.kmz',
     hours: 72,         // so viele Stunden je Station (App: MOSMIX.endH = 60, dazu Reserve, falls ein Lauf ausfällt)
+    back: 2,           // so viele Stunden vor der Ausgabe aus der vorigen behalten (die App braucht die laufende)
     staleH: 4,
   }),
   /** Messwerte der Stationen (DWD „POI“, je Station eine CSV-Datei mit den letzten 25 Stunden, stündlich) */

@@ -10,17 +10,18 @@ import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js'
 import { esc, placeSubtitle } from './util.js';
 import { precipKind, isPrecipCode } from './wx.js';
 import { morph } from './morph.js';
-import { tile as partTile, errorCard, pickPlaceCard, relDay, sourceLine } from './ui-parts.js';
+import { tile as partTile, errorCard, pickPlaceCard, relDay } from './ui-parts.js';
+import { sourceLine } from './credits.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, GUST_ROUGH } from './config/thresholds.js';
+import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, GUST_ROUGH, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus }
 let openDay = null;
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -41,7 +42,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days };
+  current = { d, sp: spread, days, pending: spreadPending };
   const n = d.daily.time.length;
 
   // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
@@ -51,7 +52,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     </section>
     <section class="card daylist-card" aria-label="Tage im Überblick">
       <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
-      <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i])).join('')}</ol>
+      <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY)).join('')}</ol>
     </section>
     ${sourceLine('vorschau', place)}`);
 
@@ -83,19 +84,22 @@ function confBadge(lv, text) {
   return `<span class="conf conf-${lv}"><i aria-hidden="true">${[0, 1, 2].map((k) => `<b${k < on ? ' class="on"' : ''}></b>`).join('')}</i>${esc(text)}</span>`;
 }
 
+const PENDING = 'wird abgeglichen';
+
 /** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
 const isToday = (i) => i === 0; // die Tage beginnen immer mit heute (js/days.js: fromToday)
 
-function dayRow(d, i, ds) {
+/** Eine Zeile der Tagesliste; pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
+function dayRow(d, i, ds, pending) {
   const t = d.daily.time[i] + DAY_MID;
   const segs = daySegments(d, i);
   const lv = ds?.level;
   const aria = `${dayName(d, i)}, ${fmtDateLong(t, d.tz)}: ${wxText(d.daily.code[i])}, ${U.temp(d.daily.tmin[i], true)} bis ${U.temp(d.daily.tmax[i], true)}` +
-    (lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
+    (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
     (d.daily.left[i].mm >= MIN_PRECIP ? `, ${isToday(i) ? 'noch ' : ''}${U.precip(d.daily.left[i].mm)} Niederschlag` : '') + '. Details öffnen';
   return `<li>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
-      <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
+      <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
       ${segs.map((s) => segCell(s)).join('')}
     </button>
   </li>`;
@@ -237,7 +241,8 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
+  const waiting = current.pending && i >= MEDIAN_FROM_DAY;
+  const spreadNote = waiting ? `<p class="unc-note"><span class="conf conf-wait">Vorhersage ${PENDING}</span></p>` : ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
   const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
   const sunshine = dl.sunshine?.[i]; // wie die Sonnenkachel in „Heute“
 

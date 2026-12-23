@@ -88,7 +88,7 @@ function stars(n, seed = FX.seed.star) {
 export function heroFx(code, isDay) {
   if (code == null) return '';
   const H = FX.hero;
-  let inner = '', cls = '';
+  let inner, cls = '';
   const rain = (n, dur) => particles('drop', n, { seed: FX.seed.drop, dur });
   if (code === FEW.drizzle || code === FEW.rain) {
     inner = clouds(H.few.clouds) + rain(H.few.drops, H.few.dur); // vereinzelt: wenige Tropfen

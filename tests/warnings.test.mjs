@@ -38,16 +38,19 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
   for (let k = 3; k < 9; k++) d.hourly.gust[d.hourIndex + k] = 95;
   const ws = computeWarnings(d);
   const g = ws.find((w) => w.kind === 'gust');
-  check('Sturm erkannt', g && g.level === 2 && g.title === 'Sturmböen', kinds(ws));
+  check('Sturm erkannt', g && g.level === 2 && g.title === 'Schwere Sturmböen', kinds(ws));
   check('Sturm: Spitzenwert 95 km/h', g?.peak?.value === 95);
   check('Sturm: ein zusammenhängender Zeitraum', ws.filter((w) => w.kind === 'gust' && w.level === 2).length === 1);
 }
 
-// Grenzen nach DWD: orkanartige Böen ab 103 km/h, starker Schneefall ab 15 cm in 12 h
+// Grenzen nach DWD: Sturmböen ab 65, schwere ab 90, orkanartige ab 105 km/h, starker Schneefall ab 15 cm in 12 h
 {
   const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
-  const gustAt = (v) => { const x = structuredClone(d); for (let k = 3; k < 6; k++) x.hourly.gust[x.hourIndex + k] = v; return Math.max(0, ...computeWarnings(x).filter((w) => w.kind === 'gust').map((w) => w.level)); };
-  check('Böen 102 km/h → Stufe 2, 103 km/h → Stufe 3', gustAt(102) === 2 && gustAt(103) === 3, `${gustAt(102)} / ${gustAt(103)}`);
+  const gusts = (list) => { const x = structuredClone(d); list.forEach((v, k) => { x.hourly.gust[x.hourIndex + 3 + k] = v; }); return kinds(computeWarnings(x).filter((w) => w.kind === 'gust')); };
+  const gustAt = (v) => gusts([v, v, v]);
+  const want = [[64, ''], [65, 'gust:2:Sturmböen'], [89, 'gust:2:Sturmböen'], [90, 'gust:2:Schwere Sturmböen'], [104, 'gust:2:Schwere Sturmböen'], [105, 'gust:3:Orkanartige Böen']];
+  check('Böen: Sturmböen ab 65, schwere ab 90, orkanartige ab 105 km/h', want.every(([v, t]) => gustAt(v) === t), want.map(([v]) => `${v} ${gustAt(v)}`).join(' | '));
+  check('Böen nehmen zu und wieder ab: ein Hinweis mit dem stärksten Titel', gusts([70, 95, 70]) === 'gust:2:Schwere Sturmböen' && gusts([70, 95, 110, 95]) === 'gust:3:Orkanartige Böen', gusts([70, 95, 70]));
   const snowAt = (cm) => { const x = structuredClone(d); for (let k = 3; k < 15; k++) { x.hourly.snow[x.hourIndex + k] = cm / 12; x.hourly.temp[x.hourIndex + k] = -2; } return Math.max(0, ...computeWarnings(x).filter((w) => w.kind === 'snow').map((w) => w.level)); };
   check('Schnee 14 cm / 12 h → Stufe 2, 15 cm → Stufe 3', snowAt(14) === 2 && snowAt(15.1) === 3, `${snowAt(14)} / ${snowAt(15.1)}`);
 }
@@ -138,7 +141,7 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
   for (let k = a; k < a + 6; k++) { h.precip[k] = 4; h.code[k] = 63; } // 6 × 4 mm = 24 mm in 6 h
   const rain = computeWarnings(d).filter((w) => w.kind === 'rain');
   check('Starkregen (24 mm in 6 h): genau die 6 Regenstunden', rain.length === 1 && rain[0].start === h.time[a] && rain[0].end === h.time[a + 5] + 3600
-    && rain[0].peak.sum6 === 24, JSON.stringify(rain.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600, w.peak])));
+    && rain[0].peak.sum === 24, JSON.stringify(rain.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600, w.peak])));
   for (let k = a; k < a + 6; k++) { h.precip[k] = 2; h.snow[k] = 2; h.code[k] = 73; } // 6 × 2 cm = 12 cm in 6 h
   const snow = computeWarnings(d).filter((w) => w.kind === 'snow');
   check('Schneefall (12 cm in 6 h): genau die 6 Schneestunden', snow.length === 1 && snow[0].start === h.time[a] && snow[0].end === h.time[a + 5] + 3600

@@ -55,7 +55,8 @@ export function createSnowfall({ L, map, pane, snowAt, reduced }) {
   const g = cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, gw = 0, gh = 0, mask = new Uint8Array(0), anySnow = false;
   let origin = null, hidden = false; // Ebenen-Pixel der linken oberen Ecke der Leinwand
-  let flakes = [], running = false, raf = 0, timer = 0, last = 0, lastBuild = 0, drawn = false, dirty = true;
+  const flakes = [];
+  let running = false, raf = 0, timer = 0, last = 0, lastBuild = 0, drawn = false, dirty = true;
   const sprites = SF.sizes.map(flakeSprite); // Punkt, kleiner Stern, Stern mit Seitenästen
 
   /** Leinwand auf den aktuellen Ausschnitt (mit Rand) ausrichten; Flocken bleiben an ihrem Kartenort */

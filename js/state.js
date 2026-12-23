@@ -8,10 +8,8 @@ import { KEY_DECIMALS } from './config/sources.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
 import { STORE, STORAGE_NS } from './config/tuning.js';
 import { TIMEOUT_MS } from './config/timing.js';
+import { distKm } from './math.js';
 import { coordKey, report } from './util.js';
-
-/** km – mittlerer Erdradius (Abstand zweier Orte) */
-const EARTH_RADIUS_KM = 6371;
 
 const NS = STORAGE_NS;
 
@@ -202,14 +200,6 @@ export function setSetting(key, value) {
 // Auswahl: { type: 'place', place } | { type: 'gps', place|null }
 
 export const placeKey = (p) => coordKey(p.lat, p.lon, KEY_DECIMALS.place);
-
-/** Abstand zweier Orte ({ lat, lon }) in km (Großkreis) */
-export function distKm(a, b) {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 /** Ort aus dem Speicher brauchbar? (Koordinaten als Zahlen) */
 const validPlace = (p) => !!p && typeof p === 'object' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
