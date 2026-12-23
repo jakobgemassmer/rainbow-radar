@@ -3,7 +3,7 @@
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
 import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy } from './wx.js';
-import { MIN_PRECIP, SHOW_PRECIP, RISK_WET, DROPS_MM, DRY_DAY_FROM } from './config/thresholds.js';
+import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
 import { WMO, WET_CODES, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
@@ -56,35 +56,36 @@ function computeDayHours(d) {
   });
 }
 
+/** Stundenindizes je Tagesabschnitt (SEGMENTS) aus den Stunden eines Tages (dayHours) */
+export const segmentHours = (hours) => SEGMENTS.map((seg) => hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i));
+
 const sumPrecip = (h, idx) => idx.reduce((s, i) => s + (h.precip[i] || 0), 0);
 
-// Repräsentativer Wettercode einer Stundengruppe: Gewitter vor „Vereinzelt …“ vor Niederschlag (ab
-// SHOW_PRECIP in Summe oder RISK_WET Risiko, häufigster nasser Code) vor trockenem Mittel. „Vereinzelt …“ (nur jetzt, aus dem
-// Radarabgleich) gilt nur, solange die übrigen Stunden der Gruppe keinen nennenswerten Niederschlag bringen –
-// sonst stünde es über einem späteren Starkregen und passte nicht zu Menge und Tropfen.
+/** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde
+ *  erwartet */
+export const isRainHour = (d, i) => isPrecipCode(d.hourly.code[i]) || (i === d.hourIndex && d.hourly.pop?.[i] >= RAIN_FROM);
+
+// Repräsentativer Wettercode einer Stundengruppe: Gewitter vor Niederschlag (häufigster nasser Code) vor „Vereinzelt …“
+// (nur jetzt, aus dem Radarabgleich: ein paar Tropfen) vor trockenem Mittel. Eine nasse Stunde genügt – sonst stünde ihr
+// Regen über einem trockenen Abschnitt.
 function repCode(d, idx) {
   const h = d.hourly;
   const codes = idx.map((i) => h.code[i]).filter((c) => c != null);
   if (!codes.length) return null;
   const storm = codes.filter(isThunder);
   if (storm.length) return Math.max(...storm);
-  // Laut Radar in dieser Stunde sehr wahrscheinlich Regen, das Symbol sagt aber noch „jetzt trocken“ oder Nebel:
-  // zählt für den Abschnitt als nass
-  const soon = (i) => h.code[i] != null && !isPrecipCode(h.code[i]) && h.pop?.[i] >= RISK_WET;
-  const codeOf = (i) => (soon(i) ? codeForRate(h.precip[i], isSnowy(h.precip[i], h.snow?.[i])) : h.code[i]);
-  const wet = idx.filter((i) => (h.precip[i] || 0) >= MIN_PRECIP && (WET_CODES.has(h.code[i]) || soon(i)));
-  const few = codes.filter((c) => FEW_CODES.has(c)); // „Vereinzelt …“ aus dem Radarabgleich (jetzt): wie im Hero
-  if (few.length && sumPrecip(h, wet) < SHOW_PRECIP) return Math.max(...few);
-  if (wet.length && (sumPrecip(h, idx) >= SHOW_PRECIP || wet.some((i) => h.pop?.[i] >= RISK_WET))) {
+  const wet = idx.filter((i) => WET_CODES.has(h.code[i]) || (!FEW_CODES.has(h.code[i]) && isRainHour(d, i)))
+    .map((i) => (WET_CODES.has(h.code[i]) ? h.code[i] : codeForRate(h.precip[i], isSnowy(h.precip[i], h.snow?.[i]))));
+  if (wet.length) {
     const cnt = new Map();
-    wet.map(codeOf).forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
+    wet.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
     return [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
   }
-  return dryRep(d, idx);
+  const few = codes.filter((c) => FEW_CODES.has(c));
+  return few.length ? Math.max(...few) : dryRep(d, idx);
 }
 
 // Trockenes Mittel: Nebel, wenn überwiegend, sonst die Stufe der mittleren Bewölkung (%) der Stunden ohne Nebel
-// (Stunden mit Regen-Code unter SHOW_PRECIP zählen mit ihrer Bewölkung)
 function dryRep(d, idx) {
   const h = d.hourly;
   const hours = idx.filter((i) => h.code[i] != null).map((i) => ({ code: dryCode(h.code[i], 0, h.cloud[i]), cloud: h.cloud[i] }));
@@ -97,22 +98,26 @@ function dryRep(d, idx) {
 }
 
 /**
- * Tagessymbol passend zu den Abschnitten: Gewitter oder Niederschlag nur, wenn ein Abschnitt es zeigt
- * (dann der Code des nassesten Abschnitts), sonst das trockene Mittel von 6 bis 24 Uhr (die Nacht zählt
- * nicht). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
+ * Tagessymbol passend zu den Abschnitten ab DRY_DAY_FROM Uhr (die Nacht davor zählt nicht, ihr Regen steht im Abschnitt
+ * „Nacht“): Gewitter oder Niederschlag, wenn ein Abschnitt es zeigt (dann der Code des nassesten), sonst das trockene
+ * Mittel. Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
  */
 export function dayCode(d, di) {
   const day = dayHours(d)[di];
   if (!day?.hours.length) return null;
-  const segs = SEGMENTS.map((seg) => day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i)).filter((idx) => idx.length);
-  const coded = segs.map((idx) => ({ code: repCode(d, idx), mm: sumPrecip(d.hourly, idx) }));
+  const daytime = day.hours.filter((x) => x.h >= DRY_DAY_FROM), hours = daytime.length ? daytime : day.hours;
+  const coded = segmentHours(hours).filter((idx) => idx.length).map((idx) => ({ code: repCode(d, idx), mm: sumPrecip(d.hourly, idx) }));
   const storm = coded.filter((s) => isThunder(s.code));
   if (storm.length) return Math.max(...storm.map((s) => s.code));
   const wet = coded.filter((s) => isPrecipCode(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
-  if (wet.length) return wet[0].code;
-  const daytime = day.hours.filter((x) => x.h >= DRY_DAY_FROM).map((x) => x.i);
-  return dryRep(d, daytime.length ? daytime : day.hours.map((x) => x.i));
+  return wet.length ? wet[0].code : dryRep(d, hours.map((x) => x.i));
 }
+
+/** „Gewitter möglich“ neben dem Symbol code der Stunden idx: Risiko und Luftschichtung geben es her, für das Symbol reicht
+ *  es aber nicht (js/settle.js: storm) */
+export const maybeStorm = (h, idx, code) => !isThunder(code) && idx.some((i) => h.storm?.[i] > 0);
+/** Gewitterstufe zum Risiko (%): unter HIRES.stormShare keine */
+export const stormAt = (level, pop) => (pop == null || pop >= HIRES.stormShare * 100 ? level : 0);
 
 /** Vektor-Mittel der Windrichtung */
 function meanDir(dirs, weights) {
@@ -192,24 +197,19 @@ export function dailyFromHours(d, which = null, keys = DAY_FROM_HOURS.map(([k]) 
 export function daySegments(d, di) {
   const day = dayHours(d)[di];
   if (!day) return [];
-  const nowTs = Date.now() / 1000;
-  return SEGMENTS.map((seg) => {
-    const idx = day.hours.filter((x) => x.h >= seg.from && x.h < seg.to).map((x) => x.i);
+  const nowTs = Date.now() / 1000, risk = d.daily.segPop?.[di];
+  return segmentHours(day.hours).map((idx, j) => {
     const agg = aggregate(d, idx);
+    if (agg && risk) agg.pop = risk[j]; // Risiko des Abschnitts (js/rain.js: rainRisk)
     const lastT = idx.length ? d.hourly.time[idx[idx.length - 1]] + HOUR_S : 0;
-    return { ...seg, idx, agg, past: lastT <= nowTs };
+    return { ...SEGMENTS[j], idx, agg, past: lastT <= nowTs };
   });
 }
 
-/** Tropfen eines Tages (0–3): genau dann, wenn das Tagessymbol Niederschlag zeigt – passend zu den Abschnitten */
-export const dayDrops = (daily, i) => (isPrecipCode(daily.code[i]) ? Math.max(1, dropCount(daily.precip[i])) : 0);
-
-/** Regen-Kategorie für 1–3 Tropfen */
-function dropCount(mm) {
-  if (mm == null || mm < SHOW_PRECIP) return 0;
-  if (mm < DROPS_MM.two) return 1;
-  if (mm < DROPS_MM.three) return 2;
-  return 3;
+/** Tropfen eines Tages (0–3): genau dann, wenn das Tagessymbol Niederschlag zeigt, sonst nach der Menge */
+export function dayDrops(daily, i) {
+  const mm = daily.precip[i] ?? 0;
+  return isPrecipCode(daily.code[i]) ? 1 + (mm >= DROPS_MM.two) + (mm >= DROPS_MM.three) : 0;
 }
 
 // Werte, die „jetzt“ als Augenblickswert hat (current, letzte 15 min) und die Stundenspalte als Stundenwert.

@@ -3,7 +3,7 @@
 import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H, WARN_DWD_COVERS } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
-import { snowShare } from './wx.js';
+import { snowShare, precipKind } from './wx.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { MIN_MS, HOUR_S } from './time.js';
@@ -23,6 +23,8 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   const s = Math.max(0, d.hourIndex ?? 0);
   const e = Math.min(h.time.length, s + hours);
   const val = (arr, i) => (arr?.[i] == null ? null : arr[i]);
+  /** Genug Läufe und Feinmodelle mit Starkregen (js/rain.js: heavy)? Schnee hat seinen eigenen Hinweis */
+  const maybeHeavy = (i) => val(h.heavy, i) >= cfg.rainMaybe.share && precipKind(val(h.precip, i), val(h.snow, i), val(h.code, i), val(h.temp, i)) !== 'snow';
   const out = [];
 
   // Starkregen (Summe über WARN_RAIN_SUM_H) und Schneefall (über WARN_SNOW_SUM_H): Stunden, die dazu beitragen
@@ -60,7 +62,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       const w = rainSum[i];
       let hit = w ? { level: w.level, title: w.title } : null;
       for (const c of cfg.rain) if (p >= c.hour && (!hit || c.level > hit.level)) hit = { level: c.level, title: c.title };
-      return hit && { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6: w?.sum ?? 0 } };
+      if (hit) return { ...hit, peak: { type: 'rate', value: Math.max(p, 0), sum6: w?.sum ?? 0 } };
+      // die angezeigte Menge ist das Mittel aller Läufe: Einzelne Güsse zeigt nur ihr Anteil
+      const { level, title } = cfg.rainMaybe, { hour, sum6 } = cfg.rain[0];
+      return maybeHeavy(i) ? { level, title, plain: true, peak: { type: 'heavy', hour, sum6 } } : null;
     },
     heat(i) {
       const a = val(h.feels, i);
@@ -76,6 +81,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       for (const l of c.levels) {
         if ((g >= l.gust || p >= l.rain) && (!hit || l.level > hit.level)) hit = { level: l.level, title: l.title };
       }
+      if (!hit && maybeHeavy(i)) hit = { level: c.levels[0].level, title: c.levels[0].title };
       // ohne Begleiterscheinung nur, wenn die Feinmodelle es für wahrscheinlich halten (js/hires.js: hourly.storm)
       if (!hit && val(h.storm, i) >= c.likely.storm) hit = { level: c.likely.level, title: c.likely.title, plain: true };
       return hit && { ...hit, peak: { type: 'wind', value: g } };
@@ -87,7 +93,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   };
 
   for (const [kind, fn] of Object.entries(kinds)) {
-    let cur = null, plain = false; // plain: bisher nur ein einfaches Gewitter, „Starkes Gewitter“ derselben Stufe geht vor
+    let cur = null, plain = false; // plain: bisher nur ein einfaches Gewitter bzw. „möglich“, die Angabe mit Werten geht bei gleicher Stufe vor
     let gap = 0;
     const flush = () => {
       if (cur) out.push(cur);
@@ -155,6 +161,7 @@ function mergePeak(a, b) {
   if (!a) return b;
   if (!b) return a;
   if (a.type === 'tempMin' || a.type === 'temp') return b.value < a.value ? b : a;
+  if (a.type === 'heavy' || b.type === 'heavy') return a.type === 'heavy' ? b : a; // „möglich“: angezeigte Mengen gehen vor
   if (a.type === 'rate') return { ...a, value: Math.max(a.value, b.value), sum6: Math.max(a.sum6 || 0, b.sum6 || 0) };
   return b.value > a.value ? b : a;
 }

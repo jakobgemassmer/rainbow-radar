@@ -1,9 +1,9 @@
 // Sonnenkachel: welcher Tag, Sonnenanteil je Viertelstunde/Stunde, Messwerte der DWD-Station (ohne Browser).
 // Aufruf: node tests/sun.test.mjs
 import { createRequire } from 'node:module';
-import { sunDay, sunSteps, sunRuns, sunTotal, daySunshine, obsSteps, spread } from '../js/sun.js';
+import { sunDay, sunSteps, sunRuns, spread } from '../js/sun.js';
 import { normalizeForecast } from '../js/api.js';
-import { parseSunObs, fetchSunObs } from '../js/sunobs.js';
+import { parseSunObs, fetchSunObs, withPast } from '../js/sunobs.js';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
 let fail = 0;
@@ -35,25 +35,29 @@ const i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
 // ---------- Messwerte (DWD-Station) ----------
 {
   const h0 = Math.ceil(r / 3600) * 3600; // erste volle Stunde nach Aufgang
+  const at = (n) => new Date((h0 + n * 3600) * 1000).toISOString();
   const obs = parseSunObs({ weather: [
-    { timestamp: new Date(h0 * 1000).toISOString(), sunshine: 60, source_id: 1 },
-    { timestamp: new Date((h0 + 3600) * 1000).toISOString(), sunshine: 0, source_id: 1 },
-    { timestamp: new Date((h0 + 7200) * 1000).toISOString(), sunshine: 60, source_id: 2 },
-    { timestamp: new Date((h0 + 10800) * 1000).toISOString(), sunshine: 60, source_id: 3 },
-    { timestamp: new Date((h0 + 14400) * 1000).toISOString(), sunshine: 30, source_id: 4, fallback_source_ids: { sunshine: 1 } }],
+    { timestamp: at(0), sunshine: 60, cloud_cover: 100, precipitation: 0, source_id: 1 },
+    { timestamp: at(1), sunshine: 0, cloud_cover: 100, precipitation: 0.4, source_id: 1 },
+    { timestamp: at(2), sunshine: 60, cloud_cover: 0, precipitation: 3, source_id: 2 },
+    { timestamp: at(3), sunshine: 60, source_id: 3 },
+    { timestamp: at(4), sunshine: 30, source_id: 4, fallback_source_ids: { sunshine: 1 } },
+    { timestamp: at(5), sunshine: 45, precipitation: 2, source_id: 5 }],
     sources: [{ id: 1, observation_type: 'current', station_name: 'TEST', distance: 2000 }, { id: 2, observation_type: 'forecast', distance: 2000 },
-      { id: 3, observation_type: 'current', distance: 30000 }, { id: 4, observation_type: 'forecast', distance: 2000 }] });
-  const meas = obsSteps(obs, r, st);
-  const runs = sunRuns(f, r, st, obs);
+      { id: 3, observation_type: 'current', distance: 30000 }, { id: 4, observation_type: 'forecast', distance: 2000 }, { id: 5, observation_type: 'current', distance: 20000 }] });
+  check('Messwerte: nur Station in der Nähe, keine Vorhersagewerte', obs.hours.map((x) => (x.t - h0) / 3600).join() === '0,1,4,5', JSON.stringify(obs.hours));
+  check('Regen nur von einer Station bis 15 km, Sonne bis 25 km', obs.hours[1].mm === 0.4 && obs.hours[3].mm === null && obs.hours[3].sec === 2700);
+  // Jetzt = Untergang dieses Tages: die gemessenen Stunden sind vorbei
+  const idx = (n) => f.hourly.time.indexOf(h0 + n * 3600), before = JSON.stringify(f);
+  const m = withPast({ ...f, hourIndex: f.hourly.time.findLastIndex((t) => t <= st) }, obs), runs = sunRuns(m, r, st);
   const lvAt = (t) => runs.find((x) => x.a <= t && t < x.b)?.lv;
-  const total = sunTotal(f, i, meas);
-  const want = f.daily.sunshine[i] - [h0, h0 + 3600, h0 + 14400].reduce((a, t) => a + f.hourly.sunshine[f.hourly.time.indexOf(t)], 0) + meas.reduce((a, m) => a + m.sec, 0);
-  check('Messwerte: nur Station in der Nähe, keine Vorhersagewerte', obs.hours.length === 3 && obs.station === 'TEST', JSON.stringify(obs.hours));
-  check('Messwerte ersetzen vergangene Stunden im Bogen', lvAt(h0 - 1) === 'sun' && lvAt(h0 + 10) === 'cloud' && runs.every((x, k) => !k || x.a === runs[k - 1].b),
-    [lvAt(h0 - 1), lvAt(h0 + 10)].join());
-  check('Messwerte: Sonnenstunden = gemessen + Vorhersage', Math.abs(total - want) < 1, `${total} vs ${want}`);
-  check('Sonnenstunden: Heute und Vorschau gleich (daySunshine = gemessen + Vorhersage)', daySunshine(f, i, obs) === total);
-  check('Sonnenstunden: Messung von heute ändert andere Tage nicht', i + 1 >= f.daily.time.length || daySunshine(f, i + 1, obs) === f.daily.sunshine[i + 1]);
+  check('Messwerte ersetzen vergangene Stunden im Bogen', lvAt(h0 - 1) === 'sun' && lvAt(h0 + 10) === 'cloud' && runs.every((x, k) => !k || x.a === runs[k - 1].b), [lvAt(h0 - 1), lvAt(h0 + 10)].join());
+  const want = f.daily.sunshine[i] + [[0, 3600], [1, 0], [4, 1800], [5, 2700]].reduce((a, [n, sec]) => a + sec - f.hourly.sunshine[idx(n)], 0);
+  check('Sonnenstunden des Tages = gemessen + Vorhersage, andere Tage bleiben', m.daily.sunshine[i] === Math.max(0, want) && m.daily.sunshine[i + 1] === f.daily.sunshine[i + 1], `${m.daily.sunshine[i]} s`);
+  check('Regen der Stunde davor, Risiko 100 %; gemessen trocken 0 %', m.hourly.precip[idx(0)] === 0.4 && m.hourly.pop[idx(0)] === 100 && m.hourly.precip[idx(-1)] === 0 && m.hourly.pop[idx(-1)] === 0);
+  check('Bewölkung: höchstens so viel, wie zur vollen Sonnenstunde fehlt (Schleierwolken)', m.hourly.cloud[idx(0)] === 100 && withPast({ ...f, hourIndex: idx(3) }, { hours: [{ t: h0, sec: 0, cloud: 100, mm: null }, { t: h0 + 3600, sec: 2700, cloud: null, mm: null }] }).hourly.cloud[idx(0)] === 25);
+  const none = withPast({ ...f, hourIndex: idx(0) }, obs);
+  check('Nur vergangene Stunden, Original unverändert', none.hourly.precip[idx(0)] === f.hourly.precip[idx(0)] && none.hourly.sunshine[idx(0)] === 3600 && JSON.stringify(f) === before);
   check('Messwerte nur in Deutschland', (await fetchSunObs(35.68, 139.69, Math.floor(Date.now() / 1000) - 7200)) === null);
   // Verteilung einer gemessenen Stunde auf Viertelstunden nach dem Modell
   const q4 = [0, 1, 2, 3].map((k) => ({ a: k * 900, b: (k + 1) * 900 }));

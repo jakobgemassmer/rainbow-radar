@@ -229,12 +229,12 @@ function spread(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() / 1
     out.daily[`temperature_2m_min_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? +(f.daily.temperature_2m_min[d] + dev(m, d) * 0.6).toFixed(1) : null));
     // Regentage: Mengen je Modell verschieden (alle ab 1 mm); übermorgen ein Hauch Niesel in einem Modell (unter 1 mm)
     out.daily[`precipitation_sum_${name}`] = f.daily.time.map((_, d) => (d < reach[m] ? ((d < 3 ? d === 1 : d === 4 ? m % 2 : (d + m) % 3 === 0) ? +(1.2 + m * 0.9).toFixed(1) : d === 2 && m === 0 ? 0.3 : 0) : null));
-    // Schnee je Modell: Anteil wie in der Vorhersage; am Tag 4 rechnen zwei Modelle Schnee, eins Regen (Mehrheit Schnee)
-    out.daily[`snowfall_sum_${name}`] = out.daily[`precipitation_sum_${name}`].map((mm, d) => {
-      if (mm == null) return null;
-      const fp = f.daily.precipitation_sum[d], fs = f.daily.snowfall_sum[d];
-      const share = d === 4 ? (m === 5 ? 0 : 1) : fp > 0 ? Math.min(1, fs / 0.7 / fp) : 0;
-      return +(mm * 0.7 * share).toFixed(2);
+    // Stunden dazu: dort, wo die Vorhersage an diesem Tag Niederschlag hat, sonst nachmittags (Wert am Ende der Stunde)
+    out.hourly[`precipitation_${name}`] = f.hourly.time.map((t, k) => {
+      const day = Math.floor(k / 24), sum = out.daily[`precipitation_sum_${name}`][day];
+      if (sum == null) return null;
+      const own = Array.from({ length: 24 }, (_, h) => h).filter((h) => f.hourly.precipitation[day * 24 + h] > 0), hours = own.length ? own : [14, 15, 16];
+      return hours.includes(k % 24) ? +(sum / hours.length).toFixed(2) : 0;
     });
   });
   return out;

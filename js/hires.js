@@ -1,22 +1,21 @@
 // Heute und morgen: Mini-Ensemble aus fein aufgelösten Einzelmodellen (1–2,5 km, HIRES_MODELS) zusammen mit den
 // Läufen des Ensembles. Die fein aufgelösten Modelle rechnen Schauer und Gewitter direkt (ohne Faustformel für
-// Konvektion), das Ensemble zeigt, wie sicher die Lage ist – beides zusammen ergibt das Regenrisiko je Stunde.
-// Gewitter: Blitzpotenzial (ICON-D2) und Labilität der Luft (CAPE) der Feinmodelle, wenn zugleich genug Läufe und
-// Modelle Niederschlag rechnen; dann zeigt die Stunde (und damit der Tag) das Gewittersymbol.
+// Konvektion), das Ensemble zeigt, wie sicher die Lage ist – beides zusammen ergibt Risiko und Menge (js/rain.js).
+// Gewitter: Blitzpotenzial (ICON-D2) und Labilität der Luft (CAPE) der Feinmodelle.
 // Abgefragt werden nur die Modelle, deren Gebiet den Ort enthält (jedes Modell kostet Kontingent).
 // Schalter, Gewichte und Schwellen: js/config/thresholds.js (HIRES).
 import { cachedRaw, peekReduced } from './api.js';
 import { placeKey } from './state.js';
 import { HIRES } from './config/thresholds.js';
-import { FORECAST_URL, HIRES_MODELS, LIMITS } from './config/sources.js';
+import { FORECAST_URL, HIRES_MODELS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
-import { MIN_MS, HOUR_S } from './time.js';
+import { MIN_MS, HOUR_S, isZone } from './time.js';
 import { coord, finite as num } from './util.js';
 import { median } from './spread.js';
+import { reduceRuns, fromHourStart, validTimes, r2 } from './runs.js';
 
 const VARS = ['precipitation', 'cape', 'lightning_potential'];
 const TTL = TTL_MIN.hires * MIN_MS;
-const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 
 /** Modelle, deren Gebiet [Süd, West, Nord, Ost] den Ort enthält */
 export function hiresModels(lat, lon) {
@@ -32,42 +31,35 @@ export function hiresUrl(lat, lon, models) {
 }
 
 /**
- * Antwort -> Kennzahlen je Stunde (ab Stundenbeginn wie die Vorhersage, js/api.js: toHourStart):
- * { time, n, p, cape, lpi } – n Modelle mit Niederschlagswert, p Anteil davon ab HIRES.wetMm, cape Median der
- * Modelle, lpi höchstes Blitzpotenzial (nur ICON-D2 rechnet es). null ohne brauchbare Werte.
- * Mit nur einem Modell nennt Open-Meteo die Werte ohne Modellnamen.
+ * Antwort -> Kennzahlen (js/runs.js: reduceRuns, jedes Modell ein Dienst mit einem Lauf), je Stunde ab Stundenbeginn:
+ * { time, n, p, mean, heavy, cape, lpi, days } – cape Median der Modelle, lpi höchstes Blitzpotenzial (nur ICON-D2 rechnet
+ * es). null ohne brauchbare Werte. Mit nur einem Modell nennt Open-Meteo die Werte ohne Modellnamen.
  */
 export function reduceHires(raw, models) {
   const h = raw?.hourly, t = h?.time;
-  if (!Array.isArray(t) || !t.length || t.length > LIMITS.hours || !t.every(Number.isFinite)) return null;
-  const n = t.length;
+  if (!validTimes(t)) return null;
   const col = (v, id) => {
     const a = h[models.length === 1 ? v : `${v}_${id}`];
-    return Array.isArray(a) && a.length === n ? a.map(num) : null;
+    return Array.isArray(a) && a.length === t.length ? a.map(num) : null;
   };
-  // Niederschlag gilt für die Stunde davor: auf „Stunde ab Zeitpunkt“ umstellen; Augenblickswerte (CAPE, Blitz):
-  // der größere vom Anfang und Ende der Stunde
-  const next = (a, i) => (i + 1 < n && t[i + 1] - t[i] === HOUR_S ? a[i + 1] : null);
-  const span = (a, i) => { const x = [a[i], next(a, i)].filter((v) => v != null); return x.length ? Math.max(...x) : null; };
+  // Augenblickswerte (CAPE, Blitz): der größere vom Anfang und Ende der Stunde
+  const span = (a, i) => { const x = [a[i], t[i + 1] - t[i] === HOUR_S ? a[i + 1] : null].filter((v) => v != null); return x.length ? Math.max(...x) : null; };
   const per = models.map((id) => ({ precip: col('precipitation', id), cape: col('cape', id), lpi: col('lightning_potential', id) }))
     .filter((m) => m.precip?.some((v) => v != null));
   if (!per.length) return null;
-  const out = { time: t, n: [], p: [], cape: [], lpi: [] };
-  t.forEach((_, i) => {
-    const pr = per.map((m) => next(m.precip, i)).filter((v) => v != null);
-    out.n.push(pr.length);
-    out.p.push(pr.length ? r2(pr.filter((v) => v >= HIRES.wetMm).length / pr.length) : null);
-    out.cape.push(r2(median(per.map((m) => (m.cape ? span(m.cape, i) : null)).filter((v) => v != null))));
-    const l = per.map((m) => (m.lpi ? span(m.lpi, i) : null)).filter((v) => v != null);
-    out.lpi.push(l.length ? r2(Math.max(...l)) : null);
-  });
-  return out;
+  const { hours, days } = reduceRuns(per.map((m) => ({ runs: [{ precip: fromHourStart(m.precip, t) }] })), t, isZone(raw.timezone) ? raw.timezone : 'UTC', { hourMm: HIRES.wetMm });
+  const at = (key, i) => per.map((m) => (m[key] ? span(m[key], i) : null)).filter((v) => v != null);
+  return {
+    time: t, ...hours, days,
+    cape: t.map((_, i) => r2(median(at('cape', i)))),
+    lpi: t.map((_, i) => { const l = at('lpi', i); return l.length ? r2(Math.max(...l)) : null; }),
+  };
 }
 
 /** Gespeicherte Kennzahlen grob prüfen */
 export function validHires(x) {
   const ok = (a) => Array.isArray(a) && a.length === x.time.length;
-  return !!x && Array.isArray(x.time) && x.time.length > 0 && x.time.length <= LIMITS.hours && ['n', 'p', 'cape', 'lpi'].every((k) => ok(x[k]));
+  return !!x && validTimes(x.time) && ['n', 'p', 'mean', 'heavy', 'cape', 'lpi'].every((k) => ok(x[k])) && Array.isArray(x.days);
 }
 
 /** Kennzahlen der Feinmodelle für den Ort; außerhalb ihrer Gebiete, ausgeschaltet oder bei Fehlern null */
@@ -90,35 +82,10 @@ export function stormLevel(cape, lpi) {
   return Math.max(lv(lpi, HIRES.lpi), lv(cape, HIRES.cape));
 }
 
-/** Regenrisiko 0…1 aus Ensemble-Anteil und Anteil der Feinmodelle (ab HIRES.minModels); null ohne beides */
+/** Ensemble und Feinmodelle gemischt (Anteile 0…1 oder Mengen; n: Zahl der Feinmodelle, sie zählen ab HIRES.minModels);
+ *  fehlt eines, gilt das andere; null ohne beides */
 export function mixShare(ens, hi, n) {
   const fine = hi != null && n >= HIRES.minModels ? hi : null;
   if (ens == null) return fine;
   return fine == null ? ens : (1 - HIRES.weight) * ens + HIRES.weight * fine;
-}
-
-/**
- * Heute und morgen (vor Tag HIRES.days): Regenrisiko je Stunde aus Ensemble und Feinmodellen (hourly.pop) und
- * Gewitterstufe (hourly.storm: 0 keine, sonst stormLevel ab HIRES.stormLevel, wenn zugleich mindestens HIRES.stormShare
- * Niederschlag bringen). Symbol, Menge und Tageswerte leitet der Abschluss daraus ab (js/settle.js).
- * ens: Kennzahlen des Ensembles (js/ensemble.js, hours.p) oder null – ohne Ensemble (noch nicht geladen, nicht
- * erreichbar) mischen die Feinmodelle mit dem Regenrisiko der Vorhersage; on: Schalter (Tests). Gibt eine Kopie
- * zurück (oder d unverändert).
- */
-export function withHires(d, hires, ens, on = HIRES.on) {
-  if (!on || (!hires && !ens?.hours?.p)) return d;
-  const end = d.daily.time[HIRES.days] ?? Infinity, h = d.hourly;
-  const at = (src, key) => (src ? new Map(src.time.map((t, i) => [t, src[key]?.[i]])) : new Map());
-  const ensP = ens?.hours?.p ? at(ens.hours, 'p') : null, hiP = at(hires, 'p'), hiN = at(hires, 'n'), cape = at(hires, 'cape'), lpi = at(hires, 'lpi');
-  const pop = [...h.pop], storm = h.time.map(() => 0);
-  h.time.forEach((t, k) => {
-    if (t >= end) return;
-    const base = ensP ? ensP.get(t) ?? null : h.pop[k] == null ? null : h.pop[k] / 100;
-    const p = mixShare(base, hiP.get(t) ?? null, hiN.get(t) ?? 0);
-    if (p == null) return;
-    pop[k] = Math.round(p * 100);
-    const level = p >= HIRES.stormShare ? stormLevel(cape.get(t), lpi.get(t)) : 0;
-    if (level >= HIRES.stormLevel) storm[k] = level;
-  });
-  return { ...d, hourly: { ...h, pop, storm } };
 }

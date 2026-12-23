@@ -36,7 +36,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Grenzen: Viertelstunden', SRC.LIMITS.quarters >= (SRC.M15_PAST_H + SRC.M15_AHEAD_H) * 4);
   check('Warnungen: Vorhersage reicht', TH.WARN_HOURS <= SRC.FORECAST_DAYS * 24);
   check('Regenstärke: mäßig < stark', TH.RAIN_RATE.moderate < TH.RAIN_RATE.heavy && TH.SNOW_RATE.moderate < TH.SNOW_RATE.heavy);
-  check('Niederschlag: messbar ≤ angezeigt', TH.MIN_PRECIP <= TH.SHOW_PRECIP);
+  check('Niederschlag: eine Grenze für alle Tage und Quellen, „Gewitter möglich“ und %-Angabe darunter', TH.ENSEMBLE.minShare * 100 === TH.RAIN_FROM && TH.SHOW_POP < TH.RAIN_FROM && TH.HIRES.stormShare * 100 < TH.RAIN_FROM);
+  check('Dieselbe Stunde ist überall gleich nass', TH.ENSEMBLE.hourMm === TH.MIN_PRECIP && TH.HIRES.wetMm === TH.MIN_PRECIP);
   check('Tropfen: 2 < 3', TH.DROPS_MM.two < TH.DROPS_MM.three);
   check('Stufen aufsteigend (Beaufort, UV, Bewölkung, Luft)',
     ascending(TH.BEAUFORT_KMH) && ascending(Object.values(TH.UV_LEVEL)) && ascending(Object.values(TH.CLOUD_CODE))
@@ -172,14 +173,19 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     for (const m of imports(`js/${f}`)) if (['wx.js', 'weathercodes.js', 'settle.js'].includes(m)) bad.push(`${f} importiert ${m}`);
   }
   check('Zutaten setzen weder Symbol noch Schnee (nur js/settle.js und das Radar)', parts.length >= 6 && !bad.length, bad.join(' | ') || parts.join(', '));
-  const SETS = /(?:\.|\b)(?:hourly|daily|h|dl|hl|out)\.(?:code|snow|precip|pop|popMax|precipHours)(?:\[[^\]]+\])?\s*=(?!=)/;
+  const sets = (keys) => new RegExp(`(?:\\.|\\b)(?:hourly|daily|h|dl|hl|out)\\.(?:${keys})(?:\\[[^\\]]+\\])?\\s*=(?!=)`);
   const all = readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js'));
-  const writes = all.filter((f) => !['api.js', 'settle.js', 'rain-soon.js', 'days.js'].includes(f) && SETS.test(plain(`js/${f}`)));
+  const outside = (keys, ...also) => all.filter((f) => !['api.js', 'settle.js', 'rain-soon.js', 'days.js', ...also].includes(f) && sets(keys).test(plain(`js/${f}`)));
+  // Menge und Risiko als Zutat: die Mischung der Rechnungen (rain.js) und die Messwerte vergangener Stunden (sunobs.js)
+  const writes = [...outside('code|snow|popMax|segPop|precipHours'), ...outside('precip|pop', 'rain.js', 'sunobs.js')];
   check('Keine andere Datei ändert Symbol, Menge oder Risiko', !writes.length, writes.join(', '));
+  // Die Grenze für Regen steht in einer Regel: Wer sie sonst liest, würde eine zweite aufmachen
+  const limit = all.filter((f) => /\bRAIN_FROM\b/.test(plain(`js/${f}`)) && !['rain.js', 'settle.js', 'days.js', 'rain-soon.js'].includes(f));
+  check('Nur Regenregel, Abschluss, Zusammenfassen und Radar kennen die Grenze für Regen', !limit.length, limit.join(', '));
   // Ansichten lesen die abgeglichenen Daten (ctx.today, ctx.shown), nie die Rohdaten der Vorhersage
   const views = all.filter((f) => /^(ui-|charts|fx|share)/.test(f));
   const raw = views.filter((f) => /\bfc\??\.data\??\.(?!tz\b)/.test(plain(`js/${f}`)) || imports(`js/${f}`).some((m) => m === 'settle.js')
-    || /\b(?:normalizeForecast|withRadar|withHires|withStation|withMosmix|blendForecast|blendRamp|ensemblePrecip)\b/.test(plain(`js/${f}`)));
+    || /\b(?:normalizeForecast|withRadar|withRain|withPast|closeSky|withStation|withMosmix|blendForecast|blendRamp)\b/.test(plain(`js/${f}`)));
   check('Keine Ansicht liest Rohdaten der Vorhersage', views.length > 5 && !raw.length, raw.join(', '));
 }
 

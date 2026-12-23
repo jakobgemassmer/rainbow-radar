@@ -1219,10 +1219,10 @@ function watch(page, errors) {
     check(`${label}: Bereiche in den Tagesabschnitten`, (await page.$$('.sheet .sc-range')).length === 4 && / bis .*°C$/.test((await page.textContent('.sheet .sc-range')).trim()));
     check(`${label}: Band im Stundenverlauf`, (await page.$('.sheet .spread-band')) != null);
     {
-      // Niederschlagskachel: „Menge / Stunden“ (wie die Tageszeile aus den Stunden), darunter „Risiko: … %“
+      // Niederschlagskachel: mit Regen „Menge / Stunden“ (wie die Tageszeile aus den Stunden), darunter „Risiko: … %“; sonst nur das Risiko
       const pt = await page.evaluate(() => { const t = [...document.querySelectorAll('.sheet .tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
         return { big: t.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(), foot: t.querySelector('.tile-foot').textContent.replace(/\s+/g, ' ').trim() }; });
-      check(`${label}: Niederschlagskachel „Menge / Stunden“ und „Risiko“`, /^[\d,]+ mm( \/ \d+ Std\.)?$/.test(pt.big) && /^Risiko: \d+ %/.test(pt.foot), JSON.stringify(pt));
+      check(`${label}: Niederschlagskachel „Menge / Stunden“ und „Risiko“, ohne Regen nur „Risiko“`, (/^[\d,]+ mm( \/ \d+ Std\.)?$/.test(pt.big) && /^(Nur nachts · )?Risiko( tagsüber)?: \d+ %/.test(pt.foot)) || (/^\d+ % Risiko$/.test(pt.big) && /^(ggf\. .+)?$/.test(pt.foot)), JSON.stringify(pt));
     }
     await page.screenshot({ path: path.join(OUT, `41${tag}-tag-detail.png`) });
     await page.click('.sheet [data-nav="1"]');
@@ -1230,16 +1230,10 @@ function watch(page, errors) {
     const t2 = await page.textContent('.sheet-title');
     check(`${label}: Nächster Tag im Sheet`, t2 !== t1, `${t1} → ${t2}`);
     {
-      // Modellzeile: Regen ab 0,1 mm mit Spanne der Mengen; ab übermorgen Hinweis auf den Median der Temperatur
-      const chip = await page.evaluate(() => { const c = document.querySelector('.sheet .unc-note .median-chip');
-        return c ? { text: c.textContent.trim(), shown: c.querySelector('[aria-hidden="true"]:not(svg)').textContent, title: c.title,
-          row: c.parentElement.classList.contains('unc-head') && !!c.parentElement.querySelector('.conf'), icon: !!c.querySelector('svg.thermo-ic use[href="#ui-thermo"]') && getComputedStyle(c.querySelector('svg.thermo-ic')).color === getComputedStyle(document.documentElement).getPropertyValue('--thermo').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgb(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)})`) } : null; });
-      const rainLine = [...(await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim())))].find((t) => /^(in keinem Modell|Niederschlag in)/.test(t)) || '';
-      check(`${label}: Morgen ohne Median-Hinweis, übermorgen neben der Einigkeit Thermometer „als Median“ (vorgelesen: „Temperatur: Median aus … Wettermodellen“)`,
-        !/Median/.test(note) && chip && chip.shown === 'als Median' && /^Temperatur: Median aus [2-7] Wettermodellen$/.test(chip.title)
-        && chip.text === 'als Median' + chip.title && chip.row && chip.icon, JSON.stringify(chip));
-      check(`${label}: Modellzeile „Niederschlag“ (nie Regen/Schnee) mit Spanne der Mengen`,
-        /^(in keinem Modell Niederschlag|Niederschlag in (allen \d|\d von \d) Modellen · [\d,]+( bis [\d,]+)? mm)$/.test(rainLine), rainLine);
+      // Zeile unter der Einigkeit: Spannen der Temperatur, an Regentagen auch der Menge – kein zweites Risiko neben dem der Kachel
+      const line = await page.textContent('.sheet .unc-note > span:last-child');
+      check(`${label}: Spannen für Höchst- und Tiefstwert, kein zweites Risiko und kein Hinweis auf die Rechenart`,
+        /^Höchstwert .+ · Tiefstwert .+?( · Niederschlag [\d,]+( bis [\d,]+)?\s(mm|cm))?$/.test(line) && !/%|Median|Modellen/.test(note + line), line);
     }
     // seitlich wischen blättert zwischen den Tagen
     const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);
@@ -1268,10 +1262,10 @@ function watch(page, errors) {
       check(`${label}: Abschnitte ohne Regenrisiko: Zeilen auf einer Höhe mit den Nachbarn`, rows.empty > 0 && rows.tops.every((n) => n === 1), JSON.stringify(rows));
     }
     {
-      // Tag 5 (Testdaten): zwei Modelle rechnen Schnee, eins Regen – die Zeile sagt trotzdem „Niederschlag“ (Mengen in mm)
+      // Tag 5 (Testdaten): die einzelnen Modelle rechnen verschieden viel. Die Spanne steht genau dann da, wenn der Tag Regen zeigt
       for (let k = 0; k < 9; k++) { await page.click('.sheet [data-nav="-1"]'); await page.waitForTimeout(80); }
-      const line = await page.$$eval('.sheet .unc-note > span', (els) => els.map((e) => e.textContent.trim()).find((t) => /Modell/.test(t) && /mm|cm/.test(t)) || '');
-      check(`${label}: Modelle uneins zwischen Regen und Schnee: „Niederschlag in … Modellen“ mit Spanne in mm`, /^Niederschlag in (allen \d|\d von \d) Modellen · [\d,]+ bis [\d,]+ mm$/.test(line), line);
+      const t = await page.evaluate(() => ({ cond: document.querySelector('.sheet .dh-cond').textContent, line: document.querySelector('.sheet .unc-note > span:last-child').textContent }));
+      check(`${label}: Spanne der Menge genau an Tagen mit Regen oder Schnee`, /Regen|Schnee|Niesel|Schauer|Gewitter/.test(t.cond) === /Niederschlag/.test(t.line), JSON.stringify(t));
     }
     await page.goBack();
     await page.waitForTimeout(500);
@@ -1843,7 +1837,7 @@ function watch(page, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d2. Ensemble (oberster Favorit): ab Tag 3 Symbol und Tropfen erst ab 40 % der Läufe, Zeile „Niederschlag x %“ ----------
+  // ---------- 5d2. Ensemble (oberster Favorit): Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter nur das Risiko; eine Prozentzahl ----------
   {
     api.ensemble = true; api.ensembleCalls = 0;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
@@ -1868,22 +1862,20 @@ function watch(page, errors) {
         const spans = [...s.querySelectorAll('.unc-note > span')].map((e) => e.textContent.trim());
         const tile = [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === 'Niederschlag');
         return { title: s.querySelector('.sheet-title').textContent, cond: s.querySelector('.dh-cond').textContent,
-          chip: s.querySelector('.median-chip [aria-hidden="true"]:not(svg)')?.textContent || '',
-          line: spans.find((t) => /Niederschlag/.test(t)) || '', big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(),
+          line: spans.at(-1), segs: [...s.querySelectorAll('.seg-cell .sc-rain')].map((e) => parseInt(e.textContent, 10) || 0), big: tile.querySelector('.tile-big').textContent.replace(/\s+/g, ' ').trim(),
           foot: tile.querySelector('.tile-foot')?.textContent.trim() || '' };
       }));
       await page.click('.sheet [data-nav="1"]');
     }
     const wetWord = /Regen|Schnee|Niesel|Schauer|Gewitter|Graupel/;
     const bad = days.filter((d) => {
-      const m = /^Niederschlag (\d+)\s%( · [\d,]+( bis [\d,]+)? mm)?$/.exec(d.line);
-      if (!m) return true;
-      const p = +m[1];
-      return (p >= 40) !== wetWord.test(d.cond) || d.chip || (p < 40 && !/^\d+\s% Risiko$/.test(d.big)) || (p < 40 && m[2] && !/^ggf\. /.test(d.foot));
+      const wet = wetWord.test(d.cond), night = /^Nur nachts/.test(d.foot), pop = parseInt((/(\d+)\s%/.exec(/mm/.test(d.big) ? d.foot : d.big) || [])[1], 10);
+      if (/%/.test(d.line) || !(pop >= 0) || wet !== pop >= 50 || /mm/.test(d.big) !== (wet || night) || wet !== /Niederschlag/.test(d.line)) return true;
+      return d.segs.length !== 4 || Math.max(...d.segs.slice(1)) > pop; // Tag nie unter seinen Abschnitten (ohne Nacht)
     });
-    check('Ensemble: ab Tag 3 Symbol nur ab 40 % der Läufe, Zeile „Niederschlag x % · … mm“, kein Median-Hinweis, Kachel „x % Risiko · ggf. …“ an trockenen Tagen',
+    check('Ensemble: ab Tag 3 Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter nur „x % Risiko“; eine Prozentzahl, nie kleiner als die der Abschnitte',
       api.ensembleCalls >= 1 && days.length === 6 && !bad.length && days.some((d) => wetWord.test(d.cond)) && days.some((d) => !wetWord.test(d.cond)),
-      JSON.stringify(bad.length ? bad : days.map((d) => `${d.cond} | ${d.line}`)));
+      JSON.stringify(bad.length ? bad : days.map((d) => `${d.cond} | ${d.big} | ${d.foot} | ${d.line}`)));
     await page.screenshot({ path: path.join(OUT, '45-ensemble-detail.png') });
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Ensemble: ' + e));
     await ctx.close();

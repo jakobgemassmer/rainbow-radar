@@ -34,6 +34,7 @@ function peakText(p) {
     case 'tempMax': return `Gefühlt bis ${U.temp(p.value)}`;
     case 'temp': return `${p.cause ? p.cause + ', t' : 'T'}emperatur um ${U.temp(p.value)}`;
     case 'rate': return `Bis ${U.precip(p.value)} pro Stunde${p.sum6 ? `, ${U.precip(p.sum6)} in ${WARN_RAIN_SUM_H} Std.` : ''}`;
+    case 'heavy': return `Örtlich mehr als ${U.precip(p.hour)} in einer Stunde oder ${U.precip(p.sum6)} in ${WARN_RAIN_SUM_H} Std. möglich`;
     case 'snow': return `Ca. ${U.fmtNum(p.value, p.value < 10 ? 1 : 0)} cm Neuschnee in ${WARN_SNOW_SUM_H} Std.`;
     default: return '';
   }

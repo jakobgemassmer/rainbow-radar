@@ -18,7 +18,7 @@ export const TTL_MIN = frozen({
   ensemble: 3 * 60,   // Ensemble (rechnet alle 6–12 Stunden neu; kostet rund 32 Abrufe je Ort)
   air: 60,            // Luftqualität und Pollen
   airShow: 12 * 60,   // gespeicherte Luft-/Pollenwerte beim Start noch zeigen
-  sunObs: 10,         // gemessener Sonnenschein
+  sunObs: 10,         // Messwerte der vergangenen Stunden von heute (Sonne, Wolken, Regen)
   station: 10,        // aktuelle Temperatur der nächsten DWD-Station (Messwert-Anpassung)
   mosmix: 60,         // DWD-Stationsvorhersage (MOSMIX rechnet alle paar Stunden neu)
   hires: 60,          // Feinmodelle für heute und morgen (rechnen stündlich bis dreistündlich neu)
@@ -36,8 +36,6 @@ export const LIVE_MAX_AGE_S = 3600;
 export const RATE_RETRY_MIN = frozen({ minute: 1, unknown: 5 });
 /** s – Radarbilder dürfen so weit „in der Zukunft“ liegen (Uhren von Gerät und Server weichen ab) */
 export const CLOCK_SKEW_S = 300;
-/** Gemessener Sonnenschein: nur bis so lange nach Sonnenuntergang abfragen */
-export const SUN_OBS_AFTER_SET_MIN = 30;
 
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
@@ -49,7 +47,7 @@ export const TIMEOUT_MS = frozen({
   reverse: 6000,       // Ortsname zum GPS-Standort
   radarList: 10000,    // Liste der Radarbilder
   dwdRadar: 20000,     // DWD-Radar über Bright Sky (ein Ausschnitt, alle Bilder auf einmal)
-  sunObs: 10000,       // gemessener Sonnenschein
+  sunObs: 10000,       // Messwerte der vergangenen Stunden von heute
   station: 8000,       // aktuelle Temperatur der nächsten DWD-Station
   mosmix: 10000,       // DWD-Stationsvorhersage über Bright Sky
   warnings: 10000,     // amtliche Warnungen

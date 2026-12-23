@@ -4,7 +4,7 @@
 // Nur bei naher Station auf ähnlicher Höhe und frischem Messwert; der Unterschied ist gedeckelt.
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
-import { withTemps, copyDayTemps, setDayTemp } from './temps.js';
+import { withTemps, moistureAt, copyDayTemps, setDayTemp } from './temps.js';
 import { dayHours } from './days.js';
 import { STATION } from './config/thresholds.js';
 import { BRIGHTSKY_CURRENT_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
@@ -86,7 +86,8 @@ export function stationDelta(d, obs, now = Date.now() / 1000) {
 export function shiftTemps(d, shift, cur) {
   const old = d.hourly.temp, temp = old.map((v, k) => (v == null ? v : v + shift[k]));
   const c = d.current, daily = copyDayTemps(d.daily);
-  const current = { ...c, temp: c.temp == null ? c.temp : c.temp + cur, feels: c.feels == null ? c.feels : c.feels + cur };
+  const now = c.temp == null ? c.temp : c.temp + cur;
+  const current = { ...c, temp: now, feels: c.feels == null ? c.feels : c.feels + cur, ...(cur ? moistureAt(now, c.rh, c.dew) : {}) };
   dayHours(d).forEach(({ hours }, i) => {
     const idx = hours.map((x) => x.i).filter((k) => old[k] != null);
     if (!idx.some((k) => shift[k])) return;

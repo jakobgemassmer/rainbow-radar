@@ -137,8 +137,15 @@ export const inGermany = (lat, lon) => lat > DWD_AREA.lat[0] && lat < DWD_AREA.l
 
 // ---------------- Feuchte ----------------
 
-/** Relative Feuchte (%) aus Temperatur und Taupunkt (°C) – Magnus-Formel über Wasser (Koeffizienten nach Sonntag) */
+// Magnus-Formel über Wasser (Koeffizienten nach Sonntag)
+const MAGNUS_A = 17.62, MAGNUS_B = 243.12;
+const magnus = (t) => (MAGNUS_A * t) / (MAGNUS_B + t);
+/** Relative Feuchte (%) aus Temperatur und Taupunkt (°C) */
 export function relHumidity(t, dew) {
-  const e = (x) => Math.exp((17.62 * x) / (243.12 + x));
-  return Math.min(100, Math.max(0, (100 * e(dew)) / e(t)));
+  return Math.min(100, Math.max(0, 100 * Math.exp(magnus(dew) - magnus(t))));
+}
+/** Taupunkt (°C) aus Temperatur (°C) und relativer Feuchte (%), nie über der Temperatur */
+export function dewPoint(t, rh) {
+  const x = Math.log(Math.min(100, Math.max(1, rh)) / 100) + magnus(t);
+  return Math.min(t, (MAGNUS_B * x) / (MAGNUS_A - x));
 }

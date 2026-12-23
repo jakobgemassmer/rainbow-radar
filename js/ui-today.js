@@ -16,12 +16,13 @@ import { morph } from './morph.js';
 import { tile, errorCard, sourceLine } from './ui-parts.js';
 import { errorText } from './api.js';
 import { isSnowy, precipKind } from './wx.js';
+import { maybeStorm } from './days.js';
 import { SNOW_CODES } from './weathercodes.js';
 import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { sunDay, sunRuns, daySunshine, obsSteps } from './sun.js';
+import { sunDay, sunRuns } from './sun.js';
 import { getSettings, placeKey } from './state.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
@@ -133,7 +134,7 @@ export function renderToday(root, ctx) {
       </div>
     </section>
 
-    ${sunTile(d, todayIdx, nowSec, ctx.sunObs)}
+    ${sunTile(d, todayIdx, nowSec)}
     ${windTile(c)}
     <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>
     ${sourceLine('heute', place)}`);
@@ -198,7 +199,7 @@ function showHourDetail(root, i, userAction) {
   const snow = h.snow[i] || 0;
   const cell = (k, v) => `<div class="hd-cell"><span class="hd-k">${k}</span><span class="hd-v">${v}</span></div>`;
   const html = `
-    <p class="hd-title"><strong>${esc(label)}</strong> · ${esc(wxText(code, isDay))}</p>
+    <p class="hd-title"><strong>${esc(label)}</strong> · ${esc(wxText(code, isDay))}${maybeStorm(h, [i], code) ? ' · Gewitter möglich' : ''}</p>
     <div class="hd-grid">
       ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
       ${cell('Menge', U.precip(h.precip[i] || 0))}
@@ -325,24 +326,16 @@ function skyPhase(now, rise, set, isDay) {
   return 'day';
 }
 
-/** Messwerte, die die Sonnenkachel gerade verwendet (nur für „Heute“) */
-function sunObsUsed(d, ti, now, obs) {
-  const day = sunDay(d, ti, now);
-  const rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
-  return day.label === 'Heute' && rise && set > rise ? obsSteps(obs, rise, set) : [];
-}
-
-function sunTile(d, ti, now, obs) {
+function sunTile(d, ti, now) {
   const tz = d.tz;
   const day = sunDay(d, ti, now);
   const rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
   const phase = skyPhase(now, rise, set, d.current.isDay);
-  const meas = sunObsUsed(d, ti, now, obs);
-  const sh = daySunshine(d, day.i, obs); // dieselbe Zahl wie im Tagesdetail der Vorschau
+  const sh = d.daily.sunshine?.[day.i]; // dieselbe Zahl wie im Tagesdetail der Vorschau
   const sunTxt = sh != null ? `${fmtHM(sh)} Sonnenstunden` : '';
   // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
   const arc = rise && set && set > rise
-    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set, meas.length ? obs : null), night: phase === 'night', text: sunTxt })
+    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set), night: phase === 'night', text: sunTxt })
     : '';
   return `
     <section class="card sun-card sky-${phase}" aria-labelledby="t-sun">
@@ -384,10 +377,8 @@ function tiles(d, ti, air) {
   // Schnee ohne Menge (gerundet 0 mm) zählt als Schnee
   const snowy = SNOW_CODES.has(c.code) || (hourSnow > 0 && (hourPrecip <= 0 || isSnowy(hourPrecip, hourSnow)));
 
-  // Druck-Tendenz (PRESSURE_TREND.hours)
-  const dh = PRESSURE_TREND.hours;
-  const p0 = h.pressure[s], pPrev = h.pressure[s - dh] ?? null, pNext = h.pressure[s + dh] ?? null;
-  const ref = pPrev != null ? p0 - pPrev : pNext != null ? pNext - p0 : 0;
+  // Druck-Tendenz der nächsten PRESSURE_TREND.hours Stunden
+  const next = h.pressure[s + PRESSURE_TREND.hours], ref = next != null && h.pressure[s] != null ? next - h.pressure[s] : 0;
   const trend = ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant';
 
   return `

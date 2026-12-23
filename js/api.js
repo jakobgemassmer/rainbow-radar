@@ -1,10 +1,11 @@
 // Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
 // Antworten werden im Datenspeicher der App zwischengespeichert (js/state.js; Dauer: js/config/timing.js).
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
-import { spreadUrl } from './spread.js';
+import { spreadUrl, reduceSpread } from './spread.js';
 import { ensembleUrl, reduceEnsemble, validEnsemble } from './ensemble.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode, effectiveCloud } from './wx.js';
-import { dayCode, dailyFromHours } from './days.js';
+import { dayCode, dailyFromHours, dayHours } from './days.js';
+import { copyDayTemps, widenDay } from './temps.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
@@ -302,10 +303,13 @@ export function toHourStart(hourly) {
 
 /** Effektive Bewölkung (%) aus einer Stunde oder den Werten „jetzt“ von Open-Meteo (Feldnamen der API) */
 const cloudOf = (get) => effectiveCloud(get('cloud_cover'), get('cloud_cover_low'), get('cloud_cover_mid'));
+/** Taupunkt höchstens so hoch wie die Temperatur */
+const dewUnder = (dew, temp) => (dew == null || temp == null ? dew : Math.min(dew, temp));
 /** Stundenwerte von Open-Meteo -> internes Modell; cloud ist überall die effektive Bewölkung */
 function hourlyFrom(raw) {
   const h = remap(raw, H_MAP);
   h.cloud = h.time.map((_, i) => cloudOf((k) => raw?.[k]?.[i]));
+  h.dew = h.dew.map((v, i) => dewUnder(v, h.temp[i])); // beide einzeln gerundet
   return toHourStart(h);
 }
 
@@ -338,7 +342,9 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
   // ohne einen einzigen Tag lässt sich nichts zeigen (Heute, Vorschau und Sonne brauchen Tageswerte)
   if (!daily.time.length) throw new ApiError('empty', 'no daily data');
   // Niederschlag, Risiko und Böen je Tag aus denselben Stunden wie Stundenleiste und Diagramm (0–24 Uhr)
-  d.daily = dailyFromHours(d);
+  d.daily = copyDayTemps(dailyFromHours(d));
+  // Höchst- und Tiefstwert von Open-Meteo stammen teils aus einem anderen Lauf als die Stunden
+  dayHours(d).forEach(({ hours }, i) => widenDay(d.daily, i, hours.map((x) => hourly.temp[x.i]).filter((v) => v != null)));
   // Tagessymbol aus den Tagesabschnitten (Open-Meteo nimmt die „schlechteste“ Stunde des Tages)
   d.daily.code = d.daily.code.map((c, di) => dayCode(d, di) ?? c);
   return Object.assign(d, nowParts(d, nowMs));
@@ -376,7 +382,7 @@ function nowParts(d, nowMs) {
       wind: pick(c.wind_speed_10m, 'wind'),
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
-      dew: pick(c.dew_point_2m, 'dew'),
+      dew: dewUnder(pick(c.dew_point_2m, 'dew'), pick(c.temperature_2m, 'temp')),
       uv: h('uv'),
       pop: h('pop'),
     },
@@ -583,12 +589,14 @@ export function peekReduced(key, url, { maxAgeMs = Infinity } = {}) {
   return c?.url === url && c.v === APP_VERSION ? c.raw : null;
 }
 
-// ---------- Unsicherheit (mehrere Modelle) ----------
+// ---------- Einzelne Modelle (wo das Ensemble fehlt) ----------
 
 const SPREAD_TTL = TTL_MIN.spread * MIN_MS;
-/** Rohdaten mehrerer Modelle für die Unsicherheit; Fehler -> null (die Anzeige ist optional) */
-export const getSpreadRaw = (place, { force = false, signal } = {}) => cachedRaw('sp:' + placeKey(place),
-  spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS), { ttl: SPREAD_TTL, valid: validForecast, sameUrl: true, force, signal });
+const spreadKey = (place) => 'sp:' + placeKey(place);
+const spreadAddr = (place) => spreadUrl(FORECAST_URL, place.lat, place.lon, FORECAST_DAYS);
+/** Kennzahlen mehrerer Modelle (js/spread.js: reduceSpread); Fehler -> ältere gespeicherte oder null (optional) */
+export const getSpread = (place, { force = false, signal } = {}) => cachedRaw(spreadKey(place), spreadAddr(place),
+  { ttl: SPREAD_TTL, valid: validEnsemble, reduce: reduceSpread, sameUrl: true, force, signal });
 
 // ---------- Ensemble (viele Läufe je Modell) ----------
 
@@ -600,3 +608,5 @@ export const getEnsemble = (place, { force = false, signal } = {}) => cachedRaw(
   { ttl: ENSEMBLE_TTL, valid: validEnsemble, reduce: reduceEnsemble, sameUrl: true, force, signal });
 /** Noch frisch gespeichertes Ensemble ohne Abruf (dann kostet es nichts), sonst null */
 export const peekEnsemble = (place) => peekReduced(ensembleKey(place), ensembleAddr(place), { maxAgeMs: ENSEMBLE_TTL });
+/** Noch frisch gespeicherte Kennzahlen ohne Abruf: das Ensemble, sonst die einzelnen Modelle, sonst null */
+export const peekRuns = (place) => peekEnsemble(place) ?? peekReduced(spreadKey(place), spreadAddr(place), { maxAgeMs: SPREAD_TTL });

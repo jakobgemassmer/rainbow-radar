@@ -154,7 +154,7 @@ export const STORE = frozen({
   rain: 16,             // gespeicherte „Regen in X Minuten“: alle Favoriten (vorgeladen) und zuletzt gesuchte Orte
   climate: 40,          // Orte mit Klimadaten (alle Favoriten werden vorgeladen)
   climatePreload: 2,    // Klima vorladen nur für so viele oberste Favoriten (kostet rund 900 Abrufe je Ort)
-  ensemblePreload: 2,   // Ensemble vorladen nur für so viele oberste Favoriten (kostet rund 32 Abrufe je Ort)
+  ensemblePreload: 4,   // Ensemble vorladen nur für so viele oberste Favoriten (kostet rund 32 Abrufe je Ort)
   // Vorhersage, Modellvergleich, Ensemble (verdichtet) und Luft je Ort (zusammen etwa 120 KB): Platz für alle Favoriten, den gewählten
   // und einen gerade gesuchten Ort, mindestens für minPlaces Orte
   perPlace: 4, minPlaces: 3, extraPlaces: 2,
