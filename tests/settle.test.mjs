@@ -111,10 +111,12 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const d = forecast(() => {}), day = (i) => (i === 4 ? { segs: [0, 0, 0.7, 0], p: 0.75 } : {}), at = (p) => viewData(d, null, ensemble(d, (k) => (inside(k, [4 * 24 + 12, 4 * 24 + 18]) ? { p, mean: 0.3 } : {}), day), null, T0).shown.daily;
   check('„Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
   // Dauerregen: viele Stunden, viel Menge – jede Stunde für sich ist „Leichter Regen“
-  const long = (hours, mean, t = 8) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + 6, 24 + 6 + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
+  const long = (hours, mean, t = 8, from = 6) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + from, 24 + from + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
   const text = (x) => wxText(x.daily.code[1]), { mm, hours, darkMm } = LONG_RAIN;
   check(`Dauerregen ab ${mm} mm in ${hours} Stunden, dunkle Wolke ab ${darkMm} mm`, long(hours, 0.9).daily.code[1] === DAY.rain[0] && long(hours, 2.2).daily.code[1] === DAY.rain[1] && text(long(hours, 0.8)) === 'Leichter Regen' && text(long(hours - 1, 1)) === 'Leichter Regen'
     && text(long(hours, 0.9, -5)) === 'Anhaltender Schneefall' && long(hours, 0.9).hourly.code[34] === 61, `${text(long(hours, 0.9))}, ${long(hours, 0.9).daily.precip[1]} mm`);
+  const overnight = long(hours + 4, 1, 8, 0); // 0 bis 16 Uhr: genug am ganzen Tag, aber nur zehn Stunden davon ab 6 Uhr
+  check('Nachtregen zählt nicht zum „Dauerregen“', overnight.daily.precip[1] === hours + 4 && text(overnight) === 'Leichter Regen' && text(long(hours + 6, 1, 8, 0)) === 'Dauerregen', `${text(overnight)}, ${overnight.daily.precip[1]} mm`);
   // Regen und Schnee: bei 1 °C halb und halb
   const mixed = long(4, 1, 1);
   check('Halb Schnee, halb Regen: „Schneeregen“, am Tag „Regen und Schnee“', mixed.hourly.code[31] === SLEET && mixed.daily.code[1] === DAY.mixed && Math.abs(mixed.daily.snow[1] - mixed.daily.precip[1] * SNOW_CM_PER_MM / 2) < 0.02, show([mixed.hourly.code[31], mixed.daily.code[1], mixed.daily.snow[1]]));

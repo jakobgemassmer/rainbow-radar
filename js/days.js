@@ -134,7 +134,7 @@ function dryRep(d, idx) {
 /**
  * Tagessymbol passend zu den Abschnitten ab DRY_DAY_FROM Uhr (die Nacht davor zählt nicht, ihr Regen steht im Abschnitt
  * „Nacht“), heute ab jetzt: Gewitter oder Niederschlag, wenn ein Abschnitt es zeigt (dann der Code des nassesten), sonst das
- * trockene Mittel. Fällt viel über viele Stunden, heißt der Tag „Dauerregen“ (LONG_RAIN); Sonne zeigt das Regensymbol nur mit
+ * trockene Mittel. Fällt in dieser Zeit viel über viele Stunden, heißt der Tag „Dauerregen“ (LONG_RAIN); Sonne zeigt das Regensymbol nur mit
  * genug Sonnenstunden (sunny). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
  */
 export function dayCode(d, di) {
@@ -147,9 +147,9 @@ export function dayCode(d, di) {
   if (storm.length) return Math.max(...storm.map((s) => s.code));
   const wet = coded.filter((s) => WET_CODES.has(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
   if (!wet.length) return coded.find((s) => FEW_CODES.has(s.code))?.code ?? dryRep(d, idx);
-  const code = wetCode(d, idx, wet.map((s) => s.code)), rain = d.daily.left?.[di];
+  const code = wetCode(d, idx, wet.map((s) => s.code)), rain = rainOf(d.hourly, idx);
   if (isFreezing(code)) return code;
-  if (rain?.mm >= LONG_RAIN.mm && rain.hours >= LONG_RAIN.hours) return DAY[codeKind(code)]?.[+(rain.mm >= LONG_RAIN.darkMm)] ?? code;
+  if (rain.mm >= LONG_RAIN.mm && rain.hours >= LONG_RAIN.hours) return DAY[codeKind(code)]?.[+(rain.mm >= LONG_RAIN.darkMm)] ?? code;
   return withSun(code, sunny(d, di, left) ?? false);
 }
 
@@ -233,11 +233,13 @@ export function dailyFromHours(d, which = null, keys = DAY_FROM_HOURS.map(([k]) 
   return daily;
 }
 
+/** Niederschlag der Stunden idx: { mm, cm, hours } */
+const rainOf = (h, idx) => ({ mm: round(sumPrecip(h, idx), PRECIP_DIGITS), cm: round(total(h.snow, idx), SNOW_DIGITS), hours: idx.filter((k) => h.precip[k] >= MIN_PRECIP).length });
 /** Niederschlag eines Tages ab jetzt (fromNow): { mm, cm, hours }; daily: seine Tageswerte (dailyFromHours) */
 export function rainLeft(d, daily, i) {
-  const idx = dayHours(d)[i].hours.map((x) => x.i), left = fromNow(d, idx), h = d.hourly;
+  const idx = dayHours(d)[i].hours.map((x) => x.i), left = fromNow(d, idx);
   if (left.length === idx.length) return { mm: daily.precip?.[i], cm: daily.snow?.[i], hours: daily.precipHours?.[i] };
-  return { mm: round(sumPrecip(h, left), PRECIP_DIGITS), cm: round(total(h.snow, left), SNOW_DIGITS), hours: left.filter((k) => h.precip[k] >= MIN_PRECIP).length };
+  return rainOf(d.hourly, left);
 }
 
 /** Vier Tagesabschnitte für Tag di; past=true, wenn Abschnitt schon vorbei ist. Symbol, Risiko und Menge des laufenden Abschnitts

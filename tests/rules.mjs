@@ -103,13 +103,14 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     if (!wetDay && left.mm >= MIN_PRECIP && !segs.some((s) => s.key === 'night' && !over(s.idx) && isPrecipCode(s.agg.code)) && !(radar && di === 0)) bad('Regen kommt noch, steht aber in keinem Abschnitt', `${day}, ${JSON.stringify(left)}`);
     if (dayDrops(dl, di) > 0 !== wetDay) bad('Tropfen und Tagessymbol uneins', day);
     // Das Tagessymbol: Art nach der Menge am Tag, Sonne nach den Sonnenstunden, „Dauerregen“ nach Menge und Dauer
-    const light = hours.filter((x) => x.h >= DRY_DAY_FROM && rest.includes(x.i)).map((x) => x.i), of = (f) => sum((light.length ? light : rest).map((k) => h[f][k] || 0));
+    const light = hours.filter((x) => x.h >= DRY_DAY_FROM && rest.includes(x.i)).map((x) => x.i), by = light.length ? light : rest, of = (f) => sum(by.map((k) => h[f][k] || 0));
     if (wrongKind(dl.code[di], of('precip'), of('snow'))) bad('Art im Tagessymbol passt nicht zur Menge', `${day}, ${of('snow').toFixed(1)} cm`);
     const part = sunPart(di, rest);
     if (wrongSun(dl.code[di], part ?? 0)) bad('Sonne im Tagessymbol passt nicht zu den Sonnenstunden', `${day}, ${Math.round(part * 100)} %`);
     if (WET_CODES.has(dl.code[di]) && !FREEZING.includes(dl.code[di]) && !MIXED_CODES.has(dl.code[di])) {
-      const long = left.mm >= LONG_RAIN.mm && left.hours >= LONG_RAIN.hours;
-      if (long !== LONG.includes(dl.code[di]) || (long && [DAY.rain[1], DAY.snow[1]].includes(dl.code[di]) !== left.mm >= LONG_RAIN.darkMm)) bad('„Dauerregen“ passt nicht zu Menge und Dauer', `${day}, ${JSON.stringify(left)}`);
+      // … von DRY_DAY_FROM bis 24 Uhr: Nachtregen zählt nicht zum Tag
+      const mm = of('precip') + EPS, long = mm >= LONG_RAIN.mm && by.filter((k) => h.precip[k] >= MIN_PRECIP).length >= LONG_RAIN.hours;
+      if (long !== LONG.includes(dl.code[di]) || (long && [DAY.rain[1], DAY.snow[1]].includes(dl.code[di]) !== mm >= LONG_RAIN.darkMm)) bad('„Dauerregen“ passt nicht zu Menge und Dauer', `${day}, tagsüber ${mm.toFixed(1)} mm`);
     }
     // „Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist
     const rainy = rest.filter((k) => isPrecipCode(h.code[k]));

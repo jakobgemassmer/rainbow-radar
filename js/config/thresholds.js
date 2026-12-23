@@ -61,8 +61,8 @@ export const SNOW_RATE = frozen({ moderate: 1, heavy: 4 });
  *  Open-Meteo: alles unter 1,3 mm/h ohne Schauer ist Niesel (51/53/55 bis 0,5 / 1,0 / 1,3). */
 export const DRIZZLE_MAX = 0.5;
 
-/** „Dauerregen“ bzw. „Anhaltender Schneefall“ als Tagestext (js/days.js: dayCode): ab mm am Tag in mindestens hours Stunden,
- *  ab darkMm mit dunkler statt heller Wolke. Die Stärke einer Stunde sagt darüber nichts: 30 mm in 22 Stunden sind
+/** „Dauerregen“ bzw. „Anhaltender Schneefall“ als Tagestext (js/days.js: dayCode): ab mm in mindestens hours Stunden,
+ *  ab darkMm mit dunkler statt heller Wolke. Gezählt wird wie beim Tagessymbol ab DRY_DAY_FROM Uhr, ohne die Nacht. Die Stärke einer Stunde sagt darüber nichts: 30 mm in 22 Stunden sind
  *  Stunde für Stunde „Leichter Regen“. DWD: Warnung vor Dauerregen ab 25 mm in 12 oder 30 mm in 24 Stunden. */
 export const LONG_RAIN = frozen({ mm: 10, hours: 12, darkMm: 25 });
 
