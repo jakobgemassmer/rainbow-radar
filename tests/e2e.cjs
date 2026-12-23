@@ -64,7 +64,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0, daten: false, datenCalls: [] };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleHold: null, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0, daten: false, datenCalls: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -107,9 +107,10 @@ async function routeApis(ctx) {
       body: JSON.stringify(out.length === 1 ? out[0] : out) });
   });
   // Ensemble: nur mit api.ensemble (sonst eine leere Antwort – die App nimmt dann den Vergleich einzelner Modelle)
-  await ctx.route('https://ensemble-api.open-meteo.com/**', (route) => {
+  await ctx.route('https://ensemble-api.open-meteo.com/**', async (route) => {
     const u = new URL(route.request().url());
     api.ensembleCalls++;
+    if (api.ensembleHold) await api.ensembleHold; // ein Test hält es zurück
     const body = api.ensemble ? mock.ensemble(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'), api.scenario, api.now?.()) : { hourly: { time: [] } };
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
@@ -1958,8 +1959,19 @@ function watch(page, errors) {
     });
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
+    // solange das Ensemble unterwegs ist, steht ab übermorgen „wird abgeglichen“ – danach das Urteil
+    let release;
+    api.ensembleHold = new Promise((ok) => { release = ok; });
     await page.goto(BASE + '#vorschau');
     await page.waitForSelector('.day-row', { timeout: 15000 });
+    const waiting = () => page.$$eval('.day-row', (rs) => rs.map((r, i) => (r.querySelector('.conf-wait') ? i : -1)).filter((i) => i >= 0));
+    await page.waitForFunction(() => document.querySelector('.day-row .conf-wait'), null, { timeout: 5000 }).catch(() => {});
+    const w0 = await waiting(), rows = await page.$$eval('.day-row', (r) => r.length);
+    await page.screenshot({ path: path.join(OUT, '05d2-wird-abgeglichen.png') });
+    api.ensembleHold = null; release();
+    await page.waitForFunction(() => !document.querySelector('.day-row .conf-wait'), null, { timeout: 10000 }).catch(() => {});
+    const w1 = await waiting();
+    check('Vorschau: ab übermorgen „wird abgeglichen“, bis das Ensemble da ist', w0.length === rows - 2 && w0[0] === 2 && w1.length === 0, JSON.stringify({ w0, w1 }));
     await page.waitForTimeout(1500);
     await page.click('.day-row >> nth=2');
     await page.waitForSelector('.sheet.show .unc-note');

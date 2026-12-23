@@ -762,6 +762,15 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Vorladen: wartender Ort behält alle Schritte, nachgeholter Schritt läuft allein', log.join() === 'X0,X1,A0,A1,B1', log.join());
 }
 
+// ---------- Vorladen: das teure Klima erst, wenn alle Orte das Übrige haben ----------
+{
+  const log = [], until = async (n) => { for (let i = 0; i < 100 && log.length < n; i++) await new Promise((r) => setTimeout(r, 50)); };
+  initPreload({ steps: ['0', '1', 'K'].map((k) => (p) => { log.push(p.n + k); }), late: 2 });
+  preload([{ n: 'A', lat: 11, lon: 1 }, { n: 'B', lat: 12, lon: 1 }, { n: 'C', lat: 13, lon: 1 }]);
+  await until(9);
+  check('Vorladen: Klima zuletzt, je Ort genau einmal', log.slice(0, 6).join() === 'A0,A1,B0,B1,C0,C1' && [...log.slice(6)].sort().join() === 'AK,BK,CK', log.join());
+}
+
 // ---------- Modellvergleich: Gespeichertes aus einer älteren Abfrage wird neu geladen ----------
 {
   const realFetch = globalThis.fetch;

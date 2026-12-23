@@ -76,9 +76,9 @@ function privacyText() {
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
         <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt${pol('https://www.rainviewer.com/privacy.html')}</li>
         <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
-        <li><em>Deutscher Wetterdienst</em> (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
-        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und Stationsvorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
-        <li><em>GitHub Pages</em> (GitHub Inc., USA): Auslieferung der App${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
+        <li><em>Deutscher Wetterdienst</em> (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
+        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und ersatzweise die Stationsvorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
+        <li><em>GitHub</em> (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten (Satellitenbild${MOSMIX.on ? ', Stationsvorhersage' : ''}, Messwerte), abgefragt nur nach Gebiet (rund 100\u00a0km), nicht nach dem genauen Ort${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
       <p><strong>Suche und Standort:</strong> Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es erlaubst.</p>
       <p><strong>Speicherdauer:</strong> auf dem Gerät bis zum Löschen. Open-Meteo löscht Server-Protokolle nach 90 Tagen, sonst gilt die Erklärung des Dienstes.</p>

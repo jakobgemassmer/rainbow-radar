@@ -1,6 +1,6 @@
 # Rainbow Radar <img src="icons/icon-192.png" alt="" width="56" height="56" align="top">
 
-Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installierbar, ohne Tracking.
+Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installierbar, ohne Tracking.
 
 **App öffnen:** https://jakobgemassmer.github.io/rainbow-radar/
 
@@ -54,9 +54,9 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
 - **RainViewer** (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort (Nominatim)
-- **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und Stationsvorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
-- **GitHub Pages** (GitHub Inc., USA): Auslieferung der App
+- **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen
+- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Stationsvorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
+- **GitHub** (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
 Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Info → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung mit Widerspruchsrecht. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
 
@@ -69,9 +69,9 @@ Den Standort fragt die App nur nach Antippen von „Aktueller Standort“ ab. De
 | Luftqualität, Pollen | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) (Copernicus CAMS); Pollenstufen nach den Belastungsklassen von [MeteoSchweiz](https://www.meteoschweiz.admin.ch/) |
 | Radar in Deutschland und Umgebung, mit Hochrechnung | [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) |
 | Radar weltweit, Regen oder Schnee | [RainViewer](https://www.rainviewer.com/api.html) |
-| Wolken (Satellitenbild Meteosat, Europa) | [Deutscher Wetterdienst](https://www.dwd.de/) (Geodienst, Open Data), Satellitendaten von EUMETSAT |
+| Wolken (Satellitenbild Meteosat, Europa) | [Deutscher Wetterdienst](https://www.dwd.de/) (Geodienst, Open Data), als Kacheln im Zweig `data`, sonst direkt vom Geodienst; Satellitendaten von EUMETSAT |
 | Karte, Ortsname beim Standort | [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ([Nominatim](https://nominatim.org/)), [Leaflet](https://leafletjs.com/) |
-| Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur), Stationsvorhersage | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte und Stationsvorhersage über [Bright Sky](https://brightsky.dev/) (nur Deutschland) |
+| Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur), Stationsvorhersage | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte über [Bright Sky](https://brightsky.dev/), Stationsvorhersage aus dem Zweig `data`; jeweils das andere als Ersatz (nur Deutschland) |
 
 Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der Nutzungsverordnung GeoNutzV (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“; Wolken: „Deutscher Wetterdienst, EUMETSAT“).
 
@@ -79,19 +79,19 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 
 | Ordner | Inhalt |
 |---|---|
-| `js/` | App (ES-Module), Einstieg `js/app.js` |
+| `js/` | App (ES-Module), Einstieg `js/app.js`; Ansichten `ui-*.js`, Radarkarte `radar.js` und `radar-*.js`, Zusatzdaten zur Vorhersage `extras.js`, Vorladen `prefetch.js`, Zweig `data` `daten.js`; alle Dateien stehen in `js/files.js` |
 | `js/config/` | Alle einstellbaren Werte an einer Stelle: fachliche Schwellen (`thresholds.js`), Datenquellen (`sources.js`), Zeiten (`timing.js`), Anzeige (`display.js`), Farben (`palette.js`), Abstimmung von Hochrechnung und Modellbild (`tuning.js`) |
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
-| `tests/` | Tests mit simulierten Daten |
+| `tests/` | Tests mit simulierten Daten: `npm test` (Node, alle zugleich), `node tests/e2e.cjs` (Browser; mit `E2E_PART=1/3` nur ein Drittel), `npx eslint .` (Regeln in `eslint.config.mjs`) |
 | `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` |
-| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript und CSS je Datei minimiert, sonst unverändert – die E2E-Tests prüfen in CI genau diesen Stand) |
+| `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 2 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 
 Eine GitHub-Action (`.github/workflows/wartung.yml`) prüft wöchentlich, ob alle Datenquellen noch wie erwartet antworten und ob es Updates oder Sicherheitslücken gibt. Befunde erscheinen als Issue mit dem Label `wartung`. Eine neue Leaflet-Version kommt als Pull Request.
 
-Die Action „Daten“ (`.github/workflows/daten.yml`) holt alle 15 Minuten neue DWD-Werte (Satellitenbild alle 3 Stunden, MOSMIX und Messwerte stündlich), bereitet sie mit `tools/daten/run.mjs` auf und legt es im Zweig `data` ab.
+Die Action „Daten“ (`.github/workflows/daten.yml`) holt alle 15 Minuten neue DWD-Werte (Satellitenbild alle 3 Stunden, MOSMIX und Messwerte stündlich), bereitet sie mit `tools/daten/run.mjs` auf und legt sie im Zweig `data` ab – immer nur den neuesten Stand, ohne Verlauf. Die App lädt MOSMIX und das Satellitenbild zuerst von dort (sonst von Bright Sky bzw. vom DWD-Geodienst) und die Messwerte, wenn Bright Sky ausfällt.
 
 ## Lizenz und Urheber
 
