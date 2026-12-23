@@ -188,6 +188,9 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
     !wrong.length, wrong.join(' | '));
 }
 
+// Feste Uhrzeit (Dienstag, 13:10 Uhr in Berlin), wo das Ergebnis von der Tageszeit abhängt: Nachts zählt Regen nicht zum Tag
+const MIDDAY = Date.UTC(2026, 11, 15, 12, 10) / 1000;
+
 // ---------- Tagessymbol passend zu Tropfen und Abschnitten ----------
 {
   const nowTs = Math.floor(Date.now() / 1000);
@@ -219,7 +222,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
 
 // ---------- Radarabgleich: nur die nächsten RADAR_SPAN_MIN Minuten, gleich für Heute und Vorschau ----------
 {
-  const nowTs = Math.floor(Date.now() / 1000);
+  const nowTs = MIDDAY;
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
   // Modell: heute komplett trocken
   raw.hourly.precipitation = raw.hourly.precipitation.map(() => 0);
@@ -227,7 +230,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   raw.hourly.precipitation_probability = raw.hourly.precipitation_probability.map(() => 0);
   raw.hourly.cloud_cover = raw.hourly.cloud_cover.map(() => 80);
   raw.current = { ...raw.current, weather_code: 2, precipitation: 0, cloud_cover: 80, time: nowTs - (nowTs % 900) };
-  const d = normalizeForecast(raw);
+  const d = normalizeForecast(raw, nowTs * 1000);
   // Radar: Regen am Ort für die ganzen 2 Stunden der Hochrechnung (4 mm/h)
   const t0 = nowTs - (nowTs % 300);
   const rain = { t0, near: 0.5, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 4, peak: 4, snow: false })) };
@@ -325,14 +328,15 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
 
 // ---------- Favorit = Hero: Bewölkung von jetzt entscheidet über Störecho oder Regen ----------
 {
-  const nowTs = Math.floor(Date.now() / 1000);
+  const nowTs = MIDDAY;
   const raw = mock.forecast(52.52, 13.41, 'normal', nowTs);
   // Stunden fast klar (unter RADAR_CLEAR_SKY: Echo wäre Störecho), jetzt teils bewölkt
   raw.hourly.precipitation = raw.hourly.precipitation.map(() => 0);
+  raw.hourly.precipitation_probability = raw.hourly.precipitation_probability.map(() => 0);
   raw.hourly.weather_code = raw.hourly.weather_code.map(() => 0);
   raw.hourly.cloud_cover = raw.hourly.cloud_cover.map(() => 5);
   raw.current = { ...raw.current, weather_code: 2, precipitation: 0, cloud_cover: 40, time: nowTs - (nowTs % 900) };
-  const d = normalizeForecast(raw);
+  const d = normalizeForecast(raw, nowTs * 1000);
   const t0 = nowTs - (nowTs % 300);
   const rain = { t0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0.9, rate: 1, peak: 1, snow: false })) };
   const warnBefore = JSON.stringify(computeWarnings(d)), codes = d.hourly.code.join();
@@ -361,7 +365,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
   const pick = (a) => a[Math.floor(rnd() * a.length)];
   const DRY = [0, 1, 2, 3, 45], RAIN = [51, 53, 61, 63, 65, 80, 81, 82], SNOW = [71, 73, 75, 85, 86], STORM = [95];
   const sum1 = (v) => Math.round(v.reduce((a, b) => a + (b || 0), 0) * 10) / 10;
-  const nowTs0 = Math.floor(Date.now() / 1000);
+  const nowTs0 = MIDDAY;
   const fails = [];
   let withRadarN = 0, wetHero = 0, bulkN = 0;
   for (let n = 0; n < 150 && fails.length < 5; n++) {
@@ -399,8 +403,8 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     const bad = (what, info) => fails.push(`#${n} (${kind}${cold ? ', kalt' : ''}): ${what} ${info}`);
     // Hero = Favorit = Stundenleiste „Jetzt“
     const bulk = currentCode({ code: d.current.code, cloud: d.current.cloud, temp: d.current.temp }, rain, nowTs);
-    // Die Sammelabfrage kennt kein Regenrisiko: vergleichbar, wo der Abschluss (js/settle.js) am Modell nichts ändert
-    const plain = settle(d, d, { to: MEDIAN_FROM_DAY }).current.code === d.current.code;
+    // Die Sammelabfrage kennt weder Regenrisiko noch Ensemble: vergleichbar, wo beides am Modell nichts ändert
+    const plain = viewData(d, null, spread, null, nowTs).today.data.current.code === d.current.code;
     if (plain) bulkN++;
     if (isCloudCode(hero) && hero !== cloudCode(d.current.cloud)) bad('Stufe ≠ Bewölkung jetzt', `${hero} bei ${d.current.cloud} %`);
     if (!((!plain || bulk === hero) && today.hourly.code[i] === hero)) bad('Hero/Sammelabfrage/Jetzt', `${hero}/${bulk}/${today.hourly.code[i]}`);

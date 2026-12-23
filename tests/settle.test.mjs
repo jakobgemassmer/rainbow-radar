@@ -105,7 +105,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const v = viewData(d, null, ensemble(d, (k) => (wet(k) ? { p: 0.8, mean: 0.6 } : {})), null, T0).shown;
   check('Regen aus dem Ensemble, einzelnes Modell sonnig: bedeckt, kaum Sonne', [34, 35, 36].every((k) => v.hourly.cloud[k] === CLOUD_CODE.overcast && v.hourly.sunshine[k + 1] === RAIN_SUN_MIN * 60)
     && v.hourly.cloud[33] === 20 && v.daily.sunshine[1] === Math.max(0, d.daily.sunshine[1] - 3 * (3000 - RAIN_SUN_MIN * 60)), `${v.daily.sunshine[1]} s`);
-  const sky = (cloud) => { const x = forecast((H) => { H.cloud_cover.fill(cloud); H.sunshine_duration = H.time.map(() => 3600); }); return [x, viewData(x, null, null).shown]; };
+  const sky = (cloud) => { const x = forecast((H) => { H.cloud_cover.fill(cloud); H.sunshine_duration = H.time.map(() => 3600); }); return [x, viewData(x, null, null, null, T0).shown]; };
   const sun = [0, 60, 80, 85, 100].map((c) => Math.round(sky(c)[1].hourly.sunshine[34])), [x, y] = sky(100);
   check('Sonne passt zur Bewölkung: bis 60 % Wolken wie das Modell, bei „Bedeckt“ höchstens 30 Minuten je Stunde, bei 100 % neun', show(sun) === '[3600,3600,2250,1800,540]', show(sun));
   check('Sonnenstunden des Tages folgen, heute wie an Tag 5', [1, 4].every((i) => Math.abs(y.daily.sunshine[i] - Math.max(0, x.daily.sunshine[i] - 24 * (3600 - 540))) < 1), `${y.daily.sunshine[4]} s`);
@@ -172,7 +172,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
 {
   // Bergen, 29.12.2026: Das einzelne Modell rechnet Schneeschauer bei 2 °C, angezeigt werden 4 °C (Median). Und das Radar meldet Schnee bei 5 °C
   const warm = (t, model = t) => { const d = forecast((H) => { for (const k of [33, 34, 35]) { H.precipitation[k] = 1.8; H.snowfall[k] = 0.98; H.weather_code[k] = 86; H.precipitation_probability[k] = 84; } H.temperature_2m.fill(model); });
-    return viewData(d, null, null, { mos: mosmix(d, () => t) }).shown.hourly; };
+    return viewData(d, null, null, { mos: mosmix(d, () => t) }, T0).shown.hourly; };
   const hot = warm(6, 2.3), cool = warm(2.3), k = 33;
   check('Ab 3 °C kein Schnee, darunter wie das Modell', hot.temp[k] > 3 && !SNOW_CODES.has(hot.code[k]) && WET_CODES.has(hot.code[k]) && hot.snow[k] === 0 && SNOW_CODES.has(cool.code[k]) && cool.snow[k] > 0, `${hot.temp[k].toFixed(1)} °C: Code ${hot.code[k]}, ${cool.temp[k].toFixed(1)} °C: Code ${cool.code[k]}`);
   const at = (t) => { const d = forecast((H) => H.temperature_2m.fill(t), T0, { temperature_2m: t }); return viewData(d, radar(T0 - 60, () => ({ cover: 1, rate: 3, peak: 3, snow: t > 0 }), 1), null, null, T0).today.data; };

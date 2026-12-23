@@ -198,11 +198,11 @@ function precipTile(dl, i, mm, ds) {
   return [`${U.precip(mm)}${h > 0 ? ` <span class="tile-sub">/ ${U.fmtNum(h)}${NB}Std.</span>` : ''}`, foot.filter(Boolean).join(' · ')];
 }
 
-/** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen auch die Menge – immer samt dem angezeigten Wert */
+/** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen darunter die Menge – immer samt dem angezeigten Wert */
 function daySpans(dl, i, ds) {
   const wet = isPrecipCode(dl.code[i]) && dl.precip[i] >= MIN_PRECIP && ds.ens?.wetSpan;
-  const rain = wet ? ` · Niederschlag ${mmSpan([Math.min(wet[0], dl.precip[i]), Math.max(wet[1], dl.precip[i])])}` : '';
-  return `Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}${rain}`;
+  const rain = wet ? `<span>Niederschlag ${mmSpan([Math.min(wet[0], dl.precip[i]), Math.max(wet[1], dl.precip[i])])}</span>` : '';
+  return `<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${rain}`;
 }
 
 function renderDayBody(body, d, i, sp = null, ds = null) {
@@ -214,7 +214,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span><span>${daySpans(dl, i, ds)}</span></p>` : '';
+  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
   const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
   const sunshine = dl.sunshine?.[i]; // wie die Sonnenkachel in „Heute“
   const ahead = idx.filter((k) => k >= d.hourIndex);

@@ -1231,9 +1231,9 @@ function watch(page, errors) {
     check(`${label}: Nächster Tag im Sheet`, t2 !== t1, `${t1} → ${t2}`);
     {
       // Zeile unter der Einigkeit: Spannen der Temperatur, an Regentagen auch der Menge – kein zweites Risiko neben dem der Kachel
-      const line = await page.textContent('.sheet .unc-note > span:last-child');
+      const line = (await page.$$eval('.sheet .unc-note > span:not(.unc-head)', (l) => l.map((e) => e.textContent))).join('\n');
       check(`${label}: Spannen für Höchst- und Tiefstwert, kein zweites Risiko und kein Hinweis auf die Rechenart`,
-        /^Höchstwert .+ · Tiefstwert .+?( · Niederschlag [\d,]+( bis [\d,]+)?\s(mm|cm))?$/.test(line) && !/%|Median|Modellen/.test(note + line), line);
+        /^Höchstwert [^\n]+ · Tiefstwert [^\n]+(\nNiederschlag [\d,]+( bis [\d,]+)?\s(mm|cm))?$/.test(line) && !/%|Median|Modellen/.test(note + line), line);
     }
     // seitlich wischen blättert zwischen den Tagen
     const sy = await page.$eval('.sheet .day-hero', (e) => e.getBoundingClientRect().top + 30);

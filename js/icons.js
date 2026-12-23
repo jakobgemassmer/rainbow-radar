@@ -63,7 +63,7 @@ const flake = (x, y, r = 3.6) => {
   }
   return `<path d="${d}" stroke="var(--ic-snow)" stroke-width="2.2" stroke-linecap="round"/>`;
 };
-const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-snow)"/>`;
+const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-hail)"/>`;
 const bolt = (tx, ty, s = 1) =>
   `<path transform="translate(${tx} ${ty}) scale(${s})" d="M35 36 26 50h7l-3 11 11-16h-7l4-9Z" fill="var(--ic-bolt)" stroke="var(--ic-bolt)" stroke-width="1" stroke-linejoin="round"/>`;
 
