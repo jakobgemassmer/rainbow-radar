@@ -84,7 +84,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `js/config/` | Alle einstellbaren Werte an einer Stelle: fachliche Schwellen (`thresholds.js`), Datenquellen (`sources.js`), Zeiten (`timing.js`), Anzeige (`display.js`), Farben (`palette.js`), Abstimmung von Hochrechnung und Modellbild (`tuning.js`) |
 | `css/`, `icons/` | Gestaltung (Farben, Radien, Laufzeiten in `css/tokens.css` – Maße und Laufzeiten, die auch das JavaScript braucht, stehen nur dort und werden über `js/css-vars.js` gelesen) und App-Symbole |
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
-| `tests/` | Tests mit simulierten Daten: `npm test` (Node, alle zugleich), `node tests/e2e.cjs` (Browser; mit `E2E_PART=1/3` nur ein Drittel), `npx eslint .` (Regeln in `eslint.config.mjs`) |
+| `tests/` | Tests mit simulierten Daten: `npm test` (Node, alle zugleich), `node tests/e2e.cjs` (Browser; mit `E2E_PART=1/3` nur ein Drittel, mit `E2E_BROWSER=webkit` ein Kurztest in der Technik von Safari), `npx eslint .` (Regeln in `eslint.config.mjs`) |
 | `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` |
 | `tools/` | Wartungs-Check, Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 2 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
 

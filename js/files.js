@@ -21,7 +21,7 @@ self.RR_FILES = {
   // außerdem offline nötig: Seite, Gestaltung, klassische Skripte, Worker, Leaflet, Symbole
   more: [
     '', 'index.html', 'manifest.webmanifest', 'css/tokens.css', 'css/app.css',
-    'js/files.js', 'js/theme-boot.js', 'js/nowcast-worker.js', 'js/tile-worker.js', 'js/dwd-coverage.js',
+    'js/files.js', 'js/theme-boot.js', 'js/start-guard.js', 'js/nowcast-worker.js', 'js/tile-worker.js', 'js/dwd-coverage.js',
     'vendor/leaflet-1.9.4/leaflet.js', 'vendor/leaflet-1.9.4/leaflet.css',
     'icons/favicon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png',
     'icons/icon-maskable-192.png', 'icons/apple-touch-icon.png', 'icons/og-image.jpg',

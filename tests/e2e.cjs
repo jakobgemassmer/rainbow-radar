@@ -5,8 +5,10 @@
 // Aufruf:  node tests/e2e.cjs [ausgabeordner-für-screenshots]
 //          E2E_PART=2/3 …  nur das zweite Drittel der Abschnitte (sie sind unabhängig): drei Läufe zugleich brauchen rund
 //          ein Drittel der Zeit (so in CI)
+//          E2E_BROWSER=webkit …  nur der Kurztest in diesem Browser (WebKit: die Technik hinter Safari, also jedes iPhone)
 
-const { chromium, devices } = require('playwright');
+const playwright = require('playwright');
+const { chromium, devices } = playwright;
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -45,6 +47,8 @@ let serverVersion = null;
 let swFail = false;
 // Übernahme hängen lassen: der neue Worker ignoriert die Bitte der App (skipWaiting)
 let swStuck = false;
+// Kaputte Version ausliefern: js/app.js bricht beim Start ab
+let appBroken = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
@@ -58,6 +62,7 @@ const server = http.createServer((req, res) => {
     if (err) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     if (serverVersion && u.pathname.endsWith('/js/config/sources.js')) buf = String(buf).replace(/APP_VERSION\s*=\s*(['"])[^'"]+\1/, `APP_VERSION = '${serverVersion}'`);
+    if (appBroken && u.pathname === PREFIX + 'js/app.js') buf = 'throw new Error("kaputte Version");' + buf;
     if (swStuck && u.pathname === PREFIX + 'sw.js') buf = String(buf).replace('self.skipWaiting()', 'Promise.resolve()');
     res.end(buf);
   });
@@ -207,6 +212,7 @@ const load = new Array(PARTS).fill(0);
 let block = null;
 /** Ist der nächste Abschnitt (rund sec Sekunden lang) in diesem Teil dran? */
 function turn(name, sec) {
+  if (process.env.E2E_BROWSER) return false; // dort läuft nur der Kurztest
   if (block) console.log(`  (${block.name}: ${((Date.now() - block.at) / 1000).toFixed(0)} s)`);
   block = null;
   const k = load.indexOf(Math.min(...load));
@@ -247,11 +253,59 @@ function watch(page, errors) {
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 }
 
+/** Kurztest in einem anderen Browser: Start, alle Ansichten, Neustart aus dem Speicher, neue Version */
+async function shortTest(browser, base, errors) {
+  const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' };
+  const open = async (opts) => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE', timezoneId: 'Europe/Berlin', ...opts });
+    await routeApis(ctx);
+    await ctx.addInitScript((p) => {
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p }));
+      localStorage.setItem('rr:v1:favorites', JSON.stringify([p]));
+    }, berlin);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
+    await page.goto(base);
+    return { ctx, page };
+  };
+  const seen = (page, sel) => page.waitForSelector(sel, { timeout: 20000 }).then(() => true, () => false);
+  Object.assign(api, { ensemble: true, dwdRadar: true });
+  {
+    const { ctx, page } = await open({ serviceWorkers: 'block' });
+    check('Heute: Temperatur und Stunden', await seen(page, '.hero-temp') && await seen(page, '.hourly .hr'));
+    for (const [view, sel] of [['vorschau', '.day-row'], ['radar', '#view-radar .leaflet-pane img, #view-radar .leaflet-pane canvas'], ['klima', '.clim-table tbody tr'], ['orte', '#fav-list .row-temp']]) {
+      await page.click(`.tabbar a[data-view="${view}"]`);
+      check(`Ansicht ${view}`, await seen(page, sel));
+      if (view === 'radar') {
+        await page.waitForTimeout(4000);
+        const msg = await page.evaluate(() => { const e = document.querySelector('.map-status'); return e && !e.hidden ? e.textContent.trim() : ''; });
+        check('Radar: Bilder ohne Fehlermeldung', !/nicht/.test(msg), msg);
+      }
+      await page.screenshot({ path: path.join(OUT, `kurz-${view}.png`) });
+    }
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open({});
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 20000 });
+    await page.reload();
+    check('Neustart aus dem Speicher', await seen(page, '.hero-temp'));
+    serverVersion = '9.9.9-kurz';
+    await page.reload();
+    const now = () => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('rr-shell-')).join()).catch(() => '');
+    for (let i = 0; i < 60 && await now() !== 'rr-shell-v9.9.9-kurz'; i++) await page.waitForTimeout(250);
+    check('Neue Version übernimmt, App startet', await now() === 'rr-shell-v9.9.9-kurz' && await seen(page, '.hero-temp'), await now());
+    serverVersion = null;
+    await ctx.close();
+  }
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}${PREFIX}`;
   console.log('Basis-URL', BASE);
-  const browser = await chromium.launch();
+  const only = process.env.E2E_BROWSER;
+  const browser = await (only ? playwright[only] : chromium).launch();
   const allErrors = [];
 
   // ---------- 1. Android 360×800, hell: Erststart, Suche, Ort wählen ----------
@@ -1139,6 +1193,36 @@ function watch(page, errors) {
     const fest = await stand();
     check('Hängender Wechsel: genau einmal neu geladen, keine Schleife', fest?.waiting && fest.starts === vor + 1, JSON.stringify({ vor, fest }));
     serverVersion = null; swStuck = false;
+    await ctx.close();
+  }
+
+  if (turn('4b', 12)) {
+    // Eine kaputte Version ist installiert (js/start-guard.js): Sie zeigt einen Hinweis statt einer leeren Seite, und sobald eine
+    // reparierte erscheint, kommt die App beim nächsten Start von selbst wieder – mit den gespeicherten Favoriten
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    await routeApis(ctx);
+    const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 };
+    let page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.evaluate((p) => { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })); localStorage.setItem('rr:v1:favorites', JSON.stringify([p])); }, berlin);
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 });
+    const restart = async () => { await page.close(); page = await ctx.newPage(); await page.goto(BASE); };
+    const shell = () => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('rr-shell-')).join());
+    serverVersion = '9.9.9-kaputt'; appBroken = true;
+    await restart();
+    const help = await page.waitForSelector('main [role="alert"]', { timeout: 20000 }).then((e) => e.textContent(), () => '');
+    check('Kaputte Version: Hinweis mit „Erneut versuchen“ statt leerer Seite', /startet gerade nicht.*Erneut versuchen/.test(help) && await shell() === 'rr-shell-v9.9.9-kaputt', `${help} ${await shell()}`);
+    serverVersion = '9.9.9-repariert'; appBroken = false;
+    await restart();
+    const back = await page.waitForSelector('.hero-temp', { timeout: 20000 }).then(() => true, () => false);
+    await page.waitForTimeout(500);
+    check('Reparierte Version: installierte App startet von selbst wieder, Favoriten sind noch da',
+      back && await shell() === 'rr-shell-v9.9.9-repariert' && await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0].name) === 'Berlin', await shell());
+    // beschädigter Speicher derselben Version: eine Datei der App ist unbrauchbar
+    await page.evaluate(async (v) => { const c = await caches.open(`rr-shell-v${v}`); await c.put('./js/app.js', new Response('kaputt(', { headers: { 'content-type': 'text/javascript' } })); }, serverVersion);
+    await restart();
+    check('Beschädigte App-Datei im Speicher: wird frisch geladen, App startet', await page.waitForSelector('.hero-temp', { timeout: 20000 }).then(() => true, () => false));
+    serverVersion = null;
     await ctx.close();
   }
 
@@ -2414,6 +2498,7 @@ function watch(page, errors) {
   }
 
   // ---------- Auswertung ----------
+  if (only) await shortTest(browser, BASE, allErrors);
   turn('Ende', 0);
   check('Keine 404 (Pfade relativ zum Unterpfad)', notFound.length === 0, notFound.join(', '));
   check('Keine Konsolenfehler', allErrors.length === 0, allErrors.join(' | '));
