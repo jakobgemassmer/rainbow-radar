@@ -41,6 +41,8 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     if (!isPrecipCode(code) || !kind || FREEZING.includes(code) || FEW_CODES.has(code) || !(mm >= MIN_PRECIP)) return false;
     return kind === 'snow' ? share < KIND_SHARE.snow - 0.01 : kind === 'rain' ? share > KIND_SHARE.rain + 0.01 : share < KIND_SHARE.rain - 0.01 || share > KIND_SHARE.snow + 0.01;
   };
+  /** „Nieselregen“, obwohl in den nassen der Stunden idx im Mittel mehr fällt */
+  const tooWet = (code, idx) => { const wet = idx.map((k) => h.precip[k]).filter((x) => x >= MIN_PRECIP); return DRIZZLE_CODES.has(code) && wet.length > 0 && sum(wet) / wet.length > DRIZZLE_MAX + EPS; };
   /** Anteil der möglichen Sonne in den Stunden idx am Tag di; null: kaum Tageslicht */
   const sunPart = (di, idx) => {
     const [rise, set] = [dl.sunrise[di], dl.sunset[di]], light = sum(idx.map((k) => (rise && set ? Math.max(0, Math.min(h.time[k] + HOUR, set) - Math.max(h.time[k], rise)) : h.isDay[k] * HOUR)));
@@ -105,6 +107,7 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     // Das Tagessymbol: Art nach der Menge am Tag, Sonne nach den Sonnenstunden, „Dauerregen“ nach Menge und Dauer
     const light = hours.filter((x) => x.h >= DRY_DAY_FROM && rest.includes(x.i)).map((x) => x.i), of = (f) => sum((light.length ? light : rest).map((k) => h[f][k] || 0));
     if (wrongKind(dl.code[di], of('precip'), of('snow'))) bad('Art im Tagessymbol passt nicht zur Menge', `${day}, ${of('snow').toFixed(1)} cm`);
+    if (tooWet(dl.code[di], light.length ? light : rest)) bad(`Tag heißt „Nieselregen“, im Mittel über ${DRIZZLE_MAX} mm`, `${day}, ${of('precip').toFixed(1)} mm`);
     const part = sunPart(di, rest);
     if (wrongSun(dl.code[di], part ?? 0)) bad('Sonne im Tagessymbol passt nicht zu den Sonnenstunden', `${day}, ${Math.round(part * 100)} %`);
     if (WET_CODES.has(dl.code[di]) && !FREEZING.includes(dl.code[di]) && !MIXED_CODES.has(dl.code[di])) {
@@ -126,6 +129,7 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
       if (wrongKind(a.code, a.precip, a.snow)) bad('Art im Symbol des Abschnitts passt nicht zur Menge', `${at}, ${a.snow.toFixed(1)} cm`);
       const kind = codeKind(a.code), sign = precipKind(a.precip, a.snow, a.code, a.tmean);
       if (isPrecipCode(a.code) && kind && !FREEZING.includes(a.code) && !FEW_CODES.has(a.code) && sign !== kind) bad('Tropfen oder Flocke neben anderem Symbol', `${at}, ${sign}`);
+      if (tooWet(a.code, open)) bad(`Abschnitt heißt „Nieselregen“, im Mittel über ${DRIZZLE_MAX} mm`, at);
       const sun = sunPart(di, open);
       if (wrongSun(a.code, sun)) bad('Sonne im Symbol des Abschnitts passt nicht zu den Sonnenstunden', `${at}, ${Math.round(sun * 100)} %`);
       if (sun != null && sun < SHOWER_SUN.share - EPS && open.some((k) => SHOWERS.has(h.code[k]))) bad('Schauer mit Sonne in einem trüben Abschnitt', at);

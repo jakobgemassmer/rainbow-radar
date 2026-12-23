@@ -2,11 +2,11 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind } from './wx.js';
+import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind, withRate } from './wx.js';
 import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES, LONG_RAIN, SHOWER_SUN } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
-import { WMO, DAY, WET_CODES, FEW_CODES, TO_STEADY, TO_SHOWERS, isThunder, isFog, isFreezing, isCloudCode } from './weathercodes.js';
+import { WMO, DAY, WET_CODES, FEW_CODES, DRIZZLE_CODES, TO_STEADY, TO_SHOWERS, isThunder, isFog, isFreezing, isCloudCode } from './weathercodes.js';
 
 /** Tagesabschnitte (js/config/display.js) */
 export const SEGMENTS = DAY_SEGMENTS;
@@ -89,12 +89,13 @@ const withSun = (code, sun) => (sun == null ? code : (sun ? TO_SHOWERS : TO_STEA
 
 /**
  * Symbol für mehrere nasse Stunden idx: Regen, Schnee oder beides nach dem Schneeanteil ihrer ganzen Menge (js/wx.js: kindOf);
- * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor.
+ * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. „Nieselregen“ heißen
+ * sie nur, wenn auch im Mittel ihrer nassen Stunden nicht mehr fällt (DRIZZLE_MAX, js/wx.js: withRate).
  */
 function wetCode(d, idx, codes) {
-  if (isFreezing(codes[0])) return codes[0];
-  const share = shareIn(d.hourly, idx), kind = kindOf(share);
-  return kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share);
+  const share = shareIn(d.hourly, idx), kind = kindOf(share), { mm, hours } = rainOf(d.hourly, idx);
+  const code = isFreezing(codes[0]) ? codes[0] : kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share);
+  return DRIZZLE_CODES.has(code) ? withRate(code, mm / hours, false) : code;
 }
 
 /** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde

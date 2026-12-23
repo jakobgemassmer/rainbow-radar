@@ -121,6 +121,9 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const today = (end, t = () => 8) => { const now = T0 + 7 * 3600, x = forecast((H) => H.time.forEach((u, k) => { H.temperature_2m[k] = t(k); if (k > 7 && k <= end) Object.assign(H.precipitation, { [k]: 1.2 }), (H.snowfall[k] = t(k) < 0 ? 0.84 : 0), (H.weather_code[k] = t(k) < 0 ? 73 : 61), (H.precipitation_probability[k] = 90); }), now); return wxText(viewData(x, null, null, null, now).shown.daily.code[0]); };
   const days = [today(20), today(17), today(20, (k) => (k > 16 ? -4 : 8))];
   check('Dauerregen heute zählt ab 6 Uhr, solange noch Regen kommt', days[0] === 'Dauerregen' && days[1] === 'Bedeckt' && !/Dauerregen|Anhaltend/.test(days[2]), days.join(' | '));
+  // Überwiegend Nieselstunden, aber zwei kräftige: Abschnitt und Tag heißen nach der Menge
+  const drizzle = (strong) => { const x = forecast((H) => [32, 33, 34, 35, 36].forEach((k, j) => { H.weather_code[k] = j < 2 && strong ? 61 : 51; H.precipitation[k] = j < 2 && strong ? 1.5 : 0.3; H.precipitation_probability[k] = 90; })), v = viewData(x, null, null, null, T0).shown; return [v.daily.code[1], daySegments(v, 1)[1].agg.code].map((c) => wxText(c)).join(' '); };
+  check('„Nieselregen“ auch für Abschnitt und Tag nur bis 0,5 mm in der Stunde', drizzle(false) === 'Nieselregen Nieselregen' && drizzle(true) === 'Leichter Regen Leichter Regen', `${drizzle(false)} | ${drizzle(true)}`);
   // Regen und Schnee: bei 1 °C halb und halb
   const mixed = long(4, 1, 1);
   check('Halb Schnee, halb Regen: „Schneeregen“, am Tag „Regen und Schnee“', mixed.hourly.code[31] === SLEET && mixed.daily.code[1] === DAY.mixed && Math.abs(mixed.daily.snow[1] - mixed.daily.precip[1] * SNOW_CM_PER_MM / 2) < 0.02, show([mixed.hourly.code[31], mixed.daily.code[1], mixed.daily.snow[1]]));
