@@ -1092,8 +1092,8 @@ function watch(page, errors) {
       st && !st.alt && st.ctrl.includes('v=9.9.9-erste') && version === '9.9.9-erste', JSON.stringify({ ...st, version }));
     serverVersion = null;
     // Beendet Chrome beim Wechsel die alte Version, bricht eine noch laufende Anfrage der alten Seite ab (ERR_FAILED,
-    // eigene Dateien, einmal auch eine Radarkachel): harmlos, sie lädt gerade neu. Dasselbe nach dem Neustart wäre ein Fehler
-    allErrors.push(...errors.filter((e, i) => !/sw\.js|ServiceWorker|503/.test(e) && !(i < before && e.includes('net::ERR_FAILED') && (e.includes(BASE) || /\/radar\/mock\d+\//.test(e))))
+    // in CI schon bei eigenen Dateien, einer Radarkachel und dem Modellvergleich): harmlos, sie lädt gerade neu. Dasselbe nach dem Neustart wäre ein Fehler
+    allErrors.push(...errors.filter((e, i) => !/sw\.js|ServiceWorker|503/.test(e) && !(i < before && e.includes('net::ERR_FAILED')))
       .map((e) => 'Erste Sitzung: ' + e));
     await ctx.close();
   }

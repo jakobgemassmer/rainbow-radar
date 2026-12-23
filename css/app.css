@@ -628,6 +628,8 @@ button.row:active { background: var(--fill); }
 .large-title-sub { align-items: flex-start; }
 .lt-sub { color: var(--label2); font-size: 0.9375rem; margin-top: 2px; }
 
+/* beim ersten Zeichnen ist die Ansicht noch ausgeblendet: bis das Diagramm seine Breite kennt, nicht aus der Seite ragen */
+#daychart { overflow: hidden; }
 .daychart-card { padding-left: 8px; padding-right: 8px; padding-bottom: 6px; }
 .day-svg { display: block; }
 .day-svg text { font-size: 11px; font-family: var(--font); text-anchor: middle; font-variant-numeric: tabular-nums; }
