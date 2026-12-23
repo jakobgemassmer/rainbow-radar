@@ -71,13 +71,17 @@ export function withPast(d, obs) {
 }
 
 // antwortet Bright Sky nicht: dieselben Messwerte aus dem Zweig „data“
-const cache = placeCache((lat, lon, from, now) => fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: TIMEOUT_MS.sunObs })
+const cache = placeCache('sunObs', (lat, lon, from, now) => fetchJSON(sunObsUrl(lat, lon, from, now), { timeout: TIMEOUT_MS.sunObs })
   .then(parseSunObs, () => staticPast(lat, lon, from)), TTL_MIN.sunObs);
+const keyOf = (lat, lon, from) => `${coordKey(lat, lon, KEY_DECIMALS.place)},${from}`;
 
 /** Messwerte von `from` bis jetzt; außerhalb Deutschlands oder bei Fehlern null */
 export async function fetchSunObs(lat, lon, from, { force = false } = {}) {
   if (!inGermany(lat, lon)) return null;
   const now = Math.floor(Date.now() / 1000);
   if (from >= now) return null;
-  return cache.get(`${coordKey(lat, lon, KEY_DECIMALS.place)},${from}`, { force }, lat, lon, from, now).catch(() => null);
+  return cache.get(keyOf(lat, lon, from), { force }, lat, lon, from, now).catch(() => null);
 }
+
+/** Zuletzt geholte Messwerte ohne Abruf (Start, offline); sonst null */
+export const peekSunObs = (lat, lon, from) => cache.peek(keyOf(lat, lon, from));

@@ -13,9 +13,9 @@ import { coordKey, report } from './util.js';
 
 const NS = STORAGE_NS;
 
-/** Große Einträge: Datencache je Ort (c:…) mit Verzeichnis, Hochrechnungen, Klima, Favoriten-Wetter */
+/** Große Einträge: Datencache je Ort (c:…) mit Verzeichnis, Zusatzdaten (x:…, js/place-cache.js), Hochrechnungen, Klima, Favoriten-Wetter */
 const BIG = new Set(['cacheIndex', 'cacheAt', 'rain', 'climate', 'favcur']);
-const isBig = (key) => key.startsWith('c:') || BIG.has(key);
+const isBig = (key) => /^[cx]:/.test(key) || BIG.has(key);
 let db = null;              // offene IndexedDB, sonst null (dann localStorage)
 const mirror = new Map();   // Schlüssel -> JSON-Text (wie in localStorage: jedes Lesen gibt eine frische Kopie)
 const dirty = new Map();    // noch nicht geschriebene Änderungen (undefined = löschen)

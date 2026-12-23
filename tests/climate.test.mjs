@@ -93,16 +93,19 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
 
 // ---------- Nahe Orte teilen sich gespeicherte Klimadaten ----------
 {
-  const e = (tag) => ({ v: 1, normal: [tag], year: null, yearNo: 2025, sea: null });
+  const full = (tag) => new Array(12).fill({ tag, tmax: 9, tmin: 1, precip: 50 });
+  const e = (tag) => ({ v: 1, normal: full(tag), year: null, yearNo: 2025, sea: null });
   const all = { '50.110,8.682': e('Frankfurt'), '50.000,8.270': e('Mainz'), '48.137,11.575': e('München'), '50.200,8.700': { v: 0, normal: ['alt'] } };
   const own = storedFor({ lat: 50.1101, lon: 8.6821 }, all);
-  check('Eigener Schlüssel zuerst', own.key === '50.110,8.682' && own.entry.normal[0] === 'Frankfurt');
+  check('Eigener Schlüssel zuerst', own.key === '50.110,8.682' && own.entry.normal[0].tag === 'Frankfurt');
   const off = storedFor({ lat: 50.14, lon: 8.75 }, all); // ~6 km von Frankfurt, ~37 km von Mainz
-  check(`Naher Ort (≤ ${CLIMATE_SAME_KM} km) wird mitbenutzt, unter seinem Schlüssel`, off.key === '50.110,8.682' && off.entry.normal[0] === 'Frankfurt');
+  check(`Naher Ort (≤ ${CLIMATE_SAME_KM} km) wird mitbenutzt, unter seinem Schlüssel`, off.key === '50.110,8.682' && off.entry.normal[0].tag === 'Frankfurt');
   const far = storedFor({ lat: 50.25, lon: 8.95 }, all); // ~24 km
   check(`Weiter als ${CLIMATE_SAME_KM} km: nichts gespeichert, eigener Schlüssel`, far.entry === null && far.key === '50.250,8.950');
-  const old = storedFor({ lat: 50.2, lon: 8.7 }, { '50.200,8.700': { v: 0, normal: ['alt'] } });
+  const old = storedFor({ lat: 50.2, lon: 8.7 }, { '50.200,8.700': { ...e('alt'), v: 0 } });
   check('Einträge alter Version zählen nicht', old.entry === null);
+  const gaps = { ...e('Lücke'), normal: full('Lücke').map((m, i) => (i === 6 ? { ...m, tmax: null } : m)) };
+  check('Lückenhaft gespeicherte Mittelwerte zählen nicht (werden neu geladen)', storedFor({ lat: 50.2, lon: 8.7 }, { '50.200,8.700': gaps }).entry === null);
 }
 
 // ---------- Vorjahr Anfang Januar: ERA5 reicht noch nicht bis zum 31.12. ----------
@@ -123,11 +126,11 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
   // Ablauf: Archiv und Speicher nachgebildet. 3. Januar: Dezember fehlt noch zum Teil, 10. Januar: vollständig
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-  let archive = part, yearCalls = 0;
+  let archive = part, yearCalls = 0, junk = false, seaDown = false;
   globalThis.fetch = async (url) => {
     const u = new URL(url);
-    let body = { daily: days(1991, 1991, () => ({ hi: 4, lo: -1, p: 2 })) }; // Mittelwerte (ein Jahr genügt)
-    if (u.host.startsWith('marine')) body = { daily: { time: [], sea_surface_temperature_mean: [] } };
+    let body = { daily: days(1991, 1991, () => (junk ? { hi: null, lo: null, p: null } : { hi: 4, lo: -1, p: 2 })) }; // Mittelwerte (ein Jahr genügt)
+    if (u.host.startsWith('marine')) body = seaDown ? { daily: {} } : { daily: { time: ['2026-01-01'], sea_surface_temperature_mean: [null] } };
     else if (u.searchParams.get('start_date') === '2026-01-01') { yearCalls++; body = { daily: archive }; }
     return { ok: true, status: 200, json: async () => body };
   };
@@ -144,6 +147,18 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
     yearCalls === 2 && near(b.year[11].precip, 67) && climateComplete(place, at(10).now), `${yearCalls} Abrufe, ${b.year[11].precip} mm`);
   await getClimate(place, at(20));
   check('Vollständiges Vorjahr wird nicht mehr geladen', yearCalls === 2, String(yearCalls));
+
+  // Gestörte Antworten dürfen nicht dauerhaft gelten
+  const other = { lat: 53.55, lon: 9.99 }, now = at(20).now;
+  junk = true;
+  const err = await getClimate(other, { now }).then(() => null, (x) => x.kind);
+  check('Leere Klimadaten: Fehler statt leerer Tabelle, nichts gespeichert', err === 'empty' && storedFor(other).entry === null, String(err));
+  junk = false; seaDown = true;
+  const c = await getClimate(other, { now });
+  check('Meeresdienst gestört: Klima da, Meer bleibt offen', c.normal[0].tmax === 4 && c.sea === null && !climateComplete(other, now));
+  seaDown = false;
+  await getClimate(other, { now });
+  check('Meeresdienst wieder da (hier kein Meer): vollständig', climateComplete(other, now));
 }
 
 {

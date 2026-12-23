@@ -69,7 +69,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleHold: null, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0, daten: false, datenCalls: [] };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, bright: false, ensemble: false, ensembleHold: null, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0, daten: false, datenCalls: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -180,6 +180,7 @@ async function routeApis(ctx) {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.dwdRadar(u.searchParams.get('bbox'), q('date'), q('last_date'), (api.now?.() ?? Math.floor(Date.now() / 1000)) + api.rvOffset)) });
     }
     // aktueller Messwert (Messwert-Anpassung): nur wenn ein Test ihn setzt (api.station), sonst keine Station
+    if (api.bright && u.pathname === '/weather' && u.searchParams.get('max_dist') === '30000') return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.brightForecast(Math.floor(Date.now() / 1000))) }); // Ersatz-Vorhersage
     if (u.pathname.endsWith('/current_weather')) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(api.station ? api.station() : {}) });
     const from = Date.parse(u.searchParams.get('date')) / 1000, to = Date.parse(u.searchParams.get('last_date')) / 1000;
     const weather = [];
@@ -2135,6 +2136,63 @@ async function shortTest(browser, base, errors) {
     check('Böen ab Tag 6 gerundet mit „~“, vorher genau', /^Böen 47 km\/h/.test(more.today.wind) && /^Böen ~50 km\/h/.test(more.late.wind) && more.today.gust === 'Böen 47' && more.late.gust === 'Böen ~50', JSON.stringify([more.today.wind, more.late.wind, more.late.gust]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Heute ab jetzt: ' + e));
     api.edit = null; api.now = null;
+  }
+
+  // ---------- 5d4. Open-Meteo fällt aus: vereinfachte Vorhersage des DWD, danach wieder die normale; Zusatzdaten überleben den Neustart ----------
+  if (turn('5d4', 8)) {
+    api.fail = '429'; api.bright = true; api.daten = true; api.datenCalls = [];
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: '', country: '', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
+    const page = await ctx.newPage(), errors = []; watch(page, errors);
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('#view-heute .hero-temp', { timeout: 15000 });
+    const note = await page.textContent('#view-heute .status-line') + ' ' + await page.textContent('#view-heute .status-msg');
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(OUT, '05d4-vereinfacht-heute.png') });
+    await page.click('.tabbar a[data-view="vorschau"]');
+    await page.waitForSelector('.day-row');
+    const fc = await page.evaluate(() => ({ h1: document.querySelector('#vorschau-title').textContent, rows: document.querySelectorAll('.day-row').length, wait: document.querySelectorAll('.conf-wait').length,
+      badge: document.querySelector('#view-vorschau .badge')?.textContent.trim(), wide: document.documentElement.scrollWidth > innerWidth }));
+    await page.screenshot({ path: path.join(OUT, '05d4-vereinfacht-vorschau.png') });
+    check('Open-Meteo weg: vereinfachte Vorhersage des DWD, in Heute und Vorschau so beschriftet', /Vereinfacht/.test(note) && /BERLIN-ALEX\. \(1 km entfernt\), 11 Tage/.test(note)
+      && fc.h1 === '11-Tage-Vorschau' && fc.rows === 11 && fc.wait === 0 && fc.badge === 'Vereinfacht' && !fc.wide, JSON.stringify({ note, ...fc }));
+    await page.click('.day-row >> nth=1');
+    await page.waitForSelector('.sheet.show .tile');
+    check('Vereinfacht: Tagesdetail mit Sonnenzeiten, UV leer', /\d\d:\d\d \/ \d\d:\d\d/.test(await page.textContent('.sheet')) && !/NaN|undefined|null/.test(await page.textContent('.sheet')));
+    await page.keyboard.press('Escape');
+    // Orte: der gewählte Ort wie „Heute“; der zweite ohne junge Werte bleibt leer, statt drei Tage alte zu zeigen
+    await page.evaluate(async () => {
+      const S = await import('./js/state.js');
+      const p = S.currentPlace(), q = { ...p, id: 2, name: 'Hamburg', lat: 53.55073, lon: 9.99302 };
+      const old = { temp: 44, code: 95, isDay: true, cloud: 100 }, keys = [p, q].map(S.placeKey);
+      S.addFavorite(p); S.addFavorite(q);
+      S.storage.write('favcur', { ids: S.getFavorites().map(S.placeKey).join('|'), at: Date.now() - 3 * 864e5, map: Object.fromEntries(keys.map((k) => [k, old])) });
+    });
+    const heroNow = (await page.textContent('#view-heute .hero-temp')).trim();
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.waitForTimeout(1500);
+    const favTemps = Object.fromEntries(await page.$$eval('#fav-list .row-main', (l) => l.map((e) => [e.querySelector('.row-title').firstChild.textContent.trim(), e.querySelector('.row-temp')?.textContent.trim() ?? ''])));
+    check('Ersatz-Vorhersage: Favorit wie „Heute“, alte Werte anderer Orte nicht als „jetzt“', favTemps.Berlin === heroNow && favTemps.Hamburg === '', JSON.stringify({ heroNow, favTemps }));
+    api.fail = null;
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => !document.querySelector('#view-heute .badge-offline'), null, { timeout: 10000 }).catch(() => {});
+    check('Open-Meteo wieder da: normale Vorhersage ohne Hinweis', !(await page.$('#view-heute .badge-offline')) && !!(await page.$('#view-heute .hero-temp')));
+    // MOSMIX hebt „jetzt“ (Zweig „data“: 30 °C); nach einem Neustart ohne diese Quellen gilt der gespeicherte Stand
+    await page.waitForTimeout(1500);
+    const temp = () => page.textContent('#view-heute .hero-temp').then((t) => t.trim());
+    const before = await temp();
+    await page.evaluate(async () => { await (await import('./js/state.js')).storeFlush(); });
+    api.daten = false; api.datenCalls = [];
+    await ctx.route(/https:\/\/api\.brightsky\.dev\/(weather|current_weather)\?/, (route) => route.abort());
+    await page.reload();
+    await page.waitForSelector('#view-heute .hero-temp');
+    const after = await temp();
+    check('Neustart ohne Bright Sky und Zweig „data“: dieselbe Temperatur aus dem Speicher', before === after && !api.datenCalls.some((f) => /mosmix/.test(f)), `${before} / ${after}`);
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|429|404|ERR_FAILED|Failed to load/.test(e)).map((e) => 'Ausfall: ' + e));
+    await ctx.close();
+    api.bright = false;
   }
 
   // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------

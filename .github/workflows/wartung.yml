@@ -1,5 +1,5 @@
 # Wöchentlicher Wartungs-Check (sonntags 03:00 Uhr deutscher Zeit): neue Leaflet-Version oder Sicherheitslücke,
-# geänderte DWD-/Open-Meteo-/RainViewer-Schnittstellen. Befunde landen als Issue
+# geänderte DWD-/Open-Meteo-/RainViewer-Schnittstellen, veraltete Daten im Zweig „data“. Befunde landen als Issue
 # (Label "wartung"); GitHub benachrichtigt dich darüber per Mail/App.
 name: Wartungs-Check
 

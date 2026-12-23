@@ -2,7 +2,7 @@
 import { uiIcon } from './icons.js';
 import * as U from './units.js';
 import { link, OPEN_METEO, CC_BY, DWD, BRIGHTSKY, RAINVIEWER, CAMS, C3S } from './credits.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ, CLOUD_CODE, HIGH_CLOUD_WEIGHT,
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, FALLBACK, WET_DBZ, CLOUD_CODE, HIGH_CLOUD_WEIGHT,
   RAIN_SUN_MIN, RAIN_MIN_TEMP, SNOW_MAX_TEMP, SPREAD_RAIN_MODELS, KIND_SHARE, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, LONG_RAIN, DRY_DAY_FROM,
   SPREAD_LEVEL, GUST_ROUGH } from './config/thresholds.js';
 import { dbzToRate } from './radar-tiles.js';
@@ -31,6 +31,7 @@ function methodText() {
         <li><em>Wörter für Regen und Schnee</em> nach der Menge je Stunde: „Nieselregen“ bis ${U.precip(DRIZZLE_MAX)}, darüber „Leichter Regen“, „Regen“ ab ${U.precip(RAIN_RATE.moderate)}, „Starker Regen“ ab ${U.precip(RAIN_RATE.heavy)}, „Leichter Schneefall“ unter ${U.precip(SNOW_RATE.moderate)}, „Starker Schneefall“ ab ${U.precip(SNOW_RATE.heavy)} Schmelzwasser. Für Abschnitt und Tag entscheidet zwischen „Nieselregen“ und „Leichter Regen“ das Mittel der Regenstunden. Fallen von ${DRY_DAY_FROM} bis 24\u00a0Uhr mind. ${U.precip(LONG_RAIN.mm)} in mind. ${LONG_RAIN.hours} Stunden (heute zählen die vergangenen mit), heißt der Tag „Dauerregen“ bzw. „Anhaltender Schneefall“, ab ${U.precip(LONG_RAIN.darkMm)} mit dunkler Wolke.</li>
         <li><em>Schauer mit Sonne im Symbol</em> zeigen Tage und Tagesabschnitte ab einem Drittel der möglichen Sonnenstunden.</li>
         <li><em>Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):</em> ${MOSMIX.on ? `die nächsten ${MOSMIX.fullH} Stunden zu ${pct(MOSMIX.weight)} aus ihrer Stationsvorhersage (MOSMIX), bis ${MOSMIX.endH} Stunden auslaufend; ` : ''}ihre aktuelle Messung gleicht die nächsten ${STATION.decayH} Stunden an.</li>
+        <li><em>Wenn Open-Meteo ausfällt (nur Deutschland):</em> Ist die gespeicherte Vorhersage älter als ${FALLBACK.afterH} Stunden oder fehlt sie, zeigt die App nach ${FALLBACK.waitS} Sekunden ohne Antwort (bei einem Fehler sofort) die Stationsvorhersage des DWD: rund 10 Tage, ohne UV-Index, als „Vereinfacht“ gekennzeichnet.</li>
         <li><em>Vergangene Stunden von heute:</em> Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
       </ul>
       <p><strong>Vorschau:</strong> Heute und morgen wie „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} aus Ensembles von ${runs.length} Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen ${total} Läufe; jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend dorthin über.` : ''}</p>
@@ -77,7 +78,7 @@ function privacyText() {
         <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt${pol('https://www.rainviewer.com/privacy.html')}</li>
         <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
         <li><em>Deutscher Wetterdienst</em> (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
-        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und ersatzweise die Stationsvorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
+        <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und ersatzweise die Vorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
         <li><em>GitHub</em> (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten (Satellitenbild${MOSMIX.on ? ', Stationsvorhersage' : ''}, Messwerte), abgefragt nur nach Gebiet (rund 100\u00a0km), nicht nach dem genauen Ort${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
       <p><strong>Suche und Standort:</strong> Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es erlaubst.</p>

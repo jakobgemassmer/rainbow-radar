@@ -24,7 +24,7 @@ export const FORECAST_TTL = TTL_MIN.forecast * MIN_MS;
 /** Vorhersage (Ergebnis von getForecast/peekForecast) jünger als FORECAST_TTL? */
 export const isFresh = (fc, now = Date.now()) => !!fc && !fc.stale && now - fc.fetchedAt < FORECAST_TTL;
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(kind, message, status) {
     super(message);
     this.kind = kind; // offline | ratelimit | http | empty | timeout | aborted
@@ -470,7 +470,8 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   }
 }
 
-/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste) */
+const FAV_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
+/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind */
 export async function getCurrentMany(places, { signal } = {}) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
@@ -503,7 +504,7 @@ export async function getCurrentMany(places, { signal } = {}) {
     storage.write('favcur', { ids, at: Date.now(), map });
     return map;
   } catch (e) {
-    if (cached) return cached.map;
+    if (cached && Date.now() - cached.at < FAV_MAX_AGE) return cached.map;
     throw e;
   }
 }

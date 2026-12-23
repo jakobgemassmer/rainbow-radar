@@ -3,7 +3,7 @@
 //
 // Die Mittelwerte ändern sich nicht: sie werden je Ort dauerhaft gespeichert (nur die zwölf Monatswerte,
 // nicht die Tagesdaten). Das letzte Jahr wird gespeichert, bis ein neues Jahr beginnt.
-import { fetchJSON } from './api.js';
+import { ApiError, fetchJSON } from './api.js';
 import { placeKey, storage } from './state.js';
 import { distKm } from './math.js';
 import { isSnowy } from './wx.js';
@@ -140,15 +140,19 @@ const VERSION = 1;
 // Reanalyse hat ein Raster von 9–25 km, nahe Orte haben praktisch dieselben Werte – ein neuer Abruf der 30 Jahre
 // kostet dagegen rund 890 gewertete Open-Meteo-Aufrufe (zählt mehrfach, weil länger als 2 Wochen).
 
+/** Mittelwerte für alle zwölf Monate da? Eine leere oder lückenhafte Antwort darf nicht dauerhaft gelten */
+const whole = (normal) => normal?.length === 12 && normal.every((m) => [m?.tmax, m?.tmin, m?.precip].every((v) => num(v) != null));
+const usable = (e) => e?.v === VERSION && whole(e.normal);
+
 const keyPos = (k) => { const [lat, lon] = k.split(',').map(Number); return { lat, lon }; };
 
 /** Gespeicherter Eintrag für den Ort: { key, entry } – eigener Schlüssel, sonst der nächste Ort bis CLIMATE_SAME_KM */
 export function storedFor(place, all = storage.read(KEY, {})) {
   const own = placeKey(place);
-  if (all[own]?.v === VERSION) return { key: own, entry: all[own] };
+  if (usable(all[own])) return { key: own, entry: all[own] };
   let best = null, bestKm = CLIMATE_SAME_KM;
   for (const [k, e] of Object.entries(all)) {
-    if (e?.v !== VERSION || !e.normal) continue;
+    if (!usable(e)) continue;
     const km = distKm(place, keyPos(k));
     if (km <= bestKm) { best = { key: k, entry: e }; bestKm = km; }
   }
@@ -207,7 +211,11 @@ async function fetchClimate(place, { signal, now }) {
   const jobs = [];
   if (!out.normal) {
     jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(NORMAL_FROM, 1, 1), iso(NORMAL_TO, 12, 31)), { signal, timeout: TIMEOUT_MS.climateNormal })
-      .then((raw) => { out.normal = monthlyFromDaily(raw.daily); }));
+      .then((raw) => {
+        const normal = monthlyFromDaily(raw.daily);
+        if (!whole(normal)) throw new ApiError('empty', 'Klimadaten unvollständig');
+        out.normal = normal;
+      }));
   }
   if (!out.year) {
     jobs.push(fetchJSON(archiveUrl(place.lat, place.lon, iso(yr, 1, 1), iso(yr, 12, 31)), { signal, timeout: TIMEOUT_MS.climateYear })
@@ -220,16 +228,18 @@ async function fetchClimate(place, { signal, now }) {
         const cut = String(yr);
         const pick = (keep) => ({ time: t.filter(keep), sea_surface_temperature_mean: raw.daily.sea_surface_temperature_mean.filter((_, i) => keep(t[i])) });
         const normal = seaFromDaily(raw.daily);
+        // ohne Meer kommen alle Tage mit leeren Werten; ganz ohne Tage ist die Antwort unbrauchbar
+        if (!t.length) throw new ApiError('empty', 'Meer: keine Tage');
         out.sea = normal ? { normal, year: seaFromDaily(pick((d) => d.startsWith(cut))), from: SEA_FROM, yearNo: yr } : null;
       })
-      .catch((err) => { if (err.kind === 'aborted') throw err; out.sea = have.sea ?? null; /* Meer optional */ }));
+      .catch((err) => { if (err.kind === 'aborted') throw err; out.sea = have.sea ?? undefined; /* Meer optional, beim nächsten Mal neu fragen */ }));
   }
   const res = await Promise.allSettled(jobs);
   const fail = res.find((r) => r.status === 'rejected');
   // Vorjahr nicht neu geladen (Fehler): das bisher gespeicherte behalten
   const year = out.year ? { year: out.year, yearNo: yr, yearFull: out.yearFull, yearAt: out.yearAt }
     : { year: have.year ?? null, yearNo: have.yearNo, yearFull: have.yearFull, yearAt: have.yearAt };
-  if (out.normal) save(key, { normal: out.normal, ...year, sea: out.sea ?? null });
+  if (out.normal) save(key, { normal: out.normal, ...year, sea: out.sea });
   if (fail && (!out.normal || fail.reason?.kind === 'aborted')) throw fail.reason;
   return { ...out, year: out.year ?? (have.yearNo === yr ? have.year ?? null : null), sea: out.sea ?? null };
 }

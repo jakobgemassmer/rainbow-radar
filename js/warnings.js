@@ -222,11 +222,17 @@ function parseDwd(res) {
   return list;
 }
 
-const dwdCache = placeCache(async (lat, lon) => parseDwd(await fetchJSON(dwdUrl(lat, lon), { timeout: TIMEOUT_MS.warnings })), TTL_MIN.warnings);
+const dwdCache = placeCache('warnings', async (lat, lon) => parseDwd(await fetchJSON(dwdUrl(lat, lon), { timeout: TIMEOUT_MS.warnings })), TTL_MIN.warnings);
+
+const warnKey = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.warnings);
+/** Zuletzt geholte Warnungen ohne Abruf (Start, offline) */
+export const peekDwdWarnings = (lat, lon) => dwdCache.peek(warnKey(lat, lon)) ?? [];
+/** nur Warnungen, die noch gelten */
+export const inForce = (list, now = Date.now() / 1000) => list.filter((w) => w.end == null || w.end > now);
 
 /** Amtliche Warnungen am Ort (nur Deutschland); wirft, wenn der Dienst nicht antwortet und nichts gespeichert ist */
 export async function fetchDwdWarnings(lat, lon, { force = false } = {}) {
-  return inGermany(lat, lon) ? dwdCache.get(coordKey(lat, lon, KEY_DECIMALS.warnings), { force }, lat, lon) : [];
+  return inGermany(lat, lon) ? dwdCache.get(warnKey(lat, lon), { force }, lat, lon) : [];
 }
 
 // "SCHWERES GEWITTER mit ORKANBÖEN" -> "Schweres Gewitter mit Orkanböen"
