@@ -1,5 +1,5 @@
 // Unsicherheit aus mehreren Modellen (ohne Browser). Aufruf: node tests/spread.test.mjs
-import { MEDIAN_FROM_DAY, SNOW_CM_PER_MM, BLEND, ENSEMBLE } from '../js/config/thresholds.js';
+import { MEDIAN_FROM_DAY, SPREAD_RAIN_MODELS, SNOW_CM_PER_MM, BLEND, ENSEMBLE } from '../js/config/thresholds.js';
 import { daySegments } from '../js/days.js';
 import { relHumidity, dewPoint } from '../js/math.js';
 import { computeSpread, median, blendForecast, blendRamp, daySpreads, hourBand, spreadUrl } from '../js/spread.js';
@@ -32,17 +32,24 @@ const s = some(72), d0 = s.daily.get(0), d1 = s.daily.get(86400);
 check('Einzelne Modelle: Median und Spanne je Tag', d0.mid.tmax === 11 && d0.mid.tmin === 8 && d0.tmax[0] < 11 && d0.tmax[1] > 11 && d0.ens.models === 7, JSON.stringify(d0.tmax));
 check('Einzelne Modelle: Risiko = Anteil der Modelle (4 von 7), Menge = Mittel aller', s.ens.hours.p[24 + 13] === 0.57 && s.ens.hours.mean[24 + 13] === 0.57 && d1.ens.day.p === 0.57 && d1.ens.segs[2].p === 0.57 && d1.ens.segs[1].p === 0, JSON.stringify(d1.ens.segs));
 check('Einzelne Modelle: Tag mit nur zwei Modellen', some(48).daily.get(2 * 86400)?.ens.models === 2);
+{
+  // So weit voraus reichen nur zwei Modelle: Temperatur ja, Regen nein („eins von beiden“ wären schon 50 %)
+  const x = some(48), few = x.daily.get(2 * 86400).ens, k = x.ens.hours.n.findIndex((n) => n === 2);
+  check(`Weniger als ${SPREAD_RAIN_MODELS} Modelle: Median der Temperatur, aber kein Regenrisiko`, few.tmax[1] != null && few.p === null && few.day.p === null && few.wetSpan === null && few.segs.every((s) => s.p === null)
+    && k > 0 && x.ens.hours.p[k] === null && x.ens.hours.mean[k] === null && x.ens.hours.mid[k] != null && x.ens.hours.p[k - 1] != null, JSON.stringify(few));
+}
 check('Leere Antwort: kein Fehler', computeSpread(null) === null && computeSpread({ hourly: { time: [0] } }) === null);
 {
   // Reicht ein Dienst nicht so weit wie die anderen, läuft sein Gewicht vorher aus, statt zu springen
   const time = Array.from({ length: 10 * 24 }, (_, k) => k * 3600), raw = { timezone: 'UTC', hourly: { time } };
-  SPREAD_MODELS.slice(0, 2).forEach((m, j) => {
+  SPREAD_MODELS.slice(0, 6).forEach((m, x) => {
+    const j = x >= SPREAD_RAIN_MODELS; // zwei von sechs enden früher und melden bis dahin Regen
     raw.hourly[`temperature_2m_${m}`] = time.map((_, k) => (j && k >= 7 * 24 ? null : 5));
     raw.hourly[`precipitation_${m}`] = time.map((_, k) => (j ? (k >= 7 * 24 ? null : 1) : 0));
   });
   const p = computeSpread(raw).ens.hours.p, end = 7 * 24;
   const steps = p.slice(1).map((v, k) => Math.abs(v - p[k]));
-  check('Ein Dienst endet nach 7 Tagen: sein Anteil läuft über zwei Tage aus', p[end - ENSEMBLE.fadeH - 2] === 0.5 && p[end - ENSEMBLE.fadeH / 2] > 0.28 && p[end - ENSEMBLE.fadeH / 2] < 0.38 && p[end] === 0 && Math.max(...steps) < 0.05, `größter Schritt ${Math.max(...steps).toFixed(3)}`);
+  check('Ein Dienst endet nach 7 Tagen: sein Anteil läuft über zwei Tage aus', p[end - ENSEMBLE.fadeH - 2] === 0.33 && p[end - ENSEMBLE.fadeH / 2] > 0.17 && p[end - ENSEMBLE.fadeH / 2] < 0.23 && p[end] === 0 && Math.max(...steps) < 0.05, `größter Schritt ${Math.max(...steps).toFixed(3)}`);
 }
 {
   const hours = (list) => Array.from({ length: 12 }, (_, k) => list[k] ?? 0);
@@ -72,7 +79,7 @@ check('Median je Stunde', s.hourlyMid.get(0) === 8 && JSON.stringify(s.hourly.ge
     return x.hourly.temp[1] === 12.9 && x.daily.tmax[2] === 13;
   })());
   check('Ohne Modellvergleich: unverändert', b.daily.tmax[3] === 2 && b.hourly.temp[2] === -1 && blendForecast(d, null) === d);
-  check('Ab Tag 3 bleibt die Spanne der Modelle, davor liegt sie um den angezeigten Wert', JSON.stringify(daySpreads(b.daily, { daily: new Map(T.map((t, i) => [t, { tmax: [2.9, 8.7], tmin: [0, 1], mid: { tmax: i === 2 ? 4.9 : 5, tmin: 0.5 }, level: 'lo' }])) }).map((x) => x.tmax.map((v) => +v.toFixed(1)))) === '[[4.9,10.7],[4.9,10.7],[2.9,8.7],[-0.1,5.7]]');
+  check('Ab Tag 3 bleibt die Spanne der Modelle, sonst reicht sie bis zum angezeigten Wert', JSON.stringify(daySpreads(b.daily, { daily: new Map(T.map((t) => [t, { tmax: [2.9, 5.7], tmin: [0, 1], ens: {} }])) }).map((x) => x.tmax)) === '[[2.9,7],[2.9,7],[2.9,5.7],[2,5.7]]');
 }
 
 // Ab Tag 3: Stundenkurve in die Tagesspanne eingepasst, Regen/Schnee passend zur Median-Temperatur
@@ -138,12 +145,14 @@ check('Median je Stunde', s.hourlyMid.get(0) === 8 && JSON.stringify(s.hourly.ge
 
 // Fortführung: Tage ohne Modellwerte übernehmen die letzte Unsicherheit
 {
-  const sp = { daily: new Map([[1, { tmax: [10, 14], tmin: [1, 3], mid: { tmax: 12, tmin: 2 }, level: 'mid' }]]), hourly: new Map(), hourlyMid: new Map() };
+  const sp = { daily: new Map([[1, { tmax: [10, 14], tmin: [1, 3], mid: { tmax: 12, tmin: 2 }, level: 'mid', ens: {} }]]), hourly: new Map(), hourlyMid: new Map() };
   const daily = { time: [1, 2, 3], tmax: [12, 15, 20], tmin: [2, 4, 6] };
   const ds = daySpreads(daily, sp);
   check('Tag mit Modellen unverändert', JSON.stringify(ds[0].tmax) === '[10,14]' && !ds[0].carried);
   check('Folgetage fortgeführt (gleiche Abstände)', JSON.stringify(ds[1].tmax) === '[13,17]' && JSON.stringify(ds[2].tmin) === '[5,7]' && ds[2].carried && ds[2].level === 'mid', JSON.stringify(ds[2]));
-  check('Angezeigt 7°, Modelle 8 bis 11°: Spanne behält ihre Breite und liegt um den angezeigten Wert', JSON.stringify(daySpreads({ time: [1], tmax: [7], tmin: [2] }, { daily: new Map([[1, { tmax: [8, 11], tmin: [1, 3], mid: { tmax: 9, tmin: 2 }, level: 'hi' }]]) })[0].tmax) === '[6,9]');
+  const at = (tmax) => daySpreads({ time: [1], tmax: [tmax], tmin: [2] }, { daily: new Map([[1, { tmax: [8, 11], tmin: [1, 3], level: 'hi', ens: {} }]]) })[0];
+  check('Angezeigt 7°, Modelle 8 bis 11°: Spanne 7 bis 11°, nicht mehr „einig“', JSON.stringify(at(7).tmax) === '[7,11]' && at(7).level === 'mid' && at(4.9).level === 'lo');
+  check('Angezeigter Wert innerhalb der Modelle: Spanne und Einigkeit unverändert', JSON.stringify(at(9).tmax) === '[8,11]' && at(9).level === 'hi');
   const hb = hourBand({ time: [0, 1], temp: [10, null] }, [0, 1], sp, ds[2]);
   check('Stundenband aus Tagesspanne', hb[0][0] < 10 && hb[0][1] > 10 && hb[1] === null, JSON.stringify(hb));
 }

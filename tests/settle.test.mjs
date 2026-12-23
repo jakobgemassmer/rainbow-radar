@@ -92,8 +92,19 @@ const inside = (k, [a, b]) => k >= a && k < b;
   // Alle Läufe erwarten nachmittags Regen, sind aber über die Stunde uneins: keine Stunde über 30 %, der Abschnitt bei 70 %
   const d = forecast(() => {}), day = (i) => (i === 4 ? { segs: [0, 0.1, 0.7, 0.2], p: 0.75 } : {}), v = viewData(d, null, ensemble(d, (k) => (inside(k, [4 * 24 + 12, 4 * 24 + 18]) ? { p: k === 4 * 24 + 15 ? 0.3 : 0.2, mean: 0.3 } : {}), day), null, T0).shown;
   const wet = v.hourly.code.map((c, k) => k).filter((k) => isPrecipCode(v.hourly.code[k])), seg = daySegments(v, 4)[2].agg;
-  check('Zeitpunkt offen: Regen in der wahrscheinlichsten Stunde, Abschnitt 70 %, Tag 75 %', wet.join() === String(4 * 24 + 15) && seg.pop === 70 && isPrecipCode(seg.code) && v.daily.popMax[4] === 75 && v.hourly.pop[wet[0]] === 70, `Stunden ${wet}, ${seg.pop} %, ${v.daily.popMax[4]} %`);
-  check(`… mit mindestens ${ENSEMBLE.wetMm} mm`, v.daily.precip[4] === ENSEMBLE.wetMm, `${v.daily.precip[4]} mm`);
+  check('Zeitpunkt offen: Regen in der wahrscheinlichsten Stunde, Abschnitt 70 %, Tag 75 %', wet.join() === String(4 * 24 + 15) && seg.pop === 70 && isPrecipCode(seg.code) && v.daily.popMax[4] === 75 && v.hourly.pop[wet[0]] === RAIN_FROM, `Stunden ${wet}, ${seg.pop} %, ${v.daily.popMax[4]} %`);
+  check('… mit der mittleren Menge des ganzen Tages', v.daily.precip[4] === 1.8, `${v.daily.precip[4]} mm`);
+  // Sechs Stunden mit je 40 %: Die Läufe erwarten im Mittel 2,4 Regenstunden, also zwei am Stück – morgen wie an Tag 9
+  const at = (i, p, mean) => viewData(d, null, ensemble(d, (k) => (inside(k, [i * 24 + 12, i * 24 + 18]) ? { p: p[k - i * 24 - 12], mean } : inside(k, [i * 24 + 6, i * 24 + 12]) ? { p: 0.2, mean: 0.1 } : {}), (x) => (x === i ? { segs: [0, 0.2, 0.7, 0], p: 0.75 } : {})), null, T0).shown;
+  const rainy = (x, i) => x.hourly.code.map((c, k) => k - i * 24).filter((h) => isPrecipCode(x.hourly.code[h + i * 24])).join();
+  const p = [0.3, 0.4, 0.45, 0.45, 0.4, 0.4], near = at(1, p, 0.1), far = at(8, p, 0.1);
+  check('Mehrere Stunden möglich: so viele am Stück, wie die Läufe im Mittel erwarten', rainy(near, 1) === '14,15' && rainy(far, 8) === '14,15', `${rainy(near, 1)} / ${rainy(far, 8)} Uhr`);
+  check(`Kleine Mengen: morgen mindestens ${ENSEMBLE.wetMm} mm, ab Tag 3 dazu das Mittel der trockenen Stunden`, near.daily.precip[1] === ENSEMBLE.wetMm && far.daily.precip[8] === 1.2, `${near.daily.precip[1]} / ${far.daily.precip[8]} mm`);
+  // Bergen, 5.1.2027: Nur um 6 Uhr 56 %, danach 44 %. Eine Stunde allein trüge die Menge des ganzen Tages (8 mm: „Starker Schneefall“)
+  const lone = viewData(d, null, ensemble(d, (k) => (inside(k, [8 * 24 + 6, 9 * 24]) ? { p: k === 8 * 24 + 6 ? 0.56 : 0.44, mean: 0.45 } : {}), (x) => (x === 8 ? { segs: [0, 0.45, 0.41, 0.39], p: 0.54 } : {})), null, T0).shown;
+  check('Ab Tag 3 trägt keine einzelne Stunde den ganzen Tag', rainy(lone, 8) === '6,7,8' && lone.daily.precip[8] === 8.1 && Math.max(...lone.hourly.precip.slice(8 * 24, 9 * 24)) < 3, `${rainy(lone, 8)} Uhr, ${lone.daily.precip[8]} mm`);
+  const segs = daySegments(far, 8);
+  check('Die Menge verteilt sich auf die Regenstunden, trockene Abschnitte bleiben bei 0 mm', segs[1].agg.precip === 0 && !isPrecipCode(segs[1].agg.code) && Math.abs(segs[2].agg.precip - 1.2) < 1e-9, segs.map((s) => s.agg.precip).join());
 }
 {
   const d = forecast(() => {}), night = (k) => inside(k, [3 * 24, 3 * 24 + 5]), v = viewData(d, null, ensemble(d, (k) => (night(k) ? { p: 0.9, mean: 1 } : {}), (i) => (i === 3 ? { segs: [0.9, 0.1, 0, 0], p: 0.1 } : {})), null, T0).shown;

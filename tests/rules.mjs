@@ -1,7 +1,7 @@
 // Regelbuch: Was die App zeigt, darf sich nie widersprechen. rules(v, …) prüft ein Ergebnis von viewData und nennt jeden
 // Verstoß. tests/settle.test.mjs wendet es auf viele zufällige Lagen an. Neue Funktion, neue Datenquelle? Dann gehört
 // ihre Regel hierher und ihre Daten in die Zufallslagen.
-import { MIN_PRECIP, RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, HIRES, SNOW_SHARE, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, RAIN_MIN_TEMP, SNOW_MAX_TEMP, MEDIAN_FROM_DAY,
+import { MIN_PRECIP, RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, HIRES, SNOW_SHARE, SNOW_CM_PER_MM, SNOW_TEMP, RAIN_TEMP, RAIN_MIN_TEMP, SNOW_MAX_TEMP, MEDIAN_FROM_DAY, SPREAD_LEVEL,
   WARN_CONFIG, WARN_HOURS, WARN_RAIN_SUM_H } from '../js/config/thresholds.js';
 import { LIMITS } from '../js/config/sources.js';
 import { WET_CODES, SNOW_CODES, FEW_CODES, isThunder } from '../js/weathercodes.js';
@@ -29,6 +29,9 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
   const measured = (k) => radar && (k === now || k === now + 1); // das Radar hat das letzte Wort
   const rains = (code) => isPrecipCode(code) && !FEW_CODES.has(code); // „Vereinzelt …“ braucht keine Menge und keine Wolkendecke
   const spans = daySpreads(dl, spread), sum = (a) => a.reduce((x, y) => x + y, 0);
+  const runs = spread?.ens.hours, runAt = new Map(runs?.time.map((t, i) => [t, i]));
+  /** Zutaten einer Stunde ab MEDIAN_FROM_DAY: Risiko (%) und Mittel aller Läufe; ohne sie die der Vorhersage */
+  const lot = (k) => { const e = runAt.get(h.time[k]); return runs?.p[e] == null ? { pop: data.hourly.pop[k], mm: data.hourly.precip[k] } : { pop: Math.round(runs.p[e] * 100), mm: runs.mean[e] }; };
   dayHours(shown).forEach(({ hours }, di) => {
     if (!hours.length) return;
     for (const { i: k } of hours) {
@@ -89,6 +92,20 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
       if (!isPrecipCode(a.code) && a.precip > 0) bad('Trockener Abschnitt mit Menge', at);
       if (dl.wetShare?.[di]?.segs[j] >= RAIN_FROM && !s.idx.some(measured) && a.precip < ENSEMBLE.wetMm - ROUND * s.idx.length) bad(`Abschnitt mit wahrscheinlich ${ENSEMBLE.wetMm} mm zeigt weniger`, at);
     });
+    if (di >= MEDIAN_FROM_DAY) {
+      // So weit voraus zählt das Mittel aller Läufe für den ganzen Tag (die Nacht davor für sich), auch das der trockenen Stunden
+      for (const part of [segs.filter((s) => s.key === 'night'), daytime]) {
+        const idx = part.flatMap((s) => s.idx), shows = sum(idx.map((k) => h.precip[k])), mean = sum(idx.map((k) => lot(k).mm ?? 0));
+        if (shows > 0 && shows < mean - 2 * ROUND) bad('Ab Tag 3 weniger Regen als im Mittel aller Läufe', `${day}: ${shows.toFixed(1)} statt ${mean.toFixed(1)} mm`);
+      }
+      // Der Zeitpunkt ist offen: mindestens so viele Regenstunden, wie die Läufe im Mittel erwarten; ist keine für sich wahrscheinlich, genau so viele am Stück
+      for (const s of segs) {
+        const wet = s.idx.filter((k) => isPrecipCode(h.code[k])), pops = s.idx.map((k) => lot(k).pop);
+        if (!wet.length || pops.some((p) => p == null)) continue;
+        const n = Math.max(1, Math.round(sum(pops) / 100)), open = pops.every((p) => p < RAIN_FROM);
+        if (open ? wet.length !== n || wet.at(-1) - wet[0] !== n - 1 : wet.length < n) bad('Regenstunden passen nicht zur erwarteten Dauer', `${day}, ${s.label}: ${wet.length} statt ${n}`);
+      }
+    }
     if (Math.abs(dl.precip[di] - sum(vals('precip'))) > ROUND) bad('Tagesmenge ist nicht die Summe der Stunden', day);
     if (Math.max(...vals('temp')) > dl.tmax[di] + EPS || Math.min(...vals('temp')) < dl.tmin[di] - EPS) bad('Temperatur außerhalb der Tagesspanne', day);
     if (h.sunshine && dl.sunshine?.[di] > 0) { // Sonnenstunden des Tages wandern mit den Stunden mit
@@ -98,6 +115,9 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
     const ds = spans?.[di];
     if (ds) {
       for (const key of ['tmax', 'tmin']) if (dl[key][di] < ds[key][0] - EPS || dl[key][di] > ds[key][1] + EPS) bad('Spanne enthält den angezeigten Wert nicht', `${day}, ${key} ${dl[key][di]}, ${ds[key]}`);
+      const own = spread.daily.get(dl.time[di]);
+      if (own && ['tmax', 'tmin'].some((key) => ds[key][0] > own[key][0] + EPS || ds[key][1] < own[key][1] - EPS)) bad('Spanne lässt Läufe weg', `${day}, ${JSON.stringify([ds.tmax, own.tmax, ds.tmin, own.tmin])}`);
+      if (ds.level === 'hi' && Math.max(ds.tmax[1] - ds.tmax[0], ds.tmin[1] - ds.tmin[0]) > SPREAD_LEVEL.sure + EPS) bad('„Einig“ trotz breiter Spanne', `${day}, ${ds.tmax}, ${ds.tmin}`);
       hourBand(h, hours.map((x) => x.i), spread, ds).forEach((b, n) => { const t = h.temp[hours[n].i]; if (b && (t < b[0] - EPS || t > b[1] + EPS)) bad('Band der Stunde enthält den angezeigten Wert nicht', `${day}, ${t}, ${b}`); });
     }
     if (di < MEDIAN_FROM_DAY) {

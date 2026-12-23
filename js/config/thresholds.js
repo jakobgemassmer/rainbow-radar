@@ -297,6 +297,9 @@ export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weigh
  *  sind), sicher bis sure °C ohne Regen-Uneinigkeit. Uneins beim Regen: zwischen rainSplit[0] und
  *  rainSplit[1] der Modelle melden Regen (ab rainModels Modellen). */
 export const SPREAD_LEVEL = frozen({ unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 });
+/** Einzelne Wettermodelle statt des Ensembles (js/spread.js): Ihr Regenrisiko zählt nur, wo mindestens so viele so weit
+ *  reichen, sonst das der Vorhersage. Ab Tag 11 sind es noch zwei, dann hieße „eins von beiden“ schon 50 %. */
+export const SPREAD_RAIN_MODELS = 4;
 
 // =====================================================================================================
 // 12. Orte und Gebiete

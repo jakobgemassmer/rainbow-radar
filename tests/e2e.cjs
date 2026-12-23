@@ -1431,6 +1431,8 @@ function watch(page, errors) {
     await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(200);
     check(`${label}: letztes Bild 23 Uhr morgen`, /23:00/.test(await page.textContent('.tl-time').catch(() => '')), await page.textContent('.tl-time').catch(() => ''));
+    const mk = await page.$eval('.tl-kind', (e) => ({ text: e.textContent, cut: e.scrollWidth > e.clientWidth }));
+    check(`${label}: „Morgen“ nennt das einzelne Modell, Text nicht abgeschnitten`, mk.text === 'Ein Modell von vielen' && !mk.cut, JSON.stringify(mk));
     await page.screenshot({ path: path.join(OUT, `44${tag}-radar-morgen.png`) });
     // Modell unterscheidet Regen und Schnee (Testdaten: südlich von 50,3° Schnee)
     await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = 0; s.dispatchEvent(new Event('input', { bubbles: true })); });

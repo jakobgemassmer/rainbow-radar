@@ -8,14 +8,14 @@
 // Median, Spannen und Regenrisiko kommen aus dem Ensemble (js/ensemble.js). Fehlt es, treten einzelne Wettermodelle
 // (SPREAD_MODELS, ein Aufruf mit "models") an seine Stelle: jedes Modell zählt wie ein Dienst mit einem Lauf, alles
 // Weitere ist dieselbe Rechnung (js/runs.js) – so ändern sich nur die Werte, nicht die Regeln, wenn das Ensemble eintrifft.
-import { MEDIAN_FROM_DAY, BLEND, SNOW_TEMP, RAIN_TEMP } from './config/thresholds.js';
+import { MEDIAN_FROM_DAY, BLEND, SNOW_TEMP, RAIN_TEMP, SPREAD_LEVEL, SPREAD_RAIN_MODELS } from './config/thresholds.js';
 import { dayHours } from './days.js';
 import { withTemps, copyDayTemps, setDayTemp, widenDay } from './temps.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord, finite as num } from './util.js';
 import { HOUR_S } from './time.js';
 import { fromHourStart, validTimes } from './runs.js';
-import { reduceFamilies, ensembleSpread } from './ensemble.js';
+import { reduceFamilies, ensembleSpread, levelFor } from './ensemble.js';
 
 export function spreadUrl(base, lat, lon, days) {
   const p = new URLSearchParams({
@@ -28,14 +28,18 @@ export function spreadUrl(base, lat, lon, days) {
   return `${base}?${p}`;
 }
 
-/** Antwort mehrerer Modelle -> Kennzahlen wie beim Ensemble (js/ensemble.js: reduceEnsemble) */
+/** Antwort mehrerer Modelle -> Kennzahlen wie beim Ensemble (js/ensemble.js: reduceEnsemble), Regen ab SPREAD_RAIN_MODELS Modellen */
 export function reduceSpread(raw) {
   const h = raw?.hourly;
   if (!validTimes(h?.time)) return null;
   const col = (name, m) => { const a = h[`${name}_${m}`]; return Array.isArray(a) && a.length === h.time.length && a.some((v) => num(v) != null) ? a : null; };
   const fams = SPREAD_MODELS.map((m) => [col('temperature_2m', m), col('precipitation', m)]).filter(([temp, precip]) => temp && precip)
     .map(([temp, precip]) => ({ runs: [{ temp: temp.map(num), precip: fromHourStart(precip, h.time) }] }));
-  return reduceFamilies(fams, raw);
+  const e = reduceFamilies(fams, raw), few = (n) => n < SPREAD_RAIN_MODELS;
+  if (!e) return null;
+  for (const key of ['p', 'mean', 'heavy']) e.hours[key] = e.hours[key].map((v, i) => (few(e.hours.n[i]) ? null : v));
+  e.days = e.days.map((d) => (few(d.models) ? { ...d, p: null, day: { n: d.day.n, p: null }, wetSpan: null, wetMid: null, segs: d.segs.map(({ n }) => ({ n, p: null, mid: null })) } : d));
+  return e;
 }
 
 /** Antwort mehrerer Modelle -> Spannen, Median und Kennzahlen (js/ensemble.js: ensembleSpread) oder null */
@@ -107,11 +111,15 @@ export function blendForecast(d, sp) {
 export const LEVEL_TEXT = { hi: 'sicher', mid: 'recht sicher', lo: 'unsicher' };
 export const LEVEL_DETAIL = { hi: 'Wettermodelle einig', mid: 'Wettermodelle weitgehend einig', lo: 'Wettermodelle uneinig' };
 
+/** Spanne, bis zum angezeigten Wert v erweitert */
+const upTo = ([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)];
+
 /**
  * Spannen je Tag passend zur Anzeige: { tmax: [u, o], tmin: [u, o], level, ens, carried }. Heute und morgen zeigt die App
- * nicht den Median (fein aufgelöstes Modell, Stationsvorhersage, Messwert): Die Spanne behält dort ihre Breite und liegt
- * um den angezeigten Wert, sonst stünde „7°“ neben „8 bis 11°“. Tage, die kaum noch ein Modell erreicht, übernehmen die
- * letzte Spanne (carried).
+ * nicht den Median (fein aufgelöstes Modell, Stationsvorhersage, Messwert): Die Spanne reicht dann bis zum angezeigten
+ * Wert, und die Einigkeit folgt aus dieser Breite – sonst stünde „7°“ neben „8 bis 11°“ oder „einig“ neben einem Wert,
+ * den kaum ein Lauf erreicht. Tage, die kaum noch ein Modell erreicht, übernehmen die letzte Spanne (carried), um den
+ * angezeigten Wert gelegt.
  */
 export function daySpreads(daily, sp) {
   if (!sp) return null;
@@ -120,22 +128,26 @@ export function daySpreads(daily, sp) {
     const s = sp.daily.get(t) ?? last;
     if (!s || daily.tmax[i] == null || daily.tmin[i] == null) return null;
     last = s;
-    const carried = !sp.daily.has(t), around = (key) => s[key].map((x) => x + daily[key][i] - s.mid[key]);
-    return { tmax: around('tmax'), tmin: around('tmin'), level: s.level, ens: carried ? null : s.ens, carried };
+    if (!sp.daily.has(t)) {
+      const around = (key) => s[key].map((x) => x + daily[key][i] - s.mid[key]);
+      return { tmax: around('tmax'), tmin: around('tmin'), level: s.level, ens: null, carried: true };
+    }
+    const tmax = upTo(s.tmax, daily.tmax[i]), tmin = upTo(s.tmin, daily.tmin[i]);
+    return { tmax, tmin, level: levelFor(tmax, tmin, s.ens.p, s.ens.models >= SPREAD_LEVEL.rainModels), ens: s.ens, carried: false };
   });
 }
 
 /**
- * Band je Stunde [u, o] für die Stunden idx eines Tages, um die angezeigte Temperatur gelegt wie die Spanne des Tages
- * (daySpreads). Fehlen Stundenwerte der Modelle, gilt die halbe Spanne des Tages (ds) zu beiden Seiten.
+ * Band je Stunde [u, o] für die Stunden idx eines Tages, bis zur angezeigten Temperatur erweitert wie die Spanne des
+ * Tages (daySpreads). Fehlen Stundenwerte der Modelle, gilt die halbe Spanne des Tages (ds) zu beiden Seiten.
  */
 export function hourBand(hourly, idx, sp, ds) {
   if (!ds) return null;
   // halbe Spanne, gemittelt über Höchst- und Tiefstwert
   const half = ((ds.tmax[1] - ds.tmax[0]) / 2 + (ds.tmin[1] - ds.tmin[0]) / 2) / 2;
   return idx.map((k) => {
-    const v = hourly.temp[k], r = sp?.hourly.get(hourly.time[k]), mid = sp?.hourlyMid.get(hourly.time[k]);
+    const v = hourly.temp[k], r = sp?.hourly.get(hourly.time[k]);
     if (v == null) return null;
-    return r ? r.map((x) => x + v - mid) : [v - half, v + half];
+    return r ? upTo(r, v) : [v - half, v + half];
   });
 }

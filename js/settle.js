@@ -76,7 +76,7 @@ export function settle(d, base, { from = 0, to = Infinity } = {}) {
   const hourly = { ...h, pop: [...h.pop], precip: [...h.precip], snow: [...h.snow], code: [...h.code], storm: h.storm ? [...h.storm] : [] };
   const mine = new Set(days.map((_, i) => i).filter((i) => i >= from && i < to));
   for (const i of mine) {
-    rainDay(days[i].hours, hourly.pop, hourly.precip, d.daily.wetShare?.[i]);
+    rainDay(days[i].hours, hourly.pop, hourly.precip, d.daily.wetShare?.[i], i);
     for (const { i: k } of days[i].hours) {
       const x = settleHour(hourly, base.hourly, k);
       hourly.snow[k] = x.cm; hourly.code[k] = x.code; hourly.storm[k] = x.storm;

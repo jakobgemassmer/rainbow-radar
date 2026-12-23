@@ -98,7 +98,7 @@ export const PRELOAD_MS = frozen({
   idle: 2000,         // höchstens so lange warten, bis der Browser Leerlauf meldet
   idleFallback: 50,   // Browser ohne Leerlauf-Meldung (requestIdleCallback): kurze Pause
   readyPoll: 300,     // so oft nachsehen, ob die sichtbare Ansicht fertig ist (sie hat Vorrang)
-  ensembleDwell: 3000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
+  ensembleDwell: 1000, // Ensemble eines gewählten Orts außerhalb der obersten Favoriten erst nach so langer Wahl (rund 32 Abrufe je Ort)
   climateDwell: 3000, // Klima des gewählten Orts erst vorladen, wenn er so lange gewählt bleibt (Durchklicken: rund 900 Abrufe je Ort)
   radarWait: 600,     // Radar vorladen: höchstens so lange warten, bis Heute seine Vorhersage hat (erst Heute, dann Radar)
   paintIdle: 200,     // Radar vorladen: vor jeder Kachel, die vorab gemalt wird, höchstens so lange auf Leerlauf warten

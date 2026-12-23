@@ -20,7 +20,7 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Wetter und Stunden:* das fein aufgelöste Wettermodell, das Open-Meteo für den Ort wählt.
   - *Bewölkung:* fünf Stufen nach der Bewölkung in Prozent, überall gleich: unter 12 % sonnig, ab 12 % überwiegend sonnig, ab 30 % wolkig, ab 60 % stark bewölkt, ab 85 % bedeckt (nachts klar und überwiegend klar). Hohe Schleierwolken, durch die die Sonne scheint, zählen halb, wie bei der [effektiven Bewölkung des DWD](https://www.dwd.de/DE/leistungen/met_verfahren_mosmix/faq/elemente_neff.html).
   - *Regen in X Minuten:* Radar-Hochrechnung im Umkreis von 2 km, ab 50 Minuten zusammen mit dem Wettermodell.
-  - *Regen, an allen Tagen nach einer Regel:* Ab 50 % Risiko zeigt die App Regensymbol und Menge, darunter keins von beidem. Das Risiko einer Stunde ist der Anteil der Rechnungen mit mind. 0,1 mm, das von Tagesabschnitt und Tag (6 bis 24 Uhr) der Anteil mit mind. 1 mm, nie kleiner als das der höchsten Stunde. Die Menge ist das Mittel aller Rechnungen. In den nächsten 90 Minuten hat das Radar Vorrang.
+  - *Regen, an allen Tagen nach einer Regel:* Ab 50 % Risiko zeigt die App Regensymbol und Menge, darunter keins von beidem. Das Risiko einer Stunde ist der Anteil der Rechnungen mit mind. 0,1 mm, das von Tagesabschnitt und Tag (6 bis 24 Uhr) der Anteil mit mind. 1 mm, nie kleiner als das der höchsten Stunde. Die Menge ist das Mittel aller Rechnungen. Ist nur der Zeitpunkt offen, regnet es in den wahrscheinlichsten Stunden. In den nächsten 90 Minuten hat das Radar Vorrang.
   - *Rechnungen für heute und morgen:* zu 50 % die Läufe der Ensembles, zu 50 % fein aufgelöste Modelle (1–5 km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, wird aus dem Regensymbol ein Gewitter; ab 30 % Regenrisiko heißt es „Gewitter möglich“.
   - *Sonnenstunden* passen zur Bewölkung: Open-Meteo zählt sie nach der Strahlung und liegt oft zu hoch. Bei 85 % Wolken zählt höchstens eine halbe Stunde Sonne je Stunde, mit Regen höchstens 10 Minuten.
   - *Regen oder Schnee* folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben. Unter −2 °C zeigt die App keinen Regen (außer gefrierendem), ab 3 °C keinen Schnee.
@@ -28,10 +28,10 @@ Wetter-Web-App ohne Framework, Build-Schritt oder API-Key – als PWA installier
   - *Vergangene Stunden von heute:* Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). *Luftqualität und Pollen:* Copernicus CAMS (Pollen nur Europa).
 - **Vorschau:** Heute und morgen wie „Heute“. Ab Tag 3 aus Ensembles von 5 Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen 161 Läufe; jeder Dienst zählt gleich viel. Die Temperatur geht in den 12 Stunden davor gleitend dorthin über.
   - *Temperatur:* gewichteter Median der Läufe; die Spanne umfasst die mittleren 80 %.
-  - *Niederschlag:* dieselbe Regel wie heute und morgen, aus allen Läufen; die Spanne nennt die Menge, falls es regnet.
-  - *Einigkeit (●●● bis ●○○):* aus Temperaturspanne und ob die Läufe beim Niederschlag gespalten sind.
-  - *Ohne Ensemble:* dieselbe Rechnung aus 7 einzelnen Wettermodellen.
-- **Radar:** letzte 90 Minuten gemessen, nächste 90 Minuten hochgerechnet (ab 50 Minuten „unsicher“). „Morgen“ zeigt das Wettermodell.
+  - *Niederschlag:* dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Die Spanne nennt die Menge, falls es regnet.
+  - *Einigkeit (●●● bis ●○○):* aus der Temperaturspanne samt angezeigtem Wert und ob die Läufe beim Niederschlag gespalten sind.
+  - *Ohne Ensemble:* dieselbe Rechnung aus 7 einzelnen Wettermodellen, Regen nur, wo mindestens 4 so weit reichen.
+- **Radar:** letzte 90 Minuten gemessen, nächste 90 Minuten hochgerechnet (ab 50 Minuten „unsicher“). „Morgen“ zeigt ein einzelnes Wettermodell; die Stundenleiste mischt viele und kann abweichen.
   - *Deutschland und Umgebung:* Radar und Hochrechnung des DWD (über Bright Sky), alle 5 Minuten, 1 km genau; auf der Karte ab Zoomstufe 7 (beim Herauszoomen bis 6).
   - *Übrige Welt:* RainViewer, alle 10 Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Regen oder Schnee erkennt überall RainViewer.
