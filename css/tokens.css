@@ -46,7 +46,8 @@
   --ic-cloud-deep: #667182;      /* bedeckt: Wolke vorn … */
   --ic-cloud-deep-back: #8893a3; /* … und dahinter */
   --ic-rain: #2f7fe0;       /* Regentropfen */
-  --ic-snow: #6fa6df;       /* Schneeflocken */
+  --ic-snow: var(--snow);   /* Schneeflocken: lila wie Balken und Risiko; auf dem Himmel eigene Töne (css/app.css) */
+  --ic-hail: #6fa6df;       /* Hagelkörner */
   --ic-bolt: #f5b400;       /* Blitz */
   --ic-fog: #96a0ad;        /* Nebelstreifen */
 
@@ -76,7 +77,7 @@
   --snow-rgb: 167 123 220;  /* Schnee (Balken, Radar-Legende, Klima) */
   --snow: rgb(var(--snow-rgb));
   --water: #00a8b5;         /* Meerestemperatur (Klima) */
-  --thermo: #e0402d;        /* Thermometer-Symbol (Klima, Median-Hinweis im Tagesdetail) */
+  --thermo: #e0402d;        /* Thermometer-Symbol (Klima) */
   /* Stufen niedrig … extrem (UV, Pollen) */
   --lv-low: #34c759; --lv-mod: #ffcc00; --lv-high: #ff9500; --lv-vhigh: #ff3b30; --lv-ext: #af52de;
 
@@ -122,7 +123,7 @@
   --ic-cloud-deep: #7b8696;
   --ic-cloud-deep-back: #5b6575;
   --ic-rain: #5aa2ff;
-  --ic-snow: #e8f1ff;
+  --ic-hail: #e8f1ff;
   --ic-bolt: #ffcc33;
   --ic-fog: #aab3bf;
 }

@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { normalizeForecast } from '../js/api.js';
 import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings } from '../js/warnings.js';
+import { SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 
 const require = createRequire(import.meta.url);
 const mock = require('./mock.cjs');
@@ -142,6 +143,9 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
   const snow = computeWarnings(d).filter((w) => w.kind === 'snow');
   check('Schneefall (12 cm in 6 h): genau die 6 Schneestunden', snow.length === 1 && snow[0].start === h.time[a] && snow[0].end === h.time[a + 5] + 3600
     && snow[0].peak.value === 12, JSON.stringify(snow.map((w) => [(w.start - h.time[a]) / 3600, (w.end - h.time[a]) / 3600, w.peak])));
+  for (let k = a; k < a + 6; k++) { h.precip[k] = 4; h.snow[k] = 4 * SNOW_CM_PER_MM; } // 24 mm Wasser, aber alles Schnee
+  const kinds6 = computeWarnings(d).map((w) => w.kind);
+  check('24 mm als Schnee: Schneefall, kein Starkregen', kinds6.includes('snow') && !kinds6.includes('rain'), kinds6.join());
   for (let k = a; k < a + 6; k++) { h.precip[k] = 0; h.snow[k] = 0; h.code[k] = 3; }
   h.precip[a] = 12; h.precip[a + 2] = 12; h.code[a] = 63; h.code[a + 2] = 63; // zwei Güsse, eine trockene Stunde dazwischen
   const two = computeWarnings(d).filter((w) => w.kind === 'rain');

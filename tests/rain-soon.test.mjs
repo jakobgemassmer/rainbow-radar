@@ -168,7 +168,7 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   // Schnee: nur das Radar hat Niederschlag -> Schneehöhe aus der Menge
   const c = run([[0, 121]], H([0, 0, 0], [3, 3, 3], [10, 10, 10]), { rate: 1, snow: true });
   check('Stunden: Radar Schnee -> Schneehöhe ≈ 0,7 cm je mm, Symbol Schnee', c.snow[0] > 0 && Math.abs(c.snow[0] - c.precip[0] * 0.7) < 0.01 && c.code[1] === 71, `${c.precip[0]} mm, ${c.snow[0]} cm, Code ${c.code[1]}`);
-  // Gewitter und Nebel bleiben; zu wenig verlässliche Punkte -> Symbol nur nach Menge
+  // Gewitter bleibt; zu wenig verlässliche Punkte -> Symbol nur nach Menge
   // Regen/Schnee laut Radar (Fall Kreuzberg: Modell „Leichter Regen“, Radar Schnee)
   const sn = timeline(nc([[0, 121]], { rate: 1, snow: true }), T0 + 60), rn = timeline(nc([[0, 121]], { rate: 1 }), T0 + 60);
   check('Jetzt: Modell Regen, Radar Schnee -> Schnee in Radarstärke', nowCode({ code: 61, cloud: 100 }, sn) === 73 && nowCode({ code: 65, cloud: 100 }, sn) === 73 && nowCode({ code: 80, cloud: 100 }, sn) === 73);
@@ -176,10 +176,11 @@ check('Symbol zum Satz: kommt erst -> stärkste Stelle', say([[20, 45, 1], [45, 
   check('Jetzt: gefrierender Regen bleibt', nowCode({ code: 66, cloud: 100 }, sn) === 66);
   const k = run([[0, 121]], { ...H([0.8, 0.6, 0.4], [61, 61, 61], [60, 60, 60]), snow: [0.4, 0.3, 0.1] }, { rate: 1, snow: true });
   check('Stunden: Modell Regen, Radar Schnee -> nächste Stunde Schnee, Balken überwiegend Schnee', k.code[1] === 71 && k.snow[0] / 0.7 >= k.precip[0] * 0.5 && k.snow[1] / 0.7 >= k.precip[1] * 0.5, `Code ${k.code[1]}, ${k.precip[0]} mm/${k.snow[0]} cm, ${k.precip[1]} mm/${k.snow[1]} cm`);
+  check('Nebel weicht gemessenem Regen, sonst bleibt er', nowCode({ code: 45, cloud: 100 }, rn) === 61 && nowCode({ code: 45, cloud: 100 }, timeline(nc([]), T0 + 60)) === 45 && nowCode({ code: 45, cloud: 100 }, null) === 45);
   check('Stunden: Gewitter-Symbol bleibt', run([], H([3, 3, 3], [95, 95, 95], [80, 80, 80])).code[1] === 95);
   const hl = H([0, 2, 0], [2, 63, 2], [10, 70, 10], 10); // nächste Stunde ab +50 min: kaum verlässlich
   const late = radarHours(hl, 0, timeline(nc([]), now, modelAt(hl)), now);
-  check('Stunden: kaum verlässliches Radar in der nächsten Stunde -> Symbol bleibt', late.code[1] === 63 && late.precip[1] > 1, `${late.precip[1]} mm, Code ${late.code[1]}`);
+  check('Stunden: kaum verlässliches Radar in der nächsten Stunde -> es bleibt Regen, Stärke nach der Menge', late.code[1] === 61 && late.precip[1] > 1, `${late.precip[1]} mm, Code ${late.code[1]}`);
 }
 check('Balken: trocken 0, nass mindestens 0,15, höchstens 1',
   barHeight({ wet: false, rate: 5, cover: 1 }) === 0 && barHeight({ wet: true, rate: 0.1, cover: 0.35 }) >= 0.15 && barHeight({ wet: true, rate: 80, cover: 1 }) === 1);

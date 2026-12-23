@@ -76,7 +76,8 @@ export function mosmixWeight(lead) {
 /**
  * Modelltemperatur mit der Stationsvorhersage mischen (ab der laufenden Stunde, Anteil mosmixWeight); „jetzt“
  * zwischen den Stunden passend. Ohne brauchbare Stationsvorhersage dasselbe Objekt.
- * @returns Vorhersage mit mosmixAdj: { station, km, max } – max: größte Änderung in °C (für Hinweis und Prüfung)
+ * @returns Vorhersage mit mosmixAdj: { station, km, max } – max: größte Änderung in °C (gelesen vom
+ *   Repo „Rainbow Radar Messung“)
  */
 export function withMosmix(d, mos, now = Date.now() / 1000) {
   if (!mos || mos.km > MOSMIX.maxKm || !Number.isFinite(d.elevation) || Math.abs(mos.height - d.elevation) > MOSMIX.maxDh) return d;

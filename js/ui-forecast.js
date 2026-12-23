@@ -5,23 +5,22 @@ import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
 import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
-import { SEGMENTS, daySegments, dayHours, aggregate, DAY_MID } from './days.js';
+import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
-import { precipKind } from './wx.js';
-import { daySunshine } from './sun.js';
+import { precipKind, isPrecipCode } from './wx.js';
 import { morph } from './morph.js';
 import { tile as partTile, errorCard, pickPlaceCard, relDay, sourceLine } from './ui-parts.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_PRECIP, SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, MEDIAN_FROM_DAY } from './config/thresholds.js';
+import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, sunObs: gemessener Sonnenschein }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag }
 let openDay = null;
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null, sunObs = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, shown = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -42,7 +41,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days, sunObs };
+  current = { d, sp: spread, days };
   const n = d.daily.time.length;
 
   // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
@@ -90,7 +89,7 @@ function dayRow(d, i, ds) {
   const lv = ds?.level;
   const aria = `${dayName(d, i)}, ${fmtDateLong(t, d.tz)}: ${wxText(d.daily.code[i])}, ${U.temp(d.daily.tmin[i], true)} bis ${U.temp(d.daily.tmax[i], true)}` +
     (lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
-    (d.daily.precip[i] >= SHOW_PRECIP ? `, ${U.precip(d.daily.precip[i])} Niederschlag` : '') + '. Details öffnen';
+    (d.daily.precip[i] >= MIN_PRECIP ? `, ${U.precip(d.daily.precip[i])} Niederschlag` : '') + '. Details öffnen';
   return `<li>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
       <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
@@ -103,7 +102,7 @@ function segCell(s, full = false, range = null) {
   const a = s.agg;
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
-  const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= SHOW_PRECIP;
+  const showRain = (a.pop != null && a.pop >= SHOW_POP) || a.precip >= MIN_PRECIP;
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
   const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
@@ -118,19 +117,6 @@ function segCell(s, full = false, range = null) {
     ${full ? `<span class="sc-gust">Böen ${U.wind(a.gust, false)}</span>` : ''}
     <span class="sc-uv">${uv != null ? `<i class="uv-badge ${U.uvLevel(uv).cls}">UV ${uv}</i>` : ''}</span>
   </span>`;
-}
-
-/** Niederschlagskachel im Tagesdetail: Menge, klein daneben die Stunden mit Niederschlag („6 mm / 3 Std.“) */
-function precipBig(dl, i, mm) {
-  const h = dl.precipHours[i];
-  return `${U.precip(mm)}${h > 0 ? ` <span class="tile-sub">/ ${U.fmtNum(h)}\u00a0Std.</span>` : ''}`;
-}
-/** Fußtext: „Risiko: 80 %“, bei Schnee „· 1,5 cm Schnee“ (Zahl und Einheit nicht getrennt) */
-function precipFoot(dl, i) {
-  const parts = [];
-  if (dl.popMax[i] != null) parts.push(`Risiko:${NB}${Math.round(dl.popMax[i])}${NB}%`);
-  if ((dl.snow[i] || 0) > 0) parts.push(`${U.fmtNum(dl.snow[i], 1)}${NB}cm${NB}Schnee`);
-  return parts.join(' · ');
 }
 
 function windArrow(dir) {
@@ -153,7 +139,7 @@ function showDay(i, refresh = false) {
   const extra = `
     <button type="button" class="icon-btn" data-nav="-1" aria-label="Vorheriger Tag" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron', 'ui-ic rot180')}</button>
     <button type="button" class="icon-btn" data-nav="1" aria-label="Nächster Tag" ${i === n - 1 ? 'disabled' : ''}>${uiIcon('chevron')}</button>`;
-  const render = (body) => renderDayBody(body, d, i, current.sp, current.days?.[i] || null, current.sunObs);
+  const render = (body) => renderDayBody(body, d, i, current.sp, current.days?.[i] || null);
   if (wasDay || (refresh && isSheetOpen())) {
     updateSheetTitle(title, extra);
     const body = sheetBody();
@@ -196,51 +182,30 @@ function segRange(d, sp, ds, seg) {
 }
 
 const NB = '\u00a0';
-const pct = (share) => `${Math.round(share * 100)}${NB}%`;
 /** Spanne zweier Mengen: „1,2 bis 6,6 mm“, gleich gerundet nur ein Wert */
 const mmSpan = ([lo, hi]) => (U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`);
 
 /**
- * Niederschlag in den Modellen, immer als „Niederschlag“ (ob Regen oder Schnee, zeigen Symbol, Abschnitte und
- * Stundenverlauf – so widerspricht die Zeile nie dem Tagessymbol):
- *  - Ensemble: „Niederschlag 60 % · 0,4 bis 6 mm“ (gewichteter Anteil der Läufe ab ENSEMBLE.wetMm, Spanne der Mengen
- *    dieser Läufe; wie gerechnet wird, erklärt der Methodik-Block unter „Info“)
- *  - einzelne Modelle (Rückfall ohne Ensemble): „Niederschlag in 3 von 7 Modellen · 1,2 bis 6,6 mm“
- */
-function modelRain(ds) {
-  if (!ds?.n) return '';
-  const e = ds.ens;
-  if (e) return `<span>Niederschlag ${pct(e.p)}${e.wetSpan ? ` · ${mmSpan(e.wetSpan)}` : ''}</span>`;
-  const who = (k) => (k === ds.n ? `in allen ${ds.n} Modellen` : `in ${k} von ${ds.n} Modellen`);
-  if (!ds.wetN) return '<span>in keinem Modell Niederschlag</span>';
-  return `<span>Niederschlag ${who(ds.wetN)} · ${mmSpan(ds.wetMm)}</span>`;
-}
-
-/**
- * Hinweis ab MEDIAN_FROM_DAY im Rückfall ohne Ensemble: Die Temperatur ist der Median der Modelle, der Niederschlag
- * nicht (js/spread.js: blendForecast). Mit Ensemble ist alles aus denselben Läufen gewichtet – dann kein Hinweis.
- */
-function medianChip(i, ds) {
-  if (i < MEDIAN_FROM_DAY || !ds || ds.ens || ds.carried || ds.mid?.tmax == null || ds.mid?.tmin == null) return '';
-  const full = `Temperatur: Median aus ${ds.nT} Wettermodellen`;
-  // sichtbar kurz (Thermometer „als Median“), vorgelesen und beim Darüberfahren vollständig
-  return `<span class="median-chip" title="${full}">${uiIcon('thermo', 'ui-ic thermo-ic')}<span aria-hidden="true">als Median</span><span class="sr-only">${full}</span></span>`;
-}
-
-/**
- * Niederschlagskachel. Ab MEDIAN_FROM_DAY mit Ensemble: an einem trockenen Tag das Risiko groß und „ggf. …“
- * (die Menge der nassen Läufe), sonst die Menge und dazu Risiko und Spanne.
+ * Niederschlagskachel [Wert, Fußtext], an allen Tagen gleich: mit Regen am Tag die Menge („6 mm / 3 Std.“) und das Risiko,
+ * bei Schnee auch dessen Höhe; an einem trockenen Tag das Risiko und die Menge der Läufe, die doch Regen rechnen. Regen nur
+ * in der Nacht (vor DRY_DAY_FROM Uhr) zählt zur Menge, aber nicht zum Tag.
  */
 function precipTile(dl, i, mm, ds) {
-  const e = i >= MEDIAN_FROM_DAY ? ds?.ens : null;
-  if (e && !(mm >= SHOW_PRECIP)) {
-    return [`${pct(e.p)} <span class="tile-sub">Risiko</span>`, e.wetSpan ? `ggf. ${mmSpan(e.wetSpan)}` : ''];
-  }
-  const foot = precipFoot(dl, i);
-  return [precipBig(dl, i, mm), e?.wetSpan ? `${foot} · ${mmSpan(e.wetSpan)}` : foot];
+  const pop = dl.popMax[i] != null ? `${Math.round(dl.popMax[i])}${NB}%` : null, span = ds?.ens?.wetSpan;
+  if (!(mm >= MIN_PRECIP)) return pop ? [`${pop} <span class="tile-sub">Risiko</span>`, span ? `ggf. ${mmSpan(span)}` : ''] : [U.precip(mm), ''];
+  const h = dl.precipHours[i], night = !isPrecipCode(dl.code[i]);
+  const foot = [night ? 'Nur nachts' : '', pop ? `Risiko${night ? ' tagsüber' : ''}:${NB}${pop}` : '', dl.snow[i] > 0 ? `${U.fmtNum(dl.snow[i], 1)}${NB}cm${NB}Schnee` : ''];
+  return [`${U.precip(mm)}${h > 0 ? ` <span class="tile-sub">/ ${U.fmtNum(h)}${NB}Std.</span>` : ''}`, foot.filter(Boolean).join(' · ')];
 }
 
-function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
+/** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen darunter die Menge – immer samt dem angezeigten Wert */
+function daySpans(dl, i, ds) {
+  const wet = isPrecipCode(dl.code[i]) && dl.precip[i] >= MIN_PRECIP && ds.ens?.wetSpan;
+  const rain = wet ? `<span>Niederschlag ${mmSpan([Math.min(wet[0], dl.precip[i]), Math.max(wet[1], dl.precip[i])])}</span>` : '';
+  return `<span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${rain}`;
+}
+
+function renderDayBody(body, d, i, sp = null, ds = null) {
   stopSheetResize?.();
   const dl = d.daily;
   const tz = d.tz;
@@ -249,17 +214,17 @@ function renderDayBody(body, d, i, sp = null, ds = null, sunObs = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i);
   const code = dl.code[i];
-  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}${medianChip(i, ds)}</span><span>Höchstwert ${U.tempRange(ds.tmax[0], ds.tmax[1])} · Tiefstwert ${U.tempRange(ds.tmin[0], ds.tmin[1])}</span>${modelRain(ds)}</p>` : '';
+  const spreadNote = ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
   const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
-  // wie die Sonnenkachel in „Heute“: vergangene Stunden von heute gemessen (DWD), sonst Vorhersage
-  const sunshine = daySunshine(d, i, sunObs);
+  const sunshine = dl.sunshine?.[i]; // wie die Sonnenkachel in „Heute“
+  const ahead = idx.filter((k) => k >= d.hourIndex);
 
   body.innerHTML = `
     <div class="day-hero ${skyClass(code, true)}">
       ${wxIcon(wxIconKey(code, true), 'wx wx-day', wxText(code))}
       <div>
         <p class="dh-temps"><span>${U.temp(dl.tmax[i])}</span><span class="dh-slash">/</span><span>${U.temp(dl.tmin[i])}</span></p>
-        <p class="dh-cond">${esc(wxText(code))}</p>
+        <p class="dh-cond">${esc(wxText(code))}${maybeStorm(d.hourly, ahead, code) ? ' · Gewitter möglich' : ''}</p>
       </div>
     </div>
     ${spreadNote}

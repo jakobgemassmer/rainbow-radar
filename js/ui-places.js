@@ -6,15 +6,17 @@ import * as S from './state.js';
 import * as U from './units.js';
 import { THEME_OPTIONS } from './theme.js';
 import { POLLEN, pollenSelection } from './air.js';
-import { searchPlaces, getCurrentMany, peekForecast, errorText } from './api.js';
-import { heroCode, currentCode, validRain } from './rain-soon.js';
+import { searchPlaces, getCurrentMany, peekForecast, peekRuns, errorText } from './api.js';
+import { currentCode, validRain } from './rain-soon.js';
 import { esc, debounce, placeSubtitle, $ } from './util.js';
 import { keepFocus } from './morph.js';
-import { fromToday } from './days.js';
-import { peekStation, withStation } from './station.js';
-import { peekMosmix, withMosmix } from './mosmix.js';
+import { viewData } from './view-data.js';
+import { peekStation, fetchStation } from './station.js';
+import { peekMosmix, fetchMosmix } from './mosmix.js';
+import { peekHires } from './hires.js';
+import { ensembleSpread } from './ensemble.js';
 import { fmtTime, MIN_MS } from './time.js';
-import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ } from './config/thresholds.js';
+import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, WET_DBZ, CLOUD_CODE, RAIN_SUN_MIN, RAIN_MIN_TEMP, SNOW_MAX_TEMP, SPREAD_RAIN_MODELS } from './config/thresholds.js';
 import { dbzToRate } from './radar-tiles.js';
 import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FROM, NORMAL_TO, SEA_FROM, DWD_RADAR, RV_STEP_S } from './config/sources.js';
 import { NOWCAST, SAT_CLOUDS } from './config/tuning.js';
@@ -35,7 +37,7 @@ let favLoadPending = false;
 
 export function initPlaces(el, h) {
   root = el;
-  handlers = h; // { onSelect(place), onGps(), gpsState() }
+  handlers = h; // { onSelect(place), onGps(), gpsState(), shownNow(place) }
   root.innerHTML = `
     <header class="large-title">
       <h1 id="places-title">Orte</h1>
@@ -106,6 +108,7 @@ export function initPlaces(el, h) {
 
 export function onShowPlaces({ focusSearch = false } = {}) {
   renderGps();
+  refreshFavs();
   loadFavCurrent();
   if (focusSearch) setTimeout(() => $('#q', root)?.focus(), SEARCH_MS.focus);
 }
@@ -224,6 +227,9 @@ function choose(p) {
   handlers.onSelect(p);
 }
 
+/** Favoritenliste neu zeichnen, der Tastaturfokus bleibt */
+export const refreshFavs = () => keepFocus(root, renderFavs);
+
 function renderFavs() {
   const list = $('#fav-list', root);
   if (!list) return;
@@ -261,19 +267,23 @@ function renderFavs() {
 }
 
 /**
- * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: aus der dort geladenen Vorhersage (höchstens
- * TTL_MIN.favForecast alt; beim gewählten Ort in jedem Alter, denn genau sie zeigt der Hero), sonst aus der Sammelabfrage für die Liste – beides mit der gespeicherten
- * Radar-Hochrechnung, damit alle Favoriten nach derselben Regel zeigen.
+ * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: beim gewählten Ort genau dessen Daten, sonst dieselbe
+ * Rechnung (js/view-data.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens TTL_MIN.favForecast
+ * alt, beim gewählten Ort in jedem Alter). Ohne Vorhersage die Sammelabfrage für die Liste – beides mit der
+ * gespeicherten Radar-Hochrechnung.
  */
 const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 function favNow(p, cur, rain, active) {
   const maxAgeMs = active ? Infinity : FAV_FC_MAX_AGE;
   const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
-  // Temperatur wie im Hero: mit Stationsvorhersage und Messwert, soweit schon geholt (Vorladen holt sie mit)
-  const now = Date.now() / 1000;
-  const c = withStation(withMosmix(fromToday(fc.data, now), peekMosmix(p.lat, p.lon), now), peekStation(p.lat, p.lon), now).current;
-  return { ...cur, temp: c.temp, isDay: c.isDay, code: heroCode(fc.data, rain), tz: fc.data.tz || cur?.tz };
+  const d = (active && handlers.shownNow(p)) || favView(p, fc.data, rain);
+  return { ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz };
+}
+function favView(p, data, rain) {
+  const runs = peekRuns(p);
+  return viewData(data, rain, runs && ensembleSpread(runs),
+    { obs: peekStation(p.lat, p.lon), mos: peekMosmix(p.lat, p.lon), hires: peekHires(p) }).today.data;
 }
 
 const favIds = (favs) => favs.map(S.placeKey).join('|');
@@ -283,8 +293,11 @@ async function loadFavCurrent() {
   favLoadPending = true;
   const ids = favIds(favs);
   try {
+    // Messwert und Stationsvorhersage gehören zur Temperatur von „Heute“ (null außerhalb Deutschlands und bei Fehlern)
+    const station = Promise.all(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon)]));
     favCurrent = await getCurrentMany(favs);
     renderFavs();
+    if ((await station).some(Boolean)) renderFavs();
   } catch {
     /* Favoritenliste funktioniert auch ohne Temperaturen */
   } finally {
@@ -347,18 +360,21 @@ function methodText() {
       <ul>
         <li><em>Wetter und Stunden:</em> das fein aufgelöste Wettermodell, das Open-Meteo für den Ort wählt.</li>
         <li><em>Regen in X Minuten:</em> Radar-Hochrechnung im Umkreis von ${U.fmtNum(NOWCAST.point.radiusKm)}\u00a0km, ab ${RADAR_SURE_MIN} Minuten zusammen mit dem Wettermodell.</li>
-        ${HIRES.on ? `<li><em>Regenrisiko heute und morgen:</em> zu ${pct(1 - HIRES.weight)} Anteil der Ensemble-Läufe mit Regen, zu ${pct(HIRES.weight)} Anteil fein aufgelöster Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, erscheint das Gewittersymbol.</li>` : ''}
+        <li><em>Regen, an allen Tagen nach einer Regel:</em> Ab ${pct(ENSEMBLE.minShare)} Risiko zeigt die App Regensymbol und Menge, darunter keins von beidem. Das Risiko einer Stunde ist der Anteil der Rechnungen mit mind. ${U.precip(ENSEMBLE.hourMm)}, das von Tagesabschnitt und Tag (6 bis 24 Uhr) der Anteil mit mind. ${U.precip(ENSEMBLE.wetMm)}, nie kleiner als das der höchsten Stunde. Die Menge ist das Mittel aller Rechnungen. Ist nur der Zeitpunkt offen, regnet es in den wahrscheinlichsten Stunden. In den nächsten ${RADAR_SPAN_MIN} Minuten hat das Radar Vorrang.</li>
+        ${HIRES.on ? `<li><em>Rechnungen für heute und morgen:</em> zu ${pct(1 - HIRES.weight)} die Läufe der Ensembles, zu ${pct(HIRES.weight)} fein aufgelöste Modelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, wird aus dem Regensymbol ein Gewitter; ab ${pct(HIRES.stormShare)} Regenrisiko heißt es „Gewitter möglich“.</li>` : ''}
+        <li><em>Sonnenstunden</em> passen zur Bewölkung: Open-Meteo zählt sie nach der Strahlung und liegt oft zu hoch. Bei ${CLOUD_CODE.overcast}\u00a0% Wolken zählt höchstens eine halbe Stunde Sonne je Stunde, mit Regen höchstens ${RAIN_SUN_MIN} Minuten.</li>
+        <li><em>Regen oder Schnee</em> folgt der angezeigten Temperatur, auch wenn Messung oder Stationsvorhersage sie verschieben. Unter ${U.fmtNum(RAIN_MIN_TEMP)}\u00a0°C zeigt die App keinen Regen (außer gefrierendem), ab ${SNOW_MAX_TEMP}\u00a0°C keinen Schnee.</li>
         <li><em>Temperatur (nur Deutschland, mit DWD-Station in der Nähe und auf ähnlicher Höhe):</em> ${MOSMIX.on ? `die nächsten ${MOSMIX.fullH} Stunden zu ${pct(MOSMIX.weight)} aus ihrer Stationsvorhersage (MOSMIX), bis ${MOSMIX.endH} Stunden auslaufend; ` : ''}ihre aktuelle Messung gleicht die nächsten ${STATION.decayH} Stunden an.</li>
-        <li><em>Sonnenschein</em> der letzten Stunden: gemessen an DWD-Stationen (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
+        <li><em>Vergangene Stunden von heute:</em> Sonne, Wolken und Regen gemessen an DWD-Stationen in der Nähe (nur Deutschland). <em>Luftqualität und Pollen:</em> Copernicus CAMS (Pollen nur Europa).</li>
       </ul>
       <p><strong>Vorschau:</strong> Heute und morgen wie „Heute“. Ab Tag ${MEDIAN_FROM_DAY + 1} aus Ensembles von ${runs.length} Wetterdiensten (ECMWF, DWD, NOAA, Kanada, UK Met Office), zusammen ${total} Läufe; jeder Dienst zählt gleich viel.${BLEND.on ? ` Die Temperatur geht in den ${BLEND.hours} Stunden davor gleitend dorthin über.` : ''}</p>
       <ul>
         <li><em>Temperatur:</em> gewichteter Median der Läufe; die Spanne umfasst die mittleren ${pct(hi - lo)}.</li>
-        <li><em>Niederschlag:</em> Risiko = Anteil der Läufe mit mind. ${U.precip(ENSEMBLE.wetMm)}; Symbol und Tropfen ab ${pct(ENSEMBLE.minShare)}; Menge = Median der nassen Läufe.</li>
-        <li><em>Einigkeit (●●● bis ●○○):</em> aus Temperaturspanne und ob die Läufe beim Niederschlag gespalten sind.</li>
-        <li><em>Ohne Ensemble:</em> Temperatur als Median aus ${SPREAD_MODELS.length} Wettermodellen.</li>
+        <li><em>Niederschlag:</em> dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag. Die Spanne nennt die Menge, falls es regnet.</li>
+        <li><em>Einigkeit (●●● bis ●○○):</em> aus der Temperaturspanne samt angezeigtem Wert und ob die Läufe beim Niederschlag gespalten sind.</li>
+        <li><em>Ohne Ensemble:</em> dieselbe Rechnung aus ${SPREAD_MODELS.length} einzelnen Wettermodellen, Regen nur, wo mindestens ${SPREAD_RAIN_MODELS} so weit reichen.</li>
       </ul>
-      <p><strong>Radar:</strong> letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). „Morgen“ zeigt das Wettermodell.</p>
+      <p><strong>Radar:</strong> letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). „Morgen“ zeigt ein einzelnes Wettermodell; die Stundenleiste mischt viele und kann abweichen.</p>
       <ul>
         <li><em>Deutschland und Umgebung:</em> Radar und Hochrechnung des DWD (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten, 1\u00a0km genau.</li>
         <li><em>Übrige Welt:</em> RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.</li>

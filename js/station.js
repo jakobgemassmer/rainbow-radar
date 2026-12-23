@@ -3,7 +3,8 @@
 // Stunden aus – so beginnen Hero, Stundenleiste und Tageswerte von heute bei dem, was gerade gemessen wird.
 // Nur bei naher Station auf ähnlicher Höhe und frischem Messwert; der Unterschied ist gedeckelt.
 import { fetchJSON } from './api.js';
-import { inGermany, relHumidity } from './math.js';
+import { inGermany } from './math.js';
+import { withTemps, moistureAt, copyDayTemps, setDayTemp } from './temps.js';
 import { dayHours } from './days.js';
 import { STATION } from './config/thresholds.js';
 import { BRIGHTSKY_CURRENT_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
@@ -79,40 +80,29 @@ export function stationDelta(d, obs, now = Date.now() / 1000) {
 }
 
 /**
- * Temperatur je Stunde um shift[k] °C verschieben (gefühlte Temperatur ebenso), relative Feuchte passend zum
- * gleichbleibenden Taupunkt, „jetzt“ um cur °C, Höchst- und Tiefstwerte der Tage um die Änderung des
- * Stunden-Maximums/-Minimums. Für Messwert-Anpassung und Stationsvorhersage (js/mosmix.js).
+ * Temperatur je Stunde um shift[k] °C verschieben (js/temps.js), „jetzt“ um cur °C, Höchst- und Tiefstwerte der Tage
+ * um die Änderung des Stunden-Maximums/-Minimums. Für Messwert-Anpassung und Stationsvorhersage (js/mosmix.js).
  */
 export function shiftTemps(d, shift, cur) {
-  const hl = d.hourly;
-  const temp = hl.temp.map((v, k) => (v == null ? v : v + shift[k]));
-  const hourly = {
-    ...hl, temp,
-    feels: hl.feels?.map((v, k) => (v == null ? v : v + shift[k])),
-    rh: hl.rh && hl.dew ? hl.rh.map((v, k) => (shift[k] && hl.dew[k] != null ? Math.round(relHumidity(temp[k], hl.dew[k])) : v)) : hl.rh,
-  };
-  const c = d.current;
-  const current = { ...c, temp: c.temp == null ? c.temp : c.temp + cur, feels: c.feels == null ? c.feels : c.feels + cur };
-  const daily = { ...d.daily, tmax: [...d.daily.tmax], tmin: [...d.daily.tmin],
-    feelsMax: d.daily.feelsMax && [...d.daily.feelsMax], feelsMin: d.daily.feelsMin && [...d.daily.feelsMin] };
+  const old = d.hourly.temp, temp = old.map((v, k) => (v == null ? v : v + shift[k]));
+  const c = d.current, daily = copyDayTemps(d.daily);
+  const now = c.temp == null ? c.temp : c.temp + cur;
+  const current = { ...c, temp: now, feels: c.feels == null ? c.feels : c.feels + cur, ...(cur ? moistureAt(now, c.rh, c.dew) : {}) };
   dayHours(d).forEach(({ hours }, i) => {
-    const idx = hours.map((x) => x.i).filter((k) => hl.temp[k] != null);
+    const idx = hours.map((x) => x.i).filter((k) => old[k] != null);
     if (!idx.some((k) => shift[k])) return;
-    const ext = (a, f) => f(...idx.map((k) => a[k]));
-    const up = ext(temp, Math.max) - ext(hl.temp, Math.max), down = ext(temp, Math.min) - ext(hl.temp, Math.min);
-    if (daily.tmax[i] != null) daily.tmax[i] += up;
-    if (daily.tmin[i] != null) daily.tmin[i] += down;
-    if (daily.feelsMax?.[i] != null) daily.feelsMax[i] += up;
-    if (daily.feelsMin?.[i] != null) daily.feelsMin[i] += down;
+    for (const [key, f] of [['tmax', Math.max], ['tmin', Math.min]]) {
+      if (daily[key][i] != null) setDayTemp(daily, i, key, daily[key][i] + f(...idx.map((k) => temp[k])) - f(...idx.map((k) => old[k])));
+    }
   });
-  return { ...d, hourly, current, daily };
+  return { ...d, hourly: withTemps(d.hourly, temp), current, daily };
 }
 
 /**
  * Vorhersage an den Messwert angleichen: Temperatur und gefühlte Temperatur ab dem Messzeitpunkt, voll beim
  * Messwert, nach STATION.decayH Stunden nicht mehr; relative Feuchte passend (der Taupunkt bleibt); „jetzt“ und
  * Höchst-/Tiefstwert von heute entsprechend. Ohne brauchbaren Messwert dasselbe Objekt.
- * @returns Vorhersage mit stationAdj: { delta, station, km, t } – für den Hinweis in „Heute“
+ * @returns Vorhersage mit stationAdj: { delta, station, km, t } – gelesen vom Repo „Rainbow Radar Messung“
  */
 export function withStation(d, obs, now = Date.now() / 1000) {
   const delta = stationDelta(d, obs, now);

@@ -4,7 +4,7 @@
 export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
 /** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
-export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, thunder: 95, thunderMax: 99 };
+export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, snowGrains: 77, thunder: 95, thunderMax: 99 };
 /** Eigener Code „Stark bewölkt“ (nicht WMO: dort liegt zwischen 2 und 3 keine Stufe) */
 export const MOSTLY_CLOUDY = 102;
 /** Codes nur nach Bewölkung: sonnig, überwiegend sonnig, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
@@ -27,6 +27,8 @@ export const isThunder = (code) => code >= WMO.thunder && code <= WMO.thunderMax
 /** Gleiche Stärke, anderer Typ: Regen/Niesel/Schauer → Schnee bzw. Schnee → Regen */
 export const TO_SNOW = { 51: 71, 53: 71, 55: 73, 61: 71, 63: 73, 65: 75, 80: 85, 81: 85, 82: 86, [FEW.drizzle]: FEW.snow, [FEW.rain]: FEW.snow };
 export const TO_RAIN = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81, [FEW.snow]: FEW.rain };
+/** Gefrierender Regen/Niesel -> ungefroren (js/settle.js: angezeigte Temperatur zu warm dafür) */
+export const TO_THAWED = { 56: 51, 57: 55, 66: 61, 67: 65 };
 /**
  * Schauer -> Dauerniederschlag gleicher Stärke: für „jetzt“ (Hero, Spalte „Jetzt“, Orte). Ein Augenblick kennt
  * kein „kurz“ – dort heißt es wie im Satz zum Radar „Leichter Regen“, nicht „Leichte Regenschauer“. Die

@@ -36,7 +36,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Grenzen: Viertelstunden', SRC.LIMITS.quarters >= (SRC.M15_PAST_H + SRC.M15_AHEAD_H) * 4);
   check('Warnungen: Vorhersage reicht', TH.WARN_HOURS <= SRC.FORECAST_DAYS * 24);
   check('Regenstärke: mäßig < stark', TH.RAIN_RATE.moderate < TH.RAIN_RATE.heavy && TH.SNOW_RATE.moderate < TH.SNOW_RATE.heavy);
-  check('Niederschlag: messbar ≤ angezeigt', TH.MIN_PRECIP <= TH.SHOW_PRECIP);
+  check('Niederschlag: eine Grenze für alle Tage und Quellen, „Gewitter möglich“ und %-Angabe darunter', TH.ENSEMBLE.minShare * 100 === TH.RAIN_FROM && TH.SHOW_POP < TH.RAIN_FROM && TH.HIRES.stormShare * 100 < TH.RAIN_FROM);
+  check('Dieselbe Stunde ist überall gleich nass', TH.ENSEMBLE.hourMm === TH.MIN_PRECIP && TH.HIRES.wetMm === TH.MIN_PRECIP);
   check('Tropfen: 2 < 3', TH.DROPS_MM.two < TH.DROPS_MM.three);
   check('Stufen aufsteigend (Beaufort, UV, Bewölkung, Luft)',
     ascending(TH.BEAUFORT_KMH) && ascending(Object.values(TH.UV_LEVEL)) && ascending(Object.values(TH.CLOUD_CODE))
@@ -107,6 +108,10 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     if (stops.some((c) => contrast(c, text) < 4.5) || contrast(stops.at(-1), sub) < 4.5) bad.push(`${code} ${time}: Kontrast ${contrast(stops.at(-1), sub).toFixed(1)}`);
   }
   check('Wetterkopf: jede Wetterlage hat einen Himmel (Tag, Nacht), Schrift mit Kontrast ab 4,5', !bad.length, bad.join(' | '));
+  // Schneeflocken sind überall lila wie Balken und Risiko (nur der Ton wechselt mit dem Himmel), Regen überall blau
+  const violet = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return b > r && r > g + 20; };
+  const flakes = [...(tokens + app).matchAll(/--ic-snow: ([^;]+);/g)].map((m) => m[1]);
+  check('Schneeflocken: in jedem Symbol lila', flakes.length > 1 && flakes.every((c) => c === 'var(--snow)' || violet(c)), flakes.join(', '));
   check('Wolkig, stark bewölkt: ein Wolkenton für Kopf und Listen, hell und dunkel', (tokens + app).match(/--ic-cloud-mid:/g).length === 1);
   const icons = read('js/icons.js');
   const noIcon = CODES.flatMap((c) => [wxIconKey(c, true), wxIconKey(c, false)]).filter((k) => !new RegExp(`^  '?${k}'?:`, 'm').test(icons));
@@ -155,6 +160,37 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     for (const x of numbers(src)) if (!ALLOWED.has(x.v) && !x.named) found.push(`js/${f}:${x.line} ${x.v}`);
   }
   check('Keine losen Zahlen mitten im Code (nur in js/config/ oder benannten Modulkonstanten)', !found.length, found.slice(0, 12).join(' | ') + (found.length > 12 ? ` … (${found.length})` : ''));
+}
+
+// ---------- Eine Stelle entscheidet: Symbol, Regen oder Schnee und Tageswerte nur im Abschluss ----------
+// Neue Datenquellen liefern Zutaten (Temperatur, Menge, Risiko, Gewitterstufe) an js/view-data.js. Setzt eine von ihnen
+// selbst ein Symbol, passt es nach dem nächsten Schritt nicht mehr – so entstanden „Bedeckt, Risiko 88 %“ oder Schnee bei +3 °C.
+{
+  const plain = (f) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
+  const imports = (f) => [...plain(f).matchAll(/from\s+'\.\/([^']+)'/g)].map((m) => m[1]);
+  // Entscheiden dürfen: Eingang (api.js), Abschluss (settle.js), Radar (rain-soon.js), Zusammenfassen (days.js)
+  const DECIDE = new Set(['settle.js', 'rain-soon.js', 'days.js', 'warnings.js', 'time.js', 'config/thresholds.js']);
+  const parts = [...new Set([...imports('js/view-data.js').filter((f) => !DECIDE.has(f)), 'temps.js'])];
+  const bad = [];
+  for (const f of parts) {
+    if (/\b(code|snow|precipHours)\b/.test(plain(`js/${f}`))) bad.push(`${f} fasst Symbol oder Schnee an`);
+    for (const m of imports(`js/${f}`)) if (['wx.js', 'weathercodes.js', 'settle.js'].includes(m)) bad.push(`${f} importiert ${m}`);
+  }
+  check('Zutaten setzen weder Symbol noch Schnee (nur js/settle.js und das Radar)', parts.length >= 6 && !bad.length, bad.join(' | ') || parts.join(', '));
+  const sets = (keys) => new RegExp(`(?:\\.|\\b)(?:hourly|daily|h|dl|hl|out)\\.(?:${keys})(?:\\[[^\\]]+\\])?\\s*=(?!=)`);
+  const all = readdirSync(join(ROOT, 'js')).filter((n) => n.endsWith('.js'));
+  const outside = (keys, ...also) => all.filter((f) => !['api.js', 'settle.js', 'rain-soon.js', 'days.js', ...also].includes(f) && sets(keys).test(plain(`js/${f}`)));
+  // Menge und Risiko als Zutat: die Mischung der Rechnungen (rain.js) und die Messwerte vergangener Stunden (sunobs.js)
+  const writes = [...outside('code|snow|popMax|segPop|precipHours'), ...outside('precip|pop', 'rain.js', 'sunobs.js')];
+  check('Keine andere Datei ändert Symbol, Menge oder Risiko', !writes.length, writes.join(', '));
+  // Die Grenze für Regen steht in einer Regel: Wer sie sonst liest, würde eine zweite aufmachen
+  const limit = all.filter((f) => /\bRAIN_FROM\b/.test(plain(`js/${f}`)) && !['rain.js', 'settle.js', 'days.js', 'rain-soon.js'].includes(f));
+  check('Nur Regenregel, Abschluss, Zusammenfassen und Radar kennen die Grenze für Regen', !limit.length, limit.join(', '));
+  // Ansichten lesen die abgeglichenen Daten (ctx.today, ctx.shown), nie die Rohdaten der Vorhersage
+  const views = all.filter((f) => /^(ui-|charts|fx|share)/.test(f));
+  const raw = views.filter((f) => /\bfc\??\.data\??\.(?!tz\b)/.test(plain(`js/${f}`)) || imports(`js/${f}`).some((m) => m === 'settle.js')
+    || /\b(?:normalizeForecast|withRadar|withRain|withPast|closeSky|withStation|withMosmix|blendForecast|blendRamp)\b/.test(plain(`js/${f}`)));
+  check('Keine Ansicht liest Rohdaten der Vorhersage', views.length > 5 && !raw.length, raw.join(', '));
 }
 
 // ---------- Jeder Konfigurationswert wird benutzt ----------

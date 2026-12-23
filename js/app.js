@@ -1,8 +1,7 @@
 // Einstieg: Tab-Navigation, Datenfluss, Geolocation, Pull-to-Refresh, Service Worker.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { getForecast, peekForecast, reverseGeocode, getSpreadRaw, getEnsemble, ensembleFresh, atNow, isFresh, FORECAST_TTL } from './api.js';
-import { computeSpread } from './spread.js';
+import { getForecast, peekForecast, reverseGeocode, getSpread, getEnsemble, peekEnsemble, peekRuns, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { ensembleSpread } from './ensemble.js';
 import { renderToday } from './ui-today.js';
 import { renderForecast } from './ui-forecast.js';
@@ -12,13 +11,13 @@ import { sourceDue } from './radar-source.js';
 import { fetchDwdWarnings, mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
-import { dayKey, HOUR_S } from './time.js';
+import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { fetchSunObs } from './sunobs.js';
 import { fetchStation } from './station.js';
 import { fetchMosmix } from './mosmix.js';
-import { getHires } from './hires.js';
-import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
+import { getHires, peekHires } from './hires.js';
+import { initPlaces, onShowPlaces, refreshFavs, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
@@ -33,7 +32,7 @@ import { initPreload, preload } from './preload.js';
 import { keepFocus } from './morph.js';
 import { initAppUpdate } from './app-update.js';
 import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
-import { TTL_MIN, SUN_OBS_AFTER_SET_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS, RADAR_REFRESH_MS } from './config/timing.js';
+import { TTL_MIN, GEO_MS, CLOCK_MS, PRELOAD_MS, RADAR_REFRESH_MS } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 import { TOAST_MS } from './config/display.js';
 import { GEO_ERROR } from './config/sources.js';
@@ -78,6 +77,12 @@ function paint(name) {
   }
 }
 
+/** Offene Favoritenliste: zeigt neue Daten sofort, sonst stünde dort bis zum nächsten Öffnen etwas anderes als in „Heute“ */
+function paintFavs() {
+  if (view.current !== 'orte') return;
+  if (touching) renderLater = true; else refreshFavs();
+}
+
 // Solange ein Finger auf dem Bildschirm liegt, wird nicht neu gezeichnet: Ersetzt das Neuzeichnen das
 // berührte Element, kommen die weiteren Touch-Ereignisse nicht mehr an (Wischen, Ziehen brechen ab).
 // Nachgeladene Daten (Regen, Luft, Modelle …) erscheinen dann beim Loslassen.
@@ -100,20 +105,21 @@ function render() {
   // nicht zu jeder vollen Stunde
   if (fc) { const data = atNow(fc.data); if (data !== fc.data) fc = st.fc = { ...fc, data, stamp: stampOf(fc) }; }
   const spread = fc ? spreadFor(fc, ctx.place) : null;
-  const sunObs = fc ? sunObsFor(fc, ctx.place) : null;
   const rain = fc ? rainFor(ctx.place) : null;
   const obs = fc ? stationFor(fc, ctx.place) : null;
   const mos = fc ? mosmixFor(fc, ctx.place) : null;
   const hires = fc ? hiresFor(fc, ctx.place) : null;
+  const past = fc ? pastFor(fc, ctx.place) : null;
   const air = fc ? airFor(fc, ctx.place) : null;
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
-  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires, mos }) : null;
+  const vd = fc ? viewData(fc.data, rain, spread, { obs, hires, mos, past }) : null;
   st.warnings = fc ? mergeWarnings(officialWarn.get(stampOf(fc), S.placeKey(ctx.place), ctx.place), vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || st.gpsBusy, error: st.error,
-    warnings: st.warnings, spread, sunObs, rain, air };
+    warnings: st.warnings, spread, rain, air };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
+  paintFavs();
   if (fc) setRadarTz(fc.data.tz);
 }
 
@@ -137,19 +143,15 @@ const officialWarn = asyncSlot({
   onUpdate: () => render(),
 });
 
-// Gemessener Sonnenschein (nur Deutschland) für die vergangenen Stunden von heute
-const sunObsSlot = asyncSlot({
+// Messwerte der vergangenen Stunden von heute (nur Deutschland): Sonne, Wolken, Regen (js/sunobs.js)
+const pastSlot = asyncSlot({
   load(slot, place, fc) {
-    const now = Math.floor(Date.now() / 1000);
-    const { sunrise, sunset } = fc.data.daily;
-    // heutiger Sonnentag: letzter Aufgang vor jetzt, Untergang (+SUN_OBS_AFTER_SET_MIN) noch nicht vorbei
-    const i = sunrise.findLastIndex((r) => r != null && r <= now);
-    if (i < 0 || !sunset[i] || now > sunset[i] + SUN_OBS_AFTER_SET_MIN * 60 || offline()) return null;
-    return fetchSunObs(place.lat, place.lon, sunrise[i] - (sunrise[i] % HOUR_S)).then((obs) => obs || undefined);
+    if (offline()) return null;
+    return fetchSunObs(place.lat, place.lon, fc.data.daily.time[todayIndex(fc.data)]).then((obs) => obs || undefined);
   },
   onUpdate: () => render(),
 });
-const sunObsFor = (fc, place) => sunObsSlot.get(stampOf(fc), S.placeKey(place), place, fc);
+const pastFor = (fc, place) => pastSlot.get(stampOf(fc), S.placeKey(place), place, fc);
 
 // Messwert-Anpassung (nur Deutschland): aktuelle Temperatur der nächsten DWD-Station; neu mit jeder Vorhersage
 const stationSlot = asyncSlot({
@@ -173,6 +175,7 @@ const mosmixFor = (fc, place) => mosmixSlot.get(stampOf(fc), S.placeKey(place), 
 
 // Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; js/hires.js, Schalter HIRES.on)
 const hiresSlot = asyncSlot({
+  initial: (place) => peekHires(place),
   load(slot, place) {
     if (offline()) return null;
     return getHires(place).then((x) => x || undefined);
@@ -227,10 +230,11 @@ const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(pla
 // bekommt es erst, wenn er PRELOAD_MS.ensembleDwell lang gewählt bleibt (Durchklicken kostet so nichts extra).
 const isTop = (place, n) => S.getFavorites().slice(0, n).some((f) => S.placeKey(f) === S.placeKey(place));
 const isSelected = (place) => !!S.currentPlace() && S.placeKey(S.currentPlace()) === S.placeKey(place);
-const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || ensembleFresh(place)
+const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreload) || !!peekEnsemble(place)
   || (isSelected(place) && Date.now() - selectedAt >= PRELOAD_MS.ensembleDwell));
 let ensembleTimer = 0;
 const spreadSlot = asyncSlot({
+  initial: (place) => { const e = peekRuns(place); return e && ensembleSpread(e); },
   async load(slot, place) {
     if (ensembleNow(place)) {
       const e = await getEnsemble(place);
@@ -242,8 +246,8 @@ const spreadSlot = asyncSlot({
         if (isSelected(place) && spreadSlot.current?.key === slot.key) { spreadSlot.renew(); render(); }
       }, selectedAt + PRELOAD_MS.ensembleDwell - Date.now());
     }
-    const raw = await getSpreadRaw(place);
-    return raw ? computeSpread(raw) : undefined;
+    const e = await getSpread(place);
+    return e ? ensembleSpread(e) : undefined;
   },
   onUpdate: () => render(),
 });
@@ -285,7 +289,7 @@ const PRELOAD_STEPS = [
   },
   async (p) => {                                           // Vorschau: Ensemble (oberste Favoriten), sonst Modellvergleich
     if (ENSEMBLE.on && isTop(p, STORE.ensemblePreload) && await getEnsemble(p)) return;
-    await getSpreadRaw(p);
+    await getSpread(p);
   },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
   (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
@@ -299,6 +303,7 @@ const PRELOAD_STEPS = [
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
     saveRain(key, await rainSoon(p));
   },
+  () => paintFavs(),                                       // Favoriten: alles für „Jetzt“ ist da
   climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
 ];
 
@@ -537,6 +542,7 @@ function init() {
     onSelect: (p) => { S.selectPlace(p); go('heute'); },
     onGps: () => locate({ userInitiated: true }),
     gpsState: () => ({ busy: st.gpsBusy }),
+    shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
   initRadarView($('#view-radar'));
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
@@ -578,11 +584,12 @@ function init() {
   });
   setInterval(prepRadar, RADAR_REFRESH_MS.check);
   // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
-  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
+  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute und Orte („Stand“, Ortszeit) und bei neuer
+  // Stunde alles neu zeichnen
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
     if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
-    if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
+    if (['heute', 'orte'].includes(view.current) || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 
   const sel = S.getSelection();

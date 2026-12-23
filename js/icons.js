@@ -63,7 +63,7 @@ const flake = (x, y, r = 3.6) => {
   }
   return `<path d="${d}" stroke="var(--ic-snow)" stroke-width="2.2" stroke-linecap="round"/>`;
 };
-const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-snow)"/>`;
+const hail = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="var(--ic-hail)"/>`;
 const bolt = (tx, ty, s = 1) =>
   `<path transform="translate(${tx} ${ty}) scale(${s})" d="M35 36 26 50h7l-3 11 11-16h-7l4-9Z" fill="var(--ic-bolt)" stroke="var(--ic-bolt)" stroke-width="1" stroke-linejoin="round"/>`;
 
@@ -129,12 +129,11 @@ const ICONS = {
   unknown: cloud(0, 4, 0.95) + `<text x="32" y="44" text-anchor="middle" font-size="18" font-weight="700" fill="var(--label2)">?</text>`,
 };
 
-// UI-Symbole (Linien-Icons im SF-Symbols-Stil)
-/** Thermometer mit farbiger Säule (Farbe: currentColor, im Klima und im Tagesdetail var(--thermo)) */
+/** Thermometer mit farbiger Säule (Farbe: currentColor, im Klima var(--thermo)) */
 export const THERMO = '<path d="M25 37V13a7 7 0 0 1 14 0v24a12 12 0 1 1-14 0Z" fill="none" stroke="var(--label2)" stroke-width="5" stroke-linejoin="round"/><path d="M32 46V24" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="46" r="7" fill="currentColor"/>';
 
+// UI-Symbole (Linien-Icons im SF-Symbols-Stil)
 const UI = {
-  thermo: THERMO,
   today: '<path d="M32 10v6M32 48v6M10 32h6M48 32h6M16.4 16.4l4.3 4.3M43.3 43.3l4.3 4.3M16.4 47.6l4.3-4.3M43.3 20.7l4.3-4.3" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="10" fill="none" stroke="currentColor" stroke-width="4"/>',
   forecast: '<rect x="10" y="14" width="44" height="40" rx="7" fill="none" stroke="currentColor" stroke-width="4"/><path d="M10 26h44M22 9v9M42 9v9" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M19 35h6M29 35h6M39 35h6M19 44h6M29 44h6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   radar: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="32" cy="32" r="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".7"/><path d="M32 32 47 17" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="3.5" fill="currentColor"/>',

@@ -638,7 +638,7 @@ function frameLabel(f, newest) {
   if (!layers.rain) return { time, kind: layers.cloud ? `Wolken · ${cs === 'sat' || cs === 'mix' ? 'Satellit' : cs === 'loading' ? 'lädt …' : 'Modell'}` : '', model: true };
   if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
   if (f.kind === 'nowcast') return { time, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
-  return { time, kind: 'Prognose · Modell', model: true };
+  return { time, kind: 'Ein Modell von vielen', model: true }; // die Stundenleiste mischt viele (js/rain.js) und kann abweichen
 }
 
 function radarLayer(path) {

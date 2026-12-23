@@ -29,17 +29,20 @@ import { frozen } from './freeze.js';
  *  DWD: Niederschlagstag ab 0,1 mm. */
 export const MIN_PRECIP = 0.1;
 
-/** mm – ab hier wird Niederschlag angezeigt: Tropfen in der Vorschau, Regenangabe, Symbol der Tagesabschnitte
- *  und damit das Tagessymbol (js/days.js). DWD: – (eigene Wahl). */
-export const SHOW_PRECIP = 0.2;
+/** % – die eine Grenze für Regen und Schnee, an allen Tagen: Ab so viel Risiko zeigen Stunde, Abschnitt und Tag das Symbol
+ *  und eine Menge, darunter keins von beidem (js/rain.js). Die wachsende Unsicherheit steckt schon in den Prozentzahlen.
+ *  Geprüft an 212 ECMWF-Ensembles und Messwerten (6 Orte, Mai bis Dezember 2026): Weit voraus liegen die Risiken meist
+ *  bei 30 bis 50 %; ab 60 % blieben an Tag 11 bis 14 nur 16 % der Regentage übrig, ab 40 % wäre dort fast jeder zweite Tag
+ *  ein Regentag. DWD: – (eigene Wahl: wahrscheinlicher als nicht). */
+export const RAIN_FROM = 50;
 
-/** % – Regenrisiko, ab dem es in den Tagesabschnitten angezeigt wird. DWD: – (eigene Wahl). */
+/** % – Regenrisiko, ab dem es an trockenen Tagesabschnitten dabeisteht (nasse nennen es immer). DWD: – (eigene Wahl). */
 export const SHOW_POP = 20;
 
 // =====================================================================================================
 // 2. Niederschlag: Stärke – leicht / mäßig / stark („Leichter Regen“, „Schneefall“, „Starker Regen“)
-//    Gilt für das Radar („jetzt“, nächste Stunde, Satz über den Balken). Die übrigen Vorhersage-Stunden
-//    zeigen das Symbol von Open-Meteo mit dessen eigenen Schwellen (rechts genannt).
+//    Gilt überall: Radar, Satz über den Balken und jede Vorhersage-Stunde nach ihrer angezeigten Menge
+//    (js/settle.js). Zum Vergleich stehen die Schwellen von Open-Meteo dabei.
 // =====================================================================================================
 
 /** Regen (auch Schauer), mm/h: ab moderate „Regen“, ab heavy „Starker Regen“.
@@ -73,16 +76,25 @@ export const SNOW_SHARE = 0.5;
 export const KIND_SHARE = frozen({ snow: 0.8, rain: 0.2 });
 /** °C – ohne Menge (nur Regenrisiko) entscheidet die Temperatur: bis hier Schnee, darüber Regen. */
 export const SNOW_TEMP = 0;
-/** °C – ab Tag MEDIAN_FROM_DAY: Schneeanteil nach der Median-Temperatur verschieben, mit dem Anteil nach Temperatur:
- *  bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen, dazwischen linear (Mitte +1 °C: dort fallen über Land etwa
- *  gleich oft Regen und Schnee). DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
+/** °C – weicht die angezeigte Temperatur vom Modell ab (Messwert, MOSMIX, Median), verschiebt sich der Schneeanteil
+ *  mit dem Anteil nach Temperatur (js/settle.js): bis SNOW_TEMP ganz Schnee, ab RAIN_TEMP ganz Regen (auch kein
+ *  gefrierender mehr), dazwischen linear (Mitte +1 °C: dort fallen über Land etwa gleich oft Regen und Schnee).
+ *  DWD: keine feste Grenze, die Modelle rechnen die Niederschlagsart selbst. */
 export const RAIN_TEMP = 2;
+/** °C – darunter zeigt die App Schnee statt Regen (gefrierender Regen bleibt). Open-Meteo rechnet die Temperatur auf die
+ *  Höhe des Orts um, die Niederschlagsart aber nicht: Auf der Zugspitze stand so Regen bei −9 °C (js/settle.js).
+ *  DWD: – (eigene Wahl; bis etwa −2 °C kommt auch unterkühlter Regen vor). */
+export const RAIN_MIN_TEMP = -2;
+/** °C – ab hier zeigt die App Regen statt Schnee, auch wenn Modell oder Radar Schnee melden (js/wx.js: snowByTemp).
+ *  Gemessen (sechs DWD-Stationen, September bis Dezember 2026): ab 3 °C in 1.163 Stunden mit Niederschlag kein Schnee
+ *  und kein Schneeregen, bei 2 bis 3 °C in 4 von 73. DWD: – (eigene Wahl). */
+export const SNOW_MAX_TEMP = 3;
 
 // =====================================================================================================
 // 4. Tropfen und Legende
 // =====================================================================================================
 
-/** Tropfen in der Vorschau nach Tagesmenge (mm): 1 ab SHOW_PRECIP, 2 ab two, 3 ab three.
+/** Tropfen in der Vorschau nach Tagesmenge (mm): 1 an jedem Tag mit Regensymbol, 2 ab two, 3 ab three.
  *  DWD: – (Dauerregen-Warnung ab 30 mm in 24 h). */
 export const DROPS_MM = frozen({ two: 2, three: 10 });
 
@@ -152,6 +164,18 @@ export const HIGH_CLOUD_WEIGHT = 0.5;
 /** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
  *  ab mostlyCloudy „Stark bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
 export const CLOUD_CODE = frozen({ mostlyClear: 12, partly: 30, mostlyCloudy: 60, overcast: 85 });
+
+/** min – so viel Sonne höchstens in einer Stunde mit Regen- oder Schneesymbol, dazu mindestens CLOUD_CODE.overcast
+ *  Bewölkung (js/settle.js). Menge und Risiko kommen aus vielen Läufen, Wolken und Sonne aus einem Modell; ohne diese
+ *  Regel stünde Regen neben voller Sonne. Gemessen (sechs Orte, Mai bis Dezember 2026): bei Regen im Mittel 1 bis 4 min. */
+export const RAIN_SUN_MIN = 10;
+
+/** [% effektive Bewölkung, Anteil der Stunde] – so viel Sonne höchstens in einer trockenen Stunde, dazwischen linear, unter
+ *  dem ersten Punkt unbegrenzt (js/settle.js). Open-Meteo zählt Sonne nach der Strahlung und nennt auch bei „Bedeckt“ oft
+ *  volle Sonnenstunden: gegen DWD-Messwerte im Mittel 1,2 bis 2,8 Stunden am Tag zu viel. Mit dieser Grenze (an gemessener
+ *  Sonne und Bewölkung abgelesen; sechs Orte, Juni bis Dezember 2026, 718 Tage) liegt die Tagessumme morgen um 1,9 statt
+ *  2,6 (Sommer) und 1,4 statt 1,6 Stunden (Herbst) daneben. DWD: –. */
+export const SUN_LIMIT = frozen([[CLOUD_CODE.mostlyCloudy, 1], [75, 0.75], [CLOUD_CODE.overcast, 0.5], [100, 0.15]]);
 
 /** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
 export const DRY_DAY_FROM = 6;
@@ -237,43 +261,45 @@ export const MONTH_ICON = frozen({
 // 11. Modellvergleich (Spannbreite in der Vorschau)
 // =====================================================================================================
 
-/** mm am Tag, ab dem ein Modell „Regen“ meldet. */
-export const SPREAD_RAIN_MM = 1;
 /** Ab diesem Tag (0 = heute) zeigt die Vorschau den Median der Modelle statt der automatischen Modellwahl. */
 export const MEDIAN_FROM_DAY = 2;
 /**
- * Übergang zur Median-Temperatur (js/spread.js: blendForecast). Ohne ihn springt die Stundenkurve um Mitternacht vor
+ * Übergang zur Median-Temperatur (js/spread.js: blendRamp). Ohne ihn springt die Stundenkurve um Mitternacht vor
  * Tag MEDIAN_FROM_DAY von der automatischen Modellwahl auf den Median. Mit on: true gleitet sie in den letzten hours
  * Stunden davor linear hinüber (Gewicht des Medians 0 → 1); Tiefst- und Höchstwert des Vortags folgen der Kurve.
  */
 export const BLEND = frozen({ on: true, hours: 12 });
 /**
- * Ensemble (js/ensemble.js, Schalter on: false = bisheriger Vergleich einzelner Modelle). Ab MEDIAN_FROM_DAY bestimmt
- * es in der Vorschau Temperatur (gewichteter Median), Symbol, Tropfen, Menge und Risiko:
- * - wetMm: ein Lauf zählt an einem Tag bzw. in einem Tagesabschnitt als nass ab so viel Niederschlag (WMO: 1 mm),
- * - minShare: Niederschlagssymbol und Tropfen erst, wenn mindestens dieser Anteil der Läufe nass ist,
- * - band: Spanne von … bis (Anteil der Läufe darunter: 10 % bis 90 %).
+ * Ensemble (js/ensemble.js, Schalter on: false = einzelne Wettermodelle nach denselben Regeln, js/spread.js). Es bestimmt
+ * Risiko und Menge an allen Tagen mit (js/rain.js), ab MEDIAN_FROM_DAY auch die Temperatur (gewichteter Median):
+ * - hourMm: ein Lauf zählt in einer Stunde als nass ab so viel Niederschlag (jeder Tropfen, der messbar ist),
+ * - wetMm: … in einem Tagesabschnitt oder am Tag ab so viel (WMO: 1 mm, nennenswerter Regen),
+ * - minShare: Niederschlagssymbol und Menge ab diesem Anteil (RAIN_FROM),
+ * - band: Spanne von … bis (Anteil der Läufe darunter: 10 % bis 90 %),
+ * - fadeH: Reicht ein Dienst nicht bis zum letzten Tag, läuft sein Gewicht über so viele Stunden vor seinem Ende aus.
  */
-export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: 0.4, band: [0.1, 0.9] });
+export const ENSEMBLE = frozen({ on: true, wetMm: 1, hourMm: 0.1, minShare: RAIN_FROM / 100, band: [0.1, 0.9], fadeH: 48 });
 /**
  * Heute und morgen (js/hires.js): Mini-Ensemble aus Feinmodellen (HIRES_MODELS) und den Läufen des Ensembles.
  * - on: Schalter, days: so viele Tage ab heute,
  * - wetMm: ein Modell bzw. Lauf (ENSEMBLE.hourMm) zählt in einer Stunde als nass ab so viel Niederschlag
  *   (wie Open-Meteos Regenrisiko: über 0,1 mm),
- * - Regenrisiko = (1 − weight) · Anteil der Ensembleläufe + weight · Anteil der Feinmodelle; die Feinmodelle zählen
- *   erst ab minModels (sonst nur das Ensemble),
+ * - Risiko und Menge = (1 − weight) · Ensemble + weight · Feinmodelle; die Feinmodelle zählen erst ab minModels (sonst
+ *   nur das Ensemble),
  * - Gewitter: Stufe 1 (möglich) ab cape[0] J/kg CAPE oder lpi[0] J/kg Blitzpotenzial, Stufe 2 (wahrscheinlich) ab
- *   cape[1] bzw. lpi[1]; das Symbol erscheint ab stormLevel, wenn zugleich das Regenrisiko mindestens stormShare ist
- *   (ohne Niederschlag kein Gewitter). Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
+ *   cape[1] bzw. lpi[1]; es zählt ab stormLevel. Das Symbol gibt es nur in nassen Stunden (RAIN_FROM); ab stormShare
+ *   Regenrisiko steht „Gewitter möglich“ dabei. Ein Hinweis kommt erst bei Stufe 2 dazu (WARN_CONFIG.thunder.likely).
+ *   Vorläufig: CAPE nach üblichen Stufen (schwach/mäßig labil), LPI nach Fällen.
  */
 export const HIRES = frozen({ on: true, days: 2, wetMm: 0.1, minModels: 2, weight: 0.5,
   cape: frozen([300, 1000]), lpi: frozen([1, 5]), stormLevel: 1, stormShare: 0.3 });
-/** Ab so vielen Modellen bleiben der höchste und der tiefste Wert unberücksichtigt (Ausreißer). */
-export const SPREAD_TRIM_FROM = 5;
 /** Einstufung: unsicher ab unsure °C Spannbreite (oder ab unsureRain, wenn die Modelle beim Regen uneins
  *  sind), sicher bis sure °C ohne Regen-Uneinigkeit. Uneins beim Regen: zwischen rainSplit[0] und
  *  rainSplit[1] der Modelle melden Regen (ab rainModels Modellen). */
 export const SPREAD_LEVEL = frozen({ unsure: 6, unsureRain: 4, sure: 3, rainSplit: [0.25, 0.75], rainModels: 3 });
+/** Einzelne Wettermodelle statt des Ensembles (js/spread.js): Ihr Regenrisiko zählt nur, wo mindestens so viele so weit
+ *  reichen, sonst das der Vorhersage. Ab Tag 11 sind es noch zwei, dann hieße „eins von beiden“ schon 50 %. */
+export const SPREAD_RAIN_MODELS = 4;
 
 // =====================================================================================================
 // 12. Orte und Gebiete
@@ -346,6 +372,10 @@ export const WARN_CONFIG = frozen({
     { hour: 15, sum6: 20, level: 2, title: 'Starkregen' },
     { hour: 25, sum6: 35, level: 3, title: 'Heftiger Starkregen' },
   ],
+  /** Starkregen möglich: Die angezeigte Menge ist das Mittel aller Läufe, einzelne Güsse gehen darin unter. Darum ein
+   *  Hinweis, sobald ein Anteil von share der Läufe und Feinmodelle die unterste Stufe von rain erreicht (js/runs.js:
+   *  heavyHours). Geprüft an 1.062 Tagen: 3 von 7 Ereignissen erkannt wie mit dem einzelnen Modell, 10 statt 13 Hinweise. */
+  rainMaybe: { share: 0.25, level: 2, title: 'Starkregen möglich' },
 
   /** Hitze: gefühlte Temperatur in °C, angelehnt an die DWD-Hitzewarnung. */
   heat: [
@@ -353,11 +383,13 @@ export const WARN_CONFIG = frozen({
     { min: 38, level: 3, title: 'Extreme Hitze' },
   ],
 
-  /** Gewitter: nur mit Begleiterscheinung, wie beim DWD (ein einfaches Gewitter ist dort nur Stufe 1).
+  /** Gewitter: nur mit Begleiterscheinung, wie beim DWD (ein einfaches Gewitter ist dort nur Stufe 1), oder wenn die
+   *  Feinmodelle es für wahrscheinlich halten (likely: ab Gewitterstufe storm, siehe HIRES). Sonst nur das Symbol.
    *  Wettercode 95 = Gewitter, 96/99 = mit Hagel. Böen in km/h, Regen in mm/h – bewusst unter dem
    *  DWD-Starkregen (15 / 25), weil Stundenwerte Gewitterschauer glätten. */
   thunder: {
     codes: [95, 96, 99],
+    likely: { storm: 2, level: 2, title: 'Gewitter' },
     levels: [
       { gust: 65, rain: 10, level: 2, title: 'Starkes Gewitter' },
       { gust: 100, rain: 25, level: 3, title: 'Schweres Gewitter' },

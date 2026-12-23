@@ -1,8 +1,8 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, SNOW_TEMP } from './config/thresholds.js';
-import { WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFog, isCloudCode } from './weathercodes.js';
+import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, SNOW_TEMP, RAIN_MIN_TEMP, SNOW_MAX_TEMP } from './config/thresholds.js';
+import { WMO, WET_CODES, SNOW_CODES, TO_SNOW, TO_RAIN, PLAIN_DRIZZLE_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isCloudCode } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
 
 /** Schneehöhe (cm) -> Wassermenge (mm) */
@@ -37,8 +37,9 @@ export function dryCode(code, precip, cloud) {
   return cloudCode(cloud);
 }
 
-/** Codes, die der Radarabgleich nicht verändert: Gewitter, Nebel und das schon abgeglichene „Vereinzelt …“ */
-export const keepCode = (code) => code == null || isThunder(code) || isFog(code) || FEW_CODES.has(code);
+/** Codes, die der Radarabgleich nicht verändert: Gewitter und das schon abgeglichene „Vereinzelt …“. Nebel weicht, wenn das
+ *  Radar Regen misst – sonst stünde „Nebel“ neben „Leichter Regen hält an“ */
+export const keepCode = (code) => code == null || isThunder(code) || FEW_CODES.has(code);
 
 /**
  * Stärke nach mm/h: 0 leicht, 1 mäßig, 2 stark (RAIN_RATE / SNOW_RATE; mm/h Wasser aus dem Radar bzw.
@@ -60,13 +61,13 @@ export function codeForRate(rate, snow) {
 const LEVELS = Object.values(RATE_ROWS);
 /**
  * Code gleicher Art mit der Stärke nach mm/h (Radar misst, Modell rechnet). Niesel wird ab mäßiger Stärke
- * zu Regen (so viel ist kein Niesel); gefrierender Niederschlag und Schneegriesel bleiben.
+ * zu Regen (so viel ist kein Niesel), Schneegriesel ebenso zu Schnee; gefrierender Niederschlag bleibt.
  */
 export function withRate(code, rate, snow) {
   const lv = rateLevel(rate, snow);
   const row = LEVELS.find((r) => r.includes(code));
   if (row) return row[lv];
-  if (PLAIN_DRIZZLE_CODES.has(code)) return lv ? codeForRate(rate, false) : code;
+  if (PLAIN_DRIZZLE_CODES.has(code) || code === WMO.snowGrains) return lv ? codeForRate(rate, snow) : code;
   return code;
 }
 
@@ -80,6 +81,8 @@ export const snowShare = (mm, cm) => (mm > 0 && cm > 0 ? Math.min(1, cm / SNOW_C
 // Eine Regel für „überwiegend Schnee“ (SNOW_SHARE) – Symbol, Balken, Radar, Hochrechnung, Klima und Modellzeile
 /** Überwiegend Schnee bei einem Schneeanteil (0…1) */
 export const snowMostly = (share) => share >= SNOW_SHARE;
+/** Schnee? Zu kalt für Regen: ja, zu warm für Schnee: nein, dazwischen (und ohne Temperatur) wie angegeben */
+export const snowByTemp = (snow, temp) => (temp == null ? snow : temp < RAIN_MIN_TEMP || (temp < SNOW_MAX_TEMP && snow));
 /** Überwiegend Schnee nach Menge (mm) und Schneehöhe (cm) */
 export const isSnowy = (mm, cm) => snowMostly(snowShare(mm, cm));
 /** Mehrheit Schnee: n von total Punkten (bzw. Modellen) sind Schnee */

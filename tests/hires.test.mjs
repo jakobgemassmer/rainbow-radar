@@ -1,7 +1,9 @@
 // Heute und morgen: Feinmodelle und Ensemble (ohne Browser). Aufruf: node tests/hires.test.mjs
-import { hiresModels, hiresUrl, reduceHires, validHires, stormLevel, mixShare, withHires } from '../js/hires.js';
+import { hiresModels, hiresUrl, reduceHires, validHires, stormLevel, mixShare } from '../js/hires.js';
+import { withRain } from '../js/rain.js';
 import { reduceEnsemble } from '../js/ensemble.js';
 import { HIRES } from '../js/config/thresholds.js';
+import { settle } from '../js/settle.js';
 import { isThunder } from '../js/weathercodes.js';
 
 let fail = 0;
@@ -24,7 +26,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
     cape_dwd_icon_d2: [100, 800, 50], cape_meteofrance_arome_france_hd: [200, 1200, 0],
     lightning_potential_dwd_icon_d2: [0, 6, 0] } };
   const r = reduceHires(raw, ['dwd_icon_d2', 'meteofrance_arome_france_hd', 'knmi_harmonie_arome_europe']);
-  check('Feinmodelle verdichtet: Anteil nass je Stunde (ab Stundenbeginn)', JSON.stringify(r.n) === '[2,2,0]' && JSON.stringify(r.p) === '[0.5,0.5,null]', JSON.stringify(r));
+  check('Feinmodelle verdichtet: Anteil nass und mittlere Menge je Stunde (ab Stundenbeginn)', JSON.stringify(r.n) === '[2,2,2]' && JSON.stringify(r.p.slice(0, 2)) === '[0.5,0.5]' && JSON.stringify(r.mean.slice(0, 2)) === '[0.25,0.1]', JSON.stringify(r));
   check('Feinmodelle verdichtet: CAPE Median, Blitz höchster Wert der Stunde', JSON.stringify(r.cape) === '[1000,1000,25]' && JSON.stringify(r.lpi) === '[6,6,0]');
   check('Feinmodelle verdichtet: gültig; Modell ohne Werte zählt nicht', validHires(r) && !validHires({ time: [0], n: [] }));
   const one = reduceHires({ hourly: { time: [0, 3600], precipitation: [0, 1] } }, ['dwd_icon_d2']);
@@ -57,18 +59,21 @@ check('Regenrisiko gemischt; Feinmodelle erst ab minModels', mixShare(0.2, 0.6, 
   };
   d.hourly.code[30] = 63;
   const orig = JSON.stringify(d);
-  const ens = { hours: { time, p: time.map(() => 0.2) } };
-  const hires = { time, n: time.map(() => 3), p: time.map((_, k) => (k === 30 ? 1 : 0)), cape: time.map((_, k) => (k === 30 ? HIRES.cape[1] : 0)), lpi: time.map(() => null) };
-  check('Feinmodelle aus: unverändert', withHires(d, hires, ens, false) === d);
-  const w = withHires(d, hires, ens, true);
+  const flat = (v) => time.map(() => v), near = { to: 2 };
+  const ens = { hours: { time, p: flat(0.2), mean: flat(0.1), heavy: flat(0) }, days: [] };
+  const hires = { time, n: flat(3), days: [], p: time.map((_, k) => (k === 30 ? 1 : 0)), mean: time.map((_, k) => (k === 30 ? 3 : 0)), heavy: flat(0), cape: time.map((_, k) => (k === 30 ? HIRES.cape[1] : 0)), lpi: time.map(() => null) };
+  const parts = withRain(d, ens, hires, near), w = settle(parts, d, near);
+  check('Feinmodelle liefern nur Zutaten (Risiko, Gewitterstufe), kein Symbol', parts.hourly.storm[30] === 2 && parts.hourly.storm[5] === 0
+    && parts.hourly.code === d.hourly.code && parts.daily.code === d.daily.code);
+  check('Menge gemischt wie das Risiko', w.hourly.precip[30] === Math.round(((1 - HIRES.weight) * 0.1 + HIRES.weight * 3) * 10) / 10 && w.hourly.precip[5] === 0, `${w.hourly.precip[30]} mm`);
   check('Regenrisiko heute: Ensemble und Feinmodelle gemischt', w.hourly.pop[5] === Math.round(((1 - HIRES.weight) * 0.2) * 100), String(w.hourly.pop[5]));
   check('Morgen 6 Uhr: nass und labil -> Gewitter, Tagessymbol und Tagesrisiko folgen', isThunder(w.hourly.code[30]) && isThunder(w.daily.code[1])
     && w.daily.popMax[1] === Math.round(((1 - HIRES.weight) * 0.2 + HIRES.weight) * 100), `${w.hourly.code[30]} ${w.daily.code[1]} ${w.daily.popMax[1]}`);
-  check('Labil, aber trocken: kein Gewitter', !isThunder(withHires(d, { ...hires, p: time.map(() => 0), cape: time.map(() => HIRES.cape[1]) }, null, true).hourly.code[5]));
+  check('Labil, aber trocken: kein Gewitter', !isThunder(settle(withRain(d, null, { ...hires, p: flat(0), cape: flat(HIRES.cape[1]) }, near), d, near).hourly.code[5]));
   check('Übermorgen bleibt, Original unverändert', w.hourly.pop[50] === 5 && w.daily.popMax[2] === 5 && w.daily.code[2] === 3 && JSON.stringify(d) === orig);
-  check('Nur Ensemble (ohne Feinmodelle): dessen Anteil', withHires(d, null, ens, true).hourly.pop[5] === 20);
-  check('Ohne Ensemble: Feinmodelle mit dem Regenrisiko der Vorhersage gemischt', withHires(d, hires, null, true).hourly.pop[30] === Math.round(((1 - HIRES.weight) * 0.05 + HIRES.weight) * 100)
-    && withHires(d, hires, null, true).hourly.pop[5] === Math.round((1 - HIRES.weight) * 5));
+  check('Nur Ensemble (ohne Feinmodelle): dessen Anteil', withRain(d, ens, null).hourly.pop[5] === 20);
+  check('Ohne Ensemble: Feinmodelle mit dem Regenrisiko der Vorhersage gemischt', withRain(d, null, hires).hourly.pop[30] === Math.round(((1 - HIRES.weight) * 0.05 + HIRES.weight) * 100)
+    && withRain(d, null, hires).hourly.pop[5] === Math.round((1 - HIRES.weight) * 5));
 }
 
 if (fail) { console.log(`\n${fail} Prüfung(en) fehlgeschlagen`); process.exit(1); }

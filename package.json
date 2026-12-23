@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "test": "node tests/nowcast.test.mjs && node tests/spread.test.mjs && node tests/hires.test.mjs && node tests/warnings.test.mjs && node tests/rain-soon.test.mjs && node tests/satellite.test.mjs && node tests/dwd.test.mjs && node tests/air.test.mjs && node tests/climate.test.mjs && node tests/sun.test.mjs && node tests/app.test.mjs && node tests/daten.test.mjs && node tests/config.test.mjs",
+    "test": "node tests/nowcast.test.mjs && node tests/spread.test.mjs && node tests/hires.test.mjs && node tests/settle.test.mjs && node tests/messung.test.mjs && node tests/warnings.test.mjs && node tests/rain-soon.test.mjs && node tests/satellite.test.mjs && node tests/dwd.test.mjs && node tests/air.test.mjs && node tests/climate.test.mjs && node tests/sun.test.mjs && node tests/app.test.mjs && node tests/daten.test.mjs && node tests/config.test.mjs",
     "test:e2e": "node tests/e2e.cjs",
     "check": "node tools/check-deps.mjs"
   }
