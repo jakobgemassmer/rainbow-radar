@@ -108,6 +108,7 @@ export function initPlaces(el, h) {
 
 export function onShowPlaces({ focusSearch = false } = {}) {
   renderGps();
+  refreshFavs();
   loadFavCurrent();
   if (focusSearch) setTimeout(() => $('#q', root)?.focus(), SEARCH_MS.focus);
 }
@@ -225,6 +226,9 @@ function choose(p) {
   clearSearch();
   handlers.onSelect(p);
 }
+
+/** Favoritenliste neu zeichnen, der Tastaturfokus bleibt */
+export const refreshFavs = () => keepFocus(root, renderFavs);
 
 function renderFavs() {
   const list = $('#fav-list', root);

@@ -86,7 +86,7 @@ export const RAIN_TEMP = 2;
  *  DWD: – (eigene Wahl; bis etwa −2 °C kommt auch unterkühlter Regen vor). */
 export const RAIN_MIN_TEMP = -2;
 /** °C – ab hier zeigt die App Regen statt Schnee, auch wenn Modell oder Radar Schnee melden (js/wx.js: snowByTemp).
- *  Gemessen (sechs DWD-Stationen, September bis Dezember 2026): ab 3 °C in rund 1.250 Stunden mit Niederschlag kein Schnee
+ *  Gemessen (sechs DWD-Stationen, September bis Dezember 2026): ab 3 °C in 1.163 Stunden mit Niederschlag kein Schnee
  *  und kein Schneeregen, bei 2 bis 3 °C in 4 von 73. DWD: – (eigene Wahl). */
 export const SNOW_MAX_TEMP = 3;
 

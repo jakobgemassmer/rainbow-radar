@@ -17,7 +17,7 @@ import { fetchSunObs } from './sunobs.js';
 import { fetchStation } from './station.js';
 import { fetchMosmix } from './mosmix.js';
 import { getHires, peekHires } from './hires.js';
-import { initPlaces, onShowPlaces, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
+import { initPlaces, onShowPlaces, refreshFavs, renderGps, setGpsMessage, renderInstall } from './ui-places.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
@@ -77,6 +77,12 @@ function paint(name) {
   }
 }
 
+/** Offene Favoritenliste: zeigt neue Daten sofort, sonst stünde dort bis zum nächsten Öffnen etwas anderes als in „Heute“ */
+function paintFavs() {
+  if (view.current !== 'orte') return;
+  if (touching) renderLater = true; else refreshFavs();
+}
+
 // Solange ein Finger auf dem Bildschirm liegt, wird nicht neu gezeichnet: Ersetzt das Neuzeichnen das
 // berührte Element, kommen die weiteren Touch-Ereignisse nicht mehr an (Wischen, Ziehen brechen ab).
 // Nachgeladene Daten (Regen, Luft, Modelle …) erscheinen dann beim Loslassen.
@@ -113,6 +119,7 @@ function render() {
     warnings: st.warnings, spread, rain, air };
   for (const name in RENDERERS) dirty.add(name);
   paint(view.current);
+  paintFavs();
   if (fc) setRadarTz(fc.data.tz);
 }
 
@@ -296,6 +303,7 @@ const PRELOAD_STEPS = [
     if (saved && Date.now() / 1000 - (saved.t0 || 0) < TTL_MIN.rainPreload * 60) return;
     saveRain(key, await rainSoon(p));
   },
+  () => paintFavs(),                                       // Favoriten: alles für „Jetzt“ ist da
   climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)
 ];
 
@@ -576,11 +584,12 @@ function init() {
   });
   setInterval(prepRadar, RADAR_REFRESH_MS.check);
   // Jede Minute: bleibt die App offen, nach FORECAST_TTL neu laden (wie beim Zurückkehren; nach einem
-  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute („Stand“, Ortszeit) und bei neuer Stunde alles neu zeichnen
+  // Fehlschlag erst wieder nach FORECAST_TTL), sonst Heute und Orte („Stand“, Ortszeit) und bei neuer
+  // Stunde alles neu zeichnen
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
     if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
-    if (view.current === 'heute' || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
+    if (['heute', 'orte'].includes(view.current) || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 
   const sel = S.getSelection();

@@ -1801,7 +1801,28 @@ function watch(page, errors) {
     // Station zu weit weg: keine Anpassung
     const { t: far } = await heroTemp(() => ({ weather: { timestamp: new Date().toISOString(), temperature: 30, source_id: 9 },
       sources: [{ id: 9, station_name: 'WEIT WEG', distance: 40000, height: 48, observation_type: 'synop' }] }));
+    // Offene Favoritenliste: erst die Kurzwerte, nach dem Vorladen von selbst dasselbe wie in „Heute“
+    const open = await (async () => {
+      api.station = () => ({ weather: { timestamp: new Date().toISOString(), temperature: 30, source_id: 9 }, sources: [{ id: 9, station_name: 'BERLIN-TEMPELHOF', distance: 4000, height: 48, observation_type: 'synop' }] });
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+      await routeApis(ctx);
+      await ctx.addInitScript(() => {
+        const berlin = { id: 2950159, name: 'Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' };
+        localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { ...berlin, id: 2, name: 'Tokio', cc: 'JP', lat: 35.69, lon: 139.69 } }));
+        localStorage.setItem('rr:v1:favorites', JSON.stringify([berlin]));
+      });
+      const page = await ctx.newPage(), errors = []; watch(page, errors);
+      await page.goto(BASE + '#orte');
+      const temp = () => page.$eval('#fav-list .row-temp', (e) => parseInt(e.textContent.replace('−', '-'), 10));
+      await page.waitForSelector('#fav-list .row-temp');
+      const seen = [await temp()];
+      for (let i = 0; i < 60 && seen.at(-1) !== warm; i++) { await page.waitForTimeout(250); const t = await temp(); if (t !== seen.at(-1)) seen.push(t); }
+      allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Offene Liste: ' + e));
+      await ctx.close();
+      return seen;
+    })();
     api.station = null;
+    check('Orte: die offene Favoritenliste übernimmt nach dem Vorladen von selbst die Werte von „Heute“', open.at(-1) === warm, `${open.join(' → ')} / ${warm}`);
     check('Messwert-Anpassung: nahe Station hebt „jetzt“ (gedeckelt auf +5 °C), ferne Station zählt nicht', warm - plain === 5 && far === plain, `${plain} / ${warm} / ${far}`);
     check('Messwert-Anpassung: Favoritenliste zeigt dieselbe Temperatur wie der Hero', warmFav === warm, `${warmFav} / ${warm}`);
   }
