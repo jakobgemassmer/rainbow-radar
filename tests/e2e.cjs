@@ -3,6 +3,8 @@
 // außerhalb dieses Pfads ist 404, damit absolute Pfade auffallen. APIs werden simuliert.
 //
 // Aufruf:  node tests/e2e.cjs [ausgabeordner-für-screenshots]
+//          E2E_PART=2/3 …  nur das zweite Drittel der Abschnitte (sie sind unabhängig): drei Läufe zugleich brauchen rund
+//          ein Drittel der Zeit (so in CI)
 
 const { chromium, devices } = require('playwright');
 const http = require('http');
@@ -45,7 +47,7 @@ const server = http.createServer((req, res) => {
 });
 
 // now: simulierte Uhr (s) für die Testdaten, wenn die Seite eine gesteuerte Uhr hat; forecast zählt Vorhersage-Abrufe
-const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0 };
+const api = { satWidths: [], rvFrames: new Set(), rvNoCoverage: false, now: null, edit: null, dwdRadar: false, dwdRadarCalls: 0, forecast: 0, ensemble: false, ensembleCalls: 0, scenario: 'normal', fail: null, dwd: false, grid: 0, gridPoints: 0, rvOffset: 0, air: 0, climate: 0, climateFail: false, airHold: false, airHeld: [], climateLog: [], sat: 0, satFail: false, satCaps: 0, satHold: null, wind: 0, daten: false, datenCalls: [] };
 // Luft-Antworten zurückhalten (airHold) und freigeben – außer für den Ort mit Breite keepLat. Damit hängt das Vorladen
 // eines Orts bei der Luft, bis der Test weitergewechselt hat: unabhängig vom Tempo des Testlaufs
 function releaseAir(keepLat = null) {
@@ -57,6 +59,7 @@ function releaseAir(keepLat = null) {
 const tileCache = {};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==', 'base64');
 const BLACK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'); // Abdeckungskarte: kein Radar
+const SAT_TILE = mock.satImage(256, 256);
 const CORS = { 'access-control-allow-origin': '*' };
 async function routeApis(ctx) {
   await ctx.route('https://api.open-meteo.com/**', async (route) => {
@@ -167,8 +170,31 @@ async function routeApis(ctx) {
       { id: 3, observation_type: 'current', station_name: 'WEIT WEG', distance: 40000 }];
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ weather, sources }) });
   });
+  // Zweig „data“: leer (die App nimmt Bright Sky und den Geodienst), mit api.daten: Satellitenkacheln und Stationen
+  await ctx.route('https://raw.githubusercontent.com/**', (route) => {
+    const path = new URL(route.request().url()).pathname.split('/data/')[1];
+    api.datenCalls.push(path);
+    if (/\.jpg$/.test(path)) return route.fulfill({ status: 200, contentType: 'image/jpeg', headers: CORS, body: SAT_TILE });
+    return route.fulfill({ status: 200, contentType: 'text/plain', headers: CORS, body: JSON.stringify((api.daten && mock.daten(path, Math.floor(Date.now() / 1000))) || {}) });
+  });
   await ctx.route('https://nominatim.openstreetmap.org/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(mock.reverse()) }));
+}
+
+// Aufteilen (E2E_PART=k/n): Jeder Abschnitt geht an den bisher kürzesten Teil – in jedem Teil gleich gerechnet.
+const [PART, PARTS] = (process.env.E2E_PART || '1/1').split('/').map(Number);
+if (!(PART >= 1 && PART <= PARTS)) throw new Error('E2E_PART: k/n mit 1 ≤ k ≤ n');
+const load = new Array(PARTS).fill(0);
+let block = null;
+/** Ist der nächste Abschnitt (rund sec Sekunden lang) in diesem Teil dran? */
+function turn(name, sec) {
+  if (block) console.log(`  (${block.name}: ${((Date.now() - block.at) / 1000).toFixed(0)} s)`);
+  block = null;
+  const k = load.indexOf(Math.min(...load));
+  load[k] += sec;
+  if (k !== PART - 1) return false;
+  block = { name, at: Date.now() };
+  return true;
 }
 
 const results = [];
@@ -210,7 +236,7 @@ function watch(page, errors) {
   const allErrors = [];
 
   // ---------- 1. Android 360×800, hell: Erststart, Suche, Ort wählen ----------
-  {
+  if (turn('1', 45)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     const page = await ctx.newPage();
@@ -772,6 +798,7 @@ function watch(page, errors) {
   // „Ber“ → Treffer Berlin, dann „n“ + Enter: gewählt wird Bern – sofort (Entprellung läuft noch) und wenn die
   // Anfrage für „Bern“ schon unterwegs ist (dann ohne zweite Anfrage)
   for (const [label, waitMs] of [['sofort', 0], ['Anfrage unterwegs', 350]]) {
+    if (!turn('1b: ' + label, 5)) continue;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     const BERN = { id: 2661552, name: 'Bern', latitude: 46.94809, longitude: 7.44744, country: 'Schweiz', country_code: 'CH', admin1: 'Bern', timezone: 'Europe/Zurich' };
@@ -801,7 +828,7 @@ function watch(page, errors) {
   }
 
   // ---------- 2. iPhone 390×844, dunkel ----------
-  {
+  if (turn('2', 5)) {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     await ctx.addInitScript(() => {
@@ -848,7 +875,7 @@ function watch(page, errors) {
   }
 
   // ---------- 3. GPS: erlaubt + verweigert ----------
-  {
+  if (turn('3', 10)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE',
       permissions: ['geolocation'], geolocation: { latitude: 52.39, longitude: 13.06 } });
     await routeApis(ctx);
@@ -921,7 +948,7 @@ function watch(page, errors) {
   }
 
   // ---------- 4. Offline (Service Worker + Cache) ----------
-  {
+  if (turn('4', 13)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
     await routeApis(ctx);
     await ctx.addInitScript(() => {
@@ -996,7 +1023,7 @@ function watch(page, errors) {
     }
     await ctx.close();
   }
-  {
+  if (turn('4', 13)) {
     // Erste Sitzung: Die Seite kam vom Server, der Service Worker übernimmt sie ohne Neuladen. Erscheint danach
     // – noch in derselben Sitzung – eine neue Version, startet die App einmal neu (nicht alte Seite mit neuem Worker)
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
@@ -1050,7 +1077,7 @@ function watch(page, errors) {
       .map((e) => 'Erste Sitzung: ' + e));
     await ctx.close();
   }
-  {
+  if (turn('4', 13)) {
     // App lief angetippt im Hintergrund weiter, inzwischen gibt es eine neue Version: Die Rückkehr nach längerer Zeit
     // gilt wie ein Start, die neue Version übernimmt gleich (früher blieb bis zum nächsten Verlassen die alte stehen)
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
@@ -1099,6 +1126,7 @@ function watch(page, errors) {
     ['Android hell', { viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light' }],
     ['iPhone dunkel', { ...devices['iPhone 13'], colorScheme: 'dark' }],
   ]) {
+    if (!turn('5: ' + label, label.startsWith('Android') ? 75 : 5)) continue;
     const tag = label.startsWith('Android') ? 'a' : 'i';
     const ctx = await browser.newContext({ ...opts, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
@@ -1552,7 +1580,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5b. Radar: neue Bilder kommen automatisch, gewählte Zeit bleibt; Hochrechnung ohne Web Worker ----------
-  {
+  if (turn('5b', 11)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     // Uhr 2 min nach einem Radarbild starten: Sonst fällt mitten im Test zufällig ein weiteres an (10-min-Takt)
@@ -1622,7 +1650,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5b1. DWD-Radar über Bright Sky (Deutschland): Karte im 5-min-Takt, Quellenangabe, Hochrechnung, Rückfall ----------
-  {
+  if (turn('5b1', 4)) {
     api.dwdRadar = true; api.dwdRadarCalls = 0;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
@@ -1674,7 +1702,7 @@ function watch(page, errors) {
     await ctx.close();
   }
   // DWD-Radar fällt aus: RainViewer, ohne Fehlermeldung
-  {
+  if (turn('5b1', 4)) {
     api.dwdRadar = 'fail'; api.dwdRadarCalls = 0;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
@@ -1695,7 +1723,7 @@ function watch(page, errors) {
     await ctx.close();
   }
   // Radarkacheln fallen aus und kommen wieder: der rote Hinweis verschwindet, sobald wieder Kacheln laden
-  {
+  if (turn('5b1', 4)) {
     api.rvTiles = 'fail';
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
@@ -1720,7 +1748,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5c. Hängender Web Worker: erst Neustart, nach dem zweiten Zeitlimit rechnet der Hauptthread ----------
-  {
+  if (turn('5c', 9)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     // Worker, der Bilder und Ortsverläufe nie liefert (z. B. vom Browser angehalten)
@@ -1756,7 +1784,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5d. Lückenhafte Vorhersage (fehlende Werte, kein „jetzt“, nur drei Tage): alle Ansichten bleiben bedienbar ----------
-  {
+  if (turn('5d', 3)) {
     api.scenario = 'gaps';
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -1781,7 +1809,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5d0. Messwert-Anpassung: aktuelle Temperatur der nächsten DWD-Station ----------
-  {
+  if (turn('5d0', 12)) {
     const heroTemp = async (station) => {
       api.station = station;
       const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
@@ -1839,8 +1867,38 @@ function watch(page, errors) {
     check('Messwert-Anpassung: Favoritenliste zeigt dieselbe Temperatur wie der Hero', warmFav === warm, `${warmFav} / ${warm}`);
   }
 
+  // ---------- 5d0b. Zweig „data“: Satellitenkacheln statt Geodienst, MOSMIX von dort, Messwert von dort, wenn Bright Sky ausfällt ----------
+  if (turn('5d0b', 10)) {
+    api.daten = true; api.datenCalls = []; api.sat = 0; api.satCaps = 0;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    const bright = [];
+    await ctx.route(/https:\/\/api\.brightsky\.dev\/(weather|current_weather)\?/, (route) => { bright.push(route.request().url()); return route.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' }); });
+    await ctx.addInitScript(() => {
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: '', country: '', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } }));
+      localStorage.setItem('rr:v1:mapLayers', JSON.stringify({ rain: true, cloud: true }));
+    });
+    const page = await ctx.newPage(), errors = []; watch(page, errors);
+    await page.goto(BASE + '#heute');
+    await page.waitForSelector('#view-heute .hero-temp', { timeout: 15000 });
+    // Messwert 30 °C, MOSMIX 30 °C: beide heben „jetzt“ über die Vorhersage (mock: rund 20 °C)
+    for (let i = 0; i < 40 && !['mosmix/52_13.json', 'obs/52_13.json'].every((f) => api.datenCalls.includes(f)); i++) await page.waitForTimeout(250);
+    check('Zweig „data“: MOSMIX und – Bright Sky ist weg – der Messwert von dort', api.datenCalls.includes('mosmix/52_13.json') && api.datenCalls.includes('obs/52_13.json')
+      && !bright.some((u) => /\/weather\?/.test(u) && Date.parse(new URL(u).searchParams.get('last_date')) > Date.now() + 864e5), JSON.stringify([...new Set(api.datenCalls)].filter((f) => !/jpg/.test(f))));
+    await page.click('.tabbar a[data-view="radar"]');
+    const shown = await page.waitForFunction(() => /^Wolken: Satellit \d\d:\d\d/.test(document.querySelector('.layer-note')?.textContent || '')
+      && document.querySelector('.cloud-overlay')?.naturalWidth > 1, null, { timeout: 20000 }).then(() => true, () => false);
+    const tiles = api.datenCalls.filter((f) => /jpg$/.test(f));
+    check('Zweig „data“: Wolken aus fertigen Kacheln einer Zoomstufe, kein Abruf beim Geodienst', shown && tiles.length >= 1 && tiles.length <= 25 && new Set(tiles).size === tiles.length
+      && new Set(tiles.map((f) => f.split('/').slice(1, 3).join())).size === 1 && api.sat === 0 && api.satCaps === 0, JSON.stringify({ shown, tiles: tiles.length, wms: api.sat }));
+    await page.screenshot({ path: path.join(OUT, '05d0b-wolken-kacheln.png') });
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|503/.test(e)).map((e) => 'Zweig data: ' + e));
+    await ctx.close();
+    api.daten = false;
+  }
+
   // ---------- 5d1. Info → Datenschutz: Daten auf diesem Gerät löschen ----------
-  {
+  if (turn('5d1', 2)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     await ctx.addInitScript(() => {
@@ -1871,7 +1929,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5d2. Ensemble (oberster Favorit): Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter 0 mm; eine Prozentzahl ----------
-  {
+  if (turn('5d2', 4)) {
     api.ensemble = true; api.ensembleCalls = 0;
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -1917,7 +1975,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5d3. Heute ab jetzt: immer „noch“, darunter „Bisher“; ab morgen ungefähre Dauer; Böen weit voraus nur grob ----------
-  {
+  if (turn('5d3', 11)) {
     const sim = Date.parse('2026-12-12T18:05:00Z'), errors = []; // die Testdaten rechnen an diesem Ort in UTC
     api.now = () => Math.floor(sim / 1000);
     // Heute 8 bis 11 Uhr je gone mm, dazu rest mm in der Stunde bis at Uhr, morgen 8 bis 11 Uhr je 3 mm (Open-Meteo stempelt das Ende der Stunde)
@@ -1964,7 +2022,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5e. Fehler beim Zeichnen einer Ansicht: Fehlerkarte statt eingefrorener App, die übrigen Ansichten laufen ----------
-  {
+  if (turn('5e', 1)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     const broken = fs.readFileSync(path.join(ROOT, 'js/ui-forecast.js'), 'utf8')
@@ -1985,7 +2043,7 @@ function watch(page, errors) {
   }
 
   // ---------- 5d. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
-  {
+  if (turn('5d', 85)) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
@@ -2019,7 +2077,9 @@ function watch(page, errors) {
     check('Uhr: nach Mitternacht beginnt die Vorschau mit Heute, 13. Dezember', d2[0] === 'Heute 13. Dezember' && d2[1] === 'Morgen 14. Dezember', d2.join(' | '));
     // ohne neue Daten: nur die Uhr springt über Mitternacht, die erste Zeile bleibt trotzdem „Heute“ mit dem richtigen Datum
     api.fail = 'net';
-    await forward(24 * 3600e3);
+    sim += 24 * 3600e3;
+    await page.clock.fastForward(24 * 3600e3); // springen statt 24 Stunden Zeitgeber abspielen (sonst über 3 min)
+    await page.waitForTimeout(800);
     await page.click('.tabbar a[data-view="heute"]');
     await page.click('.tabbar a[data-view="vorschau"]');
     const d3 = await days();
@@ -2030,7 +2090,7 @@ function watch(page, errors) {
   }
 
   // ---------- 6. Installieren-Knopf ----------
-  {
+  if (turn('6', 14)) {
     const sel = () => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 } }));
     // Android/Chrome: Knopf erst nach beforeinstallprompt, öffnet den nativen Dialog
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
@@ -2141,7 +2201,7 @@ function watch(page, errors) {
   }
 
   // ---------- 7. Klima: Normalwerte 1991–2020, letztes Jahr, Meer, Schnee, Fehler, Cache ----------
-  {
+  if (turn('7', 8)) {
     const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053 };
     const sydney = { id: 2147714, name: 'Sydney', admin: 'New South Wales', country: 'Australien', cc: 'AU', lat: -33.86785, lon: 151.20732, tz: 'Australia/Sydney' };
     // Jahr und Monat in der Zeitzone der App (Berlin), nicht der des Testrechners (GitHub: UTC)
@@ -2279,6 +2339,7 @@ function watch(page, errors) {
   }
 
   // ---------- Auswertung ----------
+  turn('Ende', 0);
   check('Keine 404 (Pfade relativ zum Unterpfad)', notFound.length === 0, notFound.join(', '));
   check('Keine Konsolenfehler', allErrors.length === 0, allErrors.join(' | '));
   await browser.close();
