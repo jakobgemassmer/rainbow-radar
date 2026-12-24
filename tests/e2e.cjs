@@ -1644,15 +1644,13 @@ async function shortTest(browser, base, errors) {
     await swipe(page, 300, 60, mapY);
     await page.waitForTimeout(500);
     check(`${label}: Wischen auf der Karte bleibt im Radar`, location(await page.url()) === 'radar');
-    // Verschieben: nur neue Gitterpunkte laden, vorhandene weiterverwenden
-    const t0 = Date.now();
-    while (api.grid === req0 && Date.now() - t0 < 18000) await page.waitForTimeout(250);
-    await page.waitForTimeout(300);
-    const added = api.gridPoints - pts0;
-    check(`${label}: Verschieben lädt nur neue Modellpunkte`, api.grid === req0 || (added > 0 && added < 0.5 * pts0), `${added} neu, ${pts0} vorher`);
+    // Radar ohne Wolken braucht kein Modellraster: Verschieben fragt nichts ab. Dass sonst nur neue Punkte geladen werden, prüft
+    // tests/radar-state.test.mjs. Gewartet wird jeweils länger als die Entprellung (RADAR_MAP.moveDebounceMs, 700 ms)
+    await page.waitForTimeout(700);
+    check(`${label}: Verschieben im Radar fragt das Modell nicht ab`, api.grid === req0 && api.gridPoints === pts0, `${api.gridPoints - pts0} neu, ${pts0} vorher`);
     await swipe(page, 60, 300, mapY);
-    await page.waitForTimeout(2500);
-    check(`${label}: Zurückschieben ohne neue Abfrage`, api.gridPoints === pts0 + added, `${api.gridPoints - pts0 - added} neu`);
+    await page.waitForTimeout(1200);
+    check(`${label}: Zurückschieben ohne neue Abfrage`, api.gridPoints === pts0, `${api.gridPoints - pts0} neu`);
     const panelY = await page.$eval('.tl-info', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
     await swipe(page, 330, 60, panelY);
     await page.waitForTimeout(600);
@@ -2224,7 +2222,9 @@ async function shortTest(browser, base, errors) {
     let sim = Date.parse('2026-12-12T21:20:00+01:00');
     api.now = () => Math.floor(sim / 1000);
     await page.clock.install({ time: sim });
-    const forward = async (ms) => { sim += ms; await page.clock.runFor(ms); await page.waitForTimeout(800); };
+    // In Schritten von fünf Minuten vorspulen: Die Zeitgeber der App laufen weiter (je Schritt höchstens einmal). runFor spielt
+    // dagegen jedes einzelne Bild (60 je Sekunde) nach – je Stunde rund 10 s Rechenzeit ohne zusätzliche Aussage
+    const forward = async (ms) => { for (let m = 0; m < ms; m += 300e3) { sim += 300e3; await page.clock.fastForward(300e3); } await page.waitForTimeout(800); };
     const strip = () => page.$$eval('.hourly .hr-btn', (b) => b.slice(0, 2).map((x) => [+x.dataset.hour, x.querySelector('.hr-t').textContent]));
     const days = async () => { await page.waitForSelector('.day-row'); return page.$$eval('.day-row', (r) => r.slice(0, 2).map((x) => x.querySelector('.dr-name').textContent + ' ' + x.querySelector('.dr-date').textContent)); };
     await page.goto(BASE + '#heute');

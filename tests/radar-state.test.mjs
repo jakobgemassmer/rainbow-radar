@@ -1,8 +1,13 @@
 // Zustand der Radarkarte (js/radar-state.js) und ihrer Hochrechnung (js/radar-nowcast.js): was bei neuer Bildliste, anderem
-// Ausschnitt, Abbruch und Fehlern gilt – ohne Karte und Netz. Aufruf: node tests/radar-state.test.mjs
+// Ausschnitt, Abbruch und Fehlern gilt, dazu das Modellraster (js/radar-model.js) – ohne Karte und Netz. Aufruf: node tests/radar-state.test.mjs
+import { createRequire } from 'node:module';
+import { modelFor } from '../js/radar-model.js';
+import { MODEL_GRID } from '../js/config/tuning.js';
+import { MODEL_MIN_INTERVAL_MS } from '../js/config/timing.js';
 import { radarState, takeList, nextFrames, ncListKey } from '../js/radar-state.js';
 import { createNowcast } from '../js/radar-nowcast.js';
 
+const mock = createRequire(import.meta.url)('./mock.cjs');
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
 const T0 = 1_800_000_000, STEP = 600;
@@ -126,6 +131,28 @@ const NONE = { frames: [], current: null, atNow: false };
   g.coarseZoom = -1;
   const c2 = g.load(); jobs[jobs0 + 1].ok(); await c2;
   check('… danach fein', jobs[jobs0 + 1].o.zoom === 7 && !g.current.coarse && g.covers(q, true) && jobs[jobs0].nc.gone === 1);
+}
+
+// ---------- Modellraster: nur fehlende Gitterpunkte laden, Mindestabstand zwischen zwei Abfragen ----------
+{
+  const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout, asked = [], waits = [];
+  globalThis.fetch = async (url) => {
+    const q = new URL(url).searchParams, nums = (k) => q.get(k).split(',').map(Number), lats = nums('latitude');
+    asked.push(lats.length);
+    return new Response(JSON.stringify(mock.grid(lats, nums('longitude'))), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  // Mindestabstand (MODEL_MIN_INTERVAL_MS) nicht abwarten, nur festhalten
+  globalThis.setTimeout = (fn, ms, ...a) => { const long = ms > MODEL_MIN_INTERVAL_MS / 2 && ms <= MODEL_MIN_INTERVAL_MS; if (long) waits.push(ms); return realTimeout(fn, long ? 0 : ms, ...a); };
+  const view = { s: 51.5, w: 12, n: 53.5, e: 14.5 }, moved = { ...view, w: 12.5, e: 15 };
+  const m = await modelFor(view, MODEL_GRID.maxPoints, 7), first = asked[0];
+  check('Modellraster: ein Abruf für den ganzen Ausschnitt', asked.length === 1 && first === m.nx * m.ny && first <= MODEL_GRID.maxPoints * MODEL_GRID.slack && !waits.length, `${asked.join()} Punkte`);
+  await modelFor(view, MODEL_GRID.maxPoints, 7);
+  check('Modellraster: derselbe Ausschnitt ohne neue Abfrage', asked.length === 1);
+  await modelFor(moved, MODEL_GRID.maxPoints, 7);
+  check('Modellraster: Verschieben lädt nur neue Punkte, mit Mindestabstand', asked.length === 2 && asked[1] > 0 && asked[1] < 0.5 * first && waits.length === 1, `${asked[1]} neu, ${first} vorher`);
+  await modelFor(view, MODEL_GRID.maxPoints, 7);
+  check('Modellraster: Zurückschieben ohne neue Abfrage', asked.length === 2);
+  globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout;
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen des Radarzustands bestanden');
