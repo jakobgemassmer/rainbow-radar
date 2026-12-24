@@ -771,7 +771,11 @@ async function shortTest(browser, base, errors) {
     check('Anderer Ort: Heute und Vorschau beginnen oben', topY.every((y) => y === 0), topY.join());
     await page.screenshot({ path: path.join(OUT, '05-heute-sydney-android-hell.png') });
 
-    // Neustart: letzter Ort (Sydney) bleibt
+    // Neustart: letzter Ort (Sydney) bleibt. Ab hier mit gestellter Uhr (sie läuft normal weiter), siehe nextMinute
+    let open = 0; // Anfragen der Seite, die noch laufen
+    page.on('request', () => { open++; });
+    for (const e of ['requestfinished', 'requestfailed']) page.on(e, () => { open--; });
+    await page.clock.install({ time: Date.now() });
     await page.reload();
     await page.waitForSelector('.hero-temp');
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
@@ -787,8 +791,19 @@ async function shortTest(browser, base, errors) {
     const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
     const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
     const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
-    // das Klima des Favoriten braucht das Kontingent der Minute auf (QUOTA.minute): das des gewählten Orts kommt in der nächsten
-    for (let i = 0; i < 300 && !(await done()); i++) await page.waitForTimeout(250);
+    // Das Klima des Favoriten braucht das Kontingent der Minute auf (QUOTA.minute): das des gewählten Orts kommt in der nächsten.
+    // Wartet die App nur noch darauf (keine Anfrage unterwegs, climateDwell vorbei), die Uhr eine Minute vorstellen, statt je
+    // nach Startsekunde bis zu 60 s zu warten
+    const { QUOTA } = await import('../js/config/tuning.js');
+    const quotaFull = () => page.evaluate((max) => (JSON.parse(localStorage.getItem('rr:v1:quota') || '{}')[Math.floor(Date.now() / 60e3)] ?? 0) >= max, QUOTA.minute * QUOTA.brake);
+    let quiet = 0;
+    const nextMinute = async () => {
+      quiet = open <= 0 && Date.now() - sydneyPicked > 4000 && await quotaFull() ? quiet + 1 : 0;
+      if (quiet < 4) return; // eine Sekunde lang ruhig
+      quiet = 0;
+      await page.clock.fastForward(60e3);
+    };
+    for (let i = 0; i < 300 && !(await done()); i++) { await nextMinute(); await page.waitForTimeout(250); }
     const pre = await stored(berlin);
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
     // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
@@ -1644,15 +1659,13 @@ async function shortTest(browser, base, errors) {
     await swipe(page, 300, 60, mapY);
     await page.waitForTimeout(500);
     check(`${label}: Wischen auf der Karte bleibt im Radar`, location(await page.url()) === 'radar');
-    // Verschieben: nur neue Gitterpunkte laden, vorhandene weiterverwenden
-    const t0 = Date.now();
-    while (api.grid === req0 && Date.now() - t0 < 18000) await page.waitForTimeout(250);
-    await page.waitForTimeout(300);
-    const added = api.gridPoints - pts0;
-    check(`${label}: Verschieben lädt nur neue Modellpunkte`, api.grid === req0 || (added > 0 && added < 0.5 * pts0), `${added} neu, ${pts0} vorher`);
+    // Radar ohne Wolken braucht kein Modellraster: Verschieben fragt nichts ab. Dass sonst nur neue Punkte geladen werden, prüft
+    // tests/radar-state.test.mjs. Gewartet wird jeweils länger als die Entprellung (RADAR_MAP.moveDebounceMs, 700 ms)
+    await page.waitForTimeout(700);
+    check(`${label}: Verschieben im Radar fragt das Modell nicht ab`, api.grid === req0 && api.gridPoints === pts0, `${api.gridPoints - pts0} neu, ${pts0} vorher`);
     await swipe(page, 60, 300, mapY);
-    await page.waitForTimeout(2500);
-    check(`${label}: Zurückschieben ohne neue Abfrage`, api.gridPoints === pts0 + added, `${api.gridPoints - pts0 - added} neu`);
+    await page.waitForTimeout(1200);
+    check(`${label}: Zurückschieben ohne neue Abfrage`, api.gridPoints === pts0, `${api.gridPoints - pts0} neu`);
     const panelY = await page.$eval('.tl-info', (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
     await swipe(page, 330, 60, panelY);
     await page.waitForTimeout(600);
@@ -2224,7 +2237,9 @@ async function shortTest(browser, base, errors) {
     let sim = Date.parse('2026-12-12T21:20:00+01:00');
     api.now = () => Math.floor(sim / 1000);
     await page.clock.install({ time: sim });
-    const forward = async (ms) => { sim += ms; await page.clock.runFor(ms); await page.waitForTimeout(800); };
+    // In Schritten von fünf Minuten vorspulen: Die Zeitgeber der App laufen weiter (je Schritt höchstens einmal). runFor spielt
+    // dagegen jedes einzelne Bild (60 je Sekunde) nach – je Stunde rund 10 s Rechenzeit ohne zusätzliche Aussage
+    const forward = async (ms) => { for (let m = 0; m < ms; m += 300e3) { sim += 300e3; await page.clock.fastForward(300e3); } await page.waitForTimeout(800); };
     const strip = () => page.$$eval('.hourly .hr-btn', (b) => b.slice(0, 2).map((x) => [+x.dataset.hour, x.querySelector('.hr-t').textContent]));
     const days = async () => { await page.waitForSelector('.day-row'); return page.$$eval('.day-row', (r) => r.slice(0, 2).map((x) => x.querySelector('.dr-name').textContent + ' ' + x.querySelector('.dr-date').textContent)); };
     await page.goto(BASE + '#heute');
