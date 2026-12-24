@@ -771,7 +771,11 @@ async function shortTest(browser, base, errors) {
     check('Anderer Ort: Heute und Vorschau beginnen oben', topY.every((y) => y === 0), topY.join());
     await page.screenshot({ path: path.join(OUT, '05-heute-sydney-android-hell.png') });
 
-    // Neustart: letzter Ort (Sydney) bleibt
+    // Neustart: letzter Ort (Sydney) bleibt. Ab hier mit gestellter Uhr (sie läuft normal weiter), siehe nextMinute
+    let open = 0; // Anfragen der Seite, die noch laufen
+    page.on('request', () => { open++; });
+    for (const e of ['requestfinished', 'requestfailed']) page.on(e, () => { open--; });
+    await page.clock.install({ time: Date.now() });
     await page.reload();
     await page.waitForSelector('.hero-temp');
     check('Neustart am zuletzt gewählten Ort', (await page.textContent('#today-title')) === 'Sydney');
@@ -787,8 +791,19 @@ async function shortTest(browser, base, errors) {
     const berlin = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:favorites'))[0]);
     const sydney = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')).place);
     const done = async () => Object.values(await stored(berlin)).every(Boolean) && (await stored(sydney)).klima;
-    // das Klima des Favoriten braucht das Kontingent der Minute auf (QUOTA.minute): das des gewählten Orts kommt in der nächsten
-    for (let i = 0; i < 300 && !(await done()); i++) await page.waitForTimeout(250);
+    // Das Klima des Favoriten braucht das Kontingent der Minute auf (QUOTA.minute): das des gewählten Orts kommt in der nächsten.
+    // Wartet die App nur noch darauf (keine Anfrage unterwegs, climateDwell vorbei), die Uhr eine Minute vorstellen, statt je
+    // nach Startsekunde bis zu 60 s zu warten
+    const { QUOTA } = await import('../js/config/tuning.js');
+    const quotaFull = () => page.evaluate((max) => (JSON.parse(localStorage.getItem('rr:v1:quota') || '{}')[Math.floor(Date.now() / 60e3)] ?? 0) >= max, QUOTA.minute * QUOTA.brake);
+    let quiet = 0;
+    const nextMinute = async () => {
+      quiet = open <= 0 && Date.now() - sydneyPicked > 4000 && await quotaFull() ? quiet + 1 : 0;
+      if (quiet < 4) return; // eine Sekunde lang ruhig
+      quiet = 0;
+      await page.clock.fastForward(60e3);
+    };
+    for (let i = 0; i < 300 && !(await done()); i++) { await nextMinute(); await page.waitForTimeout(250); }
     const pre = await stored(berlin);
     check('Vorladen: Favorit mit Vorhersage, Modellvergleich, Luft, Radar und Klima', Object.values(pre).every(Boolean), JSON.stringify(pre));
     // Klima (rund 900 Abrufe je Ort): oberste zwei Favoriten und der gewählte Ort, nicht übersprungene Orte
