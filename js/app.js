@@ -9,9 +9,9 @@ import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch
 import { selectionChanged } from './selected.js';
 import { initGeo, gpsBusy, locate, relocateOnStart } from './geo.js';
 import { renderToday } from './ui-today.js';
-import { renderForecast } from './ui-forecast.js';
+import { renderForecast, daysChart } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz, refreshRadarPlace, radarModeNow } from './radar.js';
 import { mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
@@ -19,6 +19,11 @@ import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { initPlaces, onShowPlaces, refreshFavs, renderInstall } from './ui-places.js';
 import { loadFavCurrent } from './ui-favs.js';
+import { openFavMenu } from './fav-menu.js';
+import { initTilesEdit, startTilesEdit, stopTilesEdit, showHint } from './tiles-edit.js';
+import { isWide, initWide, placeCard, radarCard } from './wide.js';
+import { initSide } from './side.js';
+import { firstStart, startBusy, startFrame, startLeave } from './first-start.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
@@ -34,6 +39,19 @@ import { CLOCK_MS, RADAR_REFRESH_MS } from './config/timing.js';
 const ANNOUNCE_MS = 30;
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
+// weitere Adressen: „Übersicht“ und „Einstellungen“ gibt es nur im breiten Fenster (js/wide.js), „start“ nur ohne Ort (js/first-start.js).
+// Sie zeigen Teile derselben Abschnitte der Seite
+const SECTION = { uebersicht: 'heute', einstellungen: 'orte', start: 'radar' };
+const sectionOf = (name) => SECTION[name] || name;
+const TITLES = { heute: '', uebersicht: 'Übersicht', vorschau: 'Vorschau', radar: 'Radar', klima: 'Klima', orte: 'Orte', einstellungen: 'Einstellungen', start: '' };
+/** Startansicht mit Ort */
+const home = () => (isWide() ? 'uebersicht' : 'heute');
+/** Ansicht, die es im Fenster gibt */
+function fitView(name) {
+  if (!Object.hasOwn(TITLES, name) || (name === 'start' && S.getSelection())) return home();
+  if (isWide()) return name === 'vorschau' ? 'uebersicht' : name;
+  return { uebersicht: 'heute', einstellungen: 'orte' }[name] || name;
+}
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [] };
 let loadCtrl = null;
@@ -64,7 +82,11 @@ function paint(name) {
   // Ein Fehler beim Zeichnen (unerwartete Daten) darf die App nicht einfrieren: Fehlerkarte mit „Erneut versuchen“
   // (lädt neu und zeichnet erneut), der Fehler selbst landet in der Konsole
   try {
-    keepFocus(root, () => RENDERERS[name](root, lastData));
+    keepFocus(root, () => RENDERERS[name](root, lastData, view.current));
+    if (name === 'heute') {
+      daysChart(view.current === 'uebersicht' ? $('#over-chart') : null, lastData);
+      placeCard();
+    }
   } catch (e) {
     report(e);
     root.innerHTML = errorCard({ kind: 'render' });
@@ -73,7 +95,7 @@ function paint(name) {
 
 /** Offene Favoritenliste: zeigt neue Daten sofort, sonst stünde dort bis zum nächsten Öffnen etwas anderes als in „Heute“ */
 function paintFavs() {
-  if (view.current !== 'orte') return;
+  if (view.current !== 'orte' && !isWide()) return;
   if (touching) renderLater = true; else refreshFavs();
 }
 
@@ -106,9 +128,11 @@ function render() {
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
     warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, air: x?.air ?? null };
   for (const name in RENDERERS) dirty.add(name);
-  paint(view.current);
+  startBusy(gpsBusy());
+  paint(sectionOf(view.current));
   paintFavs();
   if (fc) setRadarTz(fc.data.tz);
+  refreshRadarPlace();
 }
 
 // ---------------- Daten laden ----------------
@@ -166,37 +190,53 @@ function announce(msg) {
 
 // ---------------- Navigation ----------------
 
-function go(name, { replace = false, focusSearch = false } = {}) {
+function go(name, { replace = false, ...o } = {}) {
+  name = fitView(name);
   const hash = '#' + name;
   if (location.hash !== hash) {
     if (replace) history.replaceState(null, '', hash);
     else history.pushState(null, '', hash);
   }
-  show(name, { focusSearch });
+  show(name, o);
 }
 
-function show(name, { focusSearch = false } = {}) {
-  if (!VIEWS.includes(name)) name = 'heute';
-  if (view.current) view.scroll[view.current] = window.scrollY;
-  const changed = view.current !== name;
-  if (changed) stopPull();
+function show(name, { focusSearch = false, edit = false } = {}) {
+  name = fitView(name);
+  const last = view.current, section = sectionOf(name), over = name === 'uebersicht', map = section === 'radar';
+  if (last) view.scroll[last] = window.scrollY;
+  const changed = last !== name;
+  if (changed) { stopPull(); stopTilesEdit({ render: false }); dirty.add('heute'); }
   view.current = name;
-  for (const v of VIEWS) {
-    const el = $('#view-' + v);
-    el.hidden = v !== name;
-  }
-  paint(name); // erst sichtbar, dann zeichnen: Verborgen haben die Diagramme keine Breite und würden gleich noch einmal gezeichnet
-  $$('.tabbar a').forEach((a) => {
+  for (const v of VIEWS) $('#view-' + v).hidden = v !== section && !(over && v === 'radar');
+  document.documentElement.classList.toggle('map-mode', map);
+  if (name === 'start' || last === 'start') firstStart(name === 'start', { onGps: () => locate({ userInitiated: true }), onSearch: () => go('orte', { focusSearch: true }) });
+  paint(section); // erst sichtbar, dann zeichnen: Verborgen haben die Diagramme keine Breite und würden gleich noch einmal gezeichnet
+  $$('a[data-view]').forEach((a) => {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  document.title = { heute: 'Rainbow Radar', vorschau: 'Vorschau – Rainbow Radar', radar: 'Radar – Rainbow Radar', klima: 'Klima – Rainbow Radar', orte: 'Orte – Rainbow Radar' }[name];
+  document.title = `${TITLES[name] ? `${TITLES[name]} – ` : ''}Rainbow Radar`;
   // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position (bis ein anderer Ort gewählt wird)
-  if (changed) window.scrollTo(0, name === 'orte' ? 0 : view.scroll[name] || 0);
-  document.documentElement.classList.toggle('map-mode', name === 'radar');
-  if (name === 'orte') onShowPlaces({ focusSearch });
-  if (name === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
+  if (changed) window.scrollTo(0, section === 'orte' ? 0 : view.scroll[name] || 0);
+  if (changed) radarCard(over, (over && last === 'radar') || (name === 'radar' && last === 'uebersicht'));
+  showHint(name === 'heute');
+  if (section === 'orte') onShowPlaces({ focusSearch, edit, part: isWide() ? name : 'orte' });
+  if (over) radarModeNow();
+  if (map || over) openRadar();
   else hideRadar();
+}
+const openRadar = () => showRadar(S.currentPlace(), st.fc?.data?.tz || (S.currentPlace() ? S.currentPlace().tz : Intl.DateTimeFormat().resolvedOptions().timeZone), { start: view.current === 'start' }); // ohne Vorhersage: Zeitzone des Ortes
+
+/** Ort wählen und zeigen: in „Heute“, im breiten Fenster in der offenen Ansicht, sofern sie zum Ort gehört */
+function pickPlace(p, { stay = false } = {}) {
+  S.selectPlace(p);
+  go(stay && isWide() && sectionOf(view.current) !== 'orte' ? view.current : home());
+}
+const search = () => go('orte', { focusSearch: true });
+/** Standort gefunden: beim ersten Start fliegt die Karte erst hin */
+function showPlace() {
+  if (view.current !== 'start') { go(home()); return; }
+  startLeave(S.currentPlace()).then(() => { if (view.current === 'start') go(home(), { replace: true }); });
 }
 
 // ---------------- Start ----------------
@@ -212,6 +252,10 @@ function wireGlobalActions() {
         break;
       case 'share': openShare(); break;
       case 'goto-places': go('orte', { focusSearch: !S.currentPlace() }); break;
+      case 'fav-menu': openFavMenu(btn, { onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search }); break;
+      case 'radar-grow': go('radar'); break;
+      case 'radar-shrink': go('uebersicht'); break;
+      case 'edit-tiles': startTilesEdit(); break;
       case 'warnings': if (st.warnings?.length) openWarnings(st.warnings, st.fc?.data?.tz || 'UTC'); break;
       case 'toggle-fav': {
         const p = S.currentPlace();
@@ -224,56 +268,59 @@ function wireGlobalActions() {
       }
     }
   });
-  $$('.tabbar a').forEach((a) =>
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      const v = a.dataset.view;
-      if (v === view.current) window.scrollTo({ top: 0, behavior: 'smooth' });
-      else go(v);
-    }),
-  );
+  document.addEventListener('click', (e) => {
+    const v = e.target.closest('a[data-view]')?.dataset.view;
+    if (!v || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (v === view.current) window.scrollTo({ top: 0, behavior: 'smooth' });
+    else go(v);
+  });
   // nur bei anderer Ansicht: Zurück schließt auch das Blatt (js/sheet.js), die Ansicht bleibt dann wie sie ist
   window.addEventListener('popstate', () => {
     const name = location.hash.slice(1);
-    if ((VIEWS.includes(name) ? name : 'heute') !== view.current) show(name);
+    if (fitView(name) !== view.current) show(name);
   });
 }
 
 function init() {
   initTheme();
   injectSprite();
+  initTilesEdit({ root: () => $('#view-heute'), render: () => { dirty.add('heute'); render(); window.scrollTo(0, 0); }, announce, released: () => { touching = 0; } });
   initExtras(render);
-  initGeo({ render, showToday: () => go('heute'), placesOpen: () => view.current === 'orte' });
+  initGeo({ render, showToday: showPlace, placesOpen: () => view.current === 'orte' && !isWide() });
   initPlaces($('#view-orte'), {
-    onSelect: (p) => { S.selectPlace(p); go('heute'); },
+    onSelect: pickPlace,
     onGps: () => locate({ userInitiated: true }),
     gpsState: () => ({ busy: gpsBusy() }),
     shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
-  initRadarView($('#view-radar'));
+  initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, onPick: (p) => pickPlace(p), onFrame: startFrame });
+  initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }) });
+  initWide(() => { if (view.current) go(view.current, { replace: true }); });
+  window.addEventListener('resize', placeCard);
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
-  setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(view.current); });
+  setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(sectionOf(view.current)); });
   wireGlobalActions();
 
-  initPrefetch({ ready: () => !st.loading && !gpsBusy(), loading: () => st.loading, radarOpen: () => view.current === 'radar', favsReady: paintFavs });
+  initPrefetch({ ready: () => !st.loading && !gpsBusy(), loading: () => st.loading, radarOpen: () => ['radar', 'uebersicht'].includes(view.current), favsReady: paintFavs });
   let selKey = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
   S.on('selection', () => {
     // anderer Ort: Heute, Vorschau und Klima beginnen wieder oben (nicht dort, wo man den alten Ort verlassen hat)
     const key = S.currentPlace() ? S.placeKey(S.currentPlace()) : null;
     if (key !== selKey) { selKey = key; selectionChanged(); view.scroll = {}; }
     load(); preloadSelected(); prepRadar();
-    if (view.current === 'radar') showRadar(S.currentPlace(), st.fc?.data?.tz || S.currentPlace()?.tz); // ohne Vorhersage: Zeitzone des Ortes
+    if (['radar', 'uebersicht'].includes(view.current)) openRadar();
   });
   S.on('settings', render);
   S.on('favorites', () => { render(); preloadAll(); });
 
   trackTouches();
-  initSwipeNav({ views: VIEWS, current: () => view.current, go });
+  initSwipeNav({ views: VIEWS, current: () => (isWide() ? '' : view.current), go });
   initInstall(() => { render(); renderInstall(); });
   renderInstall();
 
   stopPull = initPullToRefresh({
-    can: () => !!S.currentPlace() && (view.current === 'heute' || view.current === 'vorschau'),
+    can: () => !!S.currentPlace() && ['heute', 'uebersicht', 'vorschau'].includes(view.current),
     onRefresh: () => {
       if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
       return load({ force: true });
@@ -296,16 +343,17 @@ function init() {
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
     if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
-    if (['heute', 'orte'].includes(view.current) || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
+    if (['heute', 'orte'].includes(sectionOf(view.current)) || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 
   const sel = S.getSelection();
   const initial = location.hash.slice(1);
   if (!sel) {
-    go('orte', { replace: true, focusSearch: true });
+    if (S.getFavorites().length) go('orte', { replace: true, focusSearch: true }); // die App ist bekannt, nur kein Ort gewählt
+    else go('start', { replace: true });
     render();
   } else {
-    go(VIEWS.includes(initial) ? initial : 'heute', { replace: true });
+    go(initial, { replace: true });
     const place = S.currentPlace();
     if (place) startRain(place);
     load();

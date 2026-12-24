@@ -68,7 +68,8 @@ export function initPullToRefresh({ can, onRefresh }) {
   };
 
   window.addEventListener('touchstart', (e) => {
-    if (y || window.scrollY > 0 || e.touches.length !== 1 || document.documentElement.classList.contains('sheet-open') || !can()) return;
+    active = false;
+    if (y || window.scrollY > 0 || e.touches.length !== 1 || /\b(sheet|layer)-open\b|tiles-editing/.test(document.documentElement.className) || !can()) return;
     if (e.target.closest('.hourly, input') || !e.target.closest('main')) return;
     startY = e.touches[0].clientY;
     startX = e.touches[0].clientX;

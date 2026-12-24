@@ -471,11 +471,12 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
 }
 
 const FAV_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
-/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind */
-export async function getCurrentMany(places, { signal } = {}) {
+/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind.
+ *  keep: false – nur abfragen, nichts merken (Ort auf der Radarkarte: Gespeichert bleibt die Favoritenliste) */
+export async function getCurrentMany(places, { signal, keep = true } = {}) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
-  const saved = storage.read('favcur', {});
+  const saved = keep ? storage.read('favcur', {}) : {};
   const cached = saved.map && typeof saved.map === 'object' ? saved : null;
   if (cached && cached.ids === ids && Date.now() - cached.at < FORECAST_TTL) return cached.map;
   const p = new URLSearchParams({
@@ -501,7 +502,7 @@ export async function getCurrentMany(places, { signal } = {}) {
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
       };
     });
-    storage.write('favcur', { ids, at: Date.now(), map });
+    if (keep) storage.write('favcur', { ids, at: Date.now(), map });
     return map;
   } catch (e) {
     if (cached && Date.now() - cached.at < FAV_MAX_AGE) return cached.map;
@@ -556,7 +557,7 @@ export function reverseUrl(lat, lon) {
   return `${REVERSE_URL}?${p}`;
 }
 
-/** Ortsname für Koordinaten (nur für den GPS-Standort). Fällt still auf null zurück. */
+/** Ortsname für Koordinaten (GPS-Standort und auf der Radarkarte angetippte Orte). Fällt still auf null zurück. */
 export async function reverseGeocode(lat, lon, { signal } = {}) {
   try {
     const r = await fetchJSON(reverseUrl(lat, lon), { signal, timeout: TIMEOUT_MS.reverse });

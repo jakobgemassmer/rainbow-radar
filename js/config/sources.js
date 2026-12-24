@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.10.0-test';
+export const APP_VERSION = '1.10.1-test';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -162,6 +162,8 @@ export const DWD_RADAR = frozen({
   pastMin: 100, pointPastMin: 45, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
 });
 
+/** App-Symbol (Seitenleiste, erster Start) */
+export const APP_ICON = 'icons/icon-192.png';
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 /** Höchster Zoom, den OpenStreetMap liefert */

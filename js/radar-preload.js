@@ -68,7 +68,7 @@ export function createPreload(st, { nc, query, listDue, needList }) {
   }
 
   /** Kacheln aller gemessenen Bilder der Zeitleiste für den Ausschnitt q laden und vorab malen (wie die Karte sie zeigt).
-   *  Ältestes zuerst: in dieser Reihenfolge spielt der Film sie ab (Play beginnt bei −RADAR_PAST_MIN).
+   *  Ab from (so läuft der Film weiter), sonst Ältestes zuerst.
    *  Reicht die Abrufgrenze nicht für alle (weiter Ausschnitt), erst alle Bilder grob (src.coarse: eine Zoomstufe tiefer,
    *  ein Abruf für viermal so viel Fläche) – der Film läuft damit schon; die feinen ersetzen sie nach und nach, ganz
    *  trockene braucht es dann nicht. then: sobald das erste Bild geladen ist bzw. alle grob (dann darf anderes, z. B. die

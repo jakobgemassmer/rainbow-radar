@@ -62,8 +62,9 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.play.setAttribute('aria-label', 'Pause');
     els.play.innerHTML = uiIcon('pause');
     onPlay?.();
-    // am Ende oder bei „jetzt“ (so öffnet das Radar) von vorn: der ganze Film, erst die Messungen, dann die Hochrechnung
-    if (idx >= frames.length - 1 || idx === nowIdx) select(0);
+    // ab dem gewählten Bild, beim Öffnen also ab „jetzt“ in die Hochrechnung; nach dem letzten Bild geht es von vorn weiter
+    // (Messungen, dann wieder die Hochrechnung)
+    if (idx >= frames.length - 1) select(0);
     clearTimeout(timer);
     const r = ++run;
     timer = setTimeout(() => tick(r), delay(idx));

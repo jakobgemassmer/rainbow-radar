@@ -150,9 +150,11 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const ALLOWED = new Set(['0', '1', '2', '3', '4', '0.5', '10', '100', '1000', '60', '24', '3600', '86400', '12', '31', '365', '180', '360', '255']);
   const EXEMPT = new Set([
     'icons.js', 'logo-mark.js', 'dials.js', 'rainbow.js', // Zeichnungen (SVG/Canvas-Geometrie)
+    'moon.js',                              // Mondphasen (astronomische Formel) und Mondbild
     'weathercodes.js',                      // WMO-Tabelle und Code-Gruppen
     'math.js',                              // Formeln (Mercator, OKLCH, Interpolation)
     'rv-palette.js',                        // Farbtabelle von RainViewer (Daten der Quelle)
+    'cities.js',                            // erzeugte Städteliste (tools/build-cities.py)
     'dwd-coverage.js',                      // erzeugte Abdeckungskarte des DWD (tools/dwd-coverage.py)
   ]);
   const found = [];

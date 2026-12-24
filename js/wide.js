@@ -1,0 +1,45 @@
+// Breites Fenster (Tablet quer, Computer): Seitenleiste statt Tableiste, Übersicht und zweispaltige Ansichten. Hier liegt nur, ob
+// das Fenster breit ist (css/app.css nutzt dieselbe Grenze über die Klasse „wide“ am <html>), und die Spaltenzahlen.
+import { reducedMotion } from './util.js';
+
+/** px – ab dieser Fensterbreite */
+const WIDE_FROM = 1000;
+/** Spalten des Kachelrasters im schmalen Fenster und ab 720 px (css/app.css) */
+export const TILE_COLS = [2, 3];
+
+const mq = typeof matchMedia === 'function' ? matchMedia(`(min-width: ${WIDE_FROM}px)`) : { matches: false, addEventListener() {} };
+export const isWide = () => mq.matches;
+/** fn(breit) bei jedem Wechsel; setzt die Klasse gleich */
+export function initWide(fn) {
+  const set = () => document.documentElement.classList.toggle('wide', mq.matches);
+  set();
+  mq.addEventListener('change', () => { set(); fn(mq.matches); });
+}
+
+// ---------- Radarkarte in der Übersicht ----------
+// Es ist dieselbe Karte wie in der Ansicht „Radar“: In der Übersicht liegt sie über ihrem Platz (#radar-slot), beim Vergrößern
+// wächst sie von dort auf die ganze Fläche und schrumpft beim Schließen zurück.
+const GROW_MS = 460, GROW_Z = 25; // über der Seitenleiste
+const radar = () => document.querySelector('#view-radar .radar');
+
+/** Karte auf ihren Platz in der Übersicht legen (nach jedem Zeichnen und bei neuer Fenstergröße) */
+export function placeCard() {
+  const el = radar(), slot = document.querySelector('#radar-slot');
+  if (!el || !document.documentElement.classList.contains('radar-card')) return;
+  el.classList.toggle('no-slot', !slot);
+  if (!slot) return;
+  const r = slot.getBoundingClientRect();
+  for (const [k, v] of Object.entries({ left: r.left + window.scrollX, top: r.top + window.scrollY, width: r.width, height: r.height })) el.style[k] = `${v}px`;
+}
+
+/** on: Karte in der Übersicht, sonst ganze Fläche; grow: Übergang zwischen beiden zeigen */
+export function radarCard(on, grow = false) {
+  const el = radar(), html = document.documentElement, a = el.getBoundingClientRect();
+  html.classList.toggle('radar-card', on);
+  if (on) placeCard(); else { el.classList.remove('no-slot'); for (const k of ['left', 'top', 'width', 'height']) el.style[k] = ''; }
+  const b = el.getBoundingClientRect(), [dx, dy] = on ? [window.scrollX, window.scrollY] : [0, 0];
+  if (!grow || reducedMotion() || !a.width || !b.width) return;
+  const at = (r, radius) => ({ left: `${r.left + dx}px`, top: `${r.top + dy}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: radius, zIndex: GROW_Z });
+  const [ra, rb] = on ? ['0px', '14px'] : ['14px', '0px'];
+  el.animate([at(a, ra), at(b, rb)], { duration: GROW_MS, easing: 'cubic-bezier(.35, .05, .2, 1)' });
+}

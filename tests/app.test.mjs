@@ -850,7 +850,8 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   // Tag (UTC): ab 60 % von 10000 ruht der Hintergrund bis Mitternacht UTC, auch wenn die letzte Stunde ruhig war
   for (let i = 0; i < 4; i++) await fetchJSON(archive);
   const midnight = (Math.floor(Date.now() / 864e5) + 1) * 864e5;
-  check('Tagesbremse: Hintergrund ruht bis Mitternacht UTC', quotaToday() > 6000 && backgroundPaused(midnight - 1) && !backgroundPaused(midnight)
+  const free = Math.max(midnight, Date.now() + 3600e3 + 1); // in der letzten Stunde des Tages reicht die Stundenbremse über Mitternacht
+  check('Tagesbremse: Hintergrund ruht bis Mitternacht UTC', quotaToday() > 6000 && backgroundPaused(midnight - 1) && !backgroundPaused(free)
     && quotaError(midnight - 1).until === midnight, String(quotaToday()));
   globalThis.fetch = realFetch;
 }

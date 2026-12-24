@@ -83,7 +83,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const BLACK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'); // Abdeckungskarte: kein Radar
 const SAT_TILE = mock.satImage(256, 256);
 const CORS = { 'access-control-allow-origin': '*' };
-async function routeApis(ctx) {
+/** o.hint: den einmaligen Hinweis zum Sortieren zeigen (sonst gilt er als gesehen und liegt nicht über den Kacheln) */
+async function routeApis(ctx, o = {}) {
+  if (!o.hint) await ctx.addInitScript(() => { try { localStorage.getItem('rr:v1:tileHint') || localStorage.setItem('rr:v1:tileHint', '{"test":true,"release":true}'); } catch { /* fremder Rahmen ohne Speicher */ } });
   await ctx.route('https://api.open-meteo.com/**', async (route) => {
     if (api.fail === '429') return route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":true,"reason":"Minutely API request limit exceeded. Please try again in one minute."}' });
     if (api.fail === 'net') return route.abort('internetdisconnected');
@@ -215,6 +217,11 @@ function turn(name, sec) {
   if (process.env.E2E_BROWSER) return false; // dort läuft nur der Kurztest
   if (block) console.log(`  (${block.name}: ${((Date.now() - block.at) / 1000).toFixed(0)} s)`);
   block = null;
+  if (process.env.E2E_ONLY) { // nur diese Abschnitte (Entwicklung): E2E_ONLY=8,9
+    if (!process.env.E2E_ONLY.split(',').includes(name.split(':')[0])) return false;
+    block = { name, at: Date.now() };
+    return true;
+  }
   const k = load.indexOf(Math.min(...load));
   load[k] += sec;
   if (k !== PART - 1) return false;
@@ -318,16 +325,18 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
-    await page.waitForSelector('#q');
-    check('Erststart zeigt Orte-Ansicht', await page.isVisible('#view-orte'));
+    await page.waitForSelector('.start-sheet');
+    check('Erststart: Karte und Blatt mit beiden Wegen zum Ort', await page.evaluate(() => location.hash === '#start' && document.querySelectorAll('.start-sheet .btn').length === 2));
     // Vorschau für geteilte Links: Bild liegt unter demselben Pfad wie in og:image angegeben
     const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((m) => [m.getAttribute('property'), m.content])));
     const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
     check('Link-Vorschau: Titel, Beschreibung, Bild (JPEG, unter 300 KB)', og['og:title'] && og['og:description'] && ogImg.ok()
       && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024 && og['og:url'] === new URL(og['og:image']).origin + PREFIX, JSON.stringify(og));
-    await page.waitForTimeout(150);
-    check('Suchfeld hat Fokus beim Erststart', await page.evaluate(() => document.activeElement?.id === 'q'));
+    await page.waitForSelector('.start .leaflet-control-attribution, #map .leaflet-control-attribution');
     await page.screenshot({ path: path.join(OUT, '01-erststart-android-hell.png') });
+    await page.click('[data-start="search"]');
+    await page.waitForTimeout(150);
+    check('„Ort suchen“: Suchfeld hat Fokus', await page.evaluate(() => document.activeElement?.id === 'q'));
     await page.fill('#q', 'Berl');
     await page.waitForSelector('#search-results .row-main');
     await page.screenshot({ path: path.join(OUT, '02-suche-android-hell.png') });
@@ -473,7 +482,7 @@ async function shortTest(browser, base, errors) {
       check('Regen in X Minuten: trocken -> keine Zeile', computed && !(await page.$('#rain-soon')));
       await page.waitForSelector('#pollen-tile');
       const air = await page.evaluate(() => ({
-        order: [...document.querySelectorAll('.tiles-today > .tile')].map((t) => t.id || t.querySelector('.tile-title').id),
+        order: [...document.querySelectorAll('.tiles-today .tile')].map((t) => t.id || t.querySelector('.tile-title').id),
         aqi: document.querySelector('#aqi-tile').textContent.replace(/\s+/g, ' '),
         head: document.querySelector('#pollen-tile .pl-head').textContent,
         rows: [...document.querySelectorAll('#pollen-tile li')].map((li) => li.getAttribute('aria-label')),
@@ -484,7 +493,7 @@ async function shortTest(browser, base, errors) {
       check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
       const uvT = await page.textContent('#t-uv');
       check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
-      check('Kacheln: Luftqualität und Pollen nach dem UV-Index', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('pollen-tile') === air.order.indexOf('t-uv') + 2, air.order.join());
+      check('Kacheln: Luftqualität und Mond nach dem UV-Index, Pollen zuletzt', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('moon-t') === air.order.indexOf('t-uv') + 2 && air.order.at(-1) === 'pollen-tile', air.order.join());
       await page.locator('.tiles-today').screenshot({ path: path.join(OUT, '03c-kacheln-luft-pollen.png') });
       // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
       await page.reload({ waitUntil: 'commit' });
@@ -592,7 +601,7 @@ async function shortTest(browser, base, errors) {
       const fb = await p2.evaluate(() => ({ note: document.querySelector('.layer-note').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 5) || '',
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' }));
       check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr)
-        && /Modell und Wolken: Open-Meteo$/.test(fb.attr), JSON.stringify(fb));
+        && /, Open-Meteo$/.test(fb.attr), JSON.stringify(fb));
       // auch das Modell nicht zu haben: „nicht verfügbar“ statt eines endlosen „lädt …“
       api.gridFail = true;
       await p2.evaluate(() => { const r = document.querySelector('.tl'); r.value = 0; r.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -731,6 +740,8 @@ async function shortTest(browser, base, errors) {
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
       await page.click('.tabbar a[data-view="heute"]');
       await page.click('.loc-name');
+      await page.waitForSelector('.fav-menu');
+      await page.click('.fav-menu [data-more="search"]');
       await page.waitForSelector('#view-orte:not([hidden])');
       const y1 = await page.evaluate(() => scrollY);
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
@@ -905,6 +916,7 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
+    await page.click('[data-start="search"]');
     await page.waitForSelector('#q');
     await page.fill('#q', 'Ber');
     await page.waitForSelector('#search-results .row-main:has-text("Berlin")');
@@ -974,9 +986,9 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
-    await page.waitForSelector('#gps-group .row');
-    await page.click('#gps-group .row');
-    await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Potsdam');
+    await page.click('[data-start="gps"]');
+    await page.waitForFunction(() => location.hash === '#heute' && document.querySelector('#today-title')?.textContent === 'Potsdam');
+    check('Erster Start: Standort führt nach „Heute“, das Blatt ist weg', await page.evaluate(() => !document.querySelector('.start') && !/start-mode|map-mode/.test(document.documentElement.className)));
     await page.screenshot({ path: path.join(OUT, '20-gps.png') });
     // Neustart mit GPS-Zittern (~160 m, andere 3. Nachkommastelle): derselbe Ort, nichts für die neue Position laden
     const jitterReqs = [];
@@ -1006,6 +1018,10 @@ async function shortTest(browser, base, errors) {
     const p2 = await ctx2.newPage();
     const e2 = []; watch(p2, e2);
     await p2.goto(BASE);
+    await p2.click('[data-start="gps"]');
+    await p2.waitForSelector('.toast.show');
+    check('Erster Start: Standort verweigert – Meldung, das Blatt bleibt', (await p2.textContent('.toast')).includes('blockiert') && await p2.isVisible('.start-sheet'));
+    await p2.click('[data-start="search"]');
     await p2.click('#gps-group .row');
     await p2.waitForSelector('#gps-msg:not([hidden])');
     check('GPS verweigert: verständliche Meldung', (await p2.textContent('#gps-msg')).includes('blockiert'));
@@ -1024,6 +1040,7 @@ async function shortTest(browser, base, errors) {
     const e3 = []; watch(p3, e3);
     await p3.clock.install();
     await p3.goto(BASE);
+    await p3.click('[data-start="search"]');
     await p3.click('#gps-group .row');
     // zwei Schritte: der zweite Versuch (GPS genau) startet erst, nachdem der erste aufgegeben hat
     // (js/config/timing.js GEO_MS: quick + answer, dann precise + answer; je eine Sekunde Luft)
@@ -1276,7 +1293,7 @@ async function shortTest(browser, base, errors) {
       await page.keyboard.press('Escape');
       await page.click('.tabbar a[data-view="radar"]');
       await page.waitForSelector('.leaflet-container');
-      await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+      await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
       await page.waitForTimeout(800);
       check(`${label}: Radarkacheln geladen`, (await page.$$('.leaflet-pane .radar-tiles canvas.leaflet-tile')).length > 0);
       await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
@@ -1443,7 +1460,7 @@ async function shortTest(browser, base, errors) {
     check(`${label}: Radar vorgeladen, bevor es offen ist`, api.rvFrames.size >= 9, `${api.rvFrames.size} Bilder`);
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForSelector('.leaflet-container');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
     await page.waitForTimeout(800);
     const tl = await page.evaluate(() => { const r = document.querySelector('.tl'); return { max: +r.max, val: +r.value }; });
     check(`${label}: Radar-Zeitleiste −90 bis +90 min, jetzt in der Mitte`, tl.max === 36 && tl.val === 18, JSON.stringify(tl));
@@ -1534,13 +1551,22 @@ async function shortTest(browser, base, errors) {
       check(`${label}: Flocken wandern beim Verschieben mit der Karte`, Math.abs(r0 - r1 - 96) < 6, `${r0} → ${r1}`);
     }
     await page.screenshot({ path: path.join(OUT, `42${tag}-radar.png`) });
-    // Play bei „jetzt“ (so öffnet das Radar): der ganze Film ab dem ältesten Bild
+    // Play bei „jetzt“ (so öffnet das Radar): von dort in die Hochrechnung; nach dem letzten Bild ab dem ältesten
     const vNow = await page.evaluate(() => +document.querySelector('.tl').value);
     await page.click('[data-map="play"]');
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(1600);
     const vStart = await page.evaluate(() => +document.querySelector('.tl').value);
     await page.click('[data-map="play"]');
-    check(`${label}: Play bei „jetzt“ beginnt beim ältesten Bild`, vNow > 0 && vStart === 0, `${vNow} → ${vStart}`);
+    const vEnd = await page.evaluate(async () => {
+      const r = document.querySelector('.tl'), b = document.querySelector('[data-map="play"]');
+      r.value = +r.max - 1; r.dispatchEvent(new Event('input', { bubbles: true }));
+      b.click();
+      for (let t = 0; t < 160 && +r.value >= +r.max - 1; t++) await new Promise((res) => setTimeout(res, 50));
+      const v = +r.value;
+      b.click();
+      return v;
+    });
+    check(`${label}: Play läuft ab „jetzt“ in die Hochrechnung und nach dem Ende von vorn`, vNow === 18 && vStart > vNow && vStart < vNow + 6 && vEnd <= 1, `${vNow} → ${vStart}, Ende → ${vEnd}`);
     {
       // beim Abspielen bleibt „jetzt“ länger stehen (TIMELINE.nowPause), dann geht es mit der Hochrechnung weiter
       await page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v - 2; r.dispatchEvent(new Event('input', { bubbles: true })); }, vNow);
@@ -1579,7 +1605,7 @@ async function shortTest(browser, base, errors) {
     await page.click('[data-map="play"]');
     check(`${label}: Abspielen bewegt Zeitleiste`, playing === 'true' && v2 !== tl.max, `${playing} ${v2}`);
     await page.click('label:has(input[name="map-mode"][value="tomorrow"])');
-    await page.waitForFunction(() => +document.querySelector('.tl').max >= 40, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max >= 40, null, { timeout: 15000 }).catch(() => {});
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 30; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(500);
     const tlMax = await page.evaluate(() => +document.querySelector('.tl').max);
@@ -1612,7 +1638,7 @@ async function shortTest(browser, base, errors) {
 
     // Ebenen: Wolken zuschalten, Regen ausschalten (Auswahl bleibt gespeichert)
     await page.click('label:has(input[name="map-mode"][value="radar"])');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
     const gridBefore = api.grid;
     await page.click('[data-layer="cloud"]');
     await page.waitForFunction(() => { const i = document.querySelector('.cloud-overlay'); return !!i && i.src.startsWith('blob:') && i.complete && i.naturalWidth > 32; }, null, { timeout: 20000 }).catch(() => {});
@@ -1628,7 +1654,7 @@ async function shortTest(browser, base, errors) {
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' };
     });
     check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
-    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Modell und Wolken: Open-Meteo, DWD\/EUMETSAT/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
+    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /DWD\/EUMETSAT, RainViewer, Open-Meteo$/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
     check(`${label}: Tagsüber Satellit allein: kein Modellraster, Höhenwind auf bis zu 3 × 3 Punkten in einem Abruf`, api.grid === gridBefore && api.sat >= 1 && api.wind >= 1 && api.windPoints >= 1 && api.windPoints <= 9, JSON.stringify({ grid: api.grid - gridBefore, sat: api.sat, wind: api.wind, points: api.windPoints }));
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
@@ -1719,7 +1745,7 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE + '#radar');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
     const setTl = (v) => page.evaluate((v) => { const r = document.querySelector('.tl'); r.value = v < 0 ? r.max : v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
     const tlState = () => page.evaluate(() => ({ time: document.querySelector('.tl-time').textContent, kind: document.querySelector('.tl-kind').textContent, val: +document.querySelector('.tl').value }));
     const later = (min) => { api.rvOffset = base + min * 60; return page.evaluate((ms) => { window.__dt = ms; document.dispatchEvent(new Event('visibilitychange')); }, api.rvOffset * 1000); };
@@ -1789,11 +1815,16 @@ async function shortTest(browser, base, errors) {
     const srcLine = await page.waitForFunction(() => { const t = document.querySelector('#view-heute .view-src')?.textContent || ''; return /Datenbasis: Deutscher Wetterdienst/.test(t) && t; }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => page.evaluate(() => document.querySelector('#view-heute .view-src')?.textContent || ''));
     check('DWD: Quellenzeile in Heute nennt das DWD-Radar', /Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben \(über Bright Sky\), und RainViewer/.test(srcLine), srcLine.slice(0, 160));
     await page.goto(BASE + '#radar');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
     const attr = () => page.evaluate(() => document.querySelector('.leaflet-control-attribution')?.textContent || '');
-    await page.waitForFunction(() => /Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
-    const a1 = await attr();
-    check('DWD: Quellenvermerk „Datenbasis: Deutscher Wetterdienst“ und Bright Sky', /Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben/.test(a1) && /Bright Sky/.test(a1) && /RainViewer/.test(a1), a1);
+    await page.waitForFunction(() => /DWD/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    const a1 = await attr(), links = await page.$$eval('.leaflet-control-attribution a', (as) => as.map((a) => new URL(a.href).hostname).join());
+    check('DWD: kurzer Quellenvermerk auf der Karte, jeder Name mit Link', a1 === '© OpenStreetMap, DWD, RainViewer' && links === 'www.openstreetmap.org,www.dwd.de,www.rainviewer.com', `${a1} | ${links}`);
+    await page.click('.map-info');
+    const full = await page.waitForSelector('.sheet.show .ri-src', { timeout: 3000 }).then((e) => e.textContent(), () => '');
+    check('Ausgeschriebene Quellen im Infoblatt', /Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben \(über Bright Sky\)/.test(full) && /EUMETSAT/.test(full) && /Leaflet/.test(full), full.slice(0, 160));
+    await page.click('.sheet-close');
+    await page.waitForTimeout(400);
     const frames = await page.evaluate(async () => {
       const r = document.querySelector('.tl'), out = [];
       for (let v = 0; v <= +r.max; v++) {
@@ -1818,9 +1849,9 @@ async function shortTest(browser, base, errors) {
     check('DWD: Hochrechnung (mit DWD-Vorhersage) sichtbar', nc && ncInfo.kind === 'Hochrechnung' && api.dwdRadarCalls >= 2, JSON.stringify({ ...ncInfo, calls: api.dwdRadarCalls }));
     // herauszoomen (unter DWD_RADAR.minZoom): RainViewer, Quellenangabe wechselt
     await page.click('[data-map="out"]');
-    await page.waitForFunction(() => !/Deutscher Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => !/DWD/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
     const a2 = await attr();
-    check('DWD: herausgezoomt RainViewer', /RainViewer/.test(a2) && !/Deutscher Wetterdienst/.test(a2), a2);
+    check('DWD: herausgezoomt RainViewer', /RainViewer/.test(a2) && !/DWD/.test(a2), a2);
     allErrors.push(...errors.map((e) => 'DWD-Radar: ' + e));
     await ctx.close();
   }
@@ -1833,11 +1864,11 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE + '#radar');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 }).catch(() => {});
     const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
-    check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
+    check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/DWD/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
     const hint = await page.waitForFunction(() => { const n = document.querySelector('.layer-note'); return !n.hidden && n.textContent === 'DWD-Radar nicht erreichbar' && n.classList.contains('warn'); }, null, { timeout: 10000 }).then(() => true, () => false);
-    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && /Radar: RainViewer · Modell: Open-Meteo$/.test(st.attr), JSON.stringify(st.attr));
+    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && st.attr === '© OpenStreetMap, RainViewer', JSON.stringify(st.attr));
     await page.click('.map-info');
     const sheet = await page.waitForFunction(() => document.querySelector('.ri-notice')?.textContent || '', null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
     check('DWD ausgefallen: Infoblatt nennt den Ersatz', /DWD-Radar gerade nicht erreichbar/.test(sheet) && /Radar von RainViewer \(gröber\)/.test(sheet), sheet);
@@ -1887,7 +1918,7 @@ async function shortTest(browser, base, errors) {
     const stuckAgain = async (n) => { for (let k = 0; k < 150 && stuck <= n; k++) await page.waitForTimeout(100); };
     await page.clock.install();
     await page.goto(BASE + '#radar');
-    await page.waitForFunction(() => +document.querySelector('.tl').max > 10, null, { timeout: 15000 });
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 24; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await stuckAgain(0);
     await page.waitForTimeout(1500);
@@ -2645,6 +2676,185 @@ async function shortTest(browser, base, errors) {
     check('Klima Fehler: „Erneut versuchen“ lädt die Daten', (await p3.$$('.clim-table tbody tr')).length === 12);
     allErrors.push(...e3.filter((e) => !/status of 429/.test(e)).map((e) => 'Klima Fehler: ' + e));
     await c3.close();
+  }
+
+  // ---------- 8. Handy: Hinweis, Kacheln sortieren, Favoritenmenü, Mond, Ort auf der Radarkarte antippen ----------
+  const favPlaces = [
+    { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' },
+    { id: 2911298, name: 'Hamburg', admin: 'Hamburg', country: 'Deutschland', cc: 'DE', lat: 53.55073, lon: 9.99302, tz: 'Europe/Berlin' },
+  ];
+  const seedFavs = (ctx) => ctx.addInitScript((favs) => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: favs[0] }));
+    localStorage.setItem('rr:v1:favorites', JSON.stringify(favs));
+  }, favPlaces);
+  if (turn('8', 25)) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx, { hint: true });
+    await seedFavs(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    const hint = await page.waitForSelector('.tile-hint button', { timeout: 15000 }).then(() => page.textContent('.tile-hint p'), () => '');
+    await page.screenshot({ path: path.join(OUT, '80-hinweis.png') });
+    await page.reload();
+    await page.waitForSelector('.hero-temp');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('splash-on'));
+    await page.waitForTimeout(400);
+    const seen = await page.evaluate(() => localStorage.getItem('rr:v1:tileHint'));
+    check('Hinweis zum Sortieren: genau einmal je Kanal', /Halte eine Kachel gedrückt/.test(hint) && !(await page.$('.tile-hint')) && /^\{"(test|release)":true\}$/.test(seen || ''), `${hint} | ${seen}`);
+    // Kopf und Kacheln
+    const h = await page.evaluate(() => ({ hero: document.querySelector('.hero').offsetHeight, text: document.querySelector('.hero-text').textContent.trim(), lines: Math.round(document.querySelector('.hero-text > span').offsetHeight / parseFloat(getComputedStyle(document.querySelector('.hero-text')).lineHeight)),
+      moon: document.querySelector('.moon-tile').offsetHeight, next: document.querySelector('#aqi-tile').offsetHeight }));
+    check('Tagesfazit: höchstens zwei Zeilen, Kopf bleibt 189 px hoch; Mondkachel so hoch wie die Nachbarin', h.hero === 189 && h.lines <= 2 && h.text.length > 10 && h.moon === h.next, JSON.stringify(h));
+    // Mond
+    await page.locator('[data-moon]').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 160));
+    await page.click('[data-moon]');
+    await page.waitForSelector('.moon-date');
+    const m0 = await page.textContent('.moon-date');
+    const m1 = await page.waitForFunction((a) => { const t = document.querySelector('.moon-date')?.textContent; return t && t !== a && t; }, m0, { timeout: 5000 }).then((x) => x.jsonValue(), () => m0);
+    await page.screenshot({ path: path.join(OUT, '81-mond.png') });
+    await page.mouse.click(195, 30);
+    await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
+    check('Mond: Antippen vergrößert, der Film läuft von allein, daneben tippen schließt', m0 !== m1 && !(await page.$('.layer')) && !(await page.$('.moon-big input')), `${m0} → ${m1}`);
+    // Kacheln: gedrückt halten, ziehen, ausblenden, Fertig
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const p0 = await page.locator('#tb-pressure').boundingBox();
+    await touch('touchStart', p0.x + 60, p0.y + 40);
+    const edit = await page.waitForSelector('.te-grid', { timeout: 3000 }).then(() => true, () => false);
+    await touch('touchEnd');
+    await page.waitForTimeout(500);
+    const a = await page.locator('.te-wind').boundingBox(), b = await page.locator('.te-hours').boundingBox();
+    await touch('touchStart', a.x + 90, a.y + 25);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', a.x + 90, a.y + 25 + ((b.y - a.y) * i) / 10); await page.waitForTimeout(50); }
+    await page.waitForTimeout(250);
+    await touch('touchMove', a.x + 90, b.y + 24);
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+    await page.click('[data-del="uv"]');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, '82-kacheln.png') });
+    await page.click('.te-done');
+    await page.waitForSelector('.tiles-today');
+    await page.reload();
+    await page.waitForSelector('.tiles-today');
+    const order = await page.$$eval('.tb', (e) => e.map((x) => x.dataset.tile));
+    check('Kacheln: gedrückt halten, ziehen, ausblenden – bleibt nach dem Neustart', edit && order.indexOf('wind') < order.indexOf('hours') && !order.includes('uv') && order.length === 10, order.join());
+    await page.click('[data-action="edit-tiles"]');
+    await page.click('[data-add="uv"]');
+    await page.click('.te-done');
+    const back = !!(await page.waitForSelector('#tb-uv', { timeout: 3000 }).catch(() => null));
+    check('Kacheln: Ausgeblendetes kommt mit Plus zurück', back, back ? '' : await page.evaluate(() => [document.documentElement.className, location.hash, localStorage.getItem('rr:v1:tiles'), document.querySelector('#view-heute').innerHTML.replace(/\s+/g, ' ').slice(0, 400)].join(' | ')) + errors.join(' | '));
+    // Favoritenmenü
+    await page.click('.loc-name');
+    await page.waitForSelector('.fav-menu .fm-row >> nth=1');
+    const rows = await page.$$eval('.fav-menu button', (e) => e.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+    await page.waitForTimeout(1000);
+    await page.screenshot({ path: path.join(OUT, '83-favoritenmenue.png') });
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
+    const closed = !(await page.$('.layer')) && (await page.evaluate(() => location.hash)) === '#heute';
+    await page.click('.loc-name');
+    await page.click('.fav-menu .fm-row >> nth=1');
+    const ham = await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Hamburg', null, { timeout: 5000 }).then(() => true, () => false);
+    check('Favoritenmenü: Favoriten, Standort, Suche; Zurück schließt, Antippen wechselt', rows.length === 4 && /^Berlin/.test(rows[0]) && /Mein Standort/.test(rows[2]) && closed && ham, JSON.stringify({ rows, closed, ham }));
+    // Radar: einmal tippen öffnet den Ort, doppelt tippen zoomt nur
+    await page.click('.tabbar a[data-view="radar"]');
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
+    const pill = await page.textContent('.loc-pill');
+    const zoom = () => page.evaluate(() => +document.querySelector('.leaflet-proxy').style.transform.match(/scale\(([\d.]+)\)/)[1]);
+    const box = await page.locator('#map').boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const z0 = await zoom();
+    await page.touchscreen.tap(cx - 70, cy - 90);
+    await page.waitForTimeout(90);
+    const ring = !!(await page.$('.tap-ring'));
+    await page.touchscreen.tap(cx - 70, cy - 90);
+    await page.waitForTimeout(900);
+    const z1 = await zoom(), none = !(await page.$('.rp-spot'));
+    check('Radar: doppelt tippen zoomt, ohne einen Ort zu öffnen; Ring unter dem Finger', ring && z1 === z0 * 2 && none, `${z0} → ${z1}, Ring ${ring}, ohne Ort ${none}`);
+    await page.click('[data-map="out"]');
+    await page.waitForTimeout(500);
+    await page.touchscreen.tap(cx + 70, cy + 80);
+    await page.waitForFunction(() => document.querySelector('.rp-bubble b')?.textContent === 'Potsdam' && document.querySelectorAll('.rp-bars i').length > 10 && !/berechnet/.test(document.querySelector('.rp-text').textContent), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const spot = await page.evaluate(() => {
+      const v = (q) => document.querySelector(q), r = (e) => e.getBoundingClientRect(), bars = [...document.querySelectorAll('.rp-bars i')], mid = (e) => r(e).left + r(e).width / 2;
+      return { name: v('.rp-bubble b')?.textContent, now: v('.rp-now')?.textContent, head: v('.rp-text')?.textContent, n: bars.length, legend: r(v('.scale')).height > 10, panel: r(v('.map-panel')).height,
+        // der Balken „jetzt“ steht genau über der Marke auf dem Regler
+        off: bars.length ? Math.abs(mid(bars[+v('.tl').value]) - mid(v('.tl-now'))) : null, z: v('.leaflet-proxy').style.transform };
+    });
+    await page.screenshot({ path: path.join(OUT, '84-radar-ort.png') });
+    check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /° · (trocken|Regen|Schnee)/.test(spot.now) && /Potsdam · /.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
+    await page.click('.rp-x');
+    await page.waitForTimeout(500);
+    const low = await page.evaluate(() => document.querySelector('.map-panel').getBoundingClientRect().height);
+    await page.touchscreen.tap(cx + 70, cy + 80);
+    await page.waitForFunction(() => document.querySelector('.rp-bubble b')?.textContent === 'Potsdam', null, { timeout: 5000 }).catch(() => {});
+    await page.click('.rp-go');
+    const to = await page.waitForFunction(() => location.hash === '#heute' && document.querySelector('#today-title')?.textContent === 'Potsdam', null, { timeout: 5000 }).then(() => true, () => false);
+    check('Radar: X senkt die Leiste, der Pfeil wechselt zum Ort in „Heute“', low < spot.panel - 60 && to, `${spot.panel} → ${low}, ${to}`);
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 9. Tablet quer und Computer: Seitenleiste, Übersicht, wachsende Radarkarte, Einstellungen; Drehen ----------
+  for (const [label, w, dark] of [['Tablet', { width: 1180, height: 820 }, false], ['Computer dunkel', { width: 1440, height: 900 }, true]]) {
+    if (!turn('9: ' + label, 14)) continue;
+    const ctx = await browser.newContext({ viewport: w, hasTouch: !dark, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await seedFavs(ctx);
+    const page = await ctx.newPage(), tag = dark ? 'computer' : 'tablet';
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForFunction(() => document.querySelector('#over-chart svg') && +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 }).catch(() => {});
+    await splashGone(page);
+    await page.waitForTimeout(600);
+    const rect = (q) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }, q);
+    const hero = await rect('.hero'), slot = await rect('#radar-slot'), card = await rect('.radar'), strip = await rect('.h24-card');
+    await page.screenshot({ path: path.join(OUT, `90-${tag}-uebersicht.png`) });
+    check(`${label}: Übersicht mit Radarkarte auf ihrem Platz, unten bündig mit den Stunden`, await page.evaluate(() => location.hash) === '#uebersicht' && slot.join() === card.join() && Math.abs(card[1] + card[3] - strip[1] - strip[3]) <= 1 && !(await page.isVisible('.tabbar')) && await page.isVisible('.side'), JSON.stringify({ hero, slot, card, strip }));
+    await page.click('.radar .map-info');
+    const info = await page.waitForSelector('.sheet.show', { timeout: 3000 }).then(() => page.textContent('.sheet-title'), () => '');
+    await page.waitForTimeout(400);
+    await page.click('.sheet-close');
+    await page.waitForTimeout(400);
+    await page.click('.map-grow');
+    await page.waitForTimeout(700);
+    const full = await rect('.radar');
+    await page.screenshot({ path: path.join(OUT, `91-${tag}-radar.png`) });
+    await page.click('.map-shrink');
+    await page.waitForTimeout(700);
+    const small = await rect('.radar');
+    check(`${label}: Infoknopf in der Radarkarte; sie wächst auf die ganze Fläche und schrumpft zurück`, info === 'Was zeigt die Karte?' && full.join() === [230, 0, w.width - 230, w.height].join() && small.join() === card.join(), JSON.stringify({ info, full, small }));
+    await page.click('.side a[data-view="heute"]');
+    await page.waitForSelector('#tb-wind');
+    const hero2 = await rect('.hero'), strip2 = await rect('.h24-card');
+    await page.screenshot({ path: path.join(OUT, `92-${tag}-heute.png`) });
+    check(`${label}: „Heute“ – Wetterkopf und Stunden bleiben an ihrer Stelle, die Karte ist weg`, hero2.join() === hero.join() && strip2.join() === strip.join() && !(await page.isVisible('#map')), JSON.stringify({ hero2, strip2 }));
+    await page.click('[data-moon]');
+    const moon = !!(await page.waitForSelector('.moon-big', { timeout: 3000 }).catch(() => null));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    await page.click('.side a[data-view="einstellungen"]');
+    const set = await page.evaluate(() => [!!document.querySelector('#units').offsetParent, !!document.querySelector('#info').offsetParent, !!document.querySelector('#fav-list').offsetParent, document.querySelector('#places-title').textContent].join());
+    await page.click('.side a[data-view="klima"]');
+    await page.waitForSelector('.clim-table');
+    const kl = await page.evaluate(() => document.querySelector('#clim-table').getBoundingClientRect().left > document.querySelector('.clim-hero').getBoundingClientRect().right);
+    await page.screenshot({ path: path.join(OUT, `93-${tag}-klima.png`) });
+    await page.click('.side-favs .fm-row >> nth=1');
+    const stays = await page.waitForFunction(() => location.hash === '#klima' && /Hamburg/.test(document.querySelector('#view-klima .lt-sub')?.textContent), null, { timeout: 5000 }).then(() => true, () => false);
+    check(`${label}: großer Mond, Einstellungen, Klima zweispaltig, Favorit wechselt in der offenen Ansicht`, moon && set === 'true,true,false,Einstellungen' && kl && stays, JSON.stringify({ moon, set, kl, stays }));
+    await page.click('.side a[data-view="uebersicht"]');
+    await page.waitForSelector('#over-chart svg');
+    await page.setViewportSize({ width: 820, height: 1180 });
+    const up = await page.waitForFunction(() => location.hash === '#heute' && document.querySelector('.tabbar').offsetHeight > 40 && !document.querySelector('.side').offsetHeight && !document.querySelector('#map').offsetHeight, null, { timeout: 5000 }).then(() => true, () => false);
+    check(`${label}: ins Hochformat gedreht – wieder Tableiste und „Heute“, nichts ragt hinaus`, up && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => `${label}: ` + e));
+    await ctx.close();
   }
 
   // ---------- Auswertung ----------

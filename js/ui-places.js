@@ -32,17 +32,23 @@ export function initPlaces(el, h) {
     <p id="search-status" class="sr-only" aria-live="polite"></p>
     <div id="search-results" class="search-results" hidden></div>
     <div id="places-main">
+      <div class="pl-places">
       <div class="group" id="gps-group"></div>
       <p class="group-hint" id="gps-msg" role="alert" hidden></p>
       <h2 class="group-title">Favoriten</h2>
       <ul class="group" id="fav-list"></ul>
+      </div>
+      <div class="pl-set-a">
       <h2 class="group-title">Einheiten</h2>
       <div class="group" id="units"></div>
       <h2 class="group-title">Einstellungen</h2>
       <div class="group" id="theme"></div>
       <div id="install-group"></div>
+      </div>
+      <div class="pl-set-b">
       <h2 class="group-title">Info</h2>
       <div class="group info" id="info"></div>
+      </div>
     </div>`;
 
   initSearch(root, handlers.onSelect);
@@ -66,10 +72,14 @@ function renderSettings() {
 /** Favoritenliste neu zeichnen, der Tastaturfokus bleibt */
 export const refreshFavs = () => keepFocus(root, renderFavs);
 
-export function onShowPlaces({ focusSearch = false } = {}) {
+/** part (breites Fenster): 'orte' oder 'einstellungen' – im schmalen steht alles untereinander */
+export function onShowPlaces({ focusSearch = false, part = 'orte', edit = false } = {}) {
+  root.dataset.part = part;
+  $('#places-title', root).textContent = part === 'orte' ? 'Orte' : 'Einstellungen';
   renderGps();
   openFavs();
   loadFavCurrent();
+  if (edit && $('#edit-btn', root).getAttribute('aria-pressed') === 'false') favAction('edit');
   if (focusSearch) setTimeout(() => $('#q', root)?.focus(), SEARCH_MS.focus);
 }
 

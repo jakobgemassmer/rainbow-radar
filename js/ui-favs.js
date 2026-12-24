@@ -59,8 +59,22 @@ function rowSky(k, cur, fill) {
   };
 }
 
+/** Alle Favoriten mit ihrem Wetter jetzt, für Menü und Seitenleiste: [{ p, k, cur, active, time }] */
+export function favRows() {
+  const rain = S.storage.read('rain', {}), sel = S.getSelection();
+  return S.getFavorites().map((p) => {
+    const k = S.placeKey(p), active = sel?.type === 'place' && S.placeKey(sel.place) === k;
+    const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null, active);
+    return { p, k, cur, active, time: cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '' };
+  });
+}
+const listeners = new Set();
+/** fn aufrufen, wenn die Liste neue Werte zeigt; liefert das Abmelden */
+export function onFavValues(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
 /** Favoritenliste zeichnen */
 export function renderFavs() {
+  for (const fn of listeners) fn();
   const list = $('#fav-list', root);
   if (!list) return;
   const favs = S.getFavorites();

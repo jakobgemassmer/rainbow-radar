@@ -56,13 +56,12 @@ function methodText() {
     </details>`;
 }
 
-/** Datenschutz (aufklappbar) */
-function privacyText() {
+/** Datenschutz; wipe: mit dem Knopf zum Löschen (nur in „Info“) */
+export function privacyHtml({ wipe = true } = {}) {
   const pol = (href) => ` · ${link(href, 'Datenschutz')}`;
-  return `<details class="method"><summary>Datenschutz${uiIcon('chevron', 'ui-ic pl-chev')}</summary>
-      <p>Keine Tracker, keine Cookies, kein Konto, kein eigener Server: Rainbow Radar erhält keine Daten von dir.</p>
+  return `<p>Keine Tracker, keine Cookies, kein Konto, kein eigener Server: Rainbow Radar erhält keine Daten von dir.</p>
       <p><strong>Auf deinem Gerät:</strong> Favoriten, Einstellungen und zwischengespeicherte Wetterdaten im Browser, bis du sie löschst; technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).</p>
-      <div class="wipe">
+      ${wipe ? `<div class="wipe">
         <button type="button" class="btn btn-danger wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
         <div class="wipe-confirm" hidden>
           <p>Favoriten, Einstellungen und gespeicherte Wetterdaten werden gelöscht. Die App startet danach neu.</p>
@@ -71,32 +70,31 @@ function privacyText() {
             <button type="button" class="btn btn-danger" data-action="wipe">Löschen</button>
           </div>
         </div>
-      </div>
+      </div>` : ''}
       <p><strong>Was die App sendet:</strong> Dein Gerät ruft diese Dienste direkt ab. Sie sehen deine IP-Adresse und die Koordinaten des Ortes (auf etwa 10\u00a0m gerundet) bzw. den Kartenausschnitt und sind für ihre Verarbeitung selbst verantwortlich.</p>
       <ul>
         <li><em>Open-Meteo</em> (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}</li>
         <li><em>RainViewer</em> (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt${pol('https://www.rainviewer.com/privacy.html')}</li>
-        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
+        <li><em>OpenStreetMap</em> (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort und bei Orten, die du auf der Radarkarte antippst${pol('https://osmfoundation.org/wiki/Privacy_Policy')}</li>
         <li><em>Deutscher Wetterdienst</em> (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}</li>
         <li><em>Bright Sky</em> (Open-Source-Projekt, Server in Deutschland): Messwerte${MOSMIX.on ? ' und ersatzweise die Vorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.</li>
         <li><em>GitHub</em> (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten (Satellitenbild${MOSMIX.on ? ', Stationsvorhersage' : ''}, Messwerte), abgefragt nur nach Gebiet (rund 100\u00a0km), nicht nach dem genauen Ort${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}</li>
       </ul>
-      <p><strong>Suche und Standort:</strong> Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ antippst und es erlaubst.</p>
+      <p><strong>Suche und Standort:</strong> Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ oder „Mein Standort“ antippst und es erlaubst.</p>
       <p><strong>Speicherdauer:</strong> auf dem Gerät bis zum Löschen. Open-Meteo löscht Server-Protokolle nach 90 Tagen, sonst gilt die Erklärung des Dienstes.</p>
       <p><strong>Rechtsgrundlage:</strong> Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO (berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen). Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU; bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.</p>
       <p><strong>Deine Rechte:</strong> Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Gerätedaten löschst du mit dem Knopf oben, Protokolle beim jeweiligen Dienst.</p>
       <p class="callout"><strong>Widerspruchsrecht (Art.\u00a021 DSGVO):</strong> Soweit die Verarbeitung auf berechtigtem Interesse beruht, kannst du ihr aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen. Eine formlose Nachricht genügt.</p>
-      <p><strong>Verantwortlich:</strong> Jakob Gemassmer. Kontakt über GitHub: öffentlich als ${link(`${REPO}/issues`, 'Issue')} oder ${link(`${REPO}/security/advisories/new`, 'vertraulich')}.</p>
-    </details>`;
+      <p><strong>Verantwortlich:</strong> Jakob Gemassmer. Kontakt über GitHub: öffentlich als ${link(`${REPO}/issues`, 'Issue')} oder ${link(`${REPO}/security/advisories/new`, 'vertraulich')}.</p>`;
 }
 
 /** Info-Abschnitt: Quellen, Methodik, Datenschutz, Version */
 export const infoHtml = () => `
     <div class="row row-static info-text">
-      <p><strong>Daten:</strong> ${OPEN_METEO} (${CC_BY}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von ${MODEL_PROVIDERS.join(', ')} · Ortssuche: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Luftqualität und Pollen: ${CAMS} (Pollenstufen nach ${link('https://www.meteoschweiz.admin.ch/', 'MeteoSchweiz')}) · Klima: ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine · ${MOSMIX.on ? 'Warnungen, Messwerte und Stationsvorhersage' : 'Warnungen und Messwerte'}: ${DWD} (teils über ${BRIGHTSKY}) · Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ${RAINVIEWER} · Wolken: Satellitenbild ${DWD}, EUMETSAT · Karte und Ortsname beim Standort: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (Nominatim), ${link('https://leafletjs.com/', 'Leaflet')}</p>
+      <p><strong>Daten:</strong> ${OPEN_METEO} (${CC_BY}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von ${MODEL_PROVIDERS.join(', ')} · Ortssuche und Lage der Städte auf der Karte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Luftqualität und Pollen: ${CAMS} (Pollenstufen nach ${link('https://www.meteoschweiz.admin.ch/', 'MeteoSchweiz')}) · Klima: ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine · ${MOSMIX.on ? 'Warnungen, Messwerte und Stationsvorhersage' : 'Warnungen und Messwerte'}: ${DWD} (teils über ${BRIGHTSKY}) · Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ${RAINVIEWER} · Wolken: Satellitenbild ${DWD}, EUMETSAT · Karte und Ortsname beim Standort: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (Nominatim), ${link('https://leafletjs.com/', 'Leaflet')}</p>
       <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der GeoNutzV (Quelle: Deutscher Wetterdienst).</p>
       ${methodText()}
-      ${privacyText()}
+      <details class="method"><summary>Datenschutz${uiIcon('chevron', 'ui-ic pl-chev')}</summary>${privacyHtml()}</details>
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>
       <p><strong>Rainbow Radar</strong> · Version ${APP_VERSION} · © Jakob Gemassmer · Open Source (${link('https://www.gnu.org/licenses/agpl-3.0.de.html', 'GNU AGPL v3')}) · ${link(REPO, 'GitHub')}</p>
     </div>`;

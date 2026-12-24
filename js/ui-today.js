@@ -1,7 +1,7 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
-import { wxText, wxIconKey, skyClass } from './weathercodes.js';
+import { wxText, wxIconKey, skyClass, WMO } from './weathercodes.js';
 import * as U from './units.js';
 import { canInstall, standalone } from './install.js';
 import { shareIconKey } from './share.js';
@@ -13,10 +13,15 @@ import { fmtHour, fmtTime, fmtHM, fmtAgo } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
+import { dayText, dayRange } from './day-text.js';
+import { moonTile, openMoon } from './ui-moon.js';
+import { readTiles, tileSpans, tileColumns, tileOf, isDefaultOrder } from './tiles.js';
+import { editingTiles, watchHold, tileHint } from './tiles-edit.js';
+import { isWide, TILE_COLS } from './wide.js';
 import { tile, errorCard, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
-import { precipKind } from './wx.js';
+import { precipKind, isPrecipCode } from './wx.js';
 import { maybeStorm, todayIndex } from './days.js';
 import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
@@ -24,6 +29,7 @@ import { rainText, barHeight } from './rain-soon.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
 import { getSettings, placeKey } from './state.js';
+import { frozen } from './config/freeze.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
 // aktualisieren per Herunterziehen (ptr.js)
@@ -34,7 +40,9 @@ let stopResize = null;
 // die Leiste soll dabei nicht an den Anfang springen (nur bei einem anderen Ort)
 const stripPos = { place: null, left: 0, el: null }; // el: die Leiste, für die left gilt
 
-export function renderToday(root, ctx) {
+/** layout: 'heute' oder (nur im breiten Fenster) 'uebersicht' – beide zeigen Kopf und Stunden an derselben Stelle */
+export function renderToday(root, ctx, layout = 'heute') {
+  if (editingTiles()) return; // beim Sortieren steht dort js/tiles-edit.js
   stopResize?.();
   stopResize = null;
   const { place, fc, loading, error, isGps, isFav } = ctx;
@@ -60,8 +68,8 @@ export function renderToday(root, ctx) {
 
   const header = `
     <header class="loc-header">
-      <button type="button" class="loc-name" data-action="goto-places" aria-label="Ort wechseln, aktuell ${esc(title)}">
-        <h1 id="today-title">${esc(title)}</h1>
+      <button type="button" class="loc-name" data-action="fav-menu" aria-haspopup="menu" aria-label="Ort wechseln, aktuell ${esc(title)}">
+        <span class="loc-line"><h1 id="today-title">${esc(title)}</h1><span class="loc-chev" aria-hidden="true">${uiIcon('chevron')}</span></span>
         <span class="loc-sub">${sub}</span>
       </button>
       <div class="hdr-actions">
@@ -103,67 +111,85 @@ export function renderToday(root, ctx) {
     root.querySelector('.hourly')?.remove();
   }
 
-  // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
-  // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
-  morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
-    ${status}
-    <section class="hero ${skyClass(c.code, c.isDay)}" aria-labelledby="today-title">
-      ${heroFx(c.code, c.isDay)}
-      <div class="hero-main">
-        ${wxIcon(iconKey, 'wx wx-hero', cond)}
-        <div class="hero-temp" aria-label="Temperatur ${U.temp(c.temp, true)}">${U.temp(c.temp)}</div>
-      </div>
-      <p class="hero-cond">${esc(cond)}</p>
-      <p class="hero-sub">
-        <span>Gefühlt ${U.temp(c.feels)}</span>
-      </p>
-    </section>
-
-    <section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
-      ${rainBlock(rainP, tz, c.code)}
+  const wide = isWide(), over = wide && layout === 'uebersicht';
+  const saved = readTiles();
+  const html = {
+    hours: `<section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
+      ${rainBlock(rainP, tz, c.code, wide && !isPrecipCode(c.code))}
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
       <div class="hour-detail" id="hour-detail" data-own="detail" aria-live="polite" hidden></div>
-    </section>
-
-    <section class="card" aria-labelledby="chart-title">
+    </section>`,
+    chart: `<section class="card" aria-labelledby="chart-title">
       <h2 class="card-title" id="chart-title">Temperatur &amp; Niederschlag</h2>
       <div class="chart" id="chart24" data-own="chart" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
         ${precipLegend(d.hourly, d.hourIndex, HOUR_COUNT)}
       </div>
-    </section>
+    </section>`,
+    sun: sunTile(d, todayIdx, nowSec),
+    wind: windTile(c),
+    ...smallTiles(d, todayIdx, ctx.air),
+    moon: moonTile(tz, place?.lat ?? 0),
+  };
+  const ids = saved.order.filter((id) => html[id] && !saved.hidden.includes(id));
+  const box = (id, span) => `<div class="tb${span ? '' : ' tb-all'}" id="tb-${id}" data-tile="${id}"${span ? ` style="${span}"` : ''}>${html[id]}</div>`;
+  // Raster: im schmalen Fenster je nach Breite zwei oder drei Spalten (css/app.css: --s2, --s3), sonst zwei je Spalte
+  const grid = (list) => {
+    const [s2, s3] = TILE_COLS.map((n) => tileSpans(list, n));
+    return `<div class="tiles tiles-today">${list.map((id, k) => box(id, tileOf(id).wide ? '' : `--s2:${s2[k].span};--s3:${s3[k].span}`)).join('')}</div>`;
+  };
+  const hero = heroHtml(d, nowSec, cond, iconKey);
+  const adjust = `<button type="button" class="tiles-edit-btn" data-action="edit-tiles"><span>${uiIcon('sliders')}Kacheln anpassen</span></button>`;
+  let body;
+  if (over) {
+    body = `<div class="wide-cols wide-over"><div>${hero}${grid(['hours'])}</div><div class="radar-slot" id="radar-slot" data-own="radar"></div></div>
+      <section class="card daychart-card" aria-labelledby="over-t"><div class="over-head"><h2 class="card-title" id="over-t">${d.daily.time.length}-Tage-Vorschau</h2><span>Tag antippen für mehr</span></div><div class="daychart" id="over-chart" data-own="chart"></div></section>`;
+  } else if (wide) {
+    const rest = ids.filter((id) => id !== 'hours'), h = ids.includes('hours');
+    const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, height: (id) => (tileOf(id).wide ? WIDE_PX.wide : WIDE_PX.small) });
+    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${adjust}`;
+  } else body = `${hero}${grid(ids)}${adjust}`;
 
-    ${sunTile(d, todayIdx, nowSec)}
-    ${windTile(c)}
-    <div class="tiles tiles-today">${tiles(d, todayIdx, ctx.air)}</div>
+  // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
+  // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
+  morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
+    ${status}
+    ${body}
     ${sourceLine('heute', place)}`);
 
   const strip = root.querySelector('.hourly');
   // Stand setzen, wenn die Leiste neu angelegt ist oder ihn verloren hat (ausgeblendete Ansicht). Sonst kennt sie
   // ihren Stand selbst: stripPos.left folgt ihr erst mit dem nächsten scroll-Ereignis, ein Neuzeichnen dazwischen
   // setzte sie sonst zurück
-  const lost = !strip.scrollLeft && stripPos.left > 0;
-  if ((lost || stripPos.el !== strip) && strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left;
-  stripPos.el = strip;
+  if (strip) {
+    const lost = !strip.scrollLeft && stripPos.left > 0;
+    if ((lost || stripPos.el !== strip) && strip.scrollLeft !== stripPos.left) strip.scrollLeft = stripPos.left;
+    stripPos.el = strip;
+  }
 
   const chartEl = root.querySelector('#chart24');
-  const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });
+  const draw = () => chartEl && hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });
   draw();
-  const stopChart = autoResize(chartEl, draw);
-  const fit = () => fitTiles(root);
+  const stopChart = chartEl ? autoResize(chartEl, draw) : () => {};
+  const fit = () => { fitHero(root); fitTiles(root); };
   fit();
   document.fonts?.ready.then(fit);
-  const stopFit = autoResize(root.querySelector('.tiles'), fit);
+  const stopFit = autoResize(root.querySelector('.hero'), fit);
   stopResize = () => { stopChart(); stopFit(); };
 
   lastData = d;
+  lastPlace = place;
   if (openHour != null) showHourDetail(root, openHour, false);
   else closeHourDetail(root);
+  if (layout === 'heute') tileHint();
   if (!root.dataset.wired) {
     root.dataset.wired = '1';
     root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('hourly')) stripPos.left = e.target.scrollLeft; }, { capture: true, passive: true });
+    watchHold(root); // Kachel gedrückt halten: sortieren
     root.addEventListener('click', (e) => {
+      const moon = e.target.closest('[data-moon]');
+      if (moon) { openMoon(moon, { tz: lastData.tz, lat: lastPlace?.lat ?? 0 }); return; }
       const b = e.target.closest('[data-hour]');
       if (!b) return;
       const i = +b.dataset.hour;
@@ -173,7 +199,47 @@ export function renderToday(root, ctx) {
   }
 }
 
-let lastData = null;
+/** px – geschätzte Höhen im breiten Fenster (Kopf mit Stunden, breite und schmale Kachel): verteilt selbst sortierte Kacheln */
+const WIDE_PX = frozen({ top: 473, wide: 230, small: 144 });
+
+// ---------- Wetterkopf: links jetzt, rechts Lage und Spanne, darunter das Tagesfazit (js/day-text.js) ----------
+
+function heroHtml(d, now, cond, iconKey) {
+  const c = d.current, { hi, lo } = dayRange(d, now);
+  return `<section class="hero hero-now ${skyClass(c.code, c.isDay)}" aria-labelledby="today-title">
+      ${heroFx(c.code, c.isDay)}
+      <div class="hero-main">
+        <div class="hero-temp" aria-label="Temperatur ${U.temp(c.temp, true)}">${U.temp(c.temp)}</div>
+        ${wxIcon(iconKey, 'wx wx-hero', cond)}
+        <div class="hero-side">
+          <p class="hero-cond" lang="de">${esc(cond)}</p>
+          ${hi != null && lo != null ? `<p class="hero-range"><span aria-label="Höchstwert ${U.temp(hi)}">↑ ${U.temp(hi)}</span> <span aria-label="Tiefstwert ${U.temp(lo)}">↓ ${U.temp(lo)}</span></p>` : ''}
+          <p class="hero-sub">Gefühlt ${U.temp(c.feels)}</p>
+        </div>
+      </div>
+      <p class="hero-text"><span>${dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' ')}</span></p>
+    </section>`;
+}
+
+/** Wetterkopf: höchstens zwei Zeilen Fazit (sonst fallen die unwichtigeren Sätze weg, zuletzt wird die Schrift kleiner), und
+ *  lange Wetterwörter neben großen Zahlen („Gefrierender Nieselregen“) rücken Zahl und Symbol zusammen */
+const HERO_FIT = frozen({ lines: 2, minPx: 13 });
+function fitHero(root) {
+  const el = root.querySelector('.hero-text'), side = root.querySelector('.hero-side');
+  if (!el?.offsetParent) return;
+  const span = el.firstElementChild, parts = [...el.querySelectorAll('.ht')];
+  el.style.fontSize = '';
+  for (const p of parts) p.hidden = false;
+  const lines = () => span.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
+  const max = HERO_FIT.lines + 0.5;
+  for (let k = parts.length - 1; k > 0 && lines() > max; k--) parts[k].hidden = true;
+  for (let px = parseFloat(getComputedStyle(el).fontSize) - 1; px >= HERO_FIT.minPx && lines() > max; px--) el.style.fontSize = `${px}px`;
+  const hero = side.closest('.hero'), row = side.parentElement;
+  hero.classList.remove('hero-tight');
+  if (side.scrollWidth > side.clientWidth || side.offsetHeight > row.querySelector('.wx-hero').getBoundingClientRect().height + 4) hero.classList.add('hero-tight');
+}
+
+let lastData = null, lastPlace = null;
 let openHour = null;
 
 function closeHourDetail(root) {
@@ -237,7 +303,7 @@ function statusLine(fc, error) {
 
 function skeleton() {
   return `
-    <section class="hero" aria-busy="true" aria-label="Wetter wird geladen">
+    <section class="hero hero-load" aria-busy="true" aria-label="Wetter wird geladen">
       <div class="hero-main"><span class="sk sk-circle"></span><span class="sk sk-temp"></span></div>
       <p class="hero-cond"><span class="sk sk-text" style="width:${SKELETON.heroEm[0]}em"></span></p>
       <p class="hero-sub"><span class="sk sk-text" style="width:${SKELETON.heroEm[1]}em"></span></p>
@@ -251,8 +317,10 @@ function skeleton() {
 // Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (RADAR_SPAN_MIN; bei 90 min und 3 Marken: +30 / +60 / +90 min)
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
   `+${Math.round((RADAR_SPAN_MIN * (i + 1)) / RAIN_BARS.axisMarks)} min`)];
-function rainBlock(p, tz, now) {
-  const txt = rainText(p, tz, now); // fällt schon etwas: Wort und Symbol wie im Hero
+/** always: auch ohne Regen in Sicht (breites Fenster: der Platz ist da, und die Karte behält ihre Höhe) */
+function rainBlock(p, tz, now, always = false) {
+  const dry = always && p?.length ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(p.at(-1).t, tz)} trocken`, code: WMO.overcast } : null;
+  const txt = rainText(p, tz, now) || dry; // fällt schon etwas: Wort und Symbol wie im Hero
   if (!txt) return '';
   const icon = wxIconKey(txt.code);
   return `
@@ -349,7 +417,8 @@ function sunTile(d, ti, now) {
     </section>`;
 }
 
-function tiles(d, ti, air) {
+/** Schmale Kacheln: { id: HTML }, leer ohne Daten */
+function smallTiles(d, ti, air) {
   const c = d.current;
   const h = d.hourly;
   const s = d.hourIndex;
@@ -380,18 +449,19 @@ function tiles(d, ti, air) {
   const next = h.pressure[s + PRESSURE_TREND.hours], ref = next != null && h.pressure[s] != null ? next - h.pressure[s] : 0;
   const trend = ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant';
 
-  return `
-    ${tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '')}
-    <section class="tile" aria-labelledby="t-uv">
+  return {
+    humidity: tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : ''),
+    uv: `<section class="tile" aria-labelledby="t-uv">
       <h3 class="tile-title" id="t-uv">UV · ${day.label}</h3>
       <p class="tile-big">${uvBig}</p>
       <div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>
       <p class="tile-foot">${esc(uvFoot)}</p>
-    </section>
-    ${aqiTile(air?.aqi)}
-    ${pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label)}
-    ${tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, kind) })}
-    ${tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`)}`;
+    </section>`,
+    aqi: aqiTile(air?.aqi),
+    pollen: pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label),
+    precip: tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, kind) }),
+    pressure: tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`),
+  };
 }
 
 // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff

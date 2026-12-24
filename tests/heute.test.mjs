@@ -1,0 +1,78 @@
+// Bausteine von „Heute“ und Radar ohne Browser: Mond, Tagesfazit, Kachelordnung, Einrasten auf Städte.
+// Aufruf: node tests/heute.test.mjs
+import { createRequire } from 'node:module';
+globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+const { moonAt, moonPhaseAt, moonDate, moonSvg } = await import('../js/moon.js');
+const { TILES, cleanTiles, tileSpans, tileColumns, isDefaultOrder } = await import('../js/tiles.js');
+const { dayText, dayRange } = await import('../js/day-text.js');
+const { nearest, loadCities } = await import('../js/radar-place.js');
+const { CITY_COUNT, CITY_DATA, CITY_SCALE } = await import('../js/cities.js');
+const { normalizeForecast } = await import('../js/api.js');
+const { viewData } = await import('../js/view-data.js');
+
+const mock = createRequire(import.meta.url)('./mock.cjs');
+let fail = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
+const TZ = 'Europe/Berlin';
+
+// ---------- Mond (Vergleichswerte: Mondkalender, Berlin) ----------
+{
+  const dates = [], end = Date.UTC(2027, 1, 25);
+  for (let k = Math.floor(moonFrom()); moonPhaseAt(k) < end; k += 0.5) if (moonPhaseAt(k) > Date.UTC(2026, 11, 20)) dates.push(`${k % 1 ? 'V' : 'N'} ${moonDate(moonPhaseAt(k), TZ)}`);
+  check('Vollmond und Neumond auf den Tag genau', dates.join() === 'V 24. Dez.,N 7. Jan.,V 22. Jan.,N 6. Feb.,V 21. Feb.', dates.join());
+  const a = moonAt(Date.UTC(2026, 11, 24, 11), TZ), b = moonAt(Date.UTC(2026, 11, 31, 12), TZ), c = moonAt(Date.UTC(2027, 0, 14, 12), TZ);
+  check('Am Tag des Vollmonds: „Vollmond“, darunter schon der nächste', a.name === 'Vollmond' && moonDate(a.fullMoon, TZ) === '22. Jan.', JSON.stringify(a));
+  check('Halbmond: abnehmend, dann zunehmend', b.name === 'Abnehmend' && Math.abs(b.pct - 50) < 9 && c.name === 'Zunehmend' && Math.abs(c.pct - 50) < 13, `${b.pct} ${c.pct}`);
+  check('Mondbild: Südhalbkugel steht kopf', /rotate\(180/.test(moonSvg('x', 0.2, { south: true })) && !/rotate/.test(moonSvg('x', 0.2)));
+}
+function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 864e5) / 29.530588861; }
+
+// ---------- Kacheln ----------
+{
+  const all = TILES.map((t) => t.id);
+  const c = cleanTiles({ order: ['wind', 'quatsch', 'wind', 'hours'], hidden: ['uv', 'weg'] });
+  check('Gespeicherte Ordnung: Unbekanntes und Doppeltes fällt weg, Neues kommt dazu', c.order.length === all.length && new Set(c.order).size === all.length && c.order.indexOf('wind') < c.order.indexOf('hours') && c.hidden.join() === 'uv', c.order.join());
+  check('Ohne oder mit kaputtem Speicher: Grundordnung', [null, 5, { order: 'x' }].every((x) => isDefaultOrder(cleanTiles(x))));
+  const full = (ids, n) => { let col = 0; return tileSpans(ids, n).every(({ span }) => { col += span; if (col > n) return false; if (col === n) col = 0; return true; }) && col === 0; };
+  const orders = [all, all.filter((x) => x !== 'uv'), ['humidity', 'wind', 'uv', 'aqi', 'moon', 'sun'], [...all].reverse()];
+  check('Raster ohne Lücken, bei jeder Ordnung (2 und 3 Spalten)', orders.every((o) => full(o, 2) && full(o, 3)));
+  const cols = tileColumns([...all].reverse(), true, { first: 470, height: () => 150 });
+  check('Zwei Spalten: jede Kachel genau einmal', cols.flat().sort().join() === [...all].sort().join() && cols.every((x) => x.length));
+}
+
+// ---------- Tagesfazit ----------
+{
+  const DAY = 86400, day0 = Date.UTC(2026, 11, 24) / 1000 - 3600; // Mitternacht in Berlin
+  const make = (hour, f) => {
+    const now = day0 + hour * 3600 + 600, raw = mock.forecast(52.52, 13.41, 'normal', now), H = raw.hourly;
+    H.time.forEach((t, i) => {
+      const v = f((t - day0) / 3600);
+      H.precipitation[i] = v.p; H.snowfall[i] = 0; H.weather_code[i] = v.code;
+      if (H.precipitation_probability) H.precipitation_probability[i] = v.p ? 95 : 0;
+      for (const k of Object.keys(H)) if (/cloud_cover/.test(k)) H[k][i] = v.c;
+    });
+    Object.assign(raw.current, { weather_code: f(hour).code, precipitation: f(hour).p / 4 });
+    for (const k of Object.keys(raw.current)) if (/cloud_cover/.test(k)) raw.current[k] = f(hour).c;
+    delete raw.minutely_15?.precipitation;
+    return { now, d: viewData(normalizeForecast(raw, now * 1000), null, null, null, now).today.data };
+  };
+  const dry = { p: 0, c: 98, code: 3 }, wet = { p: 1.2, c: 100, code: 61 };
+  const say = (hour, f) => { const { d, now } = make(hour, f); return dayText(d, now).join(' ').replaceAll('\u00a0', ' '); };
+  const rain = say(8, () => wet), later = say(8, (h) => (h >= 13 && h < 30 ? wet : dry)), sun = say(9, () => ({ p: 0, c: 3, code: 0 }));
+  check('Fazit: Dauerregen, Regen ab Mittag, Sonne', /Regen/.test(rain) && /trocken/.test(later) && /1[23] Uhr/.test(later) && !/Regen/.test(sun), [rain, later, sun].join(' | '));
+  const texts = [1, 7, 11, 15, 18, 21, 23].flatMap((h) => [() => wet, () => dry, (x) => (x % 5 < 2 ? wet : dry)].map((f) => { const { d, now } = make(h, f); return dayText(d, now); }));
+  check('Fazit zu jeder Stunde: Hauptsatz höchstens 75 Zeichen, ohne „undefined“', texts.every((t) => t.length && t[0].length <= 75 && !/undefined|NaN|null/.test(t.join())), texts.map((t) => t[0].length).join());
+  const { d, now } = make(9, () => dry), r = dayRange(d, now);
+  check('Spanne: Höchst- über Tiefstwert, mit der Temperatur jetzt', r.hi >= r.lo && r.hi >= Math.round(d.current.temp) - 0.5 && now < day0 + DAY, JSON.stringify(r));
+}
+
+// ---------- Städte auf der Radarkarte ----------
+{
+  const lists = await loadCities(), n = CITY_COUNT.reduce((a, x) => a + x, 0);
+  check('Städteliste vollständig entpackt', lists.length === CITY_COUNT.length && Buffer.from(CITY_DATA, 'base64').length === n * 4 && lists[0].length === CITY_COUNT[0] * 2 && 180 * CITY_SCALE.lat < 65536 && 360 * CITY_SCALE.lon < 65536);
+  const near = (k, lat, lon, km) => { const l = []; for (let i = 0; i < lists[k].length; i += 2) l.push({ lat: lists[k][i], lon: lists[k][i + 1] }); return nearest(l, { lat, lon }, km); };
+  const a = near(0, 48.42, 10.87, 10), g = near(3, 48.42, 10.87, 3);
+  check('Neben Augsburg getippt: weit draußen gilt Augsburg, nah dran Gersthofen', Math.abs(a.lat - 48.37) < 0.02 && Math.abs(a.lon - 10.9) < 0.02 && Math.abs(g.lat - 48.42) < 0.02 && Math.abs(g.lon - 10.87) < 0.02, JSON.stringify([a, g]));
+  check('Nichts im Umkreis: null', nearest([{ lat: 0, lon: 0 }], { lat: 10, lon: 10 }, 50) === null);
+}
+process.exit(fail ? 1 : 0);

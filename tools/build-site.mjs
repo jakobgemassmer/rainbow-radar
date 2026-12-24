@@ -2,7 +2,7 @@
 // klassische Skripte minimiert. Variablennamen bleiben wie im Quelltext (lesbare Fehlermeldungen).
 //   js/app.js                  alle Module der App in einer Datei; TEST_MODULES gibt sie als Export weiter
 //   js/config/sources.js       eigene Datei: Hier fragen laufende Apps – auch ältere – nach einer neuen Version (js/app-update.js)
-//   js/dwd-coverage.js         eigene Datei: wird erst bei Bedarf geladen (js/dwd-radar.js)
+//   js/dwd-coverage.js, js/cities.js   eigene Dateien: werden erst bei Bedarf geladen (js/dwd-radar.js, js/radar-place.js)
 //   js/splash.js               eigene Datei: das Startbild läuft, bevor app.js geladen ist
 //   js/nowcast-worker.js, js/tile-worker.js   je ein Bündel (eigener Kontext)
 //   js/files.js                Liste der Dateien entsprechend gekürzt
@@ -18,7 +18,7 @@ import * as esbuild from 'esbuild';
 const OUT = process.argv[2] || '_site';
 const PARTS = ['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE', '.nojekyll', 'css', 'icons', 'vendor'];
 const CLASSIC = ['js/theme-boot.js', 'js/files.js', 'js/start-guard.js'];
-const APART = ['js/config/sources.js', 'js/dwd-coverage.js'];
+const APART = ['js/config/sources.js', 'js/dwd-coverage.js', 'js/cities.js'];
 /** Startbild: eigenes Modul neben app.js, läuft vor ihm (index.html) */
 const SPLASH = 'js/splash.js';
 const WORKERS = ['js/nowcast-worker.js', 'js/tile-worker.js'];
@@ -37,7 +37,7 @@ const minify = { minifyWhitespace: true, minifySyntax: true, charset: 'utf8', le
 const plain = (files, o) => esbuild.build({ entryPoints: files, outdir: OUT, outbase: '.', ...minify, ...o });
 /** Importe der eigenen Dateien (APART) stehen lassen, mit dem Pfad ab js/ */
 const apart = { name: 'eigene Dateien', setup(b) {
-  b.onResolve({ filter: /(sources|dwd-coverage)\.js$/ }, (a) => (a.kind === 'entry-point' ? null : { path: `./${/sources/.test(a.path) ? 'config/sources.js' : 'dwd-coverage.js'}`, external: true }));
+  b.onResolve({ filter: /(sources|dwd-coverage|cities)\.js$/ }, (a) => (a.kind === 'entry-point' ? null : { path: `./${/sources/.test(a.path) ? 'config/sources.js' : a.path.split('/').pop()}`, external: true }));
 } };
 const bundle = (o) => esbuild.build({ bundle: true, format: 'esm', target: 'es2022', ...minify, ...o });
 

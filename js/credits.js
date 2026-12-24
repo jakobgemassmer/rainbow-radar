@@ -1,5 +1,6 @@
 // Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für „Info“ (js/ui-info.js).
 import { inGermany } from './math.js';
+import { isWide } from './wide.js';
 import { dwdCovers } from './dwd-radar.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
 import { CLIMATE_ANOMALY, MOSMIX } from './config/thresholds.js';
@@ -22,14 +23,17 @@ const MOS = MOSMIX.on ? ' und Stationsvorhersage' : ''; // js/mosmix.js
 // Radarbilder und Hochrechnung vom DWD: Die GeoNutzV verlangt diesen Vermerk
 const DWD_RASTER = `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben`;
 
-/** Vermerk der Radarquelle auf der Karte (id der Quelle, js/radar-source.js) */
-export const RADAR_CREDIT = {
-  rainviewer: `Radar: ${RAINVIEWER}`,
-  dwd: `Radar: ${DWD_RASTER} (${BRIGHTSKY}), ${RAINVIEWER}`,
-};
-export const MAP_MODEL = link(OM_URL, 'Open-Meteo');
-/** Satellitenbild: Vermerk des DWD („Deutscher Wetterdienst, EUMETSAT“), kurz; ausgeschrieben unter Orte → Info */
-export const MAP_SAT = `${link(DWD_HOME, 'DWD')}/EUMETSAT`;
+const OSM = link('https://www.openstreetmap.org/copyright', 'OpenStreetMap');
+const DWD_SHORT = link(DWD_HOME, 'DWD');
+/** Vermerk auf der Karte: kurz, jeder Name mit Link; ausgeschrieben unter „Was zeigt die Karte?“ (mapSources) und in „Info“.
+ *  id: Radarquelle (js/radar-source.js), model: Modell zu sehen, sat: Satellitenbild zu sehen */
+export const MAP_BASE = `© ${OSM}`;
+export const mapCredit = (id, { model, sat } = {}) => [
+  (id === 'dwd' || sat) && (sat ? `${DWD_SHORT}/EUMETSAT` : DWD_SHORT), RAINVIEWER, model && link(OM_URL, 'Open-Meteo'),
+].filter(Boolean).join(', ');
+/** Alle Quellen der Karte ausgeschrieben */
+export const mapSources = () => `<strong>Quellen:</strong> Karte © ${OSM}-Mitwirkende · Radar: ${DWD_RASTER} (über ${BRIGHTSKY}), und ${RAINVIEWER}
+  · Satellit: ${DWD}, EUMETSAT · Modell: ${OPEN_METEO} (${CC_BY}, aufbereitet) · Städte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Kartentechnik: ${link('https://leafletjs.com/', 'Leaflet')}`;
 
 /**
  * Quellenzeile am Ende von Heute, Vorschau und Klima: alle Quellen der Ansicht, mit Link (Open-Meteo verlangt ihn
@@ -45,5 +49,5 @@ export function sourceLine(view, place) {
     vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
     klima: [`${FORECAST} – Klima aus der ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
-  return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
+  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details unter ${isWide() ? 'Einstellungen' : `Orte${NB}→${NB}Info`}</span></p>`;
 }

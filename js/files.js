@@ -11,8 +11,9 @@ self.RR_FILES = {
     'js/fx.js', 'js/time.js', 'js/charts.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js',
     'js/view-data.js', 'js/rain.js', 'js/runs.js', 'js/settle.js', 'js/temps.js', 'js/stats.js', 'js/morph.js', 'js/app-update.js', 'js/radar-tiles.js', 'js/nowcast.js',
     'js/radar-source.js', 'js/dwd-radar.js', 'js/dwd-grid.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
-    'js/radar.js', 'js/radar-state.js', 'js/radar-nowcast.js', 'js/radar-preload.js', 'js/radar-show.js', 'js/radar-status.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js', 'js/radar-info.js', 'js/radar-satellite.js', 'js/radar-clouds.js',
+    'js/radar.js', 'js/radar-state.js', 'js/radar-nowcast.js', 'js/radar-preload.js', 'js/radar-show.js', 'js/radar-status.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js', 'js/radar-place.js', 'js/radar-info.js', 'js/radar-satellite.js', 'js/radar-clouds.js',
     'js/radar-model.js', 'js/worker-client.js', 'js/theme.js', 'js/sunobs.js', 'js/station.js', 'js/mosmix.js', 'js/hires.js', 
+    'js/day-text.js', 'js/moon.js', 'js/ui-moon.js', 'js/layer.js', 'js/tiles.js', 'js/tiles-edit.js', 'js/wide.js', 'js/fav-menu.js', 'js/side.js', 'js/first-start.js',
     'js/ui-places.js', 'js/ui-search.js', 'js/ui-favs.js', 'js/ui-settings.js', 'js/ui-info.js', 'js/credits.js', 'js/ptr.js', 'js/rainbow.js', 'js/stage.js', 'js/day-build.js', 'js/swipe.js', 'js/preload.js',
     'js/math.js', 'js/rv-palette.js', 'js/dials.js', 'js/css-vars.js', 'js/typo.js',
     'js/config/thresholds.js', 'js/config/sources.js', 'js/config/timing.js', 'js/config/freeze.js',
@@ -21,7 +22,7 @@ self.RR_FILES = {
   // außerdem offline nötig: Seite, Gestaltung, klassische Skripte, Worker, Leaflet, Symbole
   more: [
     '', 'index.html', 'manifest.webmanifest', 'css/tokens.css', 'css/app.css',
-    'js/files.js', 'js/theme-boot.js', 'js/start-guard.js', 'js/splash.js', 'js/nowcast-worker.js', 'js/tile-worker.js', 'js/dwd-coverage.js',
+    'js/files.js', 'js/theme-boot.js', 'js/start-guard.js', 'js/splash.js', 'js/nowcast-worker.js', 'js/tile-worker.js', 'js/dwd-coverage.js', 'js/cities.js',
     'vendor/leaflet-1.9.4/leaflet.js', 'vendor/leaflet-1.9.4/leaflet.css',
     'icons/favicon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png',
     'icons/icon-maskable-192.png', 'icons/apple-touch-icon.png', 'icons/og-image.jpg',

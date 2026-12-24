@@ -163,6 +163,14 @@ const UI = {
   flake: '<path d="M32 9v46M12.1 20.5l39.8 23M12.1 43.5l39.8-23M26 13l6 5 6-5M26 51l6-5 6 5" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>',
   play: '<path d="M21 12.5v39a2 2 0 0 0 3 1.7l31-19.5a2 2 0 0 0 0-3.4L24 10.8a2 2 0 0 0-3 1.7Z" fill="currentColor"/>',
   pause: '<rect x="15" y="11" width="12" height="42" rx="3" fill="currentColor"/><rect x="37" y="11" width="12" height="42" rx="3" fill="currentColor"/>',
+  clock: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="M32 19v14l9 6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  chart: '<path d="M10 10v44h44" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m18 42 10-13 9 7 14-19" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  sliders: '<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M11 20h24M51 20h2M11 44h2M29 44h24"/><circle cx="43" cy="20" r="7"/><circle cx="21" cy="44" r="7"/></g>',
+  sun: '<circle cx="32" cy="32" r="10" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="M32 9v6M32 49v6M9 32h6M49 32h6M15.7 15.7l4.3 4.3M44 44l4.3 4.3M15.7 48.3l4.3-4.3M44 20l4.3-4.3" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+  wind: '<path d="M8 25h29a8 8 0 1 0-8-8M8 35h41a8 8 0 1 1-8 8M8 45h19" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
+  overview: '<g fill="none" stroke="currentColor" stroke-width="4.5"><rect x="9" y="9" width="20" height="46" rx="5"/><rect x="37" y="9" width="18" height="19" rx="5"/><rect x="37" y="36" width="18" height="19" rx="5"/></g>',
+  expand: '<path d="M38 11h15v15M26 53H11V38M53 11 36 28M11 53l17-17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  shield: '<path d="M32 8l19 8v14c0 13-8 22-19 26-11-4-19-13-19-26V16l19-8Z" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><path d="m23 32 7 7 12-13" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
   'zoom-out': '<path d="M14 32h36" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>',
 };
 

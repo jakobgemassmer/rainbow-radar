@@ -207,6 +207,20 @@ export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 1
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
  *  wächst von 6 km/h am nächsten Tag auf 16 km/h (errKmh) nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
 export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph: 5, ms: 2 } });
+/** Tagesfazit im Wetterkopf (js/day-text.js) */
+export const DAY_TEXT = frozen({
+  aheadH: 24,      // h – so weit voraus schaut der Satz
+  gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
+  skyH: 4,         // h – Himmel nach dem Nebel: Mittel so vieler Stunden
+  earlyH: 13, lateH: 16, // Uhr – davor „Den ganzen Tag“, danach „Bis zum Abend“
+  nightTo: 5, nightH: 12, // Uhr / h – „nachts“: bis zu dieser Uhrzeit und höchstens so weit voraus
+  lightMm: 1,      // mm in der stärksten Stunde – darunter „leichter Regen“
+  sumMm: 5,        // mm – ab dieser Menge nennt der Satz sie
+  snowCm: 1,       // cm – ab so viel „Schnee“ statt „leichter Schneefall“, mit Menge und Glätte
+  gustKmh: 50, gustStep: 5, // km/h – Böen ab gustKmh (DWD: Windböen ab 50 km/h), gerundet auf gustStep
+  // Tageszeiten für „morgen …“ bis zu dieser Uhrzeit
+  parts: [{ to: 5, name: 'Nacht' }, { to: 10, name: 'früh' }, { to: 12, name: 'Vormittag' }, { to: 14, name: 'Mittag' }, { to: 18, name: 'Nachmittag' }, { to: 24, name: 'Abend' }],
+});
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 

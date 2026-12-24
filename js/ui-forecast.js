@@ -19,9 +19,22 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, GUST_ROUGH, MEDIAN_FROM_DAY } 
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { SKELETON } from './config/display.js';
 
-let stopResize = null;
+let stopResize = null, stopOver = null;
 let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus }
 let openDay = null;
+
+/** Diagramm der 14 Tage in der Übersicht (breites Fenster); Tippen öffnet die Tagesansicht. el null: Übersicht verlassen */
+export function daysChart(el, { place, spread = null, spreadPending = false, shown = null } = {}) {
+  stopOver?.();
+  stopOver = null;
+  if (!el || !shown) return;
+  const days = daySpreads(shown.daily, spread), n = shown.daily.time.length;
+  current = { d: shown, sp: spread, days, pending: spreadPending };
+  const draw = () => buildDayChart(el, place ? placeKey(place) : 'gps', dayChart(el, { daily: shown.daily, tz: shown.tz, onPick: (i) => showDay(i), spread: days, days: n }));
+  draw();
+  stopOver = autoResize(el, draw);
+  if (openDay != null && isSheetOpen()) showDay(Math.min(openDay, n - 1), true);
+}
 
 export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null }) {
   stopResize?.();

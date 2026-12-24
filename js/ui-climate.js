@@ -132,9 +132,9 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
       <label class="seg-opt"><input type="radio" name="klima-mode" value="year" ${oneYear ? 'checked' : ''} ${d.year ? '' : 'disabled'}><span>${yr}</span></label>
     </div>`;
 
-  root.innerHTML = head + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
+  root.innerHTML = head + '<div class="clim-col">' + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
     + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${oneYear ? ' · ' + yr : ''}</h2>
-        <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
+        <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section></div>`
     + table(ms, { oneYear, yr, cur, sea, snowy, seaFrom: d.sea?.from })
     + sourceLine('klima', place);
 

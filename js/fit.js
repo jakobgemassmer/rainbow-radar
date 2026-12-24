@@ -14,9 +14,9 @@ import { frozen } from './config/freeze.js';
 const FIT_TEXT = frozen({ minPx: 11, minBig: 0.65, margin: 0.97 });
 
 const GROUPS = [
-  { sel: '.tiles .tile-title', v: '--title-fs', cls: 'fit-title' },
-  { sel: '.tiles .tile-big', v: '--big-fs', cls: 'fit-big', big: true },
-  { sel: '.tiles .tile-foot', v: '--foot-fs', cls: 'fit-foot' },
+  { sel: '.tiles .tile .tile-title', v: '--title-fs', cls: 'fit-title' },
+  { sel: '.tiles .tile .tile-big', v: '--big-fs', cls: 'fit-big', big: true },
+  { sel: '.tiles .tile .tile-foot', v: '--foot-fs', cls: 'fit-foot' },
 ];
 
 /**

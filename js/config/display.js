@@ -52,10 +52,11 @@ export const RADAR_MAP = frozen({
   opacity: 0.8,             // Deckkraft von Radar, Hochrechnung und Modellbild
   zoom: 7,                  // Zoom beim Öffnen und beim Zentrieren (mindestens)
   minZoom: 3, maxZoom: 11,  // weiter heraus bzw. hinein lässt die Karte nicht zoomen
-  center: [51, 10],         // ohne Ort: Mitte Deutschlands
+  center: [51, 10],         // Ausgangslage der Karte
+  germany: [[47.3, 5.9], [55, 15]], // ohne Ort: Deutschland
+  placeZoom: 9, flyS: 1.5,  // erster Start: So nah fliegt die Karte an den Standort heran, in so vielen Sekunden
   wheelPx: 120,             // Mausrad: Pixel je Zoomstufe
   tapTolerance: 15,         // px
-  pinPx: 22,                // Standortmarke
   pane: { clouds: 340, radar: 350, snow: 450 }, // Ebenen übereinander (z-index; Leaflet: Kacheln 200, Overlays 400)
   errors: { base: 4, radar: 3 }, // so viele Kachelfehler, bis ein Hinweis erscheint
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
@@ -63,6 +64,19 @@ export const RADAR_MAP = frozen({
   loadingDelayMs: 350,      // „Lädt …“ erst, wenn das Sichtbare länger lädt (Bilder aus dem Speicher: kein Aufblitzen)
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
   chromePx: 190,            // Vorladen vor dem ersten Öffnen: Karte so viel niedriger als das Fenster (Zeitleiste, Tableiste)
+});
+/** Ort auf der Radarkarte antippen (js/radar-place.js) */
+export const RADAR_TAP = frozen({
+  waitMs: 270,          // so lange auf ein zweites Tippen (Zoom) warten, bevor der Ort öffnet
+  slowMs: 900,          // langsamer Doppelklick der Maus: ein eben geöffneter Ort schließt wieder
+  radiusPx: 30,         // Umkreis des Fingers: Darin rastet eine Stadt ein
+  cityZoom: [7, 8, 9], cityUntil: 10, // Einrasten: immer Städte ab 200.000 Einwohnern, ab diesen Zoomstufen auch ab 100.000, 50.000, 20.000 (js/cities.js); ab cityUntil gar nicht mehr
+  ringMs: 650, outMs: 220, // Ring unter dem Finger; Ausblenden der Blase
+  dotPx: 22, zIndex: 1000,
+  edgePx: 10,           // Abstand der Blase vom Kartenrand
+  pad: { side: 26, top: 190, bottom: 130 }, // so weit bleibt der Punkt vom Rand der Karte (oben die Blase, unten die Leiste)
+  nearS: 200,           // s – Balken zu einem Zwischenbild: nächster Wert höchstens so weit entfernt
+  digits: 4, nameDigits: 3, names: 40, // Nachkommastellen der Koordinaten; Ortsnamen: gerundet gemerkt, höchstens so viele
 });
 /** Zeitleiste der Radarkarte */
 export const TIMELINE = frozen({

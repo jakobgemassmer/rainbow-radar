@@ -21,7 +21,7 @@ import { uiIcon } from './icons.js';
 import { errorText } from './api.js';
 import { fmtTime, fmtWeekdayShort, dayKey } from './time.js';
 import { reducedMotion, isOffline } from './util.js';
-import { RADAR_CREDIT, MAP_MODEL, MAP_SAT } from './credits.js';
+import { MAP_BASE, mapCredit } from './credits.js';
 import { radarList, radarListFits, dwdMissing } from './radar-source.js';
 import { radarState, takeList, nextFrames } from './radar-state.js';
 import { createNowcast } from './radar-nowcast.js';
@@ -30,6 +30,7 @@ import { createStatus } from './radar-status.js';
 import { createFrames } from './radar-show.js';
 import { createSnowfall } from './snowfall.js';
 import { createTimeline } from './radar-timeline.js';
+import { createRadarPlace } from './radar-place.js';
 import { openRadarInfo, legendBar } from './radar-info.js';
 import { RADAR_SURE_MIN } from './config/thresholds.js';
 import { MODEL_TTL, modelFor, imageCache } from './radar-model.js';
@@ -49,7 +50,9 @@ const st = radarState();
 const saved = storage.read('mapLayers', {});
 Object.assign(st.layers, { rain: saved?.rain !== false, cloud: saved?.cloud === true });
 const { layers } = st;
-let L = null, map = null, marker = null;
+let L = null, map = null, places = null; // places: Schild des Orts und angetippter Ort (js/radar-place.js)
+let app = {};            // { now, onPick, onFrame } (js/app.js)
+let demo = false;        // erster Start: Die Karte läuft als Hintergrund, ohne Bedienung
 let root = null, els = {};
 let stat = null;         // Hinweise über der Karte (js/radar-status.js)
 let tl = null;           // Zeitleiste: Bilderfolge, gewähltes Bild, Abspielen (js/radar-timeline.js)
@@ -85,8 +88,10 @@ function loadLeaflet() {
 
 // ---------------- Öffentliche API ----------------
 
-export function initRadarView(el) {
+/** o: { now: () => Wetter jetzt am gewählten Ort, onPick: (Ort) => void, onFrame: ({ time, kind }) => void } */
+export function initRadarView(el, o) {
   root = el;
+  app = o;
   root.innerHTML = `
     <div class="radar">
       <div class="map-wrap">
@@ -97,6 +102,8 @@ export function initRadarView(el) {
             <label class="seg-opt"><input type="radio" name="map-mode" value="tomorrow"><span>Morgen</span></label>
           </div>
         </div>
+        <button type="button" class="map-btn map-grow" data-action="radar-grow" aria-label="Radar vergrößern">${uiIcon('expand')}</button>
+        <button type="button" class="map-btn map-shrink" data-action="radar-shrink">${uiIcon('close')}Schließen</button>
         <div class="map-side">
           <button type="button" class="map-btn" data-map="in" aria-label="Hineinzoomen">${uiIcon('plus')}</button>
           <button type="button" class="map-btn" data-map="out" aria-label="Herauszoomen">${uiIcon('zoom-out')}</button>
@@ -105,6 +112,10 @@ export function initRadarView(el) {
         <div class="map-status" role="status" aria-live="polite" hidden></div>
       </div>
       <div class="map-panel">
+        <div class="rp" inert><div>
+          <div class="rp-text" role="status"></div>
+          <button type="button" class="rp-x" aria-label="Ort schließen">${uiIcon('close')}</button>
+        </div></div>
         <div class="layer-row" role="group" aria-label="Ebenen">
           <button type="button" class="layer-chip" data-layer="rain" aria-pressed="${layers.rain}"><i class="c-rain" aria-hidden="true"></i>Regen</button>
           <button type="button" class="layer-chip" data-layer="cloud" aria-pressed="${layers.cloud}"><i class="c-cloud" aria-hidden="true"></i>Wolken</button>
@@ -118,6 +129,7 @@ export function initRadarView(el) {
             <span>Schnee</span>${legendBar(true)}
           </div>
         </div>
+        <div class="rp-grow"><div class="rp-bars" role="img"></div></div>
         <div class="tl-track">
           <input type="range" class="tl" min="0" max="1" step="1" value="0" aria-label="Zeitpunkt">
           <span class="tl-now" aria-hidden="true" hidden></span>
@@ -152,8 +164,10 @@ export function initRadarView(el) {
 }
 
 /** Beim Anzeigen des Radar-Tabs aufrufen */
-export async function showRadar(p, zone) {
+/** start: erster Start (js/first-start.js) – Deutschland als laufender Hintergrund */
+export async function showRadar(p, zone, { start = false } = {}) {
   st.visible = true;
+  demo = start;
   st.place = p;
   st.tz = zone || st.tz;
   try {
@@ -170,14 +184,45 @@ export async function showRadar(p, zone) {
   if (size.every((v) => v > 0) && String(size) !== String(storage.read('mapSize', null))) storage.write('mapSize', size); // fürs Vorladen
   if (st.place && (!st.centered || st.centered.lat !== st.place.lat || st.centered.lon !== st.place.lon)) {
     map.setView([st.place.lat, st.place.lon], RM.zoom, { animate: false });
-    marker.setLatLng([st.place.lat, st.place.lon]).addTo(map);
     st.centered = st.place;
     st.model = null;
-  } else if (!st.place) {
-    status('Wähle einen Ort, um das Radar zu sehen.', 'info');
+  } else if (!st.place && !st.centered) {
+    showGermany();
+    st.centered = {};
   }
-  refresh();
-  if (!document.hidden) snow.start();
+  places.draw();
+  await refresh();
+  if (!document.hidden && st.visible) snow.start();
+  if (demo && st.visible && !reducedMotion()) tl.play();
+}
+
+/** Ganz Deutschland, beim ersten Start über dem Blatt (padBottom px) */
+function showGermany(padBottom = startPad) { map.fitBounds(RM.germany, { animate: false, paddingBottomRight: [0, padBottom] }); }
+let startPad = 0;
+/** Höhe des Blatts vom ersten Start (px): Die Karte rückt Deutschland darüber, die Quellenangabe steht direkt darauf */
+export function radarStartPad(px) {
+  startPad = px;
+  root.querySelector('.radar').style.setProperty('--start-pad', `${px}px`);
+  if (map && demo) showGermany();
+}
+/** Erster Start: zum Standort fliegen; Promise, erfüllt, wenn die Karte dort ist */
+export function radarFlyTo(p) {
+  if (!map || !st.visible) return Promise.resolve();
+  tl.stop();
+  st.place = p;
+  places.draw();
+  return new Promise((done) => {
+    map.once('moveend', done);
+    setTimeout(done, (RM.flyS + 1) * 1000); // falls die Karte nicht meldet
+    map.flyTo([p.lat, p.lon], RM.placeZoom, { duration: RM.flyS });
+  }).then(() => { st.centered = null; });
+}
+/** Neue Wetterdaten: Schild am Ort nachführen */
+export function refreshRadarPlace() { if (st.visible) places?.draw(); }
+/** Übersicht im breiten Fenster: Dort fehlt der Umschalter „Morgen“ */
+export function radarModeNow() {
+  const r = root.querySelector('[name="map-mode"][value="radar"]');
+  if (!r.checked) { r.checked = true; setMode('radar'); }
 }
 
 /** Zeitzone des Ortes nachreichen (Beschriftung) */
@@ -191,6 +236,7 @@ export function hideRadar() {
   st.visible = false;
   tl?.stop();
   snow?.stop();
+  places?.close();
 }
 
 /**
@@ -206,7 +252,7 @@ function createMap() {
     zoomControl: false, minZoom: RM.minZoom, maxZoom: RM.maxZoom, worldCopyJump: true, fadeAnimation: false,
     zoomSnap: 0, zoomDelta: 1, wheelPxPerZoomLevel: RM.wheelPx, tapTolerance: RM.tapTolerance, center: st.place ? [st.place.lat, st.place.lon] : RM.center, zoom: RM.zoom,
   });
-  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  map.attributionControl.setPrefix(false); // Leaflet steht im Infoblatt
   // Infoknopf unten rechts, über der Quellenzeile (Leaflet stapelt spätere Steuerelemente unten darüber)
   const Info = L.Control.extend({
     options: { position: 'bottomright' },
@@ -223,7 +269,7 @@ function createMap() {
   new Info().addTo(map);
   const base = L.tileLayer(OSM_URL, {
     maxZoom: OSM_MAX_ZOOM, className: 'base-tiles', updateWhenIdle: true, keepBuffer: 1,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    attribution: MAP_BASE,
   }).addTo(map);
   let baseErrors = 0;
   base.on('tileerror', () => { if (++baseErrors >= RM.errors.base) status('Kartenkacheln konnten nicht geladen werden.', 'error'); });
@@ -249,10 +295,12 @@ function createMap() {
     },
   });
   updateNote();
-  marker = L.marker([0, 0], {
-    icon: L.divIcon({ className: 'loc-pin', html: '<span></span>', iconSize: [RM.pinPx, RM.pinPx] }),
-    interactive: false, keyboard: false,
+  places = createRadarPlace({
+    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), tz: () => st.tz,
+    onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar',
   });
+  // Karte wächst oder schrumpft (breites Fenster): Mitte behalten
+  new ResizeObserver(() => { if (els.map.clientWidth) map.invalidateSize({ animate: false, debounceMoveend: true }); }).observe(els.map);
   let t = 0;
   map.on('moveend', () => { clearTimeout(t); t = setTimeout(onMoveEnd, RM.moveDebounceMs); });
   frames = createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, loadModel, query: viewOfMap, changed: () => snow?.update(), ncFailed: nowcastFailed });
@@ -339,7 +387,7 @@ function setAttribution(id) {
 function updateAttribution() {
   if (!map) return; // ohne Karte (Vorladen): beim Anlegen der Karte
   const cs = layers.cloud ? clouds?.source : '', sat = cs === 'sat' || cs === 'mix';
-  const a = `${RADAR_CREDIT[attrId] || RADAR_CREDIT.rainviewer} · ${layers.cloud ? 'Modell und Wolken' : 'Modell'}: ${MAP_MODEL}${sat ? `, ${MAP_SAT}` : ''}`;
+  const a = mapCredit(attrId, { model: layers.cloud || tl.current?.kind === 'model', sat });
   if (a === attr) return;
   if (attr) map.attributionControl.removeAttribution(attr);
   map.attributionControl.addAttribution((attr = a));
@@ -399,6 +447,7 @@ function setMode(m) {
   if (m === st.mode) return;
   tl.stop();
   st.mode = m;
+  places?.close();
   frames?.clear(); // die Karte lädt vielleicht noch
   refresh();
 }
@@ -413,6 +462,9 @@ function showFrame(f) {
   const ready = frames.show(f);
   clouds.show(f);
   snow?.update();
+  updateAttribution();
+  places?.draw();
+  app.onFrame?.(frameLabel(f, tl.idx === tl.nowIdx));
   return ready;
 }
 
@@ -426,8 +478,8 @@ function preparePlay() {
   if (tl.frames.some((f) => f.kind === 'model')) loadModel().catch(() => {});
   const film = () => { if (tl.frames.some((f) => f.kind === 'nowcast' || f.kind === 'inter')) nc.load().catch(() => {}); };
   const list = st.rv, run = ++playRun;
-  // Play bei „jetzt“ oder am Ende beginnt beim ältesten Bild (js/radar-timeline.js)
-  const from = tl.idx === tl.nowIdx || tl.idx >= tl.frames.length - 1 ? 0 : tl.current?.t || 0;
+  // Play am Ende beginnt beim ältesten Bild, sonst geht es ab dem gewählten weiter (js/radar-timeline.js)
+  const from = tl.idx >= tl.frames.length - 1 ? 0 : tl.current?.t || 0;
   if (list && st.mode === 'radar') preload.warmTiles(list, mapQuery(), () => st.visible && st.rv === list && run === playRun, film, from).catch(film);
   else film();
 }

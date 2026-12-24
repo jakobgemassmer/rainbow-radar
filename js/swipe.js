@@ -55,10 +55,11 @@ export function initSwipeNav({ views, current, go }) {
   };
 
   window.addEventListener('touchstart', (e) => {
-    if (busy || e.touches.length !== 1) { state = 'idle'; return; }
-    if (document.documentElement.classList.contains('sheet-open')) return;
+    state = 'idle'; // auch wenn das letzte Loslassen nicht ankam (berührtes Element inzwischen ersetzt)
+    if (busy || e.touches.length !== 1) return;
+    if (/\b(sheet|layer)-open\b/.test(document.documentElement.className)) return;
     if (e.target.closest(IGNORE)) return;
-    if (!e.target.closest('main')) return; // Tableiste usw. nicht
+    if (!e.target.closest('main') || !views.includes(current())) return; // Tableiste usw. nicht
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = performance.now(); dx = 0;
     state = 'pending';
   }, { passive: true });
