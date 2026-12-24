@@ -181,11 +181,11 @@ function show(name, { focusSearch = false } = {}) {
   const changed = view.current !== name;
   if (changed) stopPull();
   view.current = name;
-  paint(name);
   for (const v of VIEWS) {
     const el = $('#view-' + v);
     el.hidden = v !== name;
   }
+  paint(name); // erst sichtbar, dann zeichnen: Verborgen haben die Diagramme keine Breite und würden gleich noch einmal gezeichnet
   $$('.tabbar a').forEach((a) => {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

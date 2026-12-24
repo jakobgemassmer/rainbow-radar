@@ -46,7 +46,9 @@ export function initPullToRefresh({ can, onRefresh }) {
     const step = (now) => {
       if (mine !== turn) { done(); return; }
       const s = Math.max(0, now - t0);
-      if (fn(Math.min(1, s / ms), s / 1000) !== false && s < ms) raf = requestAnimationFrame(step); else done();
+      if (fn(Math.min(1, s / ms), s / 1000) !== false && s < ms) { raf = requestAnimationFrame(step); return; }
+      raf = 0; // frei für das nächste Ziehen (touchmove zeichnet nur, wenn kein Bild aussteht)
+      done();
     };
     raf = requestAnimationFrame(step);
   });

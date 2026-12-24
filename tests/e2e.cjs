@@ -2353,6 +2353,26 @@ async function shortTest(browser, base, errors) {
     const after = await state();
     check('Ziehen: Inhalt folgt dem Finger, der Regenbogen steht darüber, danach alles wie vorher', small.y > 20 && big.y > small.y && big.o === 1 && after.y === 0 && after.o === 0, JSON.stringify({ small, big, after }));
     check('Ziehen: neue Vorhersage geladen, das Diagramm baut sich nicht neu auf', api.forecast > calls && !during && !(await building()), `${calls} → ${api.forecast}`);
+    // zweites Ziehen: folgt dem Finger wieder (früher blieb nach dem Zurückfedern ein Bild vorgemerkt, und nichts bewegte sich)
+    await touch('touchStart', 200);
+    for (let y = 210; y <= 260; y += 10) await touch('touchMove', y);
+    await page.waitForTimeout(100);
+    const again = await state();
+    await touch('touchEnd');
+    await page.waitForFunction(() => !document.querySelector('#main').style.transform, null, { timeout: 12000 }).catch(() => {});
+    check('Ziehen: auch beim zweiten Mal folgt der Inhalt dem Finger', again.y > 20 && again.o === 1, JSON.stringify(again));
+    // Ansicht mit neuen Daten öffnen: gleich in der richtigen Breite zeichnen. Ein zweites Zeichnen kurz danach ersetzte das
+    // Element unter dem Finger, und das Ziehen kam nicht mehr an
+    await tab(page, 'heute');
+    const kept = await page.evaluate(async (p) => {
+      (await import('./js/state.js')).removeFavorite(p); // zeichnet neu, die Vorschau erst beim Öffnen
+      const before = document.querySelector('#daychart .dc-hit');
+      document.querySelector('.tabbar a[data-view="vorschau"]').click();
+      const hit = document.querySelector('#daychart .dc-hit');
+      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r));
+      return { fresh: hit !== before, stays: hit.isConnected };
+    }, place(4, 'Rom', 41.9, 12.5, 'IT'));
+    check('Vorschau: neue Daten beim Öffnen nur einmal gezeichnet', kept.fresh && kept.stays, JSON.stringify(kept));
     // Neuladen (auch nach einem App-Update): kein Startbild, aber Aufbau wieder einmal
     await page.reload();
     check('Startbild: nicht beim Neuladen', await page.evaluate(() => !document.documentElement.classList.contains('splash-on')));
