@@ -4,7 +4,7 @@ import { injectSprite } from './icons.js';
 import * as S from './state.js';
 import { peekForecast, atNow, isFresh, FORECAST_TTL } from './api.js';
 import { loadForecast } from './dwd-forecast.js';
-import { extrasFor, forceWarnings, initExtras, stampOf } from './extras.js';
+import { extrasFor, forceWarnings, initExtras, stampOf, startRain, rainDone } from './extras.js';
 import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
 import { selectionChanged } from './selected.js';
 import { initGeo, gpsBusy, locate, relocateOnStart } from './geo.js';
@@ -18,6 +18,7 @@ import { todayIndex } from './days.js';
 import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { initPlaces, onShowPlaces, refreshFavs, renderInstall } from './ui-places.js';
+import { loadFavCurrent } from './ui-favs.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
@@ -36,6 +37,7 @@ const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [] };
 let loadCtrl = null;
+let stopPull = () => {}; // Ziehen zum Aktualisieren abbrechen (js/ptr.js)
 let lastTry = 0; // letzter Abruf der Vorhersage vom Netz (ms)
 
 // ---------------- Rendering ----------------
@@ -177,6 +179,7 @@ function show(name, { focusSearch = false } = {}) {
   if (!VIEWS.includes(name)) name = 'heute';
   if (view.current) view.scroll[view.current] = window.scrollY;
   const changed = view.current !== name;
+  if (changed) stopPull();
   view.current = name;
   paint(name);
   for (const v of VIEWS) {
@@ -269,10 +272,12 @@ function init() {
   initInstall(() => { render(); renderInstall(); });
   renderInstall();
 
-  initPullToRefresh(() => {
-    if (view.current !== 'heute' && view.current !== 'vorschau') return Promise.resolve();
-    if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
-    return load({ force: true });
+  stopPull = initPullToRefresh({
+    can: () => !!S.currentPlace() && (view.current === 'heute' || view.current === 'vorschau'),
+    onRefresh: () => {
+      if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
+      return load({ force: true });
+    },
   });
 
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
@@ -301,9 +306,13 @@ function init() {
     render();
   } else {
     go(VIEWS.includes(initial) ? initial : 'heute', { replace: true });
+    const place = S.currentPlace();
+    if (place) startRain(place);
     load();
     prepRadar();
     if (sel.type === 'gps') relocateOnStart();
+    // Favoritenliste schon füllen, bevor sie geöffnet wird – aber erst nach „Regen in X Minuten“ (die Startansicht hat Vorrang)
+    if (place) rainDone(place).then(loadFavCurrent);
   }
   preloadAll();
   document.documentElement.classList.add('ready');

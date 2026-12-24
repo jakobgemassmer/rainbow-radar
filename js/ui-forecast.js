@@ -5,6 +5,8 @@ import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
 import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
+import { buildDayChart } from './day-build.js';
+import { placeKey } from './state.js';
 import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, fromNow, isRainHour, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
@@ -57,7 +59,8 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     ${sourceLine('vorschau', place)}`);
 
   const chartEl = root.querySelector('#daychart');
-  const draw = () => dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n });
+  const key = place ? placeKey(place) : 'gps';
+  const draw = () => buildDayChart(chartEl, key, dayChart(chartEl, { daily: d.daily, tz: d.tz, onPick: (i) => showDay(i), spread: days, days: n }));
   draw();
   stopResize = autoResize(chartEl, draw);
 

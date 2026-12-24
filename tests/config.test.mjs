@@ -86,7 +86,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('index.html theme-color = --bg (hell, dunkel)', !!bg.light && meta('light') === bg.light && meta('dark') === bg.dark,
     `${meta('light')} / ${meta('dark')} ↔ ${bg.light} / ${bg.dark}`);
   const man = JSON.parse(read('manifest.webmanifest'));
-  check('Manifest: Farben = --bg', [man.theme_color, man.background_color].every((c) => Object.values(bg).includes(c)));
+  check('Manifest: Leiste = --bg, Hintergrund = Startbild (--splash-bg)', Object.values(bg).includes(man.theme_color)
+    && man.background_color === /--splash-bg:\s*(#[0-9a-f]+)/.exec(css)?.[1], `${man.theme_color} / ${man.background_color}`);
 }
 
 // ---------- Wetterkopf: Farben für jede Wetterlage, Schrift lesbar ----------
@@ -148,7 +149,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 {
   const ALLOWED = new Set(['0', '1', '2', '3', '4', '0.5', '10', '100', '1000', '60', '24', '3600', '86400', '12', '31', '365', '180', '360', '255']);
   const EXEMPT = new Set([
-    'icons.js', 'logo-mark.js', 'dials.js', // Zeichnungen (SVG/Canvas-Geometrie)
+    'icons.js', 'logo-mark.js', 'dials.js', 'rainbow.js', // Zeichnungen (SVG/Canvas-Geometrie)
     'weathercodes.js',                      // WMO-Tabelle und Code-Gruppen
     'math.js',                              // Formeln (Mercator, OKLCH, Interpolation)
     'rv-palette.js',                        // Farbtabelle von RainViewer (Daten der Quelle)

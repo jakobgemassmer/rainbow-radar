@@ -57,6 +57,8 @@ export function workerClient(spawn, strikes) {
         if (pending.size === 1) arm();
       });
     },
+    /** Worker schon starten, bevor die erste Anfrage kommt */
+    warm() { get(); },
     post(msg) { worker?.postMessage(msg); },
     /** Zeitlimit anhalten (Seite verborgen) … */
     pause() { paused = true; clearTimeout(timer); timer = 0; },

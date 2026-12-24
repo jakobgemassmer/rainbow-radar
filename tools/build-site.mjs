@@ -3,6 +3,7 @@
 //   js/app.js                  alle Module der App in einer Datei; TEST_MODULES gibt sie als Export weiter
 //   js/config/sources.js       eigene Datei: Hier fragen laufende Apps – auch ältere – nach einer neuen Version (js/app-update.js)
 //   js/dwd-coverage.js         eigene Datei: wird erst bei Bedarf geladen (js/dwd-radar.js)
+//   js/splash.js               eigene Datei: das Startbild läuft, bevor app.js geladen ist
 //   js/nowcast-worker.js, js/tile-worker.js   je ein Bündel (eigener Kontext)
 //   js/files.js                Liste der Dateien entsprechend gekürzt
 // Danach prüft das Skript, dass jede Datei der Offline-Liste da ist und kein Bündel eine fehlende Datei importiert.
@@ -18,6 +19,8 @@ const OUT = process.argv[2] || '_site';
 const PARTS = ['index.html', 'sw.js', 'manifest.webmanifest', 'LICENSE', '.nojekyll', 'css', 'icons', 'vendor'];
 const CLASSIC = ['js/theme-boot.js', 'js/files.js', 'js/start-guard.js'];
 const APART = ['js/config/sources.js', 'js/dwd-coverage.js'];
+/** Startbild: eigenes Modul neben app.js, läuft vor ihm (index.html) */
+const SPLASH = 'js/splash.js';
 const WORKERS = ['js/nowcast-worker.js', 'js/tile-worker.js'];
 /** Module, in die die E2E-Tests hineinsehen (tests/e2e.cjs): Export von js/app.js unter diesem Namen */
 const TEST_MODULES = { state: 'state', sheet: 'sheet', charts: 'charts', 'rain-soon': 'rainSoon' };
@@ -42,7 +45,7 @@ await Promise.all([
   plain([...walk('css').filter((f) => f.endsWith('.css')), 'sw.js']),
   plain(CLASSIC, { target: 'es2020' }), // auch auf Geräten, die für die App selbst zu alt sind
   bundle({ stdin: { resolveDir: 'js', contents: `import './app.js';\n${Object.entries(TEST_MODULES).map(([f, n]) => `export * as ${n} from './${f}.js';`).join('\n')}` }, outfile: `${OUT}/js/app.js`, plugins: [apart] }),
-  bundle({ entryPoints: [...APART, ...WORKERS], outdir: OUT, outbase: '.' }),
+  bundle({ entryPoints: [...APART, ...WORKERS, SPLASH], outdir: OUT, outbase: '.' }),
 ]);
 
 // Offline-Liste: statt der einzelnen Module die Bündel

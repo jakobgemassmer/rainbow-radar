@@ -35,18 +35,22 @@
   <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <script src="js/theme-boot.js"></script>
+  <!-- Verbindungen für „Regen in X Minuten“ schon aufbauen, während die App lädt -->
+  <link rel="preconnect" href="https://api.brightsky.dev" crossorigin>
+  <link rel="preconnect" href="https://api.rainviewer.com" crossorigin>
+  <link rel="preconnect" href="https://tilecache.rainviewer.com" crossorigin>
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
   <!-- Startmodule parallel vorladen (modulepreload): die Liste steht nur in js/files.js, auch für den Offline-Speicher -->
   <script src="js/files.js"></script>
   <script src="js/start-guard.js"></script>
+  <script type="module" src="js/splash.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <div id="splash" class="splash" aria-hidden="true"><canvas></canvas><p>Rainbow Radar</p></div>
   <a class="skip-link" href="#main">Zum Inhalt springen</a>
-  <div id="ptr" class="ptr" aria-hidden="true">
-    <svg viewBox="0 0 64 64"><path d="M50 32a18 18 0 1 1-5.3-12.7" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M47 9v12H35" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </div>
+  <canvas id="ptr" class="ptr" aria-hidden="true"></canvas>
 
   <main id="main" tabindex="-1">
     <section id="view-heute" class="view" aria-label="Heute"></section>

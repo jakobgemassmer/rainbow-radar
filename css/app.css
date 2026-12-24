@@ -362,6 +362,7 @@ main { outline: none; }
 .group {
   list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--radius-sm);
   overflow: hidden; box-shadow: var(--shadow-sm);
+  --card-label: var(--label); --card-label2: var(--label2);
 }
 #gps-group { margin-top: 12px; }
 .group > * { position: relative; }
@@ -491,17 +492,26 @@ button.row:active { background: var(--fill); }
 .toast-btn { background: none; border: 0; color: inherit; font-weight: 700; min-height: 44px; padding: 0 4px; text-decoration: underline; }
 .toast:empty { display: none; }
 
-/* ---------- Pull-to-Refresh ---------- */
-.ptr {
-  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 8px); z-index: 30;
-  width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--card); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.18);
-  opacity: 0; transform: translate3d(-50%, calc(-1 * var(--ptr-offset)), 0); pointer-events: none;
+/* ---------- Startbild (js/splash.js) ---------- */
+.splash { display: none; }
+.splash-on .splash {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--splash-sky); color: #fff; transition: opacity var(--splash-fade-ms) ease;
 }
-.ptr svg { width: 22px; height: 22px; }
-.ptr.settle { transition: transform var(--ptr-settle-ms) ease, opacity var(--ptr-settle-ms) ease; }
-.ptr.armed { color: var(--label); }
-.ptr.loading svg { animation: spin 0.9s linear infinite; }
+.splash canvas { width: min(82vw, 340px); margin-top: -8vh; }
+.splash p {
+  margin-top: -20px; font-family: var(--font-display); font-size: 1.75rem; font-weight: 700;
+  opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .35s ease;
+}
+.splash.named p { opacity: 1; transform: none; }
+.splash.out { opacity: 0; }
+
+/* ---------- Pull-to-Refresh (js/ptr.js) ---------- */
+/* steht in der Seite vor dem Inhalt; der liegt darüber, sobald er nach unten rückt (transform) */
+.ptr {
+  position: absolute; left: 50%; top: calc(env(safe-area-inset-top) - 14px); z-index: 0;
+  width: 150px; margin-left: -75px; opacity: 0; pointer-events: none;
+}
 
 /* ---------- Größere Bildschirme ---------- */
 @media (min-width: 720px) {
@@ -607,6 +617,38 @@ button.row:active { background: var(--fill); }
   20%, 75% { opacity: .5; }
   100% { transform: translateY(-30px); opacity: 0; }
 }
+
+/* Orte: Himmel des Ortes in jeder Zeile (js/ui-favs.js), dieselben Farben und Effekte wie im Wetterkopf */
+.row-wrap.has-sky { color: var(--label); overflow: hidden; isolation: isolate; }
+.has-sky::before { display: none; }
+.has-sky > :not(.row-sky) { position: relative; z-index: 1; }
+.has-sky .row-dot { background: currentColor; }
+.has-sky .icon-btn { color: var(--label); }
+/* Entfernen: rot mit weißem Ring, auf jedem Himmel zu sehen */
+.has-sky .row-del { color: #d70015; }
+.has-sky .row-del svg { background: #fff; border-radius: 50%; }
+.row-sky { position: absolute; inset: 0; background: var(--sky); container-type: inline-size; }
+.row-sky .fx { --fall: 84px; }
+/* niedrige Zeile: halb so viele, kürzere Tropfen in etwa gleichem Tempo */
+.row-sky .fx-drop { height: calc(10px * var(--s, 1)); animation-duration: calc(var(--t) * .45); }
+.row-sky :is(.fx-drop, .fx-flake):nth-of-type(odd) { display: none; }
+.row-sky .fx-flake { animation-duration: calc(var(--t) * .6); }
+.row-sky .fx-glow { left: auto; right: -10px; top: -75px; width: 200px; height: 200px; }
+/* Beim ersten Mal füllt sich der Himmel von links nach rechts (--at: Start je Zeile), die Schrift wechselt mit ihm */
+.filling .row-sky { animation: sky-fill var(--sky-fill-ms) cubic-bezier(.33, 0, .67, 1) var(--at) backwards; }
+.filling .fx { animation: fade-in .45s ease calc(var(--at) + .55s) backwards; }
+.filling .row-text { animation: ink .2s linear calc(var(--at) + .1s) backwards; }
+.filling .row-sub { animation: ink2 .2s linear calc(var(--at) + .1s) backwards; }
+.filling .row-temp { animation: ink .15s linear calc(var(--at) + .45s) backwards; }
+.filling .wx-row { animation: icon-pop .5s cubic-bezier(.3, 1.6, .5, 1) calc(var(--at) + .4s) backwards; }
+@keyframes sky-fill {
+  from { clip-path: circle(120px at -120px 50%); }
+  to { clip-path: circle(calc(142% + 130px) at -120px 50%); }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes ink { from { color: var(--card-label); } }
+@keyframes ink2 { from { color: var(--card-label2); } }
+@keyframes icon-pop { from { transform: scale(0); } }
 
 /* ---------- Bewegung reduzieren ---------- */
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,11 @@
 // Favoritenliste in der Ansicht Orte: aktuelles Wetter je Ort, Bearbeiten (entfernen, verschieben).
 import { uiIcon, wxIcon } from './icons.js';
-import { wxIconKey, wxText } from './weathercodes.js';
+import { wxIconKey, wxText, skyClass } from './weathercodes.js';
+import { heroFx } from './fx.js';
+import { morph } from './morph.js';
+import { splashOn, afterSplash, wasShown, markShown } from './stage.js';
+import { cssMs } from './css-vars.js';
+import { frozen } from './config/freeze.js';
 import * as S from './state.js';
 import * as U from './units.js';
 import { getCurrentMany, peekForecast, peekRuns } from './api.js';
@@ -16,6 +21,9 @@ import { TTL_MIN } from './config/timing.js';
 import { FALLBACK } from './config/thresholds.js';
 
 const HOUR_MS = HOUR_S * 1000;
+/** Himmel füllt die Zeilen nacheinander: erste ab fromMs, jede weitere stepMs später (höchstens steps Stufen), Symbol und
+ *  Effekte brauchen danach noch tailMs */
+const FILL = frozen({ fromMs: 120, stepMs: 110, steps: 9, tailMs: 400 });
 let root, shownNow;
 let editMode = false;
 let favCurrent = {};
@@ -26,6 +34,29 @@ let favFailed = false; // letzte Sammelabfrage gescheitert, nichts Junges gespei
 export function initFavs(el, shown) {
   root = el;
   shownNow = shown;
+}
+
+// Der Himmel füllt eine Zeile nur beim ersten Mal je Ort und Sitzung (js/stage.js). Solange er läuft, zeichnet die Liste
+// die Zeile mit denselben Werten, damit ein Neuzeichnen (neue Daten, Uhrzeit) ihn nicht von vorn beginnt.
+const filling = new Map(); // Ort → { at: Start (ms ab dem ersten Zeichnen), until: danach steht die Zeile fertig da }
+/** Liste wird geöffnet: Was beim letzten Mal noch lief, gilt als gezeigt */
+export function openFavs() { filling.clear(); renderFavs(); }
+
+/** Himmel der Zeile: { cls, style, html }; ohne Wetter oder solange die Liste noch nicht zu sehen ist (n = null), keiner */
+function rowSky(k, cur, fill) {
+  if (!cur || cur.code == null) return null;
+  if (!wasShown('sky', k)) {
+    if (!fill) return null;
+    markShown('sky', k);
+    const at = FILL.fromMs + Math.min(fill.n++, FILL.steps) * FILL.stepMs;
+    filling.set(k, { at, until: Date.now() + at + cssMs('--sky-fill-ms') + FILL.tailMs });
+  }
+  const run = filling.get(k), on = run && Date.now() < run.until;
+  return {
+    cls: ` has-sky ${skyClass(cur.code, cur.isDay)}${on ? ' filling' : ''}`,
+    style: on ? ` style="--at:${run.at}ms"` : '',
+    html: `<span class="row-sky" data-own="sky-${cur.code}-${cur.isDay ? 'd' : 'n'}">${heroFx(cur.code, cur.isDay)}</span>`,
+  };
 }
 
 /** Favoritenliste zeichnen */
@@ -41,13 +72,17 @@ export function renderFavs() {
     return;
   }
   const rain = S.storage.read('rain', {}); // gespeicherte Hochrechnungen: einmal je Zeichnen lesen
-  list.innerHTML = favs.map((p, i) => {
+  // Erst füllen, wenn die Liste zu sehen ist (sie wird auch im Hintergrund gezeichnet)
+  const seen = list.offsetParent && !splashOn(), fill = seen ? { n: 0 } : null;
+  if (list.offsetParent && !seen) afterSplash(renderFavs);
+  morph(list, favs.map((p, i) => {
     const k = S.placeKey(p);
     const active = sel?.type === 'place' && S.placeKey(sel.place) === k;
     const cur = favNow(p, favCurrent[k], validRain(rain[k]) ? rain[k] : null, active);
     const wx = cur ? `${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}<span class="row-temp">${U.temp(cur.temp)}</span>` : '';
     const time = cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '';
-    return `<li class="row-wrap${editMode ? ' editing' : ''}">
+    const sky = rowSky(k, cur, fill);
+    return `<li class="row-wrap${editMode ? ' editing' : ''}${sky?.cls ?? ''}"${sky?.style ?? ''}>${sky?.html ?? ''}
       ${editMode ? `<button type="button" class="icon-btn row-del" data-action="remove" data-i="${i}" aria-label="${esc(p.name)} entfernen">${uiIcon('minus')}</button>` : ''}
       <button type="button" class="row row-main" data-action="pick-fav" data-i="${i}" ${active ? 'aria-current="true"' : ''} ${editMode ? 'tabindex="-1" aria-hidden="true"' : ''}>
         <span class="row-text">
@@ -62,7 +97,7 @@ export function renderFavs() {
         <button type="button" class="icon-btn" data-action="down" data-i="${i}" aria-label="${esc(p.name)} nach unten" ${i === favs.length - 1 ? 'disabled' : ''}>${uiIcon('arrow')}</button>
       </span>` : ''}
     </li>`;
-  }).join('');
+  }).join(''));
 }
 
 /**

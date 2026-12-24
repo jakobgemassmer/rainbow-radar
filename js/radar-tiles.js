@@ -485,6 +485,8 @@ const cores = globalThis.navigator?.hardwareConcurrency || 1;
 const workers = Array.from({ length: Math.max(1, Math.min(WORKER.tilePool, cores - WORKER.spareCores)) }, () =>
   workerClient(() => (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || !globalThis.document
     ? null : new Worker(new URL('./tile-worker.js', import.meta.url), { type: 'module' })), WORKER.strikes));
+/** Kachel-Worker schon starten, während die ersten Bilder noch laden */
+export const warmTiles = () => workers.forEach((w) => w.warm());
 const workQueue = taskQueue(WORKER.tileJobs * workers.length, (fn) => fn());
 if (globalThis.document) {
   const pause = () => workers.forEach((w) => (document.hidden ? w.pause() : w.resume()));

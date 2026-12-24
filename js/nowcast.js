@@ -317,6 +317,16 @@ export function snowGrid(vals, W, H) {
   return { f, sw, sh };
 }
 
+/** Steht im Quadrat ab (x0, y0) mit Seite size fest, ob es schneit oder regnet – ohne das mitwandernde Merkmal? */
+function snowKnown(vals, W, H, x0, y0, size) {
+  if (!vals.some((v) => v >= SNOW)) return true; // nirgends Schnee: Es kann auch keiner heranziehen
+  const g = snowGrid(vals, W, H), cell = (v, max) => Math.max(0, Math.min(max, Math.floor(v / SNOW_CELL)));
+  for (let j = cell(y0, g.sh - 1); j <= cell(y0 + size, g.sh - 1); j++) {
+    for (let i = cell(x0, g.sw - 1); i <= cell(x0 + size, g.sw - 1); i++) if (g.f[j * g.sw + i] < 0) return false;
+  }
+  return true;
+}
+
 /**
  * Ein Bild der Hochrechnung (kodierte dBZ-Werte): das neueste Radarbild, entlang der Zugbahn verschoben.
  * @param o.vals  neuestes Radarbild (kodiert), W×H
@@ -614,7 +624,6 @@ async function loadRegion(loadTile, path, z, tx0, ty0, nx, ny, signal, part = nu
   return { vals, W, H, loaded, total: jobs.length };
 }
 
-/** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, NOWCAST.margin) laden und das Rechenwerk vorbereiten */
 /**
  * Kacheln, die die Hochrechnung für den Ausschnitt view braucht: Zoomstufe z, Bereich (Ausschnitt mit Rand)
  * tx0 … tx0 + nx − 1, ty0 … ty0 + ny − 1, Bilder [neuestes, …pickPairs]
@@ -629,12 +638,17 @@ export function nowcastRegion(past, view, zoom, maxTiles = maxNowcastTiles()) {
   return { z, kmPx, tx0, ty0, nx: tx1 - tx0, ny: ty1 - ty0, pairs: pickPairs(past) };
 }
 
-async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext = null }) {
+/** Kacheln des Ausschnitts (mit Rand für hereinziehende Niederschläge, NOWCAST.margin) laden und das Rechenwerk vorbereiten.
+ *  still(vals, W, H, px0, py0): Genügt das neueste Bild (ohne Zugrichtung)? Dann werden die älteren gar nicht geladen */
+async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext = null, still = null }) {
   const last = past.at(-1);
   if (!last) throw new Error('keine Radarbilder');
-  const { z, kmPx, tx0, ty0, nx, ny, pairs } = nowcastRegion(past, view, zoom, maxTiles);
+  const { z, kmPx, tx0, ty0, nx, ny, pairs: older } = nowcastRegion(past, view, zoom, maxTiles);
   const load = (p, part = null) => loadRegion(loadTile, p.path, z, tx0, ty0, nx, ny, signal, part);
-  const [cur, ...olds] = await Promise.all([load(last), ...pairs.map(load)]);
+  const newest = load(last);
+  let pairs = older;
+  if (still) { const c = await newest; if (c.loaded && still(c.vals, c.W, c.H, tx0 * TILE, ty0 * TILE)) pairs = []; }
+  const [cur, ...olds] = await Promise.all([newest, ...pairs.map(load)]);
   if (!cur.loaded) throw new Error('Radarkacheln nicht lesbar');
   const { W, H } = cur;
   const job = { cur: cur.vals, olds: olds.flatMap((o, i) => (o.loaded ? [{ vals: o.vals, ago: pairs[i].ago }] : [])), W, H, kmPx };
@@ -643,11 +657,18 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext
     engine = await createEngine(job, signal, extFor(ext, { z, px0: tx0 * TILE, py0: ty0 * TILE }, W, H));
   } catch (e) {
     if (!e.retry) throw e;
-    return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext });
+    return prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext, still });
   }
   if (signal?.aborted) { engine.drop(); throw new DOMException('abgebrochen', 'AbortError'); }
   return { engine, z, last, W, H, kmPx, px0: tx0 * TILE, py0: ty0 * TILE, nx, ny, load, complete: cur.loaded === cur.total };
 }
+
+/** Winziger Ausschnitt um einen Ort (den Rand legt nowcastRegion darum) */
+const pointView = (lat, lon) => { const d = NOWCAST.point.viewDeg; return { s: lat - d, n: lat + d, w: lon - d, e: lon + d }; };
+/** Kacheln für pointNowcast an diesem Ort: { z, tx0, ty0, nx, ny } */
+export const pointRegion = (lat, lon) => nowcastRegion([{ time: 0 }], pointView(lat, lon), NOWCAST.point.zoom, NOWCAST.point.maxTiles);
+/** Rechenwerk schon starten, während die Radarbilder noch laden */
+export const warmNowcast = () => client.warm();
 
 /**
  * Hochrechnung an einem Ort (für „Regen in X Minuten“).
@@ -660,13 +681,19 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext
 export async function pointNowcast(o, retry = true) {
   const P = NOWCAST.point;
   const { loadTile, past, lat, lon, leads, signal, radiusKm = P.radiusKm, nearKm = P.nearKm, zoom = P.zoom, ext = null } = o;
-  const d = P.viewDeg;
-  const r = await prepareRegion({ loadTile, past, view: { s: lat - d, n: lat + d, w: lon - d, e: lon + d }, zoom, signal, maxTiles: P.maxTiles, ext });
+  const view = pointView(lat, lon);
+  // Zählt am Ort allein die fremde Vorhersage (ganz im DWD-Gebiet), ginge die Zugrichtung nur noch in „Regen oder
+  // Schnee“ ein, und das auch nur, wo das ortsfeste Schnee-Raster nichts weiß (mixCoded). Ändert sie sicher nichts,
+  // die älteren Bilder gar nicht erst laden und rechnen
+  const { z, kmPx } = nowcastRegion(past, view, zoom, P.maxTiles), rad = Math.max(P.minRadiusPx, radiusKm / kmPx), size = Math.ceil(2 * rad) + 2;
+  const rect = { z, px0: Math.floor(lon2px(lon, z) - rad), py0: Math.floor(lat2px(lat, z) - rad), W: size, H: size };
+  const still = ext?.alone && await ext.alone(rect, leads).catch(() => false) ? (vals, W, H, px0, py0) => snowKnown(vals, W, H, rect.px0 - px0, rect.py0 - py0, size) : null;
+  const r = await prepareRegion({ loadTile, past, view, zoom, signal, maxTiles: P.maxTiles, ext, still });
   // fehlt eine Kachel des neuesten Bildes, wäre der Ort dort scheinbar trocken: lieber keine Aussage
   if (!r.complete) { r.engine.drop(); throw new Error('Radarkacheln unvollständig'); }
   try {
     const x = lon2px(lon, r.z) - r.px0, y = lat2px(lat, r.z) - r.py0;
-    const steps = await r.engine.series(x, y, leads, Math.max(P.minRadiusPx, radiusKm / r.kmPx));
+    const steps = await r.engine.series(x, y, leads, rad);
     const [near] = await r.engine.series(x, y, [0], nearKm / r.kmPx);
     return { t0: r.last.time, steps, near: near.cover };
   } catch (e) {

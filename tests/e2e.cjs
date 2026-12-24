@@ -229,8 +229,11 @@ function check(name, cond, info = '') {
 }
 
 const location = (u) => new URL(u).hash.slice(1);
+/** Das Startbild fängt Berührungen ab (Antippen beendet es): vor rohen Gesten abwarten */
+const splashGone = (page) => page.waitForFunction(() => !document.querySelector('#splash'), null, { timeout: 10000 });
 // Echte Touch-Geste über CDP (Start x0 → Ende x1 auf Höhe y, optional senkrecht nach y1)
 async function swipe(page, x0, x1, y, y1 = y) {
+  await splashGone(page);
   const cdp = await page.context().newCDPSession(page);
   const steps = 8;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
@@ -1854,6 +1857,7 @@ async function shortTest(browser, base, errors) {
     const shown = await page.waitForFunction(() => /Radarbilder konnten nicht geladen/.test(document.querySelector('.map-status')?.textContent || ''),
       null, { timeout: 20000 }).then(() => true, () => false);
     api.rvTiles = false;
+    await splashGone(page);
     // Karte verschieben: neue Kacheln laden (wie beim Wechsel an einen anderen Ort)
     const box = await page.locator('#map').boundingBox();
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
@@ -2274,6 +2278,104 @@ async function shortTest(browser, base, errors) {
     api.fail = null; api.now = null;
     allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::|Service Worker registration blocked/.test(e)).map((e) => 'Uhr: ' + e));
     await ctx.close();
+  }
+
+  // ---------- 5e. Startbild, Ziehen zum Aktualisieren, Aufbau von Diagramm und Favoritenliste ----------
+  if (turn('5e', 25)) {
+    const place = (id, name, lat, lon, cc) => ({ id, name, admin: '', country: '', cc, lat, lon, tz: 'Europe/Berlin' });
+    const favs = [place(2950159, 'Berlin', 52.52437, 13.41053, 'DE'), place(2, 'Madrid', 40.4, -3.7, 'ES'), place(3, 'Oslo', 59.91, 10.75, 'NO')];
+    const open = async (opts = {}) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block', ...opts });
+      await routeApis(ctx);
+      await ctx.addInitScript((f) => {
+        if (!localStorage.getItem('rr:v1:selection')) { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: f[0] })); localStorage.setItem('rr:v1:favorites', JSON.stringify(f)); }
+      }, favs);
+      const page = await ctx.newPage();
+      const errors = []; watch(page, errors);
+      const requests = [];
+      page.on('request', (r) => requests.push({ url: r.url(), at: Date.now() }));
+      page.on('requestfinished', (r) => { const q = requests.find((x) => x.url === r.url() && !x.done); if (q) q.done = Date.now(); });
+      await page.goto(BASE);
+      return { ctx, page, errors, requests };
+    };
+    const tab = (page, v) => page.click(`.tabbar a[data-view="${v}"]`);
+    const { ctx, page, errors, requests } = await open();
+    const bar = () => page.$eval('meta[name="theme-color"]', (m) => m.content);
+    const start = await page.evaluate(() => { const e = document.querySelector('#splash'); return { on: !!e && getComputedStyle(e).display !== 'none', t: performance.now() }; });
+    check('Startbild: beim Öffnen zu sehen, Leiste im selben Blau', start.on && await bar() === '#0f1d3f', JSON.stringify(start));
+    await splashGone(page);
+    const goneAt = await page.evaluate(() => performance.now());
+    check('Startbild: nach höchstens 3 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3000 && await page.isVisible('.hero-temp') && await bar() === '#f2f2f7', `${Math.round(goneAt)} ms, ${await bar()}`);
+    // Favoriten: Sammelabfrage erst nach „Regen in X Minuten“
+    for (let i = 0; i < 60 && !requests.some((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)); i++) await page.waitForTimeout(100);
+    const bulk = requests.find((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
+    check('Favoriten: Werte kommen schon im Hintergrund, aber erst nach dem Radar für „Regen in X Minuten“', bulk && radar?.done && bulk.at >= radar.done, bulk && radar && `${radar.done - radar.at} ms Radar, Liste ${bulk.at - radar.done} ms danach`);
+    // Favoritenliste: Himmel je Ort, nur beim ersten Mal von links nach rechts
+    const rows = () => page.$$eval('#fav-list .row-wrap', (l) => l.map((e) => ({ sky: [...e.classList].filter((c) => /^(on|sky)-/.test(c)).join(' '), fill: e.classList.contains('filling'),
+      bg: e.querySelector('.row-sky') && getComputedStyle(e.querySelector('.row-sky')).backgroundImage })));
+    const hero = await page.$eval('.hero', (e) => ({ sky: [...e.classList].filter((c) => /^(on|sky)-/.test(c)).join(' '), bg: getComputedStyle(e).backgroundImage }));
+    await tab(page, 'orte');
+    await page.waitForSelector('#fav-list .row-temp');
+    const r1 = await rows();
+    check('Orte: beim ersten Mal füllt sich jede Zeile', r1.length === 3 && r1.every((r) => r.fill && r.sky), JSON.stringify(r1.map((r) => [r.sky, r.fill])));
+    check('Orte: Himmel des gewählten Orts genau wie im Wetterkopf', r1[0].sky === hero.sky && r1[0].bg === hero.bg && /gradient/.test(hero.bg), `${r1[0].sky} / ${hero.sky}`);
+    const swap = async () => { await tab(page, 'heute'); await tab(page, 'orte'); await page.waitForSelector('#fav-list .row-temp'); };
+    await swap();
+    const r2 = await rows();
+    check('Orte: danach steht der Himmel einfach da', r2.every((r) => !r.fill && r.sky), JSON.stringify(r2.map((r) => r.fill)));
+    await page.evaluate(async (p) => { (await import('./js/state.js')).addFavorite(p); }, place(4, 'Rom', 41.9, 12.5, 'IT'));
+    await page.waitForFunction(() => document.querySelectorAll('#fav-list .has-sky').length === 4, null, { timeout: 8000 }).catch(() => {});
+    const r3 = await rows();
+    check('Orte: neuer Favorit – nur seine Zeile füllt sich', r3.length === 4 && r3.filter((r) => r.fill).length === 1, JSON.stringify(r3.map((r) => [r.sky, r.fill])));
+    // Diagramm: baut sich nur beim ersten Mal auf, auch nach dem Aktualisieren nicht erneut
+    const building = () => page.$eval('#daychart', (e) => !!e.querySelector('.dc-curves[clip-path]'));
+    await tab(page, 'vorschau');
+    const b1 = await building();
+    await page.waitForTimeout(700);
+    const mid = await page.$eval('#daychart', (e) => ({ w: +e.querySelector('clipPath rect').getAttribute('width'), all: e.clientWidth }));
+    await page.waitForFunction(() => !document.querySelector('.dc-curves[clip-path]'), null, { timeout: 5000 }).catch(() => {});
+    check('Vorschau: Diagramm baut sich von links nach rechts auf und steht dann', b1 && mid.w > 0 && mid.w < mid.all && !(await building()), JSON.stringify(mid));
+    await tab(page, 'heute'); await tab(page, 'vorschau');
+    check('Vorschau: beim zweiten Öffnen steht das Diagramm sofort', !(await building()));
+    const calls = api.forecast, cdp = await ctx.newCDPSession(page), touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y == null ? [] : [{ x: 180, y }] });
+    const state = () => page.evaluate(() => ({ y: new DOMMatrix(getComputedStyle(document.querySelector('#main')).transform).f, o: +document.querySelector('#ptr').style.opacity }));
+    await touch('touchStart', 200);
+    for (let y = 210; y <= 260; y += 10) await touch('touchMove', y);
+    await page.waitForTimeout(100);
+    const small = await state();
+    for (let y = 270; y <= 420; y += 10) await touch('touchMove', y);
+    await page.waitForTimeout(100);
+    const big = await state();
+    await touch('touchEnd');
+    await page.waitForTimeout(250);
+    const during = await building();
+    await page.waitForFunction(() => !document.querySelector('#main').style.transform, null, { timeout: 12000 }).catch(() => {});
+    const after = await state();
+    check('Ziehen: Inhalt folgt dem Finger, der Regenbogen steht darüber, danach alles wie vorher', small.y > 20 && big.y > small.y && big.o === 1 && after.y === 0 && after.o === 0, JSON.stringify({ small, big, after }));
+    check('Ziehen: neue Vorhersage geladen, das Diagramm baut sich nicht neu auf', api.forecast > calls && !during && !(await building()), `${calls} → ${api.forecast}`);
+    // Neuladen (auch nach einem App-Update): kein Startbild, aber Aufbau wieder einmal
+    await page.reload();
+    check('Startbild: nicht beim Neuladen', await page.evaluate(() => !document.documentElement.classList.contains('splash-on')));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Bewegungen: ' + e));
+    await ctx.close();
+    // Antippen beendet das Startbild; ohne Netz geht es genauso weiter
+    api.fail = 'net';
+    const o = await open();
+    await o.page.waitForSelector('#splash canvas');
+    const t0 = Date.now();
+    await o.page.mouse.click(200, 200);
+    await splashGone(o.page);
+    check('Startbild: Antippen beendet es sofort, ohne Netz startet die App trotzdem', Date.now() - t0 < 1200 && await o.page.isVisible('#view-heute'), `${Date.now() - t0} ms`);
+    await o.ctx.close();
+    api.fail = null;
+    // Bewegung reduzieren: nichts davon
+    const q = await open({ reducedMotion: 'reduce' });
+    const still = await q.page.evaluate(() => !document.documentElement.classList.contains('splash-on'));
+    await q.page.waitForSelector('.hero-temp');
+    await tab(q.page, 'vorschau');
+    const flat = !(await q.page.$('.dc-curves[clip-path]'));
+    check('Bewegung reduzieren: kein Startbild, Diagramm steht sofort', still && flat, JSON.stringify({ still, flat }));
+    await q.ctx.close();
   }
 
   // ---------- 6. Installieren-Knopf ----------

@@ -6,7 +6,7 @@ import * as S from './state.js';
 import { esc, $ } from './util.js';
 import { keepFocus } from './morph.js';
 import { initSearch, clearSearch, pickResult, toggleResultFav } from './ui-search.js';
-import { initFavs, renderFavs, loadFavCurrent, favAction, pickableFav } from './ui-favs.js';
+import { initFavs, openFavs, renderFavs, loadFavCurrent, favAction, pickableFav } from './ui-favs.js';
 import { unitsHtml, settingsHtml, togglePollen, saveSetting } from './ui-settings.js';
 import { infoHtml } from './ui-info.js';
 import { SEARCH_MS } from './config/display.js';
@@ -68,7 +68,7 @@ export const refreshFavs = () => keepFocus(root, renderFavs);
 
 export function onShowPlaces({ focusSearch = false } = {}) {
   renderGps();
-  refreshFavs();
+  openFavs();
   loadFavCurrent();
   if (focusSearch) setTimeout(() => $('#q', root)?.focus(), SEARCH_MS.focus);
 }

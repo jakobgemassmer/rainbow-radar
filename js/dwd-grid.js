@@ -144,7 +144,7 @@ let geoPx = 0;
  * weitere Bild derselben Kachel nur noch die Regenstärke (Projektion und Randabstand nur einmal). Die Hochrechnung
  * mischt Kachel für Kachel (js/dwd-radar.js: mixExt) und teilt sich so die Geometrie mit der Karte.
  */
-function geometry(dist, z, px0, py0, W, H) {
+export function geometry(dist, z, px0, py0, W, H) {
   const key = `${z}|${px0}|${py0}|${W}|${H}`;
   let g = geoCache.get(key);
   if (g) geoCache.delete(key);

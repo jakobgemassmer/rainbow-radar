@@ -11,8 +11,9 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
 - **Radar:** Niederschlag der letzten 90 Minuten und Hochrechnung für die nächsten 90 Minuten (in Deutschland und Umgebung vom DWD, sonst eigene), lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell, Wolken aus dem Satellitenbild, Infoknopf mit Farben und Mengen (mm/h)
 - **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm und Klimatabelle (Temperatur, Tage mit Regen und Schnee, Sonnenstunden und Wassertemperatur) – Mittel 1991–2020 sowie das letzte volle Jahr
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
-- **Orte:** Suche, Favoriten, GPS-Standort
+- **Orte:** Suche, Favoriten mit dem Himmel des jeweiligen Orts, GPS-Standort
 - **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
+- **Bewegung:** Startbild und Ziehen zum Aktualisieren mit dem Regenbogen des Logos (`js/rainbow.js`), Diagramm und Favoritenliste bauen sich je Ort und Sitzung einmal auf (`js/stage.js`); „Bewegung reduzieren“ schaltet das ab
 
 ## Methodik
 
@@ -86,7 +87,7 @@ Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). W
 | `vendor/` | Leaflet (eingebunden, eigene Lizenz) |
 | `tests/` | Tests mit simulierten Daten: `npm test` (Node, alle zugleich), `node tests/e2e.cjs` (Browser; mit `E2E_PART=1/3` nur ein Drittel, mit `E2E_BROWSER=webkit` ein Kurztest in der Technik von Safari), `npx eslint .` (Regeln in `eslint.config.mjs`) |
 | `tools/daten/` | Datenläufe: Satellitenbild als Kacheln, DWD-Stationsvorhersage (MOSMIX) und Messwerte der Stationen, aufbereitet für den Zweig `data` |
-| `tools/` | Wartungs-Check (auch: Ist der Zweig `data` aktuell?), Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 2 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
+| `tools/` | Wartungs-Check (auch: Ist der Zweig `data` aktuell?), Leaflet-Update, Logo-Erzeugung, Vorschaubild für geteilte Links, DWD-Radargebiet (`dwd-coverage.py`), Testabdeckung der Node-Tests als Tabelle im CI-Job-Summary (`coverage.mjs`), Seite für GitHub Pages (`build-site.mjs`: JavaScript gebündelt und minimiert, die App startet mit 3 statt rund 90 Dateien; der Quelltext läuft auch ohne diesen Schritt – die E2E-Tests prüfen in CI genau diesen Stand) |
 
 ## Wartung
 

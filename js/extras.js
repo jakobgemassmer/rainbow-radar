@@ -88,6 +88,9 @@ function rainFor(place) {
   return rainSlot.get(key, key, place);
 }
 
+/** Beim Start: „Regen in X Minuten“ sofort anstoßen, neben der Vorhersage statt nach ihr (render nimmt das Ergebnis) */
+export const startRain = (place) => { rainFor(place); };
+
 /** Hochrechnung zum Vorladen (Favoriten): nur, wenn die gespeicherte älter als TTL_MIN.rainPreload ist */
 export async function preloadRain(place) {
   const key = S.placeKey(place);

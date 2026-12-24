@@ -75,6 +75,11 @@
   --sky-snow-night: linear-gradient(180deg, #23344e 0%, #445876 100%);
   --sky-storm-night: linear-gradient(180deg, #17132a 0%, #373155 100%);
 
+  /* Startbild: Blau des App-Symbols, hell wie dunkel; --splash-bg (Mitte) auch im Manifest: Damit füllt Android
+     den Bildschirm, bevor die Seite da ist */
+  --splash-bg: #0f1d3f;
+  --splash-sky: linear-gradient(#14254d, var(--splash-bg), #0a1430);
+
   /* Niederschlag und Wasser – überall gleich (Balken, Legenden, Klima, Symbole). Regen und Schnee als
      Farbkanäle, weil sie mit verschiedener Deckkraft vorkommen: rgb(var(--snow-rgb) / .6) */
   --rain-rgb: 47 127 224;   /* Regen (Balken, Legenden, Klima); hell auch --chart-rain */
@@ -147,7 +152,9 @@
   --sheet-ms: 320ms;       /* Blatt ein-/ausfahren; danach leert js/sheet.js den Inhalt */
   --sheet-fade-ms: 280ms;  /* Hintergrund abdunkeln; danach Fokus auf „Schließen“ */
   --ptr-settle-ms: 250ms;  /* Ziehen-zum-Aktualisieren federt zurück */
-  --ptr-offset: 48px;      /* Ziehen-zum-Aktualisieren: Startlage der Anzeige über dem Rand */
+  --ptr-rest: 112px;       /* Ziehen-zum-Aktualisieren: so weit bleibt der Inhalt beim Laden unten (Platz für den Regenbogen) */
+  --sky-fill-ms: 650ms;    /* Orte: Himmel füllt eine Zeile */
+  --splash-fade-ms: 300ms; /* Startbild blendet aus; danach entfernt es js/splash.js */
   --range-thumb: 22px;     /* Griff der Zeitleiste; der Jetzt-Strich rückt um ihn ein */
   --hour-chart-h: 162px;   /* Stundendiagramm (und sein Platzhalter) */
   --day-chart-h: 270px;    /* Tagesdiagramm der Vorschau (und sein Platzhalter) */

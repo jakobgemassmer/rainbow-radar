@@ -11,7 +11,7 @@ import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { cssPx } from './css-vars.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { smoothPath, rgbToLch, lchToRgb, mixLch } from './math.js';
+import { smoothPath, bandPath, rgbToLch, lchToRgb, mixLch } from './math.js';
 
 /** Stundendiagramm: Maße in px (Höhe: --hour-chart-h in css/tokens.css) */
 const HOUR_CHART = frozen({
@@ -346,10 +346,11 @@ export function autoResize(el, draw) {
  * Tagesdiagramm der Vorschau: alle Tage ohne Scrollen nebeneinander. Höchst-/Tiefstwert je Tag als
  * Kurven (mit Spannbreite der Modelle), darunter Wetter-Symbol und 1–3 Tropfen.
  * Antippen eines Tages ruft onPick(i).
+ * @returns Maße und Teile für den Aufbau (js/day-build.js), null ohne Tage; bands: Punkte [x, y der Kurve, oben, unten]
  */
 export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST_DAYS }) {
   const n = Math.min(days, daily.time.length);
-  if (!n) { el.innerHTML = ''; return; }
+  if (!n) { el.innerHTML = ''; return null; }
   const C = DAY_CHART, TX = C.text;
   const W = Math.round(el.clientWidth || C.widthFallback);
   const padR = C.padR, colW = (W - padR) / n;
@@ -379,11 +380,11 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
     const t = daily.time[i] + DAY_MID;
     const x = cx(i);
     cols += `<rect class="dc-hit" data-day="${i}" x="${(colW * i).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${H}"/>`;
-    labels += `<text x="${x.toFixed(1)}" y="${TX.day}" class="dc-day${dayKey(t, tz) === today ? ' dc-today' : ''}">${fmtWeekdayShort(t, tz).slice(0, 2)}</text>` +
-      `<text x="${x.toFixed(1)}" y="${TX.date}" class="dc-date">${dayNum.format(new Date(t * 1000))}.</text>`;
-    if (tmaxs[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmaxs[i]) - TX.max).toFixed(1)}" class="dc-val">${fmtTemp(tmaxs[i])}</text>`;
-    if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + TX.min).toFixed(1)}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
-    icons += `<use href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - TX.icon}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
+    labels += `<text x="${x.toFixed(1)}" y="${TX.day}" data-col="${i}" class="dc-day${dayKey(t, tz) === today ? ' dc-today' : ''}">${fmtWeekdayShort(t, tz).slice(0, 2)}</text>` +
+      `<text x="${x.toFixed(1)}" y="${TX.date}" data-col="${i}" class="dc-date">${dayNum.format(new Date(t * 1000))}.</text>`;
+    if (tmaxs[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmaxs[i]) - TX.max).toFixed(1)}" data-col="${i}" class="dc-val">${fmtTemp(tmaxs[i])}</text>`;
+    if (tmins[i] != null) labels += `<text x="${x.toFixed(1)}" y="${(y(tmins[i]) + TX.min).toFixed(1)}" data-col="${i}" class="dc-val dc-min">${fmtTemp(tmins[i])}</text>`;
+    icons += `<use data-col="${i}" href="#wx-${wxIconKey(daily.code[i], true)}" x="${(x - is / 2).toFixed(1)}" y="${H - TX.icon}" width="${is.toFixed(1)}" height="${is.toFixed(1)}"/>`;
     const dc = dayDrops(daily, i);
     // Flocken statt Tropfen, wenn das Tagessymbol Schnee zeigt, bei Regen und Schnee im Wechsel
     const kind = codeKind(daily.code[i]), gap = kind === 'rain' || !kind ? C.dropGap.rain : C.dropGap.snow;
@@ -391,24 +392,25 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
       const snowy = kind === 'snow' || (kind === 'mix' && k % 2 === 1);
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;
       drops += snowy
-        ? `<path transform="translate(${dx.toFixed(1)} ${H - TX.flake})" d="M0-2.8v5.6M-2.4-1.4l4.8 2.8M-2.4 1.4l4.8-2.8" class="dc-flake"/>`
-        : `<path transform="translate(${dx.toFixed(1)} ${H - TX.drop}) scale(.72)" d="M0 0c0 0-3.2 3.8-3.2 5.8a3.2 3.2 0 0 0 6.4 0c0-2-3.2-5.8-3.2-5.8z" class="dc-drop"/>`;
+        ? `<path data-col="${i}" transform="translate(${dx.toFixed(1)} ${H - TX.flake})" d="M0-2.8v5.6M-2.4-1.4l4.8 2.8M-2.4 1.4l4.8-2.8" class="dc-flake"/>`
+        : `<path data-col="${i}" transform="translate(${dx.toFixed(1)} ${H - TX.drop}) scale(.72)" d="M0 0c0 0-3.2 3.8-3.2 5.8a3.2 3.2 0 0 0 6.4 0c0-2-3.2-5.8-3.2-5.8z" class="dc-drop"/>`;
     }
   }
-  let spreadBands = '';
+  const bands = [];
   if (hasSpread) {
     for (const key of ['tmax', 'tmin']) {
-      const up = [], dn = [];
-      for (let i = 0; i < n; i++) { const r = sp[i]?.[key]; if (r) { up.push([cx(i), y(r[1])]); dn.push([cx(i), y(r[0])]); } }
-      if (up.length > 1) spreadBands += `<path d="${smoothPath(up)}L${smoothPath(dn.reverse()).slice(1)}Z" fill="url(#${gid})" class="dc-spread"/>`;
+      const points = [];
+      for (let i = 0; i < n; i++) { const r = sp[i]?.[key]; if (r) points.push([cx(i), y(daily[key][i] ?? (r[0] + r[1]) / 2), y(r[1]), y(r[0])]); }
+      if (points.length > 1) bands.push({ points });
     }
   }
+  const band = ({ points: p }) => `<path d="${bandPath(p.map((q) => [q[0], q[2]]), p.map((q) => [q[0], q[3]]))}" fill="url(#${gid})" class="dc-spread"/>`;
 
   el.innerHTML = `<svg class="day-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperaturverlauf der nächsten ${n} Tage">
-    <defs>${tempGradient(gid, y(cHi), y(cLo) + GRADIENT_MIN_PX, cHi, cLo)}</defs>
-    ${spreadBands}
+    <defs>${tempGradient(gid, y(cHi), y(cLo) + GRADIENT_MIN_PX, cHi, cLo)}<clipPath id="${gid}c"><rect width="${W}" height="${H}"/></clipPath></defs>
+    <g class="dc-curves">${bands.map(band).join('')}
     <path d="${smoothPath(ptsMax)}" class="dc-line" style="stroke:url(#${gid})"/>
-    <path d="${smoothPath(ptsMin)}" class="dc-line" style="stroke:url(#${gid})"/>
+    <path d="${smoothPath(ptsMin)}" class="dc-line" style="stroke:url(#${gid})"/></g>
     ${labels}${icons}${drops}
     <g class="dc-cols">${cols}</g>
   </svg>`;
@@ -418,4 +420,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
       if (r) onPick(+r.dataset.day);
     });
   }
+  const svg = el.firstElementChild;
+  svg.querySelectorAll('.dc-spread').forEach((e, i) => { bands[i].el = e; });
+  return { svg, group: svg.querySelector('.dc-curves'), clip: svg.querySelector('clipPath rect'), bands, cx, x0: cx(0), x1: cx(n - 1) };
 }

@@ -6,8 +6,9 @@
 // zeigt Echos in der Nähe: Die Abdeckungskarte ist nicht überall aktuell (Indonesien fehlt dort, obwohl es Radarbilder gibt).
 import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowShare, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET, FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
-import { tilePixels, TILE, dec } from './radar-tiles.js';
-import { pointNowcast, nowcastZoom } from './nowcast.js';
+import { tilePixels, warmTiles, TILE, dec } from './radar-tiles.js';
+import { pointNowcast, pointRegion, nowcastZoom, warmNowcast } from './nowcast.js';
+import { dwdCoverage, dwdCovers, warmDwd } from './dwd-radar.js';
 import { lon2px, lat2px, kmPerPx } from './math.js';
 import { fmtTime, HOUR_S, MIN_S } from './time.js';
 import { lru } from './util.js';
@@ -65,11 +66,19 @@ async function echoNear(list, src, lat, lon, urgent) {
 export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(r.t0) && Array.isArray(r.steps)
   && r.steps.every((s) => s && typeof s === 'object' && Number.isFinite(s.lead));
 
+/** Vorarbeit, solange die Radarbilder laden: Worker starten und im DWD-Gebiet die übrigen Kacheln schon holen */
+async function warmUp({ lat, lon }) {
+  warmTiles(); warmNowcast();
+  await dwdCoverage();
+  if (dwdCovers(lat, lon)) await warmDwd(await RADAR.frames(), RADAR, pointRegion(lat, lon));
+}
+
 /**
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near, src } (siehe pointNowcast; src: Kennung der Radarquelle)
  */
 export async function rainSoon(place, { signal, urgent = false } = {}) {
+  if (urgent) warmUp(place).catch(() => {}); // Fehler zeigt der eigentliche Abruf
   // im DWD-Gebiet DWD (mit seiner Vorhersage), sonst RainViewer (Liste gemeinsam mit der Radar-Ansicht und den übrigen Orten)
   const list = await radarList({ lat: place.lat, lon: place.lon });
   const { past, src } = list;
