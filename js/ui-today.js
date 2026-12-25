@@ -460,8 +460,23 @@ function smallTiles(d, ti, air) {
     aqi: aqiTile(air?.aqi),
     pollen: pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label),
     precip: tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, kind) }),
+    vis: visTile(c.vis, h.vis.slice(s + 1, s + PRECIP_SUM_H)),
     pressure: tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`),
   };
+}
+
+// Sichtweite: Wert, Wort, drei Hügelketten (je weiter die Sicht, desto mehr sind zu sehen) und der niedrigste Wert der nächsten 24 h
+const VIS_FULL = frozen([1500, 8000, 24000]); // m – ab dieser Sicht steht die nahe, mittlere, ferne Kette klar da
+const VIS_FAINT = 0.08;
+function visTile(vis, next) {
+  if (vis == null) return '';
+  const lo = Math.min(vis, ...next.filter((v) => v != null)), [near, mid, far] = VIS_FULL.map((m) => Math.min(1, Math.max(VIS_FAINT, vis / m)).toFixed(2));
+  return `<section class="tile" id="vis-tile" aria-labelledby="t-vis">
+      <h3 class="tile-title" id="t-vis">Sichtweite</h3>
+      <div class="aq-row"><p class="tile-big">${U.visibility(vis)}</p><span class="aq-word">${U.visWord(vis)}</span></div>
+      <svg class="vis-hills" viewBox="0 0 160 34" preserveAspectRatio="none" aria-hidden="true"><path style="opacity:${far}" d="M0 34V17l22-9 20 8 26-13 24 12 22-7 24 9 22-6v23z"/><path style="opacity:${mid}" d="M0 34V24c18-8 34-6 52-1s34 4 54-3 38-5 54 1v13z"/><path style="opacity:${near}" d="M0 34v-5c30-5 54-4 84-1s52 1 76-4v10z"/></svg>
+      <p class="tile-foot">Nächste ${PRECIP_SUM_H}h: ab ${U.visibility(lo)}</p>
+    </section>`;
 }
 
 // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff

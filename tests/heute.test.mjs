@@ -8,6 +8,7 @@ const { dayText, dayRange } = await import('../js/day-text.js');
 const { nearest, loadCities } = await import('../js/radar-place.js');
 const { CITY_COUNT, CITY_DATA, CITY_SCALE } = await import('../js/cities.js');
 const { normalizeForecast } = await import('../js/api.js');
+const { visibility, visWord } = await import('../js/units.js');
 const { viewData } = await import('../js/view-data.js');
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -59,9 +60,15 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const dry = { p: 0, c: 98, code: 3 }, wet = { p: 1.2, c: 100, code: 61 };
   const say = (hour, f) => { const { d, now } = make(hour, f); return dayText(d, now).join(' ').replaceAll('\u00a0', ' '); };
   const rain = say(8, () => wet), later = say(8, (h) => (h >= 13 && h < 30 ? wet : dry)), sun = say(9, () => ({ p: 0, c: 3, code: 0 }));
-  check('Fazit: Dauerregen, Regen ab Mittag, Sonne', /Regen/.test(rain) && /trocken/.test(later) && /1[23] Uhr/.test(later) && !/Regen/.test(sun), [rain, later, sun].join(' | '));
+  check('Fazit: Dauerregen, Regen ab Mittag, Sonne', /^Heute Dauerregen\. Insgesamt/.test(rain) && /^Heute überwiegend bedeckt, ab Mittag Regen\./.test(later) && /^Heute sonnig und trocken\./.test(sun), [rain, later, sun].join(' | '));
+  // nachts um 3:10 leichter Regen, der gleich aufhört, der Tag bleibt grau: Fazit für den Tag, kein Wort zum Regen von jetzt
+  const drip = { p: 0.2, c: 100, code: 61 }, early = say(3, (h) => (h === 3 || h === 4 ? drip : dry)), noon = say(12, (h) => (h === 12 || h === 13 ? drip : dry));
+  check('Fazit gilt dem Tag, nicht dem Augenblick', /^Heute überwiegend bedeckt, aber trocken\./.test(early) && /^Nachmittag und Abend überwiegend bedeckt, meist trocken\./.test(noon), `${early} | ${noon}`);
+  const eve = say(22, (h) => (h < 30 ? wet : { p: 0, c: 3, code: 0 }));
+  check('Fazit am Abend: Nacht, dann der nächste Tag', /^Nacht .*[Rr]egn?e?.*Morgen \S+, sonnig und trocken\./.test(eve), eve);
   const texts = [1, 7, 11, 15, 18, 21, 23].flatMap((h) => [() => wet, () => dry, (x) => (x % 5 < 2 ? wet : dry)].map((f) => { const { d, now } = make(h, f); return dayText(d, now); }));
-  check('Fazit zu jeder Stunde: Hauptsatz höchstens 75 Zeichen, ohne „undefined“', texts.every((t) => t.length && t[0].length <= 75 && !/undefined|NaN|null/.test(t.join())), texts.map((t) => t[0].length).join());
+  check('Fazit zu jeder Stunde: Hauptsatz höchstens 75 Zeichen, ohne Uhrzeit und „undefined“', texts.every((t) => t.length && t[0].length <= 75 && !/ Uhr/.test(t.join()) && !/undefined|NaN|null/.test(t.join())), texts.map((t) => t[0].length).join());
+  check('Sichtweite: Einheit, Rundung, Wort', [340, 990, 4480, 12340, 80000].map((m) => `${visibility(m)} ${visWord(m)}`).join() === '350 m Sehr gering,1,0 km Sehr gering,4,5 km Mäßig,12 km Gut,über 50 km Sehr gut', [340, 990, 4480, 12340, 80000].map((m) => visibility(m)).join());
   const { d, now } = make(9, () => dry), r = dayRange(d, now);
   check('Spanne: Höchst- über Tiefstwert, mit der Temperatur jetzt', r.hi >= r.lo && r.hi >= Math.round(d.current.temp) - 0.5 && now < day0 + DAY, JSON.stringify(r));
 }

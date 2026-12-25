@@ -20,20 +20,21 @@ export const C3S = link('https://climate.copernicus.eu/', 'Copernicus C3S');
 const FORECAST = `Daten: ${OPEN_METEO} (${CC_BY}, aufbereitet)`;
 const MODELS = `Modelle u.${NB}a. von ${MODEL_PROVIDERS.join(', ')}`; // u. a.: Open-Meteo wählt je Region weitere
 const MOS = MOSMIX.on ? ' und Stationsvorhersage' : ''; // js/mosmix.js
-// Radarbilder und Hochrechnung vom DWD: Die GeoNutzV verlangt diesen Vermerk
+// Radarbilder und Hochrechnung vom DWD (CC BY 4.0): Wortlaut aus seinen Vorlagen für Quellenvermerke bei veränderten Daten
 const DWD_RASTER = `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben`;
 
 const OSM = link('https://www.openstreetmap.org/copyright', 'OpenStreetMap');
-const DWD_SHORT = link(DWD_HOME, 'DWD');
-/** Vermerk auf der Karte: kurz, jeder Name mit Link; ausgeschrieben unter „Was zeigt die Karte?“ (mapSources) und in „Info“.
+export const SAT = () => `${link('https://www.eumetsat.int/', 'EUMETSAT')}${NB}${new Date().getFullYear()}`;
+/** Vermerk auf der Karte: jeder Name ausgeschrieben und mit Link (OpenStreetMap, DWD und RainViewer verlangen ihn sichtbar an
+ *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in „Info“ (CC BY 4.0 lässt das zu).
  *  id: Radarquelle (js/radar-source.js), model: Modell zu sehen, sat: Satellitenbild zu sehen */
 export const MAP_BASE = `© ${OSM}`;
 export const mapCredit = (id, { model, sat } = {}) => [
-  (id === 'dwd' || sat) && (sat ? `${DWD_SHORT}/EUMETSAT` : DWD_SHORT), RAINVIEWER, model && link(OM_URL, 'Open-Meteo'),
+  (id === 'dwd' || sat) && DWD, sat && SAT(), RAINVIEWER, model && OPEN_METEO,
 ].filter(Boolean).join(', ');
 /** Alle Quellen der Karte ausgeschrieben */
-export const mapSources = () => `<strong>Quellen:</strong> Karte © ${OSM}-Mitwirkende · Radar: ${DWD_RASTER} (über ${BRIGHTSKY}), und ${RAINVIEWER}
-  · Satellit: ${DWD}, EUMETSAT · Modell: ${OPEN_METEO} (${CC_BY}, aufbereitet) · Städte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Kartentechnik: ${link('https://leafletjs.com/', 'Leaflet')}`;
+export const mapSources = () => `<strong>Quellen:</strong> Karte © ${OSM}-Mitwirkende (${link('https://opendatacommons.org/licenses/odbl/', 'ODbL')}) · Radar: ${DWD_RASTER} (${CC_BY}, über ${BRIGHTSKY}); Wetterdaten von ${RAINVIEWER}
+  · Satellit: ${DWD} (${CC_BY}), enthält veränderte Meteosat-Daten von ${SAT()} · Modell: ${OPEN_METEO} (${CC_BY}, aufbereitet) · Städte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Kartentechnik: ${link('https://leafletjs.com/', 'Leaflet')}`;
 
 /**
  * Quellenzeile am Ende von Heute, Vorschau und Klima: alle Quellen der Ansicht, mit Link (Open-Meteo verlangt ihn

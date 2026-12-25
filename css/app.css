@@ -929,7 +929,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .radar .leaflet-container { font-family: var(--font); background: #f2efe9; }
 .base-tiles { filter: saturate(.35) contrast(.92) brightness(1.04); }
 [data-theme="dark"] .radar .leaflet-container { background: #1f1f21; }
-.radar .map-wrap .leaflet-control-attribution { margin: 0 calc(10px + env(safe-area-inset-right)) 8px 0; padding: 2px 9px; border-radius: 10px; font-size: 11px; line-height: 17px; color: #444; background: rgba(255,255,255,.78) !important; white-space: nowrap; }
+.radar .map-wrap .leaflet-control-attribution { margin: 0 calc(10px + env(safe-area-inset-right)) 8px 0; padding: 2px 9px; border-radius: 10px; font-size: 11px; line-height: 17px; color: #444; background: rgba(255,255,255,.78) !important; width: max-content; max-width: min(calc(100vw - 20px), 370px); text-align: right; }
 .radar .leaflet-control-attribution a { color: inherit; text-decoration: none; }
 .radar .leaflet-control-attribution a:is(:hover, :focus-visible) { text-decoration: underline; }
 [data-theme="dark"] .base-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.85) saturate(.4); }
@@ -1071,6 +1071,10 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .nc-axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--label2); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
 /* ---------- Luftqualität und Pollen ---------- */
+.vis-hills { display: block; width: 100%; height: 30px; margin: 4px 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.vis-hills path { fill: color-mix(in srgb, var(--accent) 34%, var(--card)); }
+.vis-hills path + path { fill: color-mix(in srgb, var(--accent) 60%, var(--card)); }
+.vis-hills path + path + path { fill: var(--accent); }
 .aq-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; }
 .aq-word { font-size: 0.9375rem; font-weight: 600; }
 .aq-bar {

@@ -1,7 +1,7 @@
 // Einheiten-Umrechnung und Formatierung. Die API liefert immer metrisch
 // (°C, km/h, hPa, mm, m); umgerechnet wird nur bei der Anzeige.
 import { getSettings } from './state.js';
-import { UV_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
+import { UV_LEVEL, VIS_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
 import { LOCALE } from './config/display.js';
 
 /** mm je Zoll (Niederschlag in inch) */
@@ -10,6 +10,10 @@ export const MM_PER_INCH = 25.4;
 const CM_PER_INCH = 2.54;
 /** km/h je mph (Wind) */
 const KMH_PER_MPH = 1.609344;
+/** m je Meile (Sichtweite) */
+const M_PER_MILE = KMH_PER_MPH * 1000;
+/** Sichtweite: unter 1 km auf so viele m gerundet; ab so vielen km bzw. Meilen „über …“ */
+const VIS_STEP_M = 50, VIS_TOP = 50;
 /** km/h je m/s (Wind) */
 const KMH_PER_MS = 3.6;
 /** inHg je hPa (Luftdruck) */
@@ -90,6 +94,16 @@ export function pressure(hpa) {
   if (!valid(hpa)) return '–';
   return getSettings().pressure === 'inhg' ? num(hpa * INHG_PER_HPA, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
 }
+
+/** Sichtweite: „350 m“, „4,5 km“, „12 km“, „über 50 km“; bei Wind in mph in Meilen */
+export function visibility(m) {
+  if (!valid(m)) return '–';
+  const miles = getSettings().wind === 'mph', v = miles ? m / M_PER_MILE : m / 1000, unit = miles ? 'mi' : 'km';
+  if (!miles && m < 1000 - VIS_STEP_M / 2) return `${num(Math.max(VIS_STEP_M, Math.round(m / VIS_STEP_M) * VIS_STEP_M))} m`;
+  return v > VIS_TOP ? `über ${VIS_TOP} ${unit}` : `${num(v, v < 10 ? 1 : 0)} ${unit}`;
+}
+/** Wort zur Sichtweite */
+export const visWord = (m) => (m < VIS_LEVEL.low ? 'Sehr gering' : m < VIS_LEVEL.fair ? 'Gering' : m < VIS_LEVEL.good ? 'Mäßig' : m < VIS_LEVEL.veryGood ? 'Gut' : 'Sehr gut');
 
 export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
 /** Niederschlag in der eingestellten Einheit mit den angezeigten Nachkommastellen */

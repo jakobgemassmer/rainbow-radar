@@ -1,7 +1,7 @@
 // „Info“ in der Ansicht Orte: Quellen, Methodik, Datenschutz, Version. Zahlen kommen aus der Konfiguration, damit der Text stimmt.
 import { uiIcon } from './icons.js';
 import * as U from './units.js';
-import { link, OPEN_METEO, CC_BY, DWD, BRIGHTSKY, RAINVIEWER, CAMS, C3S } from './credits.js';
+import { link, OPEN_METEO, CC_BY, DWD, BRIGHTSKY, RAINVIEWER, CAMS, C3S, SAT } from './credits.js';
 import { RADAR_SPAN_MIN, RADAR_SURE_MIN, ENSEMBLE, MEDIAN_FROM_DAY, STATION, HIRES, BLEND, MOSMIX, FALLBACK, WET_DBZ, CLOUD_CODE, HIGH_CLOUD_WEIGHT,
   RAIN_SUN_MIN, RAIN_MIN_TEMP, SNOW_MAX_TEMP, SPREAD_RAIN_MODELS, KIND_SHARE, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, LONG_RAIN, DRY_DAY_FROM,
   SPREAD_LEVEL, GUST_ROUGH } from './config/thresholds.js';
@@ -91,8 +91,8 @@ export function privacyHtml({ wipe = true } = {}) {
 /** Info-Abschnitt: Quellen, Methodik, Datenschutz, Version */
 export const infoHtml = () => `
     <div class="row row-static info-text">
-      <p><strong>Daten:</strong> ${OPEN_METEO} (${CC_BY}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von ${MODEL_PROVIDERS.join(', ')} · Ortssuche und Lage der Städte auf der Karte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Luftqualität und Pollen: ${CAMS} (Pollenstufen nach ${link('https://www.meteoschweiz.admin.ch/', 'MeteoSchweiz')}) · Klima: ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine · ${MOSMIX.on ? 'Warnungen, Messwerte und Stationsvorhersage' : 'Warnungen und Messwerte'}: ${DWD} (teils über ${BRIGHTSKY}) · Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ${RAINVIEWER} · Wolken: Satellitenbild ${DWD}, EUMETSAT · Karte und Ortsname beim Standort: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (Nominatim), ${link('https://leafletjs.com/', 'Leaflet')}</p>
-      <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes nach der GeoNutzV (Quelle: Deutscher Wetterdienst).</p>
+      <p><strong>Daten:</strong> ${OPEN_METEO} (${CC_BY}, von der App aufbereitet) mit Modelldaten u.\u00a0a. von ${MODEL_PROVIDERS.join(', ')} · Ortssuche und Lage der Städte auf der Karte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Luftqualität und Pollen: ${CAMS} (Pollenstufen nach ${link('https://www.meteoschweiz.admin.ch/', 'MeteoSchweiz')}) · Klima: ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine · ${MOSMIX.on ? 'Warnungen, Messwerte und Stationsvorhersage' : 'Warnungen und Messwerte'}: ${DWD} (teils über ${BRIGHTSKY}) · Radar: Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben (über ${BRIGHTSKY}), und ${RAINVIEWER} · Wolken: Satellitenbild ${DWD}, enthält veränderte Meteosat-Daten von ${SAT()} · Karte und Ortsname beim Standort: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')}-Mitwirkende (Nominatim), ${link('https://leafletjs.com/', 'Leaflet')}</p>
+      <p>Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine) ${new Date().getFullYear()}. Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes unter ${CC_BY} (Quelle: Deutscher Wetterdienst), von der App aufbereitet.</p>
       ${methodText()}
       <details class="method"><summary>Datenschutz${uiIcon('chevron', 'ui-ic pl-chev')}</summary>${privacyHtml()}</details>
       <p>Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.</p>

@@ -194,10 +194,10 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 // ---------- Vorhersage ----------
 
 export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
-  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
+  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'visibility'];
 export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
   'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
-  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration'];
+  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration', 'visibility'];
 /** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
 export const MINUTELY_15 = ['sunshine_duration'];
 export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
@@ -229,7 +229,7 @@ const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
   precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
   pressure_msl: 'pressure', wind_speed_10m: 'wind',
-  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay',
+  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', visibility: 'vis',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
 };
 const D_MAP = {
@@ -397,6 +397,7 @@ function nowParts(d, nowMs) {
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
       dew: dewUnder(pick(c.dew_point_2m, 'dew'), pick(c.temperature_2m, 'temp')),
+      vis: pick(c.visibility, 'vis'),
       uv: h('uv'),
       pop: h('pop'),
     },

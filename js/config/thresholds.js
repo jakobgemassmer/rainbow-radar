@@ -209,17 +209,28 @@ export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 1
 export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph: 5, ms: 2 } });
 /** Tagesfazit im Wetterkopf (js/day-text.js) */
 export const DAY_TEXT = frozen({
-  aheadH: 24,      // h – so weit voraus schaut der Satz
+  dayFrom: 6,      // Uhr – der Tag im Fazit beginnt hier (Regen davor gehört zur Nacht)
+  halfFrom: 12, lateFrom: 16, nightFrom: 21, // Uhr – ab hier „Nachmittag und Abend“, „Bis zum Abend“ bzw. nur noch „Nacht“
+  lightH: 2,       // h – bleibt weniger Tageslicht, gilt das Fazit der Nacht und dem nächsten Tag
   gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
-  skyH: 4,         // h – Himmel nach dem Nebel: Mittel so vieler Stunden
-  earlyH: 13, lateH: 16, // Uhr – davor „Den ganzen Tag“, danach „Bis zum Abend“
-  nightTo: 5, nightH: 12, // Uhr / h – „nachts“: bis zu dieser Uhrzeit und höchstens so weit voraus
-  lightMm: 1,      // mm in der stärksten Stunde – darunter „leichter Regen“
-  sumMm: 5,        // mm – ab dieser Menge nennt der Satz sie
-  snowCm: 1,       // cm – ab so viel „Schnee“ statt „leichter Schneefall“, mit Menge und Glätte
-  gustKmh: 50, gustStep: 5, // km/h – Böen ab gustKmh (DWD: Windböen ab 50 km/h), gerundet auf gustStep
-  // Tageszeiten für „morgen …“ bis zu dieser Uhrzeit
-  parts: [{ to: 5, name: 'Nacht' }, { to: 10, name: 'früh' }, { to: 12, name: 'Vormittag' }, { to: 14, name: 'Mittag' }, { to: 18, name: 'Nachmittag' }, { to: 24, name: 'Abend' }],
+  longH: 4,        // h – länger: „ab dem Nachmittag“ statt „am Nachmittag“
+  soonH: 2,        // h – Regen, der bis dahin aufhört, steht nur bei „Regen in X Minuten“ …
+  soonMm: 5,       // mm – … außer er bringt mindestens so viel
+  wetShare: 0.6,   // Anteil nasser Stunden, ab dem der ganze Tag als nass gilt
+  dropsMm: 0.3, someMm: 1.5, // mm – bis dahin „ein paar Tropfen“ bzw. „etwas Regen“
+  trendH: 6, trendSteps: 2, // h / Stufen der Bewölkung – ab so viel Tageslicht und Unterschied „erst …, später …“
+  fogH: 2,         // h – ab so viel Nebel nennt ihn das Fazit
+  sumMm: 5,        // mm – ab dieser Menge nennt es sie
+  snowCm: 1, muchSnowCm: 5, // cm – darunter „etwas Schnee“, ab muchSnowCm „viel Schnee“
+  gustKmh: 50, stormKmh: 75, gustStep: 5, // km/h – windig, stürmisch (DWD: Windböen ab 50, Sturmböen ab 75), gerundet auf gustStep
+  hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
+  changeC: 5,      // °C – ab diesem Unterschied „deutlich kälter/wärmer“ als heute
+  // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
+  parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'am Morgen', from: 'ab dem Morgen' },
+    { to: 12, at: 'am Vormittag', from: 'ab dem Vormittag' }, { to: 14, at: 'mittags', from: 'ab Mittag' }, { to: 18, at: 'am Nachmittag', from: 'ab dem Nachmittag' },
+    { to: 21, at: 'am Abend', from: 'ab dem Abend' }, { to: 24, at: 'am späten Abend', from: 'ab dem späten Abend' }],
+  // Regen von Anfang an, bis zu dieser Uhrzeit
+  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'am Morgen' }, { to: 12, name: 'am Vormittag' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis in den Nachmittag' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
 });
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
@@ -228,6 +239,8 @@ export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 // 7. UV
 // =====================================================================================================
 
+/** m – Sichtweite: unter low „Sehr gering“ (Nebel), unter fair „Gering“, unter good „Mäßig“, unter veryGood „Gut“, sonst „Sehr gut“ */
+export const VIS_LEVEL = frozen({ low: 1000, fair: 4000, good: 10000, veryGood: 20000 });
 /** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. */
 export const UV_LEVEL = frozen({ moderate: 3, high: 6, veryHigh: 8, extreme: 11 });
 /** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */

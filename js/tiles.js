@@ -14,6 +14,7 @@ export const TILES = [
   { id: 'moon', name: 'Mond', side: true },
   { id: 'precip', name: 'Niederschlag' },
   { id: 'pressure', name: 'Luftdruck' },
+  { id: 'vis', name: 'Sichtweite', side: true },
   { id: 'pollen', name: 'Pollen', side: true },
 ];
 const IDS = TILES.map((t) => t.id);

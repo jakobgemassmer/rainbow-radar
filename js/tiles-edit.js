@@ -250,6 +250,8 @@ function orderAround(grid, keep, list) {
 // ---------- Hinweis ----------
 
 /** Test- und fertige Version merken sich getrennt, dass der Hinweis da war: Wer testet, sieht ihn in der fertigen noch einmal */
+/** Fassung des Hinweises: Eine höhere zeigt ihn allen noch einmal */
+const HINT_REV = 2;
 const CHANNEL = /-/.test(APP_VERSION) ? 'test' : 'release';
 let hint = null;
 function hideHint() { hint?.remove(); hint = null; }
@@ -257,8 +259,8 @@ function hideHint() { hint?.remove(); hint = null; }
 /** Einmaliger Hinweis über der Tableiste, sobald „Heute“ Daten zeigt */
 export function tileHint() {
   const seen = storage.read('tileHint', {});
-  if (hint || edit || (seen && seen[CHANNEL])) return;
-  storage.write('tileHint', { ...seen, [CHANNEL]: true });
+  if (hint || edit || seen?.[CHANNEL] === HINT_REV) return;
+  storage.write('tileHint', { ...seen, [CHANNEL]: HINT_REV });
   hint = document.createElement('div');
   hint.className = 'tile-hint no-swipe';
   hint.setAttribute('role', 'status');

@@ -59,7 +59,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
   const base = 22 - Math.abs(lat) * 0.3 + (scenario === 'heat' ? 16 : scenario === 'frost' || scenario === 'snow' ? -14 : 0);
   const H = { time: [], temperature_2m: [], apparent_temperature: [], relative_humidity_2m: [], dew_point_2m: [],
     precipitation_probability: [], precipitation: [], snowfall: [], weather_code: [], pressure_msl: [], cloud_cover: [],
-    wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], sunshine_duration: [] };
+    wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], sunshine_duration: [], visibility: [] };
   for (let i = 0; i < N; i++) {
     const t = mid + i * 3600;
     const hr = i % 24, day = Math.floor(i / 24);
@@ -89,6 +89,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     H.wind_direction_10m.push((200 + i * 3) % 360);
     H.wind_gusts_10m.push(+gust.toFixed(1));
     H.uv_index.push(isDay ? +(Math.max(0, 6 * Math.sin(((hr - 7) / 10) * Math.PI))).toFixed(2) : 0);
+    H.visibility.push(wetPhase ? 3400 : 14000 + 600 * (i % 24));
     H.is_day.push(isDay);
     // Sonne der VORHERGEHENDEN Stunde (wie Open-Meteo), nur zwischen Auf- (7:12) und Untergang (16:48)
     const dd = Math.floor((t - 1 - mid) / 86400), rise = mid + dd * 86400 + 7 * 3600 + 12 * 60, set = rise + 9.6 * 3600;
@@ -129,7 +130,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     // lückenhafte Antwort: jede zweite Temperatur, kein Sonnenschein, keine Bewölkung, kein Wind, keine UV-Werte,
     // kein Auf-/Untergang (Polarnacht), keine Werte „jetzt“, keine Viertelstunden, nur drei Tage
     H.temperature_2m = H.temperature_2m.map((v, i) => (i % 2 ? null : v));
-    for (const k of ['apparent_temperature', 'sunshine_duration', 'cloud_cover', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'precipitation_probability', 'dew_point_2m', 'relative_humidity_2m', 'pressure_msl'])
+    for (const k of ['apparent_temperature', 'sunshine_duration', 'visibility', 'cloud_cover', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'precipitation_probability', 'dew_point_2m', 'relative_humidity_2m', 'pressure_msl'])
       H[k] = H[k].map(() => null);
     for (const k of Object.keys(D)) D[k] = D[k].slice(0, 3);
     for (const k of ['sunrise', 'sunset', 'sunshine_duration', 'uv_index_max', 'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant', 'apparent_temperature_max', 'apparent_temperature_min'])
@@ -147,6 +148,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
       apparent_temperature: H.apparent_temperature[ci] == null ? null : H.apparent_temperature[ci] - 1.3, is_day: H.is_day[ci], precipitation: H.precipitation[ci],
       weather_code: H.weather_code[ci], cloud_cover: H.cloud_cover[ci] == null ? null : Math.max(0, H.cloud_cover[ci] - 8), pressure_msl: H.pressure_msl[ci],
       wind_speed_10m: H.wind_speed_10m[ci], wind_direction_10m: H.wind_direction_10m[ci],
+      visibility: H.visibility[ci],
       wind_gusts_10m: H.wind_gusts_10m[ci] == null ? null : H.wind_gusts_10m[ci] + 7,
     },
     hourly: H,
