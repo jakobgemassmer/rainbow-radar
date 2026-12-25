@@ -1964,6 +1964,9 @@ async function shortTest(browser, base, errors) {
 
   // ---------- 5d0. Messwert-Anpassung: aktuelle Temperatur der nächsten DWD-Station ----------
   if (turn('5d0', 12)) {
+    // Der Abschnitt vergleicht „jetzt“ über mehrere Starts: Nicht über den Stundenwechsel laufen lassen (dann gilt der Wert der nächsten Stunde)
+    const left = 3600 - (Date.now() / 1000) % 3600;
+    if (left < 45) await new Promise((res) => setTimeout(res, (left + 1) * 1000));
     const heroTemp = async (station) => {
       api.station = station;
       const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
@@ -2370,6 +2373,13 @@ async function shortTest(browser, base, errors) {
     check('Vorschau: beim zweiten Öffnen steht das Diagramm sofort', !(await building()));
     const calls = api.forecast, cdp = await ctx.newCDPSession(page), touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y == null ? [] : [{ x: 180, y }] });
     const state = () => page.evaluate(() => ({ y: new DOMMatrix(getComputedStyle(document.querySelector('#main')).transform).f, o: +document.querySelector('#ptr').style.opacity }));
+    // was vom Finger ankommt und ob das Element darunter ersetzt wird: steht nur bei einem Fehler in der Ausgabe
+    await page.evaluate(() => {
+      const log = window.__touches = [], name = (e) => e.id || e.className?.baseVal || e.className || e.nodeName, under = document.elementFromPoint(180, 200);
+      log.push(`darunter ${name(under)}`);
+      for (const t of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window.addEventListener(t, (e) => { if (!log.at(-1).startsWith(t)) log.push(`${t} ${name(e.target)} ${scrollY} ${document.documentElement.className}`); }, true);
+      new MutationObserver(() => { if (!under.isConnected && !log.includes('ersetzt')) log.push('ersetzt'); }).observe(document.body, { childList: true, subtree: true });
+    });
     await touch('touchStart', 200);
     for (let y = 210; y <= 260; y += 10) await touch('touchMove', y);
     await page.waitForTimeout(100);
@@ -2382,7 +2392,7 @@ async function shortTest(browser, base, errors) {
     const during = await building();
     await page.waitForFunction(() => !document.querySelector('#main').style.transform, null, { timeout: 12000 }).catch(() => {});
     const after = await state();
-    check('Ziehen: Inhalt folgt dem Finger, der Regenbogen steht darüber, danach alles wie vorher', small.y > 20 && big.y > small.y && big.o === 1 && after.y === 0 && after.o === 0, JSON.stringify({ small, big, after }));
+    check('Ziehen: Inhalt folgt dem Finger, der Regenbogen steht darüber, danach alles wie vorher', small.y > 20 && big.y > small.y && big.o === 1 && after.y === 0 && after.o === 0, JSON.stringify({ small, big, after, ...(small.y ? {} : { log: await page.evaluate(() => window.__touches) }) }));
     check('Ziehen: neue Vorhersage geladen, das Diagramm baut sich nicht neu auf', api.forecast > calls && !during && !(await building()), `${calls} → ${api.forecast}`);
     // zweites Ziehen: folgt dem Finger wieder (früher blieb nach dem Zurückfedern ein Bild vorgemerkt, und nichts bewegte sich)
     await touch('touchStart', 200);
