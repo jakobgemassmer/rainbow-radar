@@ -472,7 +472,6 @@ button.row:active { background: var(--fill); }
 .info-text .wipe-btns { display: flex; gap: 10px; margin-top: 10px; }
 .info-text .wipe-btns .btn { flex: 1; }
 .info-text .wipe-cancel { background: var(--fill2); color: var(--label); }
-.info-text .callout { padding: 10px 12px; border-radius: 10px; background: var(--fill); color: var(--label); }
 
 /* ---------- Tab-Leiste ---------- */
 .tabbar {
@@ -1348,6 +1347,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .moon-next dd { margin: 0; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moon-next i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #f1eedd; }
 .moon-next .full { background: #f1eedd; }
+@media (max-width: 340px) { .moon-now b, .sun-s .sun-t b { font-size: 0.8125rem; } .moon-now .moon { width: 28px; height: 28px; } .moon-next { font-size: 0.75rem; } }
 .moon-big .moon-tile { position: absolute; left: 0; top: 0; min-height: 0; transform-origin: 0 0; box-shadow: 0 10px 36px rgba(0, 0, 0, .5); }
 .moon-date { position: absolute; left: 0; right: 0; transform: translateY(-100%); text-align: center; color: #fff; font-size: 1.375rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -1357,6 +1357,14 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 [data-theme="dark"] .layer-back { background: rgba(0, 0, 0, .6); }
 .layer:has(.moon-big) .layer-back { background: rgba(0, 0, 0, .8); }
 .moon-big { position: absolute; inset: 0; pointer-events: none; }
+.moon-ctl { position: absolute; color: #fff; pointer-events: auto; }
+.moon-ctl div { display: flex; justify-content: space-between; font-size: 0.8125rem; opacity: .7; font-variant-numeric: tabular-nums; }
+.moon-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 40px; margin: 0; background: none; cursor: pointer; touch-action: none; }
+.moon-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
+.moon-range::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
+.moon-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: #f1eedd; box-shadow: 0 0 10px rgba(241, 238, 221, .5); }
+.moon-range::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #f1eedd; box-shadow: 0 0 10px rgba(241, 238, 221, .5); }
+.moon-range:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 8px; }
 html.layer-open { overflow: hidden; }
 
 /* Favoritenmenü */

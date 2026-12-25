@@ -9,8 +9,9 @@
 // Danach prüft das Skript, dass jede Datei der Offline-Liste da ist und kein Bündel eine fehlende Datei importiert.
 // Die E2E-Tests laufen in CI gegen genau diesen Stand (E2E_SITE), der Quelltext im Repository bleibt unverändert.
 // Aufruf: node tools/build-site.mjs [Ziel, Vorgabe _site]   (braucht esbuild: npm install --no-save esbuild@0.25.12)
-import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
@@ -64,6 +65,12 @@ for (const f of walk(`${OUT}/js`)) {
 }
 if (site.start.join() !== start.join()) missing.push('js/files.js: „start“ nicht ersetzt');
 if (missing.length) { console.error('Fehlt in der Seite:', missing.join(', ')); process.exit(1); }
+
+// Kennung des Inhalts am Ende von sw.js: Wird dieselbe Version neu ausgeliefert, ist sw.js damit eine andere Datei – der Browser
+// bemerkt das beim nächsten Öffnen und lädt alle Dateien neu (sonst fragt die App nur nach einer anderen Version, js/app-update.js)
+const hash = createHash('sha256');
+for (const f of [...all].sort()) hash.update(f).update(readFileSync(`${OUT}/${f}`));
+appendFileSync(`${OUT}/sw.js`, `// ${hash.digest('hex')}\n`);
 
 const sum = (files, size) => files.reduce((s, f) => s + size(readFileSync(f)), 0);
 const before = [...src.start, ...WORKERS], after = [...start.map((f) => `${OUT}/${f}`), ...WORKERS.map((f) => `${OUT}/${f}`)];

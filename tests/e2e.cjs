@@ -47,6 +47,8 @@ let serverVersion = null;
 let swFail = false;
 // Übernahme hängen lassen: der neue Worker ignoriert die Bitte der App (skipWaiting)
 let swStuck = false;
+// Dieselbe Version neu ausliefern: andere Kennung in sw.js (tools/build-site.mjs), anderer Inhalt in js/app.js
+let rebuilt = false;
 // Kaputte Version ausliefern: js/app.js bricht beim Start ab
 let appBroken = false;
 const server = http.createServer((req, res) => {
@@ -63,6 +65,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     if (serverVersion && u.pathname.endsWith('/js/config/sources.js')) buf = String(buf).replace(/APP_VERSION\s*=\s*(['"])[^'"]+\1/, `APP_VERSION = '${serverVersion}'`);
     if (appBroken && u.pathname === PREFIX + 'js/app.js') buf = 'throw new Error("kaputte Version");' + buf;
+    if (rebuilt && u.pathname === PREFIX + 'js/app.js') buf = 'self.neuGebaut = true;' + buf;
+    if (rebuilt && u.pathname === PREFIX + 'sw.js') buf += '// neu gebaut\n';
     if (swStuck && u.pathname === PREFIX + 'sw.js') buf = String(buf).replace('self.skipWaiting()', 'Promise.resolve()');
     res.end(buf);
   });
@@ -1142,6 +1146,12 @@ async function shortTest(browser, base, errors) {
       await page.waitForSelector('.hero-temp');
       check('Neue Version: erkannt, im Hintergrund geladen, einmal neu gestartet, alter Speicher gelöscht',
         st && starts === 2 && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify({ starts, ...st }));
+      // Dieselbe Versionsnummer mit neuem Inhalt: Der Browser bemerkt die geänderte sw.js, die App startet neu
+      rebuilt = true;
+      await page.reload();
+      const fresh = await page.waitForFunction(() => self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
+      check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh);
+      rebuilt = false;
       serverVersion = null;
     }
     await ctx.close();
@@ -2754,7 +2764,23 @@ async function shortTest(browser, base, errors) {
     await page.screenshot({ path: path.join(OUT, '81-mond.png') });
     await page.mouse.click(195, 30);
     await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
-    check('Mond: Antippen vergrößert, der Film läuft von allein, daneben tippen schließt', m0 !== m1 && !(await page.$('.layer')) && !(await page.$('.moon-big input')), `${m0} → ${m1}`);
+    check('Mond: Antippen vergrößert, der Film läuft von allein, daneben tippen schließt', m0 !== m1 && !(await page.$('.layer')), `${m0} → ${m1}`);
+    await page.click('[data-moon]');
+    await page.waitForSelector('.moon-range');
+    await page.waitForFunction(() => +document.querySelector('.moon-range').value > 20, null, { timeout: 5000 }).catch(() => {}); // läuft mit dem Film
+    const rail = await page.locator('.moon-range').boundingBox(), moonAt = () => page.evaluate(() => [document.querySelector('.moon-date').textContent, +document.querySelector('.moon-range').value, document.querySelector('.moon-big .moon-now').textContent.trim()]);
+    const film = await moonAt(), drag = [];
+    for (const x of [0.75, 0.25]) {
+      await page.touchscreen.tap(rail.x + rail.width * x, rail.y + rail.height / 2);
+      await page.waitForTimeout(100);
+      drag.push(await moonAt());
+    }
+    await page.waitForTimeout(700);
+    const rest = await moonAt();
+    await page.screenshot({ path: path.join(OUT, '81-mond-regler.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
+    check('Mond: Regler läuft mit dem Film, lässt sich vor und zurück schieben und hält ihn an', film[1] > 20 && drag[0][1] > 450 && drag[1][1] < 250 && drag[1][0] !== drag[0][0] && drag[1][2] !== drag[0][2] && rest.join() === drag[1].join(), JSON.stringify([film, drag, rest]));
     // Kacheln: gedrückt halten, ziehen, ausblenden, Fertig
     const cdp = await ctx.newCDPSession(page);
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -2831,7 +2857,7 @@ async function shortTest(browser, base, errors) {
     });
     await page.screenshot({ path: path.join(OUT, '84-radar-ort.png') });
     check('Radar: Der Tipp verschwindet, sobald ein Ort offen ist', !(await page.$('.hint-radar')) && (await page.evaluate(() => /"(test|release)":1/.test(localStorage.getItem('rr:v1:mapHint')))));
-    check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /° · (trocken|Regen|Schnee)/.test(spot.now) && /Potsdam · /.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
+    check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /° · (trocken|Regen|Schnee)/.test(spot.now) && spot.head.length > 10 && !/Potsdam/.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
     await page.click('.rp-x');
     await page.waitForTimeout(500);
     const low = await page.evaluate(() => document.querySelector('.map-panel').getBoundingClientRect().height);
@@ -2886,15 +2912,28 @@ async function shortTest(browser, base, errors) {
     const head = () => page.evaluate(() => ({ text: document.querySelector('.hero-text').innerText, temp: document.querySelector('.hero-temp').textContent, h: document.querySelector('.hero').offsetHeight, hash: location.hash }));
     const strip = await page.$$eval('.hr', (e) => e.map((x) => x.querySelector('.hr-temp').textContent.trim()));
     const h0 = await head();
-    await touch('touchStart', 300);
-    for (let x = 295; x >= 171; x -= 4) await touch('touchMove', x);
+    // nach rechts: später, danach ohne loszulassen zurück und über jetzt hinaus nach links: früher am Tag
+    await touch('touchStart', 60);
+    for (let x = 65; x <= 189; x += 4) await touch('touchMove', x);
     await page.waitForTimeout(150);
     const h1 = await head();
     await page.screenshot({ path: path.join(OUT, '101-kopf-wischen.png') });
+    for (let x = 185; x >= 39; x -= 4) await touch('touchMove', x);
+    await page.waitForTimeout(150);
+    const before = await head();
+    await touch('touchEnd');
+    await page.waitForTimeout(1200);
+    // gleich als Erstes nach links
+    await touch('touchStart', 300);
+    for (let x = 295; x >= 251; x -= 4) await touch('touchMove', x);
+    await page.waitForTimeout(150);
+    const left = await head();
     await touch('touchEnd');
     await page.waitForTimeout(1200);
     const h2 = await head();
-    check('Kopf: Wischen zeigt die Stunden wie in der Leiste, Loslassen läuft zurück auf jetzt; die Ansicht bleibt', /^(Heute|Morgen), \d\d Uhr\n/.test(h1.text) && h1.temp === strip[12] && h2.text === h0.text && h2.temp === h0.temp && h1.h === h0.h && h2.hash === '#heute', JSON.stringify([h0, h1, strip[12], h2]));
+    const hr = (x) => +(x.text.match(/^Heute, (\d\d) Uhr\n/)?.[1] ?? NaN), hNow = await page.evaluate(() => +new Intl.DateTimeFormat('de-DE', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Berlin' }).format(Date.now()).replace(/\D/g, ''));
+    check('Kopf: nach links wischen geht zurück bis zum Anfang des Tages – als Erstes und nach dem Wischen nach rechts', hNow < 1 || (hr(before) < hNow && hr(left) < hNow), JSON.stringify([hNow, before.text, left.text]));
+    check('Kopf: Wischen nach rechts zeigt die Stunden wie in der Leiste, Loslassen läuft zurück auf jetzt; die Ansicht bleibt', /^(Heute|Morgen), \d\d Uhr\n/.test(h1.text) && h1.temp === strip[12] && h2.text === h0.text && h2.temp === h0.temp && h1.h === h0.h && h2.hash === '#heute', JSON.stringify([h0, h1, strip[12], h2]));
     // Zählwerk: alter Stand 18°, dann neu gezeichnet (Fenster breiter: drei Spalten)
     const real = h2.temp;
     await page.evaluate(() => { document.querySelector('.hero-temp').textContent = '18°'; });
@@ -2932,13 +2971,13 @@ async function shortTest(browser, base, errors) {
       return { names: all.map((e) => e.querySelector('.tile-title').textContent).join(), pairs: all.every((e, i) => i % 2 || (Math.abs(box(e).top - box(all[i + 1]).top) < 1 && box(e).left < box(all[i + 1]).left)),
         sun: q('.sun-h span').textContent, weight: +getComputedStyle(q('.sun-h')).fontWeight < +getComputedStyle(q('.sun-t b')).fontWeight, inArc: box(q('.sun-h')).bottom < box(q('.sun-arc')).bottom,
         temps: [...document.querySelectorAll('[aria-labelledby="d-temp"] .tile-big > span[style]')].map((e) => getComputedStyle(e).color), curves: document.querySelectorAll('.day-tiles .cv-line').length, bars: document.querySelectorAll('.day-bars i').length,
-        sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-hills'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
+        word: q('[aria-labelledby="d-vis"] .aq-word')?.textContent || '', dew: q('[aria-labelledby="d-rh"] .tile-foot').textContent, sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-hills'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
     });
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
     check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Hügel, Verläufe, Balken',
-      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.curves === 2 && t.bars === 4, JSON.stringify(t));
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.curves === 2 && t.bars === 4, JSON.stringify(t));
     const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
     const seen = [];
     for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {

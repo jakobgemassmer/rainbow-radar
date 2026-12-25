@@ -212,7 +212,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     const say = text === undefined ? { title: 'Regen wird berechnet …', sub: '' }
       : text === null ? { title: 'Kein Radar', sub: 'Hier misst kein Regenradar', code: null }
         : text === 'dry' ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(dryTo, zone())} trocken`, code: dry } : text;
-    const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc([name, say.sub].filter(Boolean).join(' · '))}</span></div>`;
+    const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc(say.sub)}</span></div>`;
     const hd = box.querySelector('.rp-text');
     if (hd.dataset.html !== head) { hd.dataset.html = head; hd.innerHTML = head; }
     if (barsFor !== tl.frames) { barsFor = tl.frames; drawBars(); }
