@@ -43,7 +43,7 @@ export const DATEN_MAX_AGE_H = frozen({ mosmix: 6, sat: 5 });
 
 /** h – Zusatzdaten (js/place-cache.js) ohne neuen Abruf höchstens so lange zeigen, z. B. offline nach einem Neustart: Messwerte
  *  vergangener Stunden, aktuelle Temperatur, Stationsvorhersage, amtliche Warnungen (dazu nur, solange sie gelten) */
-export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6 });
+export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6, scene: 8760 }); // scene: Die Landschaft ändert sich nicht
 
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
@@ -62,6 +62,7 @@ export const TIMEOUT_MS = frozen({
   warnings: 10000,     // amtliche Warnungen
   satellite: 20000,    // Satellitenbild der Wolken (ein Ausschnitt)
   wind: 6000,          // Höhenwind der Satellitenwolken (ohne ihn kommt das Bild ungezogen, statt zu warten)
+  scene: 8000,         // Höhen rund um den Ort (Bild der Sichtweite-Kachel)
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte

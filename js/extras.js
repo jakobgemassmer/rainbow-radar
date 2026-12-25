@@ -8,6 +8,7 @@ import { fetchDwdWarnings, peekDwdWarnings, inForce } from './warnings.js';
 import { fetchSunObs, peekSunObs } from './sunobs.js';
 import { fetchStation, peekStation } from './station.js';
 import { fetchMosmix, peekMosmix } from './mosmix.js';
+import { fetchScene, peekScene } from './scene.js';
 import { getHires, peekHires } from './hires.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { rainSoon, validRain } from './rain-soon.js';
@@ -54,6 +55,8 @@ const pastFor = perForecast((place, fc) => fetchSunObs(place.lat, place.lon, tod
 // aktuelle Temperatur der nächsten DWD-Station und Stationsvorhersage MOSMIX (beides nur Deutschland)
 const stationFor = perForecast((place) => fetchStation(place.lat, place.lon).then(orKeep), (place) => peekStation(place.lat, place.lon));
 const mosmixFor = perForecast((place) => fetchMosmix(place.lat, place.lon).then(orKeep), (place) => peekMosmix(place.lat, place.lon));
+// Landschaft in der Sichtweite-Kachel; bis zur ersten Antwort nur der Himmel
+const sceneFor = perForecast((place, fc) => fetchScene(place, fc.data.elevation), (place) => peekScene(place));
 // Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; Schalter HIRES.on)
 const hiresFor = perForecast((place) => getHires(place).then(orKeep), (place) => peekHires(place));
 
@@ -147,6 +150,6 @@ export function extrasFor(fc, place) {
   const spread = spreadSlot.get(stampOf(fc), S.placeKey(place), place);
   return {
     spread, spreadPending: spreadPending(place), rain: rainFor(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
-    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), official: inForce(officialFor(fc, place)),
+    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), scene: sceneFor(fc, place), official: inForce(officialFor(fc, place)),
   };
 }

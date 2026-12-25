@@ -6,14 +6,16 @@ import { esc } from './util.js';
 import { fmtHourShort, fmtTime, fmtHM } from './time.js';
 import { dayHours } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
-import { sunArc, sunMark, sunDot, compassRose, dayCurve } from './dials.js';
+import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
+import { sceneSvg } from './scene.js';
+import { skyClass } from './weathercodes.js';
 import { precipKind } from './wx.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
 import { frozen } from './config/freeze.js';
 import { PRECIP_SUM_H } from './config/display.js';
-import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
+import { PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
 
 // ---------- Verlauf und Umdrehen ----------
 
@@ -101,7 +103,7 @@ export function windBack(t, h) {
 // ---------- Alle Kacheln ----------
 
 /** { id: (breit) => HTML }, '' ohne Daten. ti: heutiger Tag, now: Zeit (s) */
-export function tilesOf(d, ti, air, now) {
+export function tilesOf(d, ti, { air, scene }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
 
@@ -130,14 +132,13 @@ export function tilesOf(d, ti, air, now) {
   const precip = { name: 'Niederschlag', unit: U.precipUnit(), tid: 't-niederschlag', left: `<p class="tile-big">${U.precip(hourPrecip)}</p>`, foot: `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, fx: precipFx(U.precipShown(hourPrecip), kind),
     curve: mmP && U.precipShown(mmP.hi.x) > 0 && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && `Spitze ${when(mmP.hi.i)}` };
 
-  // Sichtweite: Wert, Wort, drei Hügelketten und der niedrigste Wert des Tages
+  // Sichtweite: schmal wie breit ein Bild, der Verlauf steht auf der Rückseite
   const visDay = visBack(today, h.vis);
-  const view = c.vis != null && { id: 'vis-tile', name: 'Sichtweite', tid: 't-vis', left: `<div class="aq-row"><p class="tile-big">${U.visibility(c.vis)}</p><span class="aq-word">${U.visWord(c.vis)}</span></div>`, extra: hills(c.vis),
-    foot: visDay.min == null ? '' : `Heute: ab ${U.visibility(visDay.min)}`, ...visDay };
+  const view = (big) => (c.vis == null ? '' : curved('vis', { name: 'Sichtweite', ...visDay, own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, low: visDay.min, code: c.code, isDay: c.isDay, scene, big }) }));
 
-  // Druck-Tendenz der nächsten PRESSURE_TREND.hours Stunden
-  const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours], ref = next != null && pr[0] != null ? next - pr[0] : 0;
-  const pressure = { name: 'Luftdruck', tid: 't-luftdruck', left: `<p class="tile-big">${U.pressure(c.pressure)}</p>`, foot: `Tendenz ${ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant'}` };
+  // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
+  const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];
+  const pressure = (big) => pressureTile({ tid: 't-luftdruck', hpa: c.pressure, diff: next != null && pr[0] != null ? next - pr[0] : null, from: PRESSURE_TREND.hpa, big });
 
   // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
   const aqi = air?.aqi, aq = aqi ? of(h.time).map((t) => aqi.hours?.get(t) ?? null) : [], aqP = peaks(aq);
@@ -152,7 +153,7 @@ export function tilesOf(d, ti, air, now) {
   return {
     sun: (big) => sunTile(d, day, now, big),
     wind: (big) => (big ? windWide(c) : curved('wind', wind, false)),
-    humidity: make('humidity', humidity), uv: make('uv', uv), aqi: make('aqi', airTile), precip: make('precip', precip), vis: make('vis', view), pressure: make('pressure', pressure),
+    humidity: make('humidity', humidity), uv: make('uv', uv), aqi: make('aqi', airTile), precip: make('precip', precip), vis: view, pressure,
     pollen: () => pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label),
   };
 }
@@ -225,12 +226,30 @@ const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `S
 
 // ---------- Übrige ----------
 
-// Sichtweite: drei Hügelketten (je weiter die Sicht, desto mehr sind zu sehen)
-const VIS_FULL = frozen([1500, 8000, 24000]); // m – ab dieser Sicht steht die nahe, mittlere, ferne Kette klar da
-const VIS_FAINT = 0.08;
-export function hills(vis) {
-  const [near, mid, far] = VIS_FULL.map((m) => Math.min(1, Math.max(VIS_FAINT, vis / m)).toFixed(2));
-  return `<svg class="vis-hills" viewBox="0 0 160 34" preserveAspectRatio="none" aria-hidden="true"><path style="opacity:${far}" d="M0 34V17l22-9 20 8 26-13 24 12 22-7 24 9 22-6v23z"/><path style="opacity:${mid}" d="M0 34V24c18-8 34-6 52-1s34 4 54-3 38-5 54 1v13z"/><path style="opacity:${near}" d="M0 34v-5c30-5 54-4 84-1s52 1 76-4v10z"/></svg>`;
+/**
+ * Sichtweite: die ganze Kachel ein Bild – Himmel nach dem Wetter (wie der Kopf), unten die Landschaft des Orts, die bei schlechter
+ * Sicht verschwindet. vis: Sicht (m), low: niedrigste des Tages, code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
+ */
+export const visTile = ({ id, tid, vis, low, code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
+      <h3 class="tile-title" id="${tid}">Sichtweite</h3>
+      <p class="tile-big">${U.visibility(vis)}</p>
+      <p class="vis-line"><b>${U.visWord(vis)}</b>${low == null ? '' : ` · ab ${U.visibility(low)}`}</p>
+      ${scene ? sceneSvg(scene, vis, big) : ''}
+    </section>`;
+
+// ---------- Luftdruck ----------
+
+/** Unterschied (hPa) in Worten; from: ab so viel steigt oder fällt er */
+const pressureTrend = (diff, from) => (diff > from ? 'steigt' : diff < -from ? 'fällt' : 'konstant');
+/** Barometer mit Wert; darunter, was er bedeutet und wohin er geht. diff: Änderung (hPa), from: ab so viel steigt oder fällt er */
+export function pressureTile({ tid, hpa, diff, from, big = false }) {
+  const L = PRESSURE_LEVEL, word = hpa == null ? '' : hpa < L.low ? 'Tiefdruck' : hpa > L.high ? 'Hochdruck' : 'Normal';
+  const [n, unit = ''] = U.pressure(hpa).split(' '), foot = word && [word, diff == null ? '' : pressureTrend(diff, from)].filter(Boolean).join(', ');
+  return `<section class="tile press${big ? ' press-wide' : ''}" aria-labelledby="${tid}">
+      <h3 class="tile-title" id="${tid}">Luftdruck</h3>
+      <div class="press-in">${hpa == null ? '' : barometer(hpa, L, `${tid}-g`)}<p class="tile-big">${n}${unit && ` <span>${unit}</span>`}</p></div>
+      <p class="tile-foot">${foot}</p>
+    </section>`;
 }
 
 // Pollen: gewählte Arten (höchstens drei), je vier Stufen als drei Balkensegmente

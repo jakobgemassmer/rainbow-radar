@@ -252,6 +252,14 @@ export const UV_SHOW = 3;
 
 /** Luftdruck-Tendenz: mehr als hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
 export const PRESSURE_TREND = frozen({ hpa: 1, hours: 3 });
+/** hPa auf Meereshöhe – darunter „Tiefdruck“, darüber „Hochdruck“; normal: Mittel der Erde, min und max: Enden des Barometers; dayHpa: so viel Unterschied vom Anfang zum Ende eines Tages heißt „steigt“ bzw. „fällt“ */
+export const PRESSURE_LEVEL = frozen({ low: 1005, high: 1021, normal: 1013, min: 980, max: 1046, dayHpa: 3 });
+/**
+ * Landschaft in der Sichtweite-Kachel (js/scene.js). rings: Höhen rund um den Ort [km, Anzahl]; Stadt: ab 200.000 Einwohnern im Umkreis
+ * cityKm, ab 100.000 in townKm; Küste: mindestens seaPoints Punkte auf 0 m (ohne den äußeren Ring); Berge: Höhenunterschied ab relief (m),
+ * hoch gelegene Orte (high) schon ab highRelief. clearM: ab dieser Sicht (m) sind Ferne, Mitte und Nähe ganz zu sehen, faint: so viel bleibt immer
+ */
+export const SCENE = frozen({ rings: [[2, 6], [5, 8], [10, 10]], cityKm: 9, townKm: 5, seaPoints: 3, relief: 450, high: 650, highRelief: 180, clearM: [16000, 5000, 600], faint: [0.05, 0.12, 0.5] });
 
 // =====================================================================================================
 // 9. Luftqualität und Pollen

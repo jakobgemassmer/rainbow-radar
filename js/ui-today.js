@@ -127,7 +127,7 @@ export function renderToday(root, ctx, layout = 'heute') {
     </section>`,
     moon: moonTile(tz, place?.lat ?? 0),
   };
-  const tiles = tilesOf(d, todayIdx, ctx.air, nowSec);
+  const tiles = tilesOf(d, todayIdx, ctx, nowSec);
   const ids = saved.order.filter((id) => (html[id] ?? tiles[id]?.(false)) && !saved.hidden.includes(id));
   const big = bigTiles(ids), cols = tileCols();
   // Raster (js/tiles.js: tileSpans): Was mehr als eine Spalte füllt, zeigt seine breite Form

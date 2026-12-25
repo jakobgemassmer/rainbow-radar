@@ -101,6 +101,7 @@ async function routeApis(ctx, o = {}) {
       api.grid++; api.gridPoints += lats.length;
       return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(mock.grid(lats, lons, undefined, +(u.searchParams.get('past_hours') || 0))) });
     }
+    if (u.pathname.endsWith('/elevation')) { api.elevation = (api.elevation || 0) + 1; return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ elevation: mock.elevation(lats, lons) }) }); }
     if (u.searchParams.get('hourly') === 'wind_speed_700hPa,wind_direction_700hPa') { // Höhenwind für die Satellitenwolken
       api.wind++; api.windPoints = lats.length;
       // ein Punkt: Objekt, mehrere: Liste (wie Open-Meteo)
@@ -499,7 +500,9 @@ async function shortTest(browser, base, errors) {
       check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
       check('Kacheln: Luftqualität und Mond nach dem UV-Index, Pollen zuletzt', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('moon-t') === air.order.indexOf('t-uv') + 2 && air.order.at(-1) === 'pollen-tile', air.order.join());
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
-      check('Sichtweite: Wert, Wort und niedrigster Wert des Tages', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut) .*Heute: ab [\d,]+ km$/i.test(vis), vis);
+      check('Sichtweite: Wert, Wort und niedrigster Wert des Tages', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut) · ab [\d,]+ km$/i.test(vis), vis);
+      const scene = await page.evaluate(() => ({ cls: document.querySelector('#vis-tile .scene')?.getAttribute('class'), low: document.querySelector('.vis-line').getBoundingClientRect().height < 24 }));
+      check('Sichtweite: Bild passt zum Ort (Berlin: Stadt), Höhen nur einmal abgefragt', scene.cls === 'scene scene-city' && scene.low && api.elevation >= 1, JSON.stringify([scene, api.elevation]));
       await page.locator('.tiles-today').screenshot({ path: path.join(OUT, '03c-kacheln-luft-pollen.png') });
       // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
       await page.reload({ waitUntil: 'commit' });
@@ -2989,7 +2992,7 @@ async function shortTest(browser, base, errors) {
       return { names: all.map((e) => e.querySelector('.tile-title').textContent).join(), pairs: all.every((e, i) => i % 2 || (Math.abs(box(e).top - box(all[i + 1]).top) < 1 && box(e).left < box(all[i + 1]).left)),
         sun: q('.sun-h span').textContent, weight: +getComputedStyle(q('.sun-h')).fontWeight < +getComputedStyle(q('.sun-t b')).fontWeight, inArc: box(q('.sun-h')).bottom < box(q('.sun-arc')).bottom,
         temps: [...document.querySelectorAll('[aria-labelledby="d-temp"] .tile-big > span[style]')].map((e) => getComputedStyle(e).color), flips: [...document.querySelectorAll('.day-tiles .flip')].map((e) => e.dataset.flip).join(), press: !!q('[aria-labelledby="d-pressure"] .cv'), bars: document.querySelectorAll('.day-bars i').length,
-        word: q('[aria-labelledby="d-vis"] .aq-word')?.textContent || '', dew: q('[aria-labelledby="d-rh"] .tile-foot').textContent, sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-hills'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
+        word: q('[aria-labelledby="d-vis"] .vis-line b')?.textContent || '', baro: q('[aria-labelledby="d-druck"]').innerText.replace(/\s+/g, ' '), dew: q('[aria-labelledby="d-rh"] .tile-foot').textContent, sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-card .scene'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
     });
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
@@ -3004,8 +3007,8 @@ async function shortTest(browser, base, errors) {
     check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
       && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot), JSON.stringify([d0, d1, d2]));
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
-    check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Hügel, Verläufe, Balken',
-      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis' && !t.press && t.bars === 4, JSON.stringify(t));
+    check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
     const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
     const seen = [];
     for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {

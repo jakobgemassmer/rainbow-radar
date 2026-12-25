@@ -127,7 +127,7 @@ function render() {
   const vd = x && viewData(fc.data, x.rain, x.spread, x);
   st.warnings = x ? mergeWarnings(x.official, vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
-    warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, air: x?.air ?? null };
+    warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, air: x?.air ?? null, scene: x?.scene ?? null };
   for (const name in RENDERERS) dirty.add(name);
   startBusy(gpsBusy());
   paint(sectionOf(view.current));

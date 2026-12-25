@@ -5,7 +5,7 @@ globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {}
 const { moonAt, moonPhaseAt, moonDate, moonSvg } = await import('../js/moon.js');
 const { TILES, cleanTiles, tileSpans, tileColumns, isDefaultOrder } = await import('../js/tiles.js');
 const { dayText, dayRange } = await import('../js/day-text.js');
-const { nearest, loadCities } = await import('../js/radar-place.js');
+const { nearest, loadCities } = await import('../js/towns.js');
 const { CITY_COUNT, CITY_DATA, CITY_SCALE } = await import('../js/cities.js');
 const { normalizeForecast } = await import('../js/api.js');
 const { visibility, visWord } = await import('../js/units.js');

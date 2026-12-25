@@ -23,23 +23,23 @@ import { flipTile } from './ui-tiles.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts, scene: seine Landschaft }
 let openDay = null;
 
 /** Diagramm der 14 Tage in der Übersicht (breites Fenster); Tippen öffnet die Tagesansicht. el null: Übersicht verlassen */
-export function daysChart(el, { place, spread = null, spreadPending = false, shown = null } = {}) {
+export function daysChart(el, { place, spread = null, spreadPending = false, shown = null, scene = null } = {}) {
   stopOver?.();
   stopOver = null;
   if (!el || !shown) return;
   const days = daySpreads(shown.daily, spread), n = shown.daily.time.length;
-  current = { d: shown, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0 };
+  current = { d: shown, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene };
   const draw = () => buildDayChart(el, place ? placeKey(place) : 'gps', dayChart(el, { daily: shown.daily, tz: shown.tz, onPick: (i) => showDay(i), spread: days, days: n }));
   draw();
   stopOver = autoResize(el, draw);
   if (openDay != null && isSheetOpen()) showDay(Math.min(openDay, n - 1), true);
 }
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null, scene = null }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -60,7 +60,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0 };
+  current = { d, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene };
   const n = d.daily.time.length;
 
   // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
@@ -259,7 +259,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${openNote(dl, i)}
     </section>
 
-    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, now: Date.now() / 1000 })}`;
+    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000 })}`;
 
   body.onclick = (e) => {
     const flip = e.target.closest('.flip-btn');

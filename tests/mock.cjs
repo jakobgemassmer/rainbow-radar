@@ -323,6 +323,8 @@ function radarTile(k, z, tx, ty, N = 256) {
   return png(N, N, buf);
 }
 module.exports.radarTile = radarTile;
+/** Höhen (js/scene.js): um Garmisch Berge, um Westerland Meer, sonst flaches Land */
+module.exports.elevation = (lats, lons) => lats.map((la, i) => (Math.abs(la - 47.5) < 0.2 && Math.abs(lons[i] - 11.1) < 0.3 ? 700 + 90 * i : Math.abs(la - 54.9) < 0.2 && Math.abs(lons[i] - 8.3) < 0.3 ? (i % 2 ? 0 : 4) : 40 + (i % 5)));
 
 /** Satellitenbild (Farbbild am Tag, nie grau – gilt unabhängig von der Uhrzeit des Testlaufs als Tag): helle,
  *  gelblich-weiße Wolkenbänder über grünem Land, etwa 40 % bedeckt */

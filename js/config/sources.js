@@ -26,6 +26,7 @@ export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 /** Vorhersage (Stunden, Tage, Viertelstunden, „jetzt“) und Modellvergleich */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 /** Ensemble: viele Läufe je Modell (Vorschau: Wahrscheinlichkeit und Spanne, js/ensemble.js) */
+export const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
 export const ENSEMBLE_URL = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 /** Ortssuche */
 export const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';

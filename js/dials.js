@@ -109,6 +109,17 @@ export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 
       <div class="cv-ax">${marks.map((m) => `<span style="left:${(m.at * 100).toFixed(1)}%">${m.text}</span>`).join('')}<span class="cv-uhr">Uhr</span></div></div>`;
 }
 
+// ---------------- Barometer (viewBox 0 0 100 52): Bogen von Tief nach Hoch, Zeiger, Strich bei normal ----------------
+
+const BARO = { cx: 50, cy: 46, r: 40, hand: 31, tick: [28, 33], hub: 4 };
+/** hpa: Luftdruck, level: { min, max, normal } (js/config/thresholds.js: PRESSURE_LEVEL), id: für den Farbverlauf, eindeutig auf der Seite */
+export function barometer(hpa, { min, max, normal }, id) {
+  const { cx, cy, r, hand, tick, hub } = BARO;
+  const at = (v, len) => { const a = Math.PI * (1 - Math.max(0, Math.min(1, (v - min) / (max - min)))); return `${(cx + Math.cos(a) * len).toFixed(1)} ${(cy - Math.sin(a) * len).toFixed(1)}`; };
+  return `<svg class="baro" viewBox="0 0 100 52" aria-hidden="true"><defs><linearGradient id="${id}"><stop offset="0" class="baro-lo"/><stop offset=".5" class="baro-mid"/><stop offset="1" class="baro-hi"/></linearGradient></defs>
+      <path class="baro-arc" stroke="url(#${id})" d="M${cx - r} ${cy}A${r} ${r} 0 0 1 ${cx + r} ${cy}"/><path class="baro-tick" d="M${at(normal, tick[0])}L${at(normal, tick[1])}"/><path class="baro-hand" d="M${cx} ${cy}L${at(hpa, hand)}"/><circle class="baro-hub" cx="${cx}" cy="${cy}" r="${hub}"/></svg>`;
+}
+
 // ---------------- Kompass (viewBox 0 0 120 120) ----------------
 
 /** Windlinien im Kompass (laufen in Windrichtung); Tempo hängt an der Windstärke */

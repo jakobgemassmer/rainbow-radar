@@ -1,15 +1,15 @@
-// Kacheln im Tagesdetail der Vorschau (js/ui-forecast.js): Werte des ganzen Tages, jede mit ihrem kleinen Bild. Sonne, Mond, Wind und
-// Sichtweite sehen aus wie in „Heute“ (js/ui-tiles.js, js/ui-moon.js), die Bewölkung trägt den Himmel aus dem Wetterkopf.
+// Kacheln im Tagesdetail der Vorschau (js/ui-forecast.js): Werte des ganzen Tages, jede mit ihrem kleinen Bild. Sonne, Mond, Wind,
+// Sichtweite und Luftdruck sehen aus wie in „Heute“ (js/ui-tiles.js, js/ui-moon.js), die Bewölkung trägt den Himmel aus dem Wetterkopf.
 import * as U from './units.js';
 import { heroFx, precipFx } from './fx.js';
 import { tempInk } from './charts.js';
-import { hills, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhChart, peaks, range } from './ui-tiles.js';
+import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhChart, peaks, range } from './ui-tiles.js';
 import { moonTile } from './ui-moon.js';
 import { DAY_MID, isRainHour } from './days.js';
 import { skyClass } from './weathercodes.js';
 import { cloudCode, isPrecipCode, precipKind } from './wx.js';
 import { mean, min, pick } from './stats.js';
-import { GUST_ROUGH, MIN_PRECIP, UV_LEVEL } from './config/thresholds.js';
+import { GUST_ROUGH, MIN_PRECIP, PRESSURE_LEVEL, UV_LEVEL } from './config/thresholds.js';
 
 /** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
 export const isToday = (i) => i === 0; // die Tage beginnen immer mit heute (js/days.js: fromToday)
@@ -68,8 +68,8 @@ function versus(d, i) {
     foot: `${today ? (diff ? 'wird es morgen' : 'bleibt es morgen') : `${diff ? 'als' : 'wie'} ${i === 1 ? 'heute' : 'am Vortag'}`}<br>` };
 }
 
-/** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, now (s) } */
-export function dayTiles(d, i, { idx, agg, segs, ds, lat, now }) {
+/** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, scene: Landschaft (js/scene.js), now (s) } */
+export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   const dl = d.daily, h = d.hourly;
   const tile = (id, title, big, foot, { mid = '', cls = '', fx = '', word = '' } = {}) => `<section class="tile${cls ? ` ${cls}` : ''}${fx ? ' has-fx' : ''}" aria-labelledby="d-${id}">${fx}
       <h3 class="tile-title" id="d-${id}">${title}</h3>${word ? `<div class="aq-row"><p class="tile-big">${big}</p><span class="aq-word">${word}</span></div>` : `<p class="tile-big">${big}</p>`}${mid}<p class="tile-foot">${foot}</p></section>`;
@@ -81,7 +81,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, now }) {
   const wind = dl.windMax[i] ?? agg.wind, gust = dl.gustMax[i] ?? agg.gust, dir = dl.windDir[i];
   const uv = dl.uvMax[i], sky = agg.cloud == null ? null : cloudCode(agg.cloud);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
-  const vs = versus(d, i);
+  const vs = versus(d, i), press = pick(h.pressure || [], idx).filter((x) => x != null);
   const rise = dl.sunrise[i], set = dl.sunset[i];
   return `<div class="tiles day-tiles">
       ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `${vs.foot}Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: vs.mid })}
@@ -92,8 +92,8 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, now }) {
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}
       ${moonTile(d.tz, lat, moonTime(d, i), 'd-moon')}
       ${turn('cloud', 'Bewölkung', tile('cloud', 'Bewölkung', U.percent(agg.cloud), MID, sky == null ? {} : { cls: `cloud-tile ${skyClass(sky, true)}`, fx: heroFx(sky, true) }), cloudP && { unit: '%', curve: course.chart(clouds, { zero: true, minSpan: 100, top: 100 }), back: range(U.percent(cloudP.lo.x), U.percent(cloudP.hi.x)) })}
-      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', tile('vis', 'Sichtweite', U.visibility(visMid), `Ganzer Tag: ab ${U.visibility(min(vis))}`, { word: U.visWord(visMid), mid: hills(visMid) }), visBack(course, h.vis))}
+      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', visTile({ tid: 'd-vis', vis: visMid, low: min(vis), code: dl.code[i], isDay: true, scene }), visBack(course, h.vis))}
       ${tile('rh', 'Luftfeuchtigkeit', `${U.percent(agg.rh)}${dew == null ? '' : ' <span class="tile-sub">im Mittel</span>'}`, dew == null ? MID : `Taupunkt ${U.temp(dew)}`, { mid: rhChart(course.chart, course.of(h.rh)) })}
-      ${tile('druck', 'Luftdruck', U.pressure(agg.pressure), MID)}
+      ${pressureTile({ tid: 'd-druck', hpa: agg.pressure, diff: press.length > 1 ? press.at(-1) - press[0] : null, from: PRESSURE_LEVEL.dayHpa })}
     </div>`;
 }

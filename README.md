@@ -46,6 +46,7 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
   - *Ist der DWD-Radar nicht erreichbar,* zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.
   - *Farben:* Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Blasses Blau-Lila = Niesel, blasses Rosa-Lila = Griesel: unter etwa 0,2 mm/h, zählt nicht als Regen. Die Legende zeigt je vier Stufen, das Infoblatt (ⓘ) alle Farben mit Mengen.
   - *Wolken:* Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an 9 Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu 70 %, der stärkere Wert gilt); ab +60 Minuten geht das Bild bis +90 Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.
+- **Sichtweite:** Die Landschaft in der Kachel richtet sich nach dem Ort: Großstadt nach der Städteliste, Küste und Berge nach den Höhen im Umkreis von 10 km (Open-Meteo, Copernicus DEM; je Ort nur einmal abgefragt), sonst Dorf und Wald.
 - **Klima:** Mittel 1991–2020 und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab 2023).
 - **Warnungen:** amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise.
 
@@ -74,11 +75,12 @@ Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Me
 | Radar in Deutschland und Umgebung, mit Hochrechnung | [Deutscher Wetterdienst](https://www.dwd.de/) über [Bright Sky](https://brightsky.dev/) |
 | Radar weltweit, Regen oder Schnee | [RainViewer](https://www.rainviewer.com/api.html) |
 | Wolken (Satellitenbild Meteosat, Europa) | [Deutscher Wetterdienst](https://www.dwd.de/) (Geodienst, Open Data), als Kacheln im Zweig `data`, sonst direkt vom Geodienst; Satellitendaten von EUMETSAT |
-| Lage der Städte auf der Radarkarte | [GeoNames](https://www.geonames.org/) (CC BY 4.0) |
+| Höhen rund um den Ort (Bild der Sichtweite-Kachel) | [Open-Meteo Elevation](https://open-meteo.com/en/docs/elevation-api) (Copernicus DEM) |
+| Lage der Städte auf der Radarkarte und für das Bild der Sichtweite-Kachel | [GeoNames](https://www.geonames.org/) (CC BY 4.0) |
 | Karte, Ortsname beim Standort | [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende ([Nominatim](https://nominatim.org/)), [Leaflet](https://leafletjs.com/) |
 | Amtliche Warnungen, Messwerte (Sonnenschein, Temperatur), Stationsvorhersage | [Deutscher Wetterdienst](https://www.dwd.de/), Messwerte über [Bright Sky](https://brightsky.dev/), Stationsvorhersage aus dem Zweig `data`; jeweils das andere als Ersatz (nur Deutschland) |
 
-Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de), von der App aufbereitet (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“; Wolken: „Deutscher Wetterdienst, enthält veränderte Meteosat-Daten von EUMETSAT“ mit Jahr). Auf der Karte stehen OpenStreetMap, Deutscher Wetterdienst, EUMETSAT, RainViewer und Open-Meteo.com ausgeschrieben mit Link, sobald ihre Daten zu sehen sind; Lizenzen und Änderungen hinter dem Infoknopf.
+Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence and Space GmbH 2014 bis 2018, bereitgestellt im Rahmen von Copernicus durch die Europäische Union und die ESA; alle Rechte vorbehalten. Enthält veränderte Informationen der Copernicus-Dienste (CAMS, C3S, Marine). Weder die Europäische Kommission noch das ECMWF haften für die Nutzung dieser Informationen. Daten des Deutschen Wetterdienstes unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de), von der App aufbereitet (Quelle: Deutscher Wetterdienst; Radar: „Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben“; Wolken: „Deutscher Wetterdienst, enthält veränderte Meteosat-Daten von EUMETSAT“ mit Jahr). Auf der Karte stehen OpenStreetMap, Deutscher Wetterdienst, EUMETSAT, RainViewer und Open-Meteo.com ausgeschrieben mit Link, sobald ihre Daten zu sehen sind; Lizenzen und Änderungen hinter dem Infoknopf.
 
 ## Struktur
 
