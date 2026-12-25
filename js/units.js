@@ -69,7 +69,7 @@ export function tempRange(lo, hi) {
 }
 export const tempValue = (c) => (getSettings().temp === 'f' ? cToF(c) : c);
 
-function windValue(kmh) {
+export function windValue(kmh) {
   const u = getSettings().wind;
   return u === 'mph' ? kmh / KMH_PER_MPH : u === 'ms' ? kmh / KMH_PER_MS : kmh;
 }
@@ -95,10 +95,13 @@ export function pressure(hpa) {
   return getSettings().pressure === 'inhg' ? num(hpa * INHG_PER_HPA, 2) + ' inHg' : String(Math.round(hpa)) + ' hPa';
 }
 
+const visUnits = () => (getSettings().wind === 'mph' ? { by: M_PER_MILE, unit: 'mi' } : { by: 1000, unit: 'km' });
+export const visUnit = () => visUnits().unit;
+export const visValue = (m) => m / visUnits().by;
 /** Sichtweite: „350 m“, „4,5 km“, „12 km“, „über 50 km“; bei Wind in mph in Meilen */
 export function visibility(m) {
   if (!valid(m)) return '–';
-  const miles = getSettings().wind === 'mph', v = miles ? m / M_PER_MILE : m / 1000, unit = miles ? 'mi' : 'km';
+  const { by, unit } = visUnits(), miles = unit === 'mi', v = m / by;
   if (!miles && m < 1000 - VIS_STEP_M / 2) return `${num(Math.max(VIS_STEP_M, Math.round(m / VIS_STEP_M) * VIS_STEP_M))} m`;
   return v > VIS_TOP ? `über ${VIS_TOP} ${unit}` : `${num(v, v < 10 ? 1 : 0)} ${unit}`;
 }

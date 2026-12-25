@@ -60,30 +60,53 @@ export const sunMark = (up) => `<svg class="sun-mark" viewBox="0 0 24 24" aria-h
 /** Kleine Sonne vor den Sonnenstunden der schmalen Kachel */
 export const sunDot = '<svg class="sun-dot" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>';
 
-// ---------------- Verlauf der nächsten Stunden in den Kacheln (viewBox 0 0 100 40, in die Breite gezogen) ----------------
+// ---------------- Tagesverlauf in den Kacheln: Kurve oder Balken mit Achsen (viewBox 0 0 100 40, in die Breite gezogen) ----------------
 
-const CURVE = { w: 100, top: 3, base: 38, gap: 0.3 };
+const CURVE = { w: 100, h: 40, gap: 0.3 };
+const STEPS = [1, 2, 5]; // mal Zehnerpotenzen: Schritte der Werte-Achse
+const MAX_PARTS = 3;     // höchstens so viele Schritte
+
+/** Achse mit runden Werten um lo…hi: { lo, hi, step } */
+function niceAxis(lo, hi) {
+  for (let ten = 0.1; ; ten *= 10) {
+    for (const m of STEPS) {
+      const step = m * ten, a = Math.floor(lo / step + 1e-6), b = Math.max(a + 1, Math.ceil(hi / step - 1e-6));
+      if (b - a <= MAX_PARTS) return { lo: a * step, hi: b * step, step };
+    }
+  }
+}
+
 /**
- * Kurve oder Balken über gleich lange Schritte; '' ohne Werte.
- * zero: Grundlinie bei 0, minSpan: kleinste gezeigte Spanne, bars: Klasse je Balken, second: zweite Kurve, cls: Klasse
+ * Verlauf eines Tages; '' ohne Werte. v: Werte in gleichen Schritten, in der Einheit der Anzeige.
+ * marks: Zeitmarken { at (0…1), text }, now: Stelle von jetzt (0…1) oder null, label: Zahl der Werte-Achse als Text,
+ * zero: Achse ab 0, minSpan: kleinste gezeigte Spanne, top: höchster möglicher Wert, bars: Klasse je Balken, second: zweite
+ * Kurve, cls: Klasse
  */
-export function dayCurve(v, { zero = false, minSpan = 0, bars = null, second = null, cls = '' } = {}) {
+export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, cls = '' }) {
   const have = [...v, ...(second || [])].filter((x) => x != null);
   if (v.filter((x) => x != null).length < 2) return '';
-  const hi0 = Math.max(...have), lo0 = zero ? Math.min(0, ...have) : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
-  const lo = zero ? lo0 : lo0 - room / 2, hi = Math.max(lo + 1e-6, hi0 + (zero ? room : room / 2));
-  const { w, top, base, gap } = CURVE, y = (x) => (base - ((x - lo) / (hi - lo)) * (base - top)).toFixed(1);
-  let body;
+  const hi0 = Math.max(...have), lo0 = zero ? 0 : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
+  const hiWant = Math.min(top, hi0 + (zero ? room : room / 2)), { lo, hi, step } = niceAxis(zero ? 0 : Math.max(0, Math.min(lo0, hiWant - minSpan)), hiWant);
+  const { w, h, gap } = CURVE, up = (x) => 1 - (x - lo) / (hi - lo), y = (x) => (up(x) * h).toFixed(1), px = (i, n) => (i / (n - 1)) * w;
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
+  let body, dot = '';
   if (bars) {
-    const step = w / v.length;
-    body = v.map((x, i) => (x > 0 ? `<path class="${bars[i]}" d="M${(step * (i + gap / 2)).toFixed(1)} ${base}V${y(x)}h${(step * (1 - gap)).toFixed(1)}V${base}z"/>` : '')).join('');
+    const wide = w / v.length;
+    body = v.map((x, i) => (x > 0 ? `<path class="${bars[i]}" d="M${(wide * (i + gap / 2)).toFixed(1)} ${h}V${y(x)}h${(wide * (1 - gap)).toFixed(1)}V${h}z"/>` : '')).join('');
   } else {
-    const px = (i, n) => ((i / (n - 1)) * w).toFixed(1);
-    const line = (a) => a.map((x, i) => (x == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${px(i, a.length)} ${y(x)}`)).join('');
+    const line = (a) => a.map((x, i) => (x == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${px(i, a.length).toFixed(1)} ${y(x)}`)).join('');
     const first = v.findIndex((x) => x != null), last = v.findLastIndex((x) => x != null);
-    body = `<path class="cv-area" d="${line(v)}L${px(last, v.length)} ${base}L${px(first, v.length)} ${base}Z"/><path class="cv-line" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" d="${line(second)}"/>` : ''}`;
+    body = `<path class="cv-area" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" d="${line(second)}"/>` : ''}`;
+    if (now != null) {
+      const at = now * (v.length - 1), i = Math.min(v.length - 2, Math.floor(at)), p = v[i], q = v[i + 1];
+      if (p != null && q != null) dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(p + (q - p) * (at - i)) * 100).toFixed(1)}%"></i>`;
+    }
   }
-  return `<svg class="cv-svg ${cls}" viewBox="0 0 100 40" preserveAspectRatio="none"><path class="cv-base" d="M0 ${base}H100"/>${body}</svg>`;
+  const texts = ticks.map(label);
+  return `<div class="cv ${cls}" style="--yw:${Math.max(...texts.map((t) => t.length))}ch" aria-hidden="true">
+      <div class="cv-y">${ticks.map((t, k) => `<span style="top:${(up(t) * 100).toFixed(1)}%">${texts[k]}</span>`).join('')}</div>
+      <div class="cv-in"><svg class="cv-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path class="cv-grid" d="${ticks.slice(1).map((t) => `M0 ${y(t)}H${w}`).join('')}"/><path class="cv-base" d="M0 ${h}H${w}"/>${body}</svg>${dot}</div>
+      <div class="cv-ax">${marks.map((m) => `<span style="left:${(m.at * 100).toFixed(1)}%">${m.text}</span>`).join('')}<span class="cv-uhr">Uhr</span></div></div>`;
 }
 
 // ---------------- Kompass (viewBox 0 0 120 120) ----------------

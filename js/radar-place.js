@@ -72,7 +72,7 @@ async function measured(list, { lat, lon }, times) {
 export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, enabled, changed = () => {} }) {
   const box = panel.querySelector('.rp'), bars = panel.querySelector('.rp-bars');
   const root = panel.closest('.radar');
-  let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text, run }
+  let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text (Punkte ab jetzt; null: kein Radar), run }
   let run = 0, timer = 0, openedAt = 0, barsFor = null;
 
   // ---------- Schild des gewählten Orts ----------
@@ -158,6 +158,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       cur.w = map1?.[placeKey(p)] || null;
       if (cur.w?.tz) cur.place.tz = cur.w.tz;
       cur.wDone = true;
+      barsFor = null; // auch die Uhrzeiten der Balken
       draw(); shift(); changed();
     };
     const rain = async () => {
@@ -168,7 +169,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       const first = tl.frames[0]?.t ?? nc.t0, past = list ? await measured(list, p, [first, nc.t0]) : [];
       if (!live()) return;
       cur.series = [...past, ...(timeline(nc, nc.t0) || []).filter((x) => !past.some((y) => y.t === x.t))].sort((a, b) => a.t - b.t);
-      cur.text = rainText(timeline(nc), zone()) || 'dry';
+      cur.text = timeline(nc) || [];
       barsFor = null;
       draw();
     };
@@ -209,9 +210,11 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     el.querySelector('.rp-now').textContent = [w && U.temp(w.temp), word].filter(Boolean).join(' · ') || (cur.wDone ? 'Wetter nicht verfügbar' : 'Lädt …');
     el.querySelector('.rp-go').setAttribute('aria-label', `Zu ${cur.place.name || 'diesem Ort'} wechseln`);
     const dryTo = cur.series?.at(-1).t;
+    // erst hier in Worte fassen: Die Zeitzone des Orts kommt oft später als das Radar
+    const words = text && rainText(text, zone());
     const say = text === undefined ? { title: 'Regen wird berechnet …', sub: '' }
       : text === null ? { title: 'Kein Radar', sub: 'Hier misst kein Regenradar', code: null }
-        : text === 'dry' ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(dryTo, zone())} trocken`, code: dry } : text;
+        : !words ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(dryTo, zone())} trocken`, code: dry } : words;
     const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc(say.sub)}</span></div>`;
     const hd = box.querySelector('.rp-text');
     if (hd.dataset.html !== head) { hd.dataset.html = head; hd.innerHTML = head; }

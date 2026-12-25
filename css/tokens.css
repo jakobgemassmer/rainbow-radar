@@ -33,7 +33,6 @@
   --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
   --warmer: #ea6c1f;        /* Temperaturkachel im Tagesdetail: Vergleich mit dem Vortag (weißer Pfeil) */
   --colder: #2b7de0;
-  --press: #7360c9;         /* Luftdruckkurve im Tagesdetail */
   --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Achsen, Legende) und ihr Tropfen: dunkler als die Balken */
   --snow-text: #8250c4;     /* … ebenso Schnee */
   --temp-ink: 84%;          /* Temperaturfarbe als Schrift: so viel Farbe, der Rest Schwarz (js/charts.js: tempInk) */
@@ -128,7 +127,6 @@
   --rain-text: #5aa8ff;
   --snow-text: #bb95ea;
   --temp-ink: 100%;
-  --press: #a493f2;
 
   --ic-moon: #dfe4f2;
   --ic-cloud: #d3d9e2;

@@ -793,8 +793,8 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .sheet-body .tiles .tile { min-height: 0; }
 /* Kacheln im Tagesdetail (js/day-tiles.js): immer zu zweit, Paare gehören nebeneinander */
 .tiles.day-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.day-tiles .cv-svg { height: 27px; margin: 5px 0 0; }
-.cv-svg.cv-press { color: var(--press); }
+.day-tiles .tile > .cv { margin-top: 9px; }
+.day-tiles .tile > .cv .cv-svg { height: 38px; }
 .temp-vs { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 0.9375rem; white-space: nowrap; }
 .temp-vs b { font-weight: 600; }
 .temp-vs svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -1271,7 +1271,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hero-range span + span { margin-left: 6px; }
 .hero-text {
   display: flex; align-items: center; margin-top: 6px; padding-top: 6px; min-height: 57px;
-  border-top: 1px solid color-mix(in srgb, var(--label) 18%, transparent); font-size: 1.0625rem; line-height: 1.3; font-weight: 500; text-wrap: pretty;
+  border-top: 1px solid color-mix(in srgb, var(--label) 18%, transparent); font-size: 1.0625rem; line-height: 1.3; color: var(--label2); text-wrap: pretty;
 }
 .hero-tight .hero-temp { font-size: 3.75rem; }
 .hero-tight .wx-hero { width: 62px; height: 62px; }
@@ -1295,23 +1295,30 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 
 /* Breite Kachel: Wert links, Verlauf rechts */
 .tile.tile-w { min-height: 108px; }
-.tw { flex: 1; display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 62%); justify-content: space-between; gap: 18px; align-items: end; }
+.tw { flex: 1; display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 57%); justify-content: space-between; gap: 18px; align-items: end; }
 .tw-l { align-self: start; min-width: 0; }
 .tw .aq-row { flex-direction: column; }
 .tw .cv-svg { height: 50px; }
-.cv { min-width: 0; }
-.cv-svg { display: block; width: 100%; height: 48px; overflow: visible; color: var(--accent); }
+/* Verlauf: links die Werte, darunter die Uhrzeiten (js/dials.js: dayCurve) */
+.cv { display: grid; grid-template-columns: var(--yw) minmax(0, 1fr); column-gap: 5px; min-width: 0; font-size: 0.6875rem; line-height: 15px; color: var(--label2); font-variant-numeric: tabular-nums; }
+.cv-y { position: relative; }
+.cv-y span { position: absolute; right: 0; transform: translateY(-50%); }
+.cv-in { position: relative; color: var(--accent); }
+.cv-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: currentColor; border: 2px solid var(--card); }
+.cv-svg { display: block; width: 100%; height: 46px; overflow: visible; }
 .cv-svg path { vector-effect: non-scaling-stroke; }
 .cv-line { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-2 { stroke-width: 1.5; opacity: .5; }
 .cv-area { fill: currentColor; opacity: .14; }
-.cv-base { stroke: var(--sep); stroke-width: 1; }
-.cv-uv { color: var(--lv-high); }
+.cv-base, .cv-grid { stroke: var(--sep); stroke-width: 1; }
+.cv-grid { opacity: .4; }
+.cv-uv .cv-in { color: var(--lv-high); }
 .cv-rain { fill: var(--chart-rain); }
 .cv-snow { fill: var(--snow); }
-.cv-ax { position: relative; height: 15px; margin-top: 2px; font-size: 0.6875rem; line-height: 15px; color: var(--label2); font-variant-numeric: tabular-nums; }
+.cv-ax { grid-column: 2; position: relative; height: 15px; margin-top: 3px; }
 .cv-ax span { position: absolute; transform: translateX(-50%); }
-.cv-ax span:first-child { transform: none; }
+.cv-ax .cv-uhr { display: none; right: 0; transform: none; }
+.tw .cv-uhr { display: block; }
 
 /* Schmale Kachel dreht sich beim Antippen um, hinten steht der Verlauf */
 .flip { position: relative; display: grid; perspective: 700px; }
@@ -1321,14 +1328,17 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .flip.on > .tile-back { transform: none; }
 .tile-back { display: flex; flex-direction: column; padding: 12px 14px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-sm); }
 .bk-t { margin-bottom: 9px; font-size: var(--title-fs, 0.8125rem); font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.bk-t span { font-weight: 500; text-transform: none; letter-spacing: 0; }
 .bk-f { margin-top: auto; padding-top: 5px; font-size: 0.8125rem; line-height: 17px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .flip-btn { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: var(--radius); background: none; }
 
 /* Wind schmal: Die Zahlen brechen nie um, der Kompass nimmt, was daneben frei ist */
 .ws { display: flex; align-items: center; gap: 8px; margin: 5px 0 0 -3px; }
 .ws .compass { flex: 1 1 0; width: 0; min-width: 40px; max-width: 74px; height: auto; aspect-ratio: 1; }
-.ws-n { flex: none; margin-left: auto; font-size: 0.8125rem; font-weight: 600; line-height: 30px; color: var(--label2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ws-n b { font-size: 1.375rem; font-weight: 500; color: var(--label); }
+.ws-n { flex: none; display: grid; gap: 4px; margin-left: auto; color: var(--label2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ws-n p { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.ws-n b { font-size: 1.375rem; line-height: 28px; font-weight: 500; color: var(--label); }
+.ws-n span { min-width: 4.4ch; font-size: 0.75rem; line-height: 14px; }
 .compass-s .c-lbl { font-size: 18px; }
 .wind-s .tile-foot { padding-top: 4px; }
 

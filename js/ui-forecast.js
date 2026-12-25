@@ -19,6 +19,7 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresho
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
+import { flipTile } from './ui-tiles.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
@@ -261,6 +262,8 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
     ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, now: Date.now() / 1000 })}`;
 
   body.onclick = (e) => {
+    const flip = e.target.closest('.flip-btn');
+    if (flip) { flipTile(flip.parentElement); return; }
     const moon = e.target.closest('[data-moon]');
     if (moon) openMoon(moon, { tz, lat: current.lat, from: moonTime(d, i) });
   };
