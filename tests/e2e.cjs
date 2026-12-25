@@ -603,7 +603,7 @@ async function shortTest(browser, base, errors) {
       const fb = await p2.evaluate(() => ({ note: document.querySelector('.layer-note').textContent, src: document.querySelector('.cloud-overlay')?.src.slice(0, 5) || '',
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' }));
       check('Wolken: ohne Satellitenbild aus dem Modell, so gekennzeichnet', fb.note === 'Wolken: Modell' && fb.src === 'blob:' && !/EUMETSAT/.test(fb.attr)
-        && /, Open-Meteo\.com$/.test(fb.attr), JSON.stringify(fb));
+        && /, Open-Meteo$/.test(fb.attr), JSON.stringify(fb));
       // auch das Modell nicht zu haben: „nicht verfügbar“ statt eines endlosen „lädt …“
       api.gridFail = true;
       await p2.evaluate(() => { const r = document.querySelector('.tl'); r.value = 0; r.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -1667,7 +1667,7 @@ async function shortTest(browser, base, errors) {
         attr: document.querySelector('.leaflet-control-attribution')?.textContent || '' };
     });
     check(`${label}: Wolkenebene sichtbar`, !!cl && cl.share > 0.1 && cl.share < 0.95, JSON.stringify(cl));
-    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Deutscher Wetterdienst, EUMETSAT\s20\d\d, RainViewer, Open-Meteo\.com$/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
+    check(`${label}: Wolken aus dem Satellitenbild, mit Uhrzeit gekennzeichnet, Quelle genannt`, /^Wolken: Satellit \d\d:\d\d$/.test(cl?.note || '') && /Deutscher Wetterdienst, EUMETSAT\s20\d\d, RainViewer, Open-Meteo$/.test(cl?.attr || ''), JSON.stringify({ note: cl?.note, attr: cl?.attr }));
     check(`${label}: Tagsüber Satellit allein: kein Modellraster, Höhenwind auf bis zu 3 × 3 Punkten in einem Abruf`, api.grid === gridBefore && api.sat >= 1 && api.wind >= 1 && api.windPoints >= 1 && api.windPoints <= 9, JSON.stringify({ grid: api.grid - gridBefore, sat: api.sat, wind: api.wind, points: api.windPoints }));
     check(`${label}: Ebenenwahl gespeichert`, /"cloud":true/.test(cl?.saved || ''), cl?.saved);
     await page.screenshot({ path: path.join(OUT, `45${tag}-radar-wolken.png`) });
@@ -1832,7 +1832,7 @@ async function shortTest(browser, base, errors) {
     const attr = () => page.evaluate(() => document.querySelector('.leaflet-control-attribution')?.textContent || '');
     await page.waitForFunction(() => /Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
     const a1 = await attr(), links = await page.$$eval('.leaflet-control-attribution a', (as) => as.map((a) => new URL(a.href).hostname).join());
-    check('DWD: Quellenvermerk auf der Karte ausgeschrieben, jeder Name mit Link', a1 === '© OpenStreetMap, Deutscher Wetterdienst, RainViewer, Open-Meteo.com' && links === 'www.openstreetmap.org,www.dwd.de,www.rainviewer.com,open-meteo.com', `${a1} | ${links}`);
+    check('DWD: Quellenvermerk auf der Karte ausgeschrieben, jeder Name mit Link', a1 === '© OpenStreetMap, Deutscher Wetterdienst, RainViewer, Open-Meteo' && links === 'www.openstreetmap.org,www.dwd.de,www.rainviewer.com,open-meteo.com', `${a1} | ${links}`);
     await page.click('.map-info');
     const full = await page.waitForSelector('.sheet.show .ri-src', { timeout: 3000 }).then((e) => e.textContent(), () => '');
     check('Ausgeschriebene Quellen im Infoblatt', /Datenbasis: Deutscher Wetterdienst, Rasterdaten bildlich wiedergegeben \(CC\sBY\s4\.0, über Bright Sky\)/.test(full) && /EUMETSAT/.test(full) && /Leaflet/.test(full), full.slice(0, 160));
@@ -1881,7 +1881,7 @@ async function shortTest(browser, base, errors) {
     const st = await page.evaluate(() => ({ attr: document.querySelector('.leaflet-control-attribution')?.textContent || '', status: document.querySelector('.map-status')?.className || '' }));
     check('DWD ausgefallen: Radar von RainViewer, keine Fehlermeldung', /RainViewer/.test(st.attr) && !/Wetterdienst/.test(st.attr) && !/error/.test(st.status), JSON.stringify(st));
     const hint = await page.waitForFunction(() => { const n = document.querySelector('.layer-note'); return !n.hidden && n.textContent === 'DWD-Radar nicht erreichbar' && n.classList.contains('warn'); }, null, { timeout: 10000 }).then(() => true, () => false);
-    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && st.attr === '© OpenStreetMap, RainViewer, Open-Meteo.com', JSON.stringify(st.attr));
+    check('DWD ausgefallen: Hinweis „DWD-Radar nicht erreichbar“, Quellenangabe kurz', hint && st.attr === '© OpenStreetMap, RainViewer, Open-Meteo', JSON.stringify(st.attr));
     await page.click('.map-info');
     const sheet = await page.waitForFunction(() => document.querySelector('.ri-notice')?.textContent || '', null, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
     check('DWD ausgefallen: Infoblatt nennt den Ersatz', /DWD-Radar gerade nicht erreichbar/.test(sheet) && /Radar von RainViewer \(gröber\)/.test(sheet), sheet);
@@ -2181,7 +2181,7 @@ async function shortTest(browser, base, errors) {
       await page.waitForSelector('.sheet.show .tiles');
       const read = () => page.evaluate(() => {
         const s = document.querySelector('.sheet'), t = (name) => [...s.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').textContent === name), text = (e) => e.innerText.replace(/\u00a0/g, ' ').replace(/[ ]+/g, ' ').trim();
-        return { cond: s.querySelector('.dh-cond').textContent, big: text(t('Niederschlag').querySelector('.tile-big')), foot: text(t('Niederschlag').querySelector('.tile-foot')), wind: text(t('Wind').querySelector('.tile-foot')), gust: text(s.querySelector('.sc-gust')) };
+        return { cond: s.querySelector('.dh-cond').textContent, big: text(t('Niederschlag').querySelector('.tile-big')), foot: text(t('Niederschlag').querySelector('.tile-foot')), wind: text(s.querySelector('.day-tiles .ws-n p:last-child')), gust: text(s.querySelector('.sc-gust')) };
       });
       const today = await read(), next = async () => { await page.click('.sheet [data-nav="1"]'); await page.waitForTimeout(60); };
       await next();
@@ -2197,7 +2197,7 @@ async function shortTest(browser, base, errors) {
     check('Heute noch nichts gefallen: dieselbe Kachel mit „Bisher: 0 mm“, außer es regnet gerade; ab morgen Dauer mit „~“',
       first.today.big === '0,6 mm noch' && first.today.foot === 'Risiko: 80 %\nBisher: 0 mm' && /Regen/.test(wetNow.today.cond) && / mm noch$/.test(wetNow.today.big) && /^Risiko: \d+ %$/.test(wetNow.today.foot) && first.tomorrow.big === '9,0 mm / ~3 Std.' && first.tomorrow.foot === 'Risiko: 80 %',
       JSON.stringify([first.today, wetNow.today, first.tomorrow]));
-    check('Böen ab Tag 6 gerundet mit „~“, vorher genau', /^Böen 47 km\/h/.test(more.today.wind) && /^Böen ~50 km\/h/.test(more.late.wind) && more.today.gust === 'Böen 47' && more.late.gust === 'Böen ~50', JSON.stringify([more.today.wind, more.late.wind, more.late.gust]));
+    check('Böen ab Tag 6 gerundet mit „~“, vorher genau', more.today.wind === '47 Böen' && more.late.wind === '~50 Böen' && more.today.gust === 'Böen 47' && more.late.gust === 'Böen ~50', JSON.stringify([more.today.wind, more.late.wind, more.late.gust]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Heute ab jetzt: ' + e));
     api.edit = null; api.now = null;
   }
@@ -2223,7 +2223,9 @@ async function shortTest(browser, base, errors) {
       && fc.h1 === '11-Tage-Vorschau' && fc.rows === 11 && fc.wait === 0 && fc.badge === 'Vereinfacht' && !fc.wide, JSON.stringify({ note, ...fc }));
     await page.click('.day-row >> nth=1');
     await page.waitForSelector('.sheet.show .tile');
-    check('Vereinfacht: Tagesdetail mit Sonnenzeiten, UV leer', /\d\d:\d\d \/ \d\d:\d\d/.test(await page.textContent('.sheet')) && !/NaN|undefined|null/.test(await page.textContent('.sheet')));
+    check('Vereinfacht: Tagesdetail mit Sonnenzeiten, UV leer', (await page.$$eval('.sheet .sun-t b', (e) => e.map((x) => x.textContent).join())).match(/^\d\d:\d\d,\d\d:\d\d$/) && await page.textContent('.sheet [aria-labelledby="d-uv"] .tile-big') === '–' && !/NaN|undefined|null/.test(await page.textContent('.sheet')), (await page.innerText('.sheet .day-tiles')).replace(/\n+/g, ' | '));
+    await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
+    await page.screenshot({ path: path.join(OUT, '05d4-vereinfacht-tag.png') });
     await page.keyboard.press('Escape');
     // Orte: der gewählte Ort wie „Heute“; der zweite ohne junge Werte bleibt leer, statt drei Tage alte zu zeigen
     await page.evaluate(async () => {
@@ -2814,7 +2816,7 @@ async function shortTest(browser, base, errors) {
     await page.touchscreen.tap(cx - 70, cy - 90);
     await page.waitForTimeout(900);
     const z1 = await zoom(), none = !(await page.$('.rp-spot'));
-    check('Radar: Tipp „auf die Karte tippen“ einmal, verdeckt nichts; Open-Meteo genannt (Temperatur am Schild)', /Tippe auf die Karte/.test(mapHint.text) && !mapHint.over && /Open-Meteo\.com/.test(mapHint.credit), JSON.stringify(mapHint));
+    check('Radar: Tipp „auf die Karte tippen“ einmal, verdeckt nichts; Open-Meteo genannt (Temperatur am Schild)', /Tippe auf die Karte/.test(mapHint.text) && !mapHint.over && /Open-Meteo$/.test(mapHint.credit), JSON.stringify(mapHint));
     check('Radar: doppelt tippen zoomt, ohne einen Ort zu öffnen; Ring unter dem Finger', ring && z1 === z0 * 2 && none, `${z0} → ${z1}, Ring ${ring}, ohne Ort ${none}`);
     await page.click('[data-map="out"]');
     await page.waitForTimeout(500);
@@ -2902,6 +2904,78 @@ async function shortTest(browser, base, errors) {
     const calm = await page.evaluate(() => ({ html: document.querySelector('.hero-temp').innerHTML, cols: getComputedStyle(document.querySelector('.tiles-today')).gridTemplateColumns.split(' ').length }));
     check('Zählwerk: Ziffern rollen auf den neuen Wert, im Text steht er sofort; ab 720 px drei Spalten', roll.text === real && roll.rows.length > 1 && calm.html === real && calm.cols === 3, JSON.stringify([real, roll, calm]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Kacheln: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 11. Tagesdetail: Kacheln mit Bild, Mond über dem Blatt; Radar: Uhrzeit des angetippten Orts, Quellen als Streifen ----------
+  if (turn('11', 12)) {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    const tokio = { id: 4, name: 'Tokio', admin: 'Tokio', country: 'Japan', cc: 'JP', lat: 35.69, lon: 139.69, tz: 'Asia/Tokyo' };
+    // Dieser Favorit liegt so nah am gewählten Ort, dass er auf derselben Karte anzutippen ist, hat aber eine andere Zeitzone
+    const near = { ...tokio, id: 5, name: 'Nachbarort', lat: 35.99, lon: 139.29, tz: 'Europe/London' };
+    await ctx.addInitScript(([p, f]) => {
+      localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p }));
+      localStorage.setItem('rr:v1:favorites', JSON.stringify([p, f]));
+      localStorage.setItem('rr:v1:mapHint', JSON.stringify({ test: 1, release: 1 }));
+    }, [tokio, near]);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE + '#vorschau');
+    await page.waitForSelector('[data-day-row="1"]', { timeout: 15000 });
+    await splashGone(page);
+    await page.click('[data-day-row="1"]');
+    await page.waitForSelector('.sheet.show .day-tiles');
+    await page.waitForTimeout(500);
+    const t = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('.day-tiles > *')], box = (e) => e.getBoundingClientRect(), q = (s) => document.querySelector(`.day-tiles ${s}`);
+      return { names: all.map((e) => e.querySelector('.tile-title').textContent).join(), pairs: all.every((e, i) => i % 2 || (Math.abs(box(e).top - box(all[i + 1]).top) < 1 && box(e).left < box(all[i + 1]).left)),
+        sun: q('.sun-h span').textContent, weight: +getComputedStyle(q('.sun-h')).fontWeight < +getComputedStyle(q('.sun-t b')).fontWeight, inArc: box(q('.sun-h')).bottom < box(q('.sun-arc')).bottom,
+        temps: [...document.querySelectorAll('[aria-labelledby="d-temp"] .tile-big > span[style]')].map((e) => getComputedStyle(e).color), curves: document.querySelectorAll('.day-tiles .cv-line').length, bars: document.querySelectorAll('.day-bars i').length,
+        sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-hills'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
+    });
+    await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
+    await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
+    check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
+    check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Hügel, Verläufe, Balken',
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.curves === 2 && t.bars === 4, JSON.stringify(t));
+    const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
+    const seen = [];
+    for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
+      await page.click('.day-tiles [data-moon]');
+      await page.waitForSelector('.moon-date');
+      seen.push(await layers());
+      await shut();
+      await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      seen.push(await layers());
+    }
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('.sheet.show'), null, { timeout: 3000 }).catch(() => {});
+    seen.push(await layers());
+    check('Tagesdetail: großer Mond liegt über dem Blatt; Escape und Zurück schließen erst ihn, dann das Blatt', seen.join(' ') === 'true,true false,true true,true false,true false,false', seen.join(' '));
+    // Radar
+    await page.click('.tabbar a[data-view="radar"]');
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
+    const clock = () => page.evaluate(() => [document.querySelector('.tl-time').textContent, document.querySelector('.tl-in').textContent]);
+    const strip = await page.evaluate(() => { const a = document.querySelector('.leaflet-control-attribution').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect(); return [a.left - m.left, m.right - a.right, m.bottom - a.bottom, a.height].map(Math.round); });
+    check('Quellen: Streifen über die ganze Breite, bündig am unteren Kartenrand, eine Zeile', strip.join() === '0,0,0,19', strip.join());
+    const c0 = await clock();
+    const at = await page.evaluate(([p, q]) => {
+      // Lage aus dem Schild des gewählten Orts und dem Maßstab der Karte (Mercator)
+      const pin = document.querySelector('.loc-pin').getBoundingClientRect(), k = +document.querySelector('.leaflet-proxy').style.transform.match(/scale\(([\d.]+)\)/)[1] * 512;
+      const y = (lat) => (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2;
+      return [pin.left + pin.width / 2 + ((q.lon - p.lon) / 360) * k, pin.top + pin.height / 2 + (y(q.lat) - y(p.lat)) * k];
+    }, [tokio, near]);
+    await page.touchscreen.tap(at[0], at[1]);
+    await page.waitForFunction(() => document.querySelector('.tl-in').textContent, null, { timeout: 8000 }).catch(() => {});
+    const c1 = await clock(), name = await page.textContent('.rp-bubble b').catch(() => '');
+    await page.screenshot({ path: path.join(OUT, '111-radar-ortszeit.png') });
+    await page.click('.rp-x');
+    await page.waitForTimeout(200);
+    const c2 = await clock(), min = (x) => { const [h, m] = x[0].slice(-5).split(':').map(Number); return h * 60 + m; };
+    check('Radar: Uhrzeit springt auf den angetippten Ort um („in Nachbarort“) und beim Schließen zurück', name === 'Nachbarort' && c1[1] === 'in Nachbarort' && c0[1] === '' && c2[1] === '' && c2[0] === c0[0] && min(c1) !== min(c0) && (min(c0) - min(c1)) % 60 === 0, JSON.stringify([c0, c1, c2, name, at]));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Tagesdetail: ' + e));
     await ctx.close();
   }
 

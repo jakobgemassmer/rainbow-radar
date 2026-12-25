@@ -4,6 +4,7 @@ import { uiIcon } from './icons.js';
 import { reducedMotion } from './util.js';
 import { frozen } from './config/freeze.js';
 import { cssMs } from './css-vars.js';
+import { isLayerOpen } from './layer.js';
 
 /** Gesten im Blatt (px); Laufzeiten: --sheet-ms, --sheet-fade-ms in css/tokens.css */
 const SHEET = frozen({
@@ -45,7 +46,7 @@ function build() {
   backdrop.addEventListener('click', () => closeSheet());
   el.addEventListener('keydown', onKey);
   // Escape auch dann, wenn der Fokus (z. B. nach Neu-Rendern) außerhalb liegt
-  document.addEventListener('keydown', (e) => { if (openState && e.key === 'Escape' && !el.contains(e.target)) { e.preventDefault(); closeSheet(); } });
+  document.addEventListener('keydown', (e) => { if (openState && e.key === 'Escape' && !el.contains(e.target) && !isLayerOpen()) { e.preventDefault(); closeSheet(); } });
   initDrag();
   window.addEventListener('popstate', () => {
     // eigenes Zurück beim Schließen: nichts tun (sonst schlösse es ein gleich wieder geöffnetes Blatt)
@@ -54,7 +55,7 @@ function build() {
       if (!--ownBacks && openState && !history.state?.sheet) pushEntry();
       return;
     }
-    if (openState) close(true);
+    if (openState && !history.state?.sheet) close(true); // sonst schloss nur eine Ebene über dem Blatt (js/layer.js)
   });
 }
 

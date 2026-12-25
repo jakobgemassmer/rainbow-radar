@@ -3,24 +3,26 @@ import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtDateLong, fmtTime, fmtHM } from './time.js';
+import { fmtWeekday, fmtDateLong } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
 import { buildDayChart } from './day-build.js';
 import { placeKey } from './state.js';
-import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, fromNow, isRainHour, DAY_MID } from './days.js';
+import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, fromNow, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { precipKind, isPrecipCode } from './wx.js';
 import { morph } from './morph.js';
-import { tile as partTile, errorCard, pickPlaceCard, relDay, simpleNote } from './ui-parts.js';
+import { errorCard, pickPlaceCard, relDay, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { SHOW_POP, MIN_PRECIP, UV_SHOW, UV_LEVEL, GUST_ROUGH, MEDIAN_FROM_DAY } from './config/thresholds.js';
+import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
+import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
+import { openMoon } from './ui-moon.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts }
 let openDay = null;
 
 /** Diagramm der 14 Tage in der Übersicht (breites Fenster); Tippen öffnet die Tagesansicht. el null: Übersicht verlassen */
@@ -29,7 +31,7 @@ export function daysChart(el, { place, spread = null, spreadPending = false, sho
   stopOver = null;
   if (!el || !shown) return;
   const days = daySpreads(shown.daily, spread), n = shown.daily.time.length;
-  current = { d: shown, sp: spread, days, pending: spreadPending };
+  current = { d: shown, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0 };
   const draw = () => buildDayChart(el, place ? placeKey(place) : 'gps', dayChart(el, { daily: shown.daily, tz: shown.tz, onPick: (i) => showDay(i), spread: days, days: n }));
   draw();
   stopOver = autoResize(el, draw);
@@ -57,7 +59,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days, pending: spreadPending };
+  current = { d, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0 };
   const n = d.daily.time.length;
 
   // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
@@ -102,9 +104,6 @@ function confBadge(lv, text) {
 
 const PENDING = 'wird abgeglichen';
 
-/** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
-const isToday = (i) => i === 0; // die Tage beginnen immer mit heute (js/days.js: fromToday)
-
 /** Eine Zeile der Tagesliste; pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
 function dayRow(d, i, ds, pending) {
   const t = d.daily.time[i] + DAY_MID;
@@ -120,9 +119,6 @@ function dayRow(d, i, ds, pending) {
     </button>
   </li>`;
 }
-
-/** Böe an Tag i, daneben der Wind: weit voraus nur grob */
-const gustText = (i, gust, wind, withUnit) => (i >= GUST_ROUGH.fromDay ? U.gustRough(gust, wind, GUST_ROUGH.step, withUnit) : U.wind(gust, withUnit));
 
 /** So viele Zeichen Temperaturspanne passen in einen Abschnitt; längere („−17 bis −10 °C“) kleiner */
 const RANGE_FITS = 12;
@@ -213,27 +209,6 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
-const NB = '\u00a0';
-/** Spanne zweier Mengen: „1,2 bis 6,6 mm“, gleich gerundet nur ein Wert */
-const mmSpan = ([lo, hi]) => (U.precip(lo, false) === U.precip(hi, false) ? U.precip(hi) : `${U.precip(lo, false)} bis ${U.precip(hi)}`);
-
-/**
- * Niederschlagskachel [Wert, Fußtext]: groß die Menge, darunter das Risiko und bei Schnee dessen Höhe. Heute steht groß, was
- * noch kommt („6 mm noch“), und unten, was bisher fiel. Ab morgen steht neben der Menge die ungefähre Dauer („6 mm / ~3 Std.“),
- * an einem trockenen Tag unten die Menge der Läufe, die doch Regen rechnen. Regen nur in der Nacht (vor DRY_DAY_FROM Uhr) zählt
- * zur Menge, aber nicht zum Tag.
- */
-function precipTile(d, i, ds) {
-  const dl = d.daily, today = isToday(i), { mm, cm, hours } = dl.left[i], wet = mm >= MIN_PRECIP, night = wet && !isPrecipCode(dl.code[i]);
-  const past = dl.precip[i] - mm, dry = past < MIN_PRECIP / 2;
-  // „Bisher: 0 mm“ stimmt nicht, wenn es in der laufenden Stunde regnet: Sie zählt noch zu dem, was kommt
-  const so = today ? (dry && isRainHour(d, d.hourIndex) ? '' : `Bisher:${NB}${U.precip(dry ? 0 : past)}`)
-    : !wet && dl.wetShare?.[i]?.day != null && ds?.ens?.wetSpan ? `ggf. ${mmSpan(ds.ens.wetSpan)}` : '';
-  const sub = today ? 'noch' : wet && hours > 0 ? `/${NB}~${U.fmtNum(hours)}${NB}Std.` : '';
-  const foot = [night ? 'Nur nachts' : '', dl.popMax[i] != null ? `Risiko${night ? ' tagsüber' : ''}:${NB}${Math.round(dl.popMax[i])}${NB}%` : '', cm > 0 ? `${U.fmtNum(cm, 1)}${NB}cm${NB}Schnee` : '', so];
-  return [`${U.precip(mm)}${sub && ` <span class="tile-sub">${sub}</span>`}`, foot.filter(Boolean).join('<br>')];
-}
-
 const KIND_WORD = { rain: 'Regen', snow: 'Schnee', mix: 'Regen und Schnee' };
 /** Satz unter dem Verlauf, wenn der Regen des Tages wahrscheinlich ist, aber keine seiner Stunden für sich (daily.timeOpen) */
 function openNote(dl, i) {
@@ -259,8 +234,6 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const code = dl.code[i];
   const waiting = current.pending && i >= MEDIAN_FROM_DAY;
   const spreadNote = waiting ? `<p class="unc-note"><span class="conf conf-wait">Vorhersage ${PENDING}</span></p>` : ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
-  const tile = (title, value, foot) => partTile(title, value, foot || null, { scope: 'd' });
-  const sunshine = dl.sunshine?.[i]; // wie die Sonnenkachel in „Heute“
 
   body.innerHTML = `
     <div class="day-hero ${skyClass(code, true)}">
@@ -285,20 +258,12 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${openNote(dl, i)}
     </section>
 
-    <div class="tiles">
-      ${tile('Temperatur', `${U.temp(dl.tmax[i])} <span class="tile-sub">/ ${U.temp(dl.tmin[i])}</span>`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`)}
-      ${tile('Niederschlag', ...precipTile(d, i, ds))}
-      ${tile('Wind', `${U.wind(dl.windMax[i] ?? agg.wind, false)} <span class="tile-sub">${U.windUnit()}</span>`, `Böen ${gustText(i, dl.gustMax[i] ?? agg.gust, dl.windMax[i] ?? agg.wind)}${dl.windDir[i] != null ? ` <span class="wind-dir">${windArrow(dl.windDir[i])}${U.compass(dl.windDir[i])}</span>` : ''}`)}
-      <section class="tile"><h3 class="tile-title">UV-Index</h3>
-        <p class="tile-big">${dl.uvMax[i] != null ? U.fmtNum(Math.round(dl.uvMax[i])) : '–'}</p>
-        ${dl.uvMax[i] != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (dl.uvMax[i] / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : ''}
-        <p class="tile-foot">${dl.uvMax[i] != null ? U.uvLevel(dl.uvMax[i]).label : ''}</p></section>
-      ${tile('Luftdruck', U.pressure(agg.pressure), 'Tagesmittel')}
-      ${tile('Luftfeuchtigkeit', U.percent(agg.rh), 'Tagesmittel')}
-      ${tile('Bewölkung', U.percent(agg.cloud), 'Tagesmittel')}
-      ${tile('Sonne', `${dl.sunrise[i] ? fmtTime(dl.sunrise[i], tz) : '–'} <span class="tile-sub">/ ${dl.sunset[i] ? fmtTime(dl.sunset[i], tz) : '–'}</span>`, sunshine != null ? `${fmtHM(sunshine)} Sonnenstunden` : '')}
-    </div>`;
+    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, now: Date.now() / 1000 })}`;
 
+  body.onclick = (e) => {
+    const moon = e.target.closest('[data-moon]');
+    if (moon) openMoon(moon, { tz, lat: current.lat, from: moonTime(d, i) });
+  };
   const chartEl = body.querySelector('#daychart24');
   if (idx.length > 1) {
     const band = hourBand(d.hourly, idx, sp, ds);

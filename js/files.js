@@ -14,7 +14,7 @@ self.RR_FILES = {
     'js/radar.js', 'js/radar-state.js', 'js/radar-nowcast.js', 'js/radar-preload.js', 'js/radar-show.js', 'js/radar-status.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js', 'js/radar-place.js', 'js/radar-info.js', 'js/radar-satellite.js', 'js/radar-clouds.js',
     'js/radar-model.js', 'js/worker-client.js', 'js/theme.js', 'js/sunobs.js', 'js/station.js', 'js/mosmix.js', 'js/hires.js', 
     'js/day-text.js', 'js/moon.js', 'js/ui-moon.js', 'js/layer.js', 'js/tiles.js', 'js/tiles-edit.js', 'js/wide.js', 'js/fav-menu.js', 'js/side.js', 'js/first-start.js',
-    'js/ui-places.js', 'js/ui-search.js', 'js/ui-favs.js', 'js/ui-settings.js', 'js/ui-info.js', 'js/credits.js', 'js/ptr.js', 'js/rainbow.js', 'js/stage.js', 'js/day-build.js', 'js/swipe.js', 'js/preload.js',
+    'js/ui-places.js', 'js/ui-search.js', 'js/ui-favs.js', 'js/ui-settings.js', 'js/ui-info.js', 'js/credits.js', 'js/ptr.js', 'js/rainbow.js', 'js/stage.js', 'js/day-build.js', 'js/day-tiles.js', 'js/swipe.js', 'js/preload.js',
     'js/math.js', 'js/rv-palette.js', 'js/dials.js', 'js/css-vars.js', 'js/typo.js',
     'js/config/thresholds.js', 'js/config/sources.js', 'js/config/timing.js', 'js/config/freeze.js',
     'js/config/tuning.js', 'js/config/palette.js', 'js/config/display.js',

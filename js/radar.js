@@ -123,7 +123,7 @@ export function initRadarView(el, o) {
         </div>
         <div class="tl-row">
           <button type="button" class="play-btn" data-map="play" aria-label="Abspielen" aria-pressed="false">${uiIcon('play')}</button>
-          <div class="tl-info"><span class="tl-time">–</span><span class="tl-kind"></span></div>
+          <div class="tl-info"><div class="tl-clock"><span class="tl-time">–</span><span class="tl-in"></span></div><span class="tl-kind"></span></div>
           <div class="scale" aria-hidden="true">
             <span>Regen</span>${legendBar(false)}
             <span>Schnee</span>${legendBar(true)}
@@ -138,7 +138,7 @@ export function initRadarView(el, o) {
     </div>`;
   els = {
     map: root.querySelector('#map'), status: root.querySelector('.map-status'), tl: root.querySelector('.tl'),
-    time: root.querySelector('.tl-time'), kind: root.querySelector('.tl-kind'), now: root.querySelector('.tl-now'),
+    time: root.querySelector('.tl-time'), where: root.querySelector('.tl-in'), kind: root.querySelector('.tl-kind'), now: root.querySelector('.tl-now'),
     play: root.querySelector('.play-btn'), scale: root.querySelector('.scale'), note: root.querySelector('.layer-note'),
   };
   stat = createStatus(els.status);
@@ -287,7 +287,7 @@ function createMap() {
     L, map, imgs, busy,
     model: { get: () => st.model, covers: modelCovers, load: loadModel },
     frame: () => tl.current, span: () => (tl.frames.length ? [tl.frames[0].t, tl.frames.at(-1).t] : [Date.now() / 1000]),
-    radarMode: () => st.mode === 'radar', on: () => layers.cloud, tz: () => st.tz,
+    radarMode: () => st.mode === 'radar', on: () => layers.cloud, tz: shownTz,
     changed: () => {
       updateNote();
       updateAttribution();
@@ -297,7 +297,7 @@ function createMap() {
   updateNote();
   places = createRadarPlace({
     map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), tz: () => st.tz,
-    onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: updateAttribution,
+    onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: placeChanged,
   });
   // Karte wächst oder schrumpft (breites Fenster): Mitte behalten
   new ResizeObserver(() => { if (els.map.clientWidth) map.invalidateSize({ animate: false, debounceMoveend: true }); }).observe(els.map);
@@ -393,6 +393,19 @@ function updateAttribution() {
   map.attributionControl.addAttribution((attr = a));
 }
 
+/** Zeitzone der Uhrzeiten: die des angetippten Orts, solange er offen ist, sonst die des gewählten */
+const shownTz = () => places?.zone || st.tz;
+let labelTz = '', labelName = '';
+/** Angetippter Ort geöffnet, geschlossen oder sein Wetter da: Quellenvermerk, und die Uhrzeit folgt seiner Zeitzone */
+function placeChanged() {
+  updateAttribution();
+  const tz = shownTz(), name = places?.name || '';
+  if (tz === labelTz && name === labelName) return;
+  labelTz = tz; labelName = name;
+  tl.relabel();
+  updateNote();
+}
+
 let dwdGone = false; // Ausschnitt gehört zum DWD-Radar, der ist aber gerade nicht erreichbar (die Karte zeigt RainViewer)
 /** Hinweis neben den Ebenen-Schaltern: fehlt der DWD-Radar, nur das; sonst (Regen und Wolken an) woher die Wolken kommen */
 function updateNote() {
@@ -486,14 +499,16 @@ function preparePlay() {
 
 function frameLabel(f, newest) {
   const now = Math.floor(Date.now() / 1000);
-  const sameDay = dayKey(f.t, st.tz) === dayKey(now, st.tz);
-  const time = `${sameDay ? '' : fmtWeekdayShort(f.t, st.tz) + ' '}${fmtTime(f.t, st.tz)}`;
+  const tz = shownTz(), clock = (z) => `${dayKey(f.t, z) === dayKey(now, z) ? '' : fmtWeekdayShort(f.t, z) + ' '}${fmtTime(f.t, z)}`;
+  const time = clock(tz);
+  // Ort in einer anderen Zeitzone als der gewählte oder das Gerät: Ortsname neben der Uhrzeit
+  const where = places?.zone && (time !== clock(st.tz) || time !== clock()) ? (places.name ? `in ${places.name}` : 'Ortszeit') : '';
   // ohne Regen: woher die Wolken kommen (wie der Hinweis neben den Ebenen-Schaltern)
   const cs = clouds?.source;
-  if (!layers.rain) return { time, kind: layers.cloud ? `Wolken · ${cs === 'sat' || cs === 'mix' ? 'Satellit' : cs === 'loading' ? 'lädt …' : 'Modell'}` : '', model: true };
-  if (f.kind === 'radar' || f.kind === 'inter') return { time, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
-  if (f.kind === 'nowcast') return { time, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
-  return { time, kind: 'Ein Modell von vielen', model: true }; // die Stundenleiste mischt viele (js/rain.js) und kann abweichen
+  if (!layers.rain) return { time, where, kind: layers.cloud ? `Wolken · ${cs === 'sat' || cs === 'mix' ? 'Satellit' : cs === 'loading' ? 'lädt …' : 'Modell'}` : '', model: true };
+  if (f.kind === 'radar' || f.kind === 'inter') return { time, where, kind: newest ? 'Radar · neuestes Bild' : 'Radar · gemessen' };
+  if (f.kind === 'nowcast') return { time, where, kind: f.lead > RADAR_SURE_MIN ? 'Prognose · unsicher' : 'Hochrechnung', model: true };
+  return { time, where, kind: 'Ein Modell von vielen', model: true }; // die Stundenleiste mischt viele (js/rain.js) und kann abweichen
 }
 
 /** Ausschnitt und Zoom der Karte für die Hochrechnung (ungerückt wie die Karte selbst) */

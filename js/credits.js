@@ -29,8 +29,9 @@ export const SAT = () => `${link('https://www.eumetsat.int/', 'EUMETSAT')}${NB}$
  *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in „Info“ (CC BY 4.0 lässt das zu).
  *  id: Radarquelle (js/radar-source.js), model: Werte von Open-Meteo zu sehen (Modell, Temperatur am Ort), sat: Satellitenbild zu sehen */
 export const MAP_BASE = `© ${OSM}`;
+const OM_MAP = link(OM_URL, 'Open-Meteo'); // kurz, damit der Streifen in eine Zeile passt
 export const mapCredit = (id, { model, sat } = {}) => [
-  (id === 'dwd' || sat) && DWD, sat && SAT(), RAINVIEWER, model && OPEN_METEO,
+  (id === 'dwd' || sat) && DWD, sat && SAT(), RAINVIEWER, model && OM_MAP,
 ].filter(Boolean).join(', ');
 /** Alle Quellen der Karte ausgeschrieben */
 export const mapSources = () => `<strong>Quellen:</strong> Karte © ${OSM}-Mitwirkende (${link('https://opendatacommons.org/licenses/odbl/', 'ODbL')}) · Radar: ${DWD_RASTER} (${CC_BY}, über ${BRIGHTSKY}); Wetterdaten von ${RAINVIEWER}

@@ -1,5 +1,5 @@
 // Mondkachel in „Heute“ und ihr großes Bild: Antippen vergrößert die Kachel, dann läuft der Mond der nächsten vier Wochen
-// einmal ab (Datum läuft mit) und steht am Ende wieder bei heute. Gerechnet wird auf dem Gerät (js/moon.js).
+// einmal ab (Datum läuft mit) und steht am Ende wieder beim Tag der Kachel. Gerechnet wird auf dem Gerät (js/moon.js).
 import { moonAt, moonDate, moonSvg, moonStars, MOON_DAYS } from './moon.js';
 import { openLayer } from './layer.js';
 import { reducedMotion } from './util.js';
@@ -18,12 +18,13 @@ function inner(ms, tz, lat, id) {
     <dl class="moon-next"><div><i></i><dt>Neumond</dt><dd>${moonDate(m.newMoon, tz)}</dd></div><div><i class="full"></i><dt>Vollmond</dt><dd>${moonDate(m.fullMoon, tz)}</dd></div></dl>`;
 }
 
-export const moonTile = (tz, lat, ms = Date.now()) =>
-  `<button type="button" class="tile moon-tile" data-moon aria-label="Mond: ${moonAt(ms, tz).name}, ${moonAt(ms, tz).pct} % voll. Die nächsten vier Wochen ansehen">${inner(ms, tz, lat, 'moon')}</button>`;
+/** id trennt die Kachel in „Heute“ von der im Tagesdetail */
+export const moonTile = (tz, lat, ms = Date.now(), id = 'moon') =>
+  `<button type="button" class="tile moon-tile" data-moon aria-label="Mond: ${moonAt(ms, tz).name}, ${moonAt(ms, tz).pct} % voll. Die nächsten vier Wochen ansehen">${inner(ms, tz, lat, id)}</button>`;
 
-/** Kachel vergrößern und den Film abspielen */
-export function openMoon(tile, { tz, lat }) {
-  const from = tile.getBoundingClientRect(), t0 = Date.now(), still = reducedMotion();
+/** Kachel vergrößern und den Film abspielen; from (ms): Tag, bei dem er beginnt und endet */
+export function openMoon(tile, { tz, lat, from: t0 = Date.now() }) {
+  const from = tile.getBoundingClientRect(), still = reducedMotion();
   const scale = Math.min(BIG.scale, (window.innerWidth - 2 * BIG.edgePx) / from.width);
   const root = document.createElement('div');
   root.setAttribute('role', 'dialog');

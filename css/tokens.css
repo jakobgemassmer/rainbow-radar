@@ -31,6 +31,7 @@
   /* Diagramme */
   --chart-temp: #d46b00;    /* Temperaturkurve */
   --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
+  --press: #7360c9;         /* Luftdruckkurve im Tagesdetail */
   --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Achsen, Legende) und ihr Tropfen: dunkler als die Balken */
   --snow-text: #8250c4;     /* … ebenso Schnee */
   --temp-ink: 84%;          /* Temperaturfarbe als Schrift: so viel Farbe, der Rest Schwarz (js/charts.js: tempInk) */
@@ -125,6 +126,7 @@
   --rain-text: #5aa8ff;
   --snow-text: #bb95ea;
   --temp-ink: 100%;
+  --press: #a493f2;
 
   --ic-moon: #dfe4f2;
   --ic-cloud: #d3d9e2;
@@ -156,7 +158,7 @@
   --sky-fill-ms: 650ms;    /* Orte: Himmel füllt eine Zeile */
   --splash-fade-ms: 300ms; /* Startbild blendet aus; danach entfernt es js/splash.js */
   --range-thumb: 22px;     /* Griff der Zeitleiste; der Jetzt-Strich rückt um ihn ein */
-  --hour-chart-h: 162px;   /* Stundendiagramm (und sein Platzhalter) */
+  --hour-chart-h: 148px;   /* Stundendiagramm (und sein Platzhalter) */
   --day-chart-h: 270px;    /* Tagesdiagramm der Vorschau (und sein Platzhalter) */
   --climate-chart-h: 190px; /* Klimadiagramm */
 }

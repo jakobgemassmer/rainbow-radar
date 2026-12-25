@@ -67,7 +67,7 @@ async function measured(list, { lat, lon }, times) {
  * @param o.now          () => { temp, code, isDay } des gewählten Orts oder null
  * @param o.tz           () => Zeitzone der Karte
  * @param o.onPick       (Ort) => void – zum Ort wechseln
- * @param o.changed      () => void – Schild oder Blase neu gezeichnet (Quellenvermerk)
+ * @param o.changed      () => void – Ort geöffnet, geschlossen oder neu gezeichnet (Quellenvermerk, Uhrzeit)
  */
 export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, enabled, changed = () => {} }) {
   const box = panel.querySelector('.rp'), bars = panel.querySelector('.rp-bars');
@@ -129,7 +129,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
   /** Ort öffnen: Punkt und Blase sofort, Name, Wetter und Regenverlauf, sobald sie da sind */
   async function open(p, r = ++run) {
     p = { ...p, lat: +p.lat.toFixed(TAP.digits), lon: +wrapLon(p.lon).toFixed(TAP.digits) };
-    cur = { place: p, w: null, series: null, text: undefined };
+    cur = { place: p, w: null, series: null, text: undefined, named: !!p.name };
     openedAt = performance.now();
     spot?.remove();
     spot = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, zIndexOffset: TAP.zIndex,
@@ -142,6 +142,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     hideHint('mapHint');
     barsFor = null;
     draw();
+    changed();
     intoView();
     const live = () => r === run && cur;
     const nameOf = async () => {
@@ -149,7 +150,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       const k = `${p.lat.toFixed(TAP.nameDigits)},${p.lon.toFixed(TAP.nameDigits)}`;
       const info = names.get(k) || await reverseGeocode(p.lat, p.lon);
       if (info) names.set(k, info);
-      if (live()) { Object.assign(cur.place, info || { name: 'Gewählter Punkt', admin: '', country: '', cc: '' }); draw(); shift(); }
+      if (live()) { Object.assign(cur.place, info || { name: 'Gewählter Punkt', admin: '', country: '', cc: '' }); cur.named = !!info; draw(); shift(); changed(); }
     };
     const weather = async () => {
       const map1 = await getCurrentMany([p], { keep: false }).catch(() => null);
@@ -185,6 +186,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     spot = null;
     s.getElement()?.classList.add('out');
     setTimeout(() => s.remove(), reducedMotion() ? 0 : TAP.outMs);
+    changed();
   }
 
   const zone = () => cur?.w?.tz || cur?.place.tz || tz();
@@ -250,5 +252,8 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
   box.querySelector('.rp-x').addEventListener('click', close);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur && !e.defaultPrevented) close(); });
 
-  return { draw() { if (cur) draw(); else drawPill(); changed(); }, close, get open() { return !!cur; }, /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.w; } };
+  return { draw() { if (cur) draw(); else drawPill(); changed(); }, close, get open() { return !!cur; },
+    /** Zeitzone des angetippten Orts ('' ohne Ort oder solange sie unbekannt ist) und sein Name (nur ein echter) */
+    get zone() { return cur?.w?.tz || cur?.place.tz || ''; }, get name() { return cur?.named ? cur.place.name : ''; },
+    /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.w; } };
 }

@@ -128,7 +128,7 @@ export const percent = (v) => (valid(v) ? num(Math.round(v)) + ' %' : '–');
 
 const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const DIR_LONG = { N: 'Nord', O: 'Ost', S: 'Süd', W: 'West' };
-export const compass = (deg) => (valid(deg) ? DIRS[Math.round((((deg % 360) + 360) % 360) / (360 / COMPASS_POINTS)) % COMPASS_POINTS] : '–');
+const compass = (deg) => (valid(deg) ? DIRS[Math.round((((deg % 360) + 360) % 360) / (360 / COMPASS_POINTS)) % COMPASS_POINTS] : '–');
 /** Ausgeschrieben für Screenreader, z. B. "Nordnordost" */
 export const compassLong = (deg) =>
   valid(deg)

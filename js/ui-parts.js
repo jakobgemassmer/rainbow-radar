@@ -1,21 +1,8 @@
-// Gemeinsame Bausteine der Ansichten: Kachel, Fehlerkarte, „Wähle zuerst einen Ort“, Heute/Morgen/Wochentag.
+// Gemeinsame Bausteine der Ansichten: Fehlerkarte, „Wähle zuerst einen Ort“, Heute/Morgen/Wochentag.
 import { uiIcon } from './icons.js';
 import { esc } from './util.js';
 import { errorText } from './api.js';
 import { dayKey, fmtAgo, DAY_S } from './time.js';
-
-/**
- * Kachel mit Titel, großem Wert und Fußzeile (foot null = keine Fußzeile).
- * scope trennt die ids, wenn dieselbe Kachel in zwei Ansichten steht (Heute „t“, Tagesdetail „d“).
- */
-export function tile(title, value, foot = null, { fx = '', scope = 't' } = {}) {
-  const id = scope + '-' + title.toLowerCase().replace(/[^a-zäöü]/g, '');
-  return `<section class="tile${fx ? ' has-fx' : ''}" aria-labelledby="${id}">${fx}
-    <h3 class="tile-title" id="${id}">${esc(title)}</h3>
-    <p class="tile-big">${value}</p>
-    ${foot == null ? '' : `<p class="tile-foot">${foot}</p>`}
-  </section>`;
-}
 
 /** Fehlerkarte mit „Erneut versuchen“; attr ist das data-Attribut des Knopfs */
 export function errorCard(err, attr = 'data-action="refresh"') {

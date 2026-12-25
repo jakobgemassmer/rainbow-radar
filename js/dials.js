@@ -57,6 +57,9 @@ export function sunArc({ rise, set, now, runs, night, text }) {
 /** Auf- bzw. Untergang als Zeichen: halbe Sonne am Horizont, Pfeil hinauf oder hinab */
 export const sunMark = (up) => `<svg class="sun-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20.5h20M6.5 20.5a5.5 5.5 0 0 1 11 0M3.5 13l1.6 1.6M20.5 13l-1.6 1.6M12 ${up ? '10V3M8.8 6 12 2.8 15.2 6' : '2.8v7M8.8 6.700 12 9.900l3.200-3.200'}"/></svg>`;
 
+/** Kleine Sonne vor den Sonnenstunden der schmalen Kachel */
+export const sunDot = '<svg class="sun-dot" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.6"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>';
+
 // ---------------- Verlauf der nächsten Stunden in den Kacheln (viewBox 0 0 100 40, in die Breite gezogen) ----------------
 
 const CURVE = { w: 100, top: 3, base: 38, gap: 0.3 };
@@ -86,17 +89,18 @@ export function dayCurve(v, { zero = false, minSpan = 0, bars = null, second = n
 // ---------------- Kompass (viewBox 0 0 120 120) ----------------
 
 /** Windlinien im Kompass (laufen in Windrichtung); Tempo hängt an der Windstärke */
-function windStreaks(kmh) {
+function windStreaks(kmh, clip) {
   const t = streakTime(kmh);
   if (t == null) return '';
   const lines = [[-27, 0], [-21, 0.5], [21, 0.25], [27, 0.75]];
-  return `<g class="c-streaks" clip-path="url(#c-clip)" style="--t:${t.toFixed(2)}s">${lines.map(([dx, o]) =>
+  return `<g class="c-streaks" clip-path="url(#${clip})" style="--t:${t.toFixed(2)}s">${lines.map(([dx, o]) =>
     `<path d="M${60 + dx} 66v-12" style="--d:${fxPhase(t, o)}"/>`).join('')}</g>`;
 }
 
 /** Kompass: Zifferblatt mit Teilstrichen und Himmelsrichtungen, Navigationspfeil in Windrichtung.
- *  sway: CSS-Variablen fürs Pendeln des Pfeils (js/fx.js swayStyle); small: ohne feine Striche, größere Buchstaben */
-export function compassRose(dir, wind, sway, small = false) {
+ *  sway: CSS-Variablen fürs Pendeln des Pfeils (js/fx.js swayStyle); small: ohne feine Striche, größere Buchstaben;
+ *  clip: id des Ausschnitts, je Kompass auf der Seite eine eigene */
+export function compassRose(dir, wind, sway, small = false, clip = 'c-clip') {
   let minor = '', major = '';
   for (let i = 0; i < 72; i++) {
     if (i % 18 === 0) continue; // Platz für N/O/S/W
@@ -114,12 +118,12 @@ export function compassRose(dir, wind, sway, small = false) {
     ${small ? '' : `<path d="${minor}" class="c-minor"/>`}<path d="${major}" class="c-major"/>
     <text x="60" y="11" class="c-lbl c-n">N</text><text x="109" y="60" class="c-lbl">O</text>
     <text x="60" y="109" class="c-lbl">S</text><text x="11" y="60" class="c-lbl">W</text>
-    <defs><clipPath id="c-clip"><circle cx="60" cy="60" r="33"/></clipPath></defs>
+    <defs><clipPath id="${clip}"><circle cx="60" cy="60" r="33"/></clipPath></defs>
     <circle cx="60" cy="60" r="34" class="c-inner"/>
     ${dir == null ? '' : `
     <circle cx="${(60 + Math.sin(fromA) * 40).toFixed(1)}" cy="${(60 - Math.cos(fromA) * 40).toFixed(1)}" r="3.2" class="c-from"/>
     <g transform="rotate(${rot.toFixed(0)} 60 60)">
-      ${windStreaks(wind)}
+      ${windStreaks(wind, clip)}
       <g class="c-sway" style="${sway}">
         <path d="M60 33 78 84 60 74 42 84Z" class="c-arrow"/>
         <path d="M60 33 60 74 42 84Z" class="c-arrow-shade"/>

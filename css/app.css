@@ -256,6 +256,9 @@ main { outline: none; }
 .chart-svg .pt-ax { fill: var(--rain-text); }
 .chart-svg .tline { fill: none; stroke: var(--chart-temp); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .chart-svg .pt { fill: var(--card); stroke: var(--chart-temp); stroke-width: 2; }
+.chart-card { padding-top: 12px; padding-bottom: 12px; }
+.chart-card .chart { margin-top: 2px; }
+.chart-card .legend { margin-top: 5px; }
 .chart + .legend { padding-left: var(--chart-inset, 0px); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 0.8125rem; color: var(--label2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -331,6 +334,11 @@ main { outline: none; }
 .sun-t { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
 .sun-mark { flex: none; width: 25px; height: 25px; fill: none; stroke: var(--label2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sun-s .sun-arc { margin-top: 4px; }
+.sun-in { position: relative; width: 100%; max-width: 300px; margin: 0 auto; }
+.sun-h { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 0.9375rem; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sun-in:not(.no-arc) .sun-h { position: absolute; left: 0; right: 0; bottom: calc(16% + 3px); }
+.no-arc .sun-h { margin: 12px 0; }
+.sun-dot { flex: none; width: 15px; height: 15px; fill: var(--sun); stroke: var(--sun); stroke-width: 2.2; stroke-linecap: round; }
 .sun-s .sun-row { margin-top: auto; gap: 4px; }
 .sun-s .sun-t { gap: 2px; }
 .sun-s .sun-t b { font-size: 0.9375rem; font-weight: 600; }
@@ -734,8 +742,6 @@ button.row:active { background: var(--fill); }
 .sc-wind small { font-size: 0.6875rem; }
 .sc-uv { min-height: 1.2em; }
 .w-arrow { width: 10px; height: 10px; fill: currentColor; display: inline-block; }
-.wind-dir { white-space: nowrap; }
-.wind-dir .w-arrow { margin-right: 2px; }
 .uv-badge {
   display: inline-block; font-style: normal; font-size: 0.6875rem; font-weight: 700; padding: 0 5px; border-radius: 6px;
   line-height: 1.5; background: var(--lv-mod); color: #000;
@@ -786,6 +792,18 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .sheet-card { margin-top: 12px; }
 .chart-note { margin-top: 8px; padding-left: var(--chart-inset, 0px); font-size: 0.8125rem; font-weight: 600; }
 .sheet-body .tiles .tile { min-height: 0; }
+/* Kacheln im Tagesdetail (js/day-tiles.js): immer zu zweit, Paare gehören nebeneinander */
+.tiles.day-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.day-tiles .cv-svg { height: 27px; margin: 5px 0 0; }
+.cv-svg.cv-press { color: var(--press); }
+.day-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: end; height: 26px; margin-top: 6px; }
+.day-bars i { min-height: 3px; border-radius: 3px; background: var(--chart-rain); }
+.day-bars .snow { background: var(--snow); }
+.day-bars .dry { opacity: .25; }
+.day-bars .past { opacity: .4; }
+.cloud-tile { container-type: inline-size; background: var(--sky); color: var(--label); }
+.cloud-tile .fx-cloud { width: calc(var(--w) * .7); height: calc(var(--w) * .3); }
+.cloud-tile .fx-glow { left: auto; right: -40px; top: -70px; width: 180px; height: 180px; }
 .tile-sub { font-size: 0.607em; color: var(--label2); font-weight: 400; }
 
 /* =====================================================================
@@ -914,7 +932,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .play-btn .ui-ic { width: 18px; height: 18px; }
 .play-btn:active { opacity: .75; }
 .tl-info { display: flex; flex-direction: column; min-width: 0; }
-.tl-time { font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tl-clock { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.tl-time { flex: none; font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tl-in { min-width: 0; font-size: 0.8125rem; font-weight: 500; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-kind { font-size: 0.75rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scale[hidden], .layer-note[hidden] { display: none; }
 .tl-kind.k-measured { color: var(--accent); }
@@ -947,8 +967,10 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .radar .leaflet-container { font-family: var(--font); background: #f2efe9; }
 .base-tiles { filter: saturate(.35) contrast(.92) brightness(1.04); }
 [data-theme="dark"] .radar .leaflet-container { background: #1f1f21; }
-.radar .map-wrap .leaflet-control-attribution { margin: 0 calc(10px + env(safe-area-inset-right)) 8px 0; padding: 2px 9px; border-radius: 10px; font-size: 11px; line-height: 17px; color: #444; background: rgba(255,255,255,.78) !important; width: max-content; max-width: min(calc(100vw - 20px), 370px); text-align: right; }
-.radar .leaflet-control-attribution a { color: inherit; text-decoration: none; }
+/* Quellenangabe: schmaler Streifen am unteren Kartenrand über die ganze Breite, bei zwei Zeilen gleich lang */
+.radar .leaflet-bottom.leaflet-right { left: 0; }
+.radar .map-wrap .leaflet-control-attribution { float: none; clear: both; margin: 0; padding: 2px calc(6px + env(safe-area-inset-right)) 2px calc(6px + env(safe-area-inset-left)); font-size: 10px; line-height: 15px; letter-spacing: -.01em; color: #444; background: rgba(255,255,255,.78) !important; text-align: center; text-wrap: balance; }
+.radar .leaflet-control-attribution a { color: inherit; text-decoration: none; white-space: nowrap; }
 .radar .leaflet-control-attribution a:is(:hover, :focus-visible) { text-decoration: underline; }
 [data-theme="dark"] .base-tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.85) saturate(.4); }
 [data-theme="dark"] .radar .leaflet-control-attribution { background: rgba(28,28,30,.72) !important; color: #c7c7cc; }
@@ -1316,9 +1338,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 }
 .moon-tile > :not(.moon-stars) { position: relative; }
 .moon-stars { position: absolute; inset: 0; width: 100%; height: 100%; }
-.moon-now { display: flex; align-items: center; gap: 10px; margin-top: 7px; }
+.moon-now { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .moon { flex: none; width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgba(241, 238, 221, .45)); }
-.moon-now b { display: block; font-size: 1rem; line-height: 19px; font-weight: 600; }
+.moon-now b { display: block; font-size: 0.9375rem; line-height: 19px; font-weight: 600; }
 .moon-now span { display: block; font-size: 0.8125rem; line-height: 16px; color: var(--label2); font-variant-numeric: tabular-nums; }
 .moon-next { margin: auto 0 0; padding-top: 6px; font-size: 0.8125rem; line-height: 18px; }
 .moon-next div { display: flex; align-items: center; gap: 6px; }
@@ -1420,6 +1442,8 @@ html.layer-open { overflow: hidden; }
 .start-mode .radar { left: 0; bottom: 0; }
 .start-mode .map { pointer-events: none; }
 .start-mode .leaflet-bottom { transform: translateY(calc(-1 * var(--start-pad, 0px))); transition: transform .55s cubic-bezier(.3, .8, .3, 1); pointer-events: auto; }
+/* Der Streifen mit den Quellen reicht unter die runden Ecken des Blatts */
+.start-mode .radar .map-wrap .leaflet-control-attribution { margin-bottom: -22px; padding-bottom: 24px; }
 .start-out .leaflet-bottom { transform: none; }
 .start-mode .toast { bottom: auto; top: calc(env(safe-area-inset-top) + 70px); }
 .start { position: fixed; inset: 0; z-index: 30; pointer-events: none; }

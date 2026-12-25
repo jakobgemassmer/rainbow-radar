@@ -4,7 +4,7 @@ import * as U from './units.js';
 import { esc } from './util.js';
 import { fmtHour, fmtHourShort, fmtTime, fmtHM } from './time.js';
 import { precipFx, swayStyle } from './fx.js';
-import { sunArc, sunMark, compassRose, dayCurve } from './dials.js';
+import { sunArc, sunMark, sunDot, compassRose, dayCurve } from './dials.js';
 import { precipKind } from './wx.js';
 import { pollenSelection, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
@@ -18,7 +18,7 @@ import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/t
 /** h – Zeitmarken unter dem Verlauf */
 const MARKS_H = frozen([0, 8, 16]);
 /** Kleinste Spanne der Kurven: Wenige Prozent oder Hektopascal sollen nicht wie ein Sprung aussehen */
-const MIN_SPAN = frozen({ humidity: 20, pressure: 6, aqi: 30, uv: 3, wind: 20, vis: 10000 });
+export const MIN_SPAN = frozen({ humidity: 20, pressure: 6, aqi: 30, uv: 3, wind: 20, vis: 10000 });
 const flipped = new Set(); // umgedrehte Kacheln
 export const resetFlips = () => flipped.clear();
 
@@ -167,7 +167,7 @@ const windSmall = (c) => `<section class="tile wind-s" aria-labelledby="t-wind" 
 
 // Tageszeit für die Himmelsfarbe der Sonnenkachel
 const GLOW = SKY_GLOW_MIN * 60, TWILIGHT = TWILIGHT_MIN * 60;
-function skyPhase(now, rise, set, isDay) {
+export function skyPhase(now, rise, set, isDay) {
   if (!rise || !set || set <= rise) return isDay ? 'day' : 'night'; // Polartag/-nacht
   if (now < rise - TWILIGHT || now > set + TWILIGHT) return 'night';
   if (now < rise + GLOW) return 'dawn';
@@ -175,30 +175,35 @@ function skyPhase(now, rise, set, isDay) {
   return 'day';
 }
 
-/** Auf- und Untergang als Zeichen mit Uhrzeit; big: breite Kachel, dort stehen im Bogen auch die Sonnenstunden */
-function sunTile(d, day, now, big) {
-  const tz = d.tz, rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
-  const phase = skyPhase(now, rise, set, d.current.isDay);
-  const sh = d.daily.sunshine?.[day.i]; // dieselbe Zahl wie im Tagesdetail der Vorschau
+/** Sonnenstunden der schmalen Kachel: „4:18 h“ */
+const sunHours = (sec) => `<p class="sun-h">${sunDot}<span>${fmtHM(sec).replace(/^0(?=\d)/, '')} h</span><span class="sr-only"> Sonne</span></p>`;
+
+/**
+ * Sonnenkachel für Tag i: Bogen, darin die Sonnenstunden (breit ausgeschrieben, schmal mit kleiner Sonne), Auf- und Untergang als
+ * Zeichen mit Uhrzeit. now: Zeit (s) oder null (anderer Tag: keine Sonne auf dem Bogen), phase: Himmelsfarbe (skyPhase)
+ */
+export function sunCard(d, i, { id, title, now, phase, big = false }) {
+  const tz = d.tz, rise = d.daily.sunrise[i], set = d.daily.sunset[i], sh = d.daily.sunshine?.[i];
   // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
   const arc = rise && set && set > rise
     ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set), night: phase === 'night', text: big && sh != null ? `${fmtHM(sh)} Sonnenstunden` : '' })
     : '';
   const mark = (up, t) => `<span class="sun-t">${sunMark(up)}<span class="sr-only">${up ? 'Aufgang' : 'Untergang'} </span><b class="${big ? 'tile-big' : ''}">${t ? fmtTime(t, tz) : '–'}</b></span>`;
   return `
-    <section class="${big ? 'card' : 'tile sun-s'} sun-card sky-${phase}" aria-labelledby="t-sun">
-      <h2 class="${big ? 'card-title' : 'tile-title'}" id="t-sun">Sonne · ${day.label}</h2>
-      ${arc}
+    <section class="${big ? 'card' : 'tile sun-s'} sun-card sky-${phase}" aria-labelledby="${id}">
+      <h2 class="${big ? 'card-title' : 'tile-title'}" id="${id}">${title}</h2>
+      ${big ? arc : `<div class="sun-in${arc ? '' : ' no-arc'}">${arc}${sh != null ? sunHours(sh) : ''}</div>`}
       <div class="sun-row">${mark(true, rise)}${mark(false, set)}</div>
     </section>`;
 }
+const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `Sonne · ${day.label}`, now, big, phase: skyPhase(now, d.daily.sunrise[day.i], d.daily.sunset[day.i], d.current.isDay) });
 
 // ---------- Übrige ----------
 
 // Sichtweite: drei Hügelketten (je weiter die Sicht, desto mehr sind zu sehen)
 const VIS_FULL = frozen([1500, 8000, 24000]); // m – ab dieser Sicht steht die nahe, mittlere, ferne Kette klar da
 const VIS_FAINT = 0.08;
-function hills(vis) {
+export function hills(vis) {
   const [near, mid, far] = VIS_FULL.map((m) => Math.min(1, Math.max(VIS_FAINT, vis / m)).toFixed(2));
   return `<svg class="vis-hills" viewBox="0 0 160 34" preserveAspectRatio="none" aria-hidden="true"><path style="opacity:${far}" d="M0 34V17l22-9 20 8 26-13 24 12 22-7 24 9 22-6v23z"/><path style="opacity:${mid}" d="M0 34V24c18-8 34-6 52-1s34 4 54-3 38-5 54 1v13z"/><path style="opacity:${near}" d="M0 34v-5c30-5 54-4 84-1s52 1 76-4v10z"/></svg>`;
 }

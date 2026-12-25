@@ -117,7 +117,7 @@ export function renderToday(root, ctx, layout = 'heute') {
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
       <div class="hour-detail" id="hour-detail" data-own="detail" aria-live="polite" hidden></div>
     </section>`,
-    chart: `<section class="card" aria-labelledby="chart-title">
+    chart: `<section class="card chart-card" aria-labelledby="chart-title">
       <h2 class="card-title" id="chart-title">Temperatur &amp; Niederschlag</h2>
       <div class="chart" id="chart24" data-own="chart" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
