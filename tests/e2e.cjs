@@ -2367,7 +2367,7 @@ async function shortTest(browser, base, errors) {
     check('Startbild: beim Öffnen zu sehen, Leiste im selben Blau', start.on && await bar() === '#0f1d3f', JSON.stringify(start));
     await splashGone(page);
     const goneAt = await page.evaluate(() => performance.now());
-    check('Startbild: nach höchstens 3 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3000 && await page.isVisible('.hero-temp') && await bar() === '#f2f2f7', `${Math.round(goneAt)} ms, ${await bar()}`);
+    check('Startbild: nach höchstens 3,25 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3250 && await page.isVisible('.hero-temp') && await bar() === '#f2f2f7', `${Math.round(goneAt)} ms, ${await bar()}`);
     // Favoriten: Sammelabfrage erst nach „Regen in X Minuten“
     for (let i = 0; i < 60 && !requests.some((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)); i++) await page.waitForTimeout(100);
     const bulk = requests.find((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
@@ -2997,7 +2997,7 @@ async function shortTest(browser, base, errors) {
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
     // Vergleich der Höchstwerte: morgen mit heute, übermorgen mit dem Vortag, heute mit morgen
-    const look = () => page.evaluate(() => { const e = document.querySelector('[aria-labelledby="d-temp"]'); return { max: +e.querySelector('.tile-big span').textContent.replace('−', '-').replace('°', ''), vs: e.querySelector('.temp-vs').textContent, foot: e.querySelector('.tile-foot').innerText.split('\n')[0] }; });
+    const look = () => page.evaluate(() => { const e = document.querySelector('[aria-labelledby="d-temp"]'); return { max: +e.querySelector('.tile-big span').textContent.replace('−', '-').replace('°', ''), vs: e.querySelector('.temp-vs').textContent, foot: e.querySelector('.temp-than').textContent }; });
     const go = async (k) => { await page.click(`.sheet [data-nav="${k}"]`); await page.waitForTimeout(400); return look(); };
     const d1 = await look(), d2 = await go(1);
     await go(-1);

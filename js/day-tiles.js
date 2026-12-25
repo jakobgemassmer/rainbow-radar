@@ -56,16 +56,15 @@ const deg = (v) => (v == null ? U.temp(v) : `<span style="${tempInk(v)}">${U.tem
 
 const ARROW = '<path d="M12 17V7.4M7.5 11.6 12 7.1l4.5 4.5"/>', SAME = '<path d="M7.5 10h9M7.5 14h9"/>';
 /**
- * Höchstwert gegen den Vortag, für heute gegen morgen (von gestern gibt es keine Vorhersage): { mid: Zeichen mit „3° wärmer“,
- * foot: womit verglichen wird }. Gerechnet mit den gerundeten Werten, wie sie überall stehen
+ * Höchstwert gegen den Vortag, für heute gegen morgen (von gestern gibt es keine Vorhersage): Zeichen mit „3° wärmer“, dicht darunter,
+ * womit verglichen wird. Gerechnet mit den gerundeten Werten, wie sie überall stehen
  */
 function versus(d, i) {
   const { tmax } = d.daily, today = isToday(i), a = tmax[today ? 0 : i - 1], b = tmax[today ? 1 : i];
-  if (a == null || b == null) return { mid: '', foot: '' };
-  const diff = Math.round(U.tempValue(b)) - Math.round(U.tempValue(a)), kind = diff > 0 ? 'warmer' : diff < 0 ? 'colder' : 'same';
+  if (a == null || b == null) return '';
+  const diff = Math.round(U.tempValue(b)) - Math.round(U.tempValue(a)), down = diff < 0;
   const text = diff ? `${Math.abs(diff)}° ${diff > 0 ? 'wärmer' : 'kälter'}` : 'Gleich';
-  return { mid: `<p class="temp-vs"><svg class="${kind}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/>${diff ? ARROW : SAME}</svg><b>${text}</b></p>`,
-    foot: `${today ? (diff ? 'wird es morgen' : 'bleibt es morgen') : `${diff ? 'als' : 'wie'} ${i === 1 ? 'heute' : 'am Vortag'}`}<br>` };
+  return `<p class="temp-vs"><svg${down ? ' class="down"' : ''} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/>${diff ? ARROW : SAME}</svg><b>${text}</b></p><p class="temp-than">${today ? (diff ? 'wird es morgen' : 'bleibt es morgen') : `${diff ? 'als' : 'wie'} ${i === 1 ? 'heute' : 'am Vortag'}`}</p>`;
 }
 
 /** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, scene: Landschaft (js/scene.js), now (s) } */
@@ -81,14 +80,14 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   const wind = dl.windMax[i] ?? agg.wind, gust = dl.gustMax[i] ?? agg.gust, dir = dl.windDir[i];
   const uv = dl.uvMax[i], sky = agg.cloud == null ? null : cloudCode(agg.cloud);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
-  const vs = versus(d, i), press = pick(h.pressure || [], idx).filter((x) => x != null);
+  const press = pick(h.pressure || [], idx).filter((x) => x != null);
   const rise = dl.sunrise[i], set = dl.sunset[i];
   return `<div class="tiles day-tiles">
-      ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `${vs.foot}Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: vs.mid })}
+      ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: versus(d, i) })}
       ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), precipKind(left.mm, left.cm, dl.code[i])) })}
       ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', gustText: gustText(i, gust, wind, false) }), windBack(course, h))}
       ${turn('uv', 'UV-Index', tile('uv', 'UV-Index', uv != null ? U.fmtNum(Math.round(uv)) : '–', uv != null ? U.uvLevel(uv).label : '',
-    { mid: uv != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (uv / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : '' }), uvBack(course, h.uv))}
+    { mid: uv != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (uv / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : '' }), uvBack(course, h.uv, 'd-uv-g'))}
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}
       ${moonTile(d.tz, lat, moonTime(d, i), 'd-moon')}
       ${turn('cloud', 'Bewölkung', tile('cloud', 'Bewölkung', U.percent(agg.cloud), MID, sky == null ? {} : { cls: `cloud-tile ${skyClass(sky, true)}`, fx: heroFx(sky, true) }), cloudP && { unit: '%', curve: course.chart(clouds, { zero: true, minSpan: 100, top: 100 }), back: range(U.percent(cloudP.lo.x), U.percent(cloudP.hi.x)) })}

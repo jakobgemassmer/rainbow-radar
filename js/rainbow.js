@@ -17,6 +17,8 @@ const AREA = { x: -70, y: -60, w: 652, h: 600 };
 const RGB = [[255, 59, 48], [255, 149, 0], [255, 204, 0], [52, 199, 89], [10, 132, 255], [175, 82, 222]];
 const COLORS = RGB.length, FINE = 11; // Streifen je Farbe (weiche Übergänge)
 const RACE = { from: 0.08, gap: 0.085, run: 0.64, ease: 2.6 }; // Start der ersten Farbe, Abstand, Laufzeit (s)
+/** s – hier läuft die erste Farbe los, davor ist nichts zu sehen */
+export const RAINBOW_FROM_S = RACE.from;
 const SPARKS = 9, SPARK_S = 0.75;
 /** Lage des Symbols (Sonne, Wolke, Tropfen) im Logo: [x, y, Größe] */
 const SYMBOL = /<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)">/.exec(LOGO_MARK).slice(1).map(Number);

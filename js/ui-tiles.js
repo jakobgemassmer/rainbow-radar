@@ -15,7 +15,7 @@ import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
 import { frozen } from './config/freeze.js';
 import { PRECIP_SUM_H } from './config/display.js';
-import { PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
+import { AQI_LEVELS, PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
 
 // ---------- Verlauf und Umdrehen ----------
 
@@ -23,6 +23,9 @@ import { PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } 
 const MARK_H = 6;
 /** Kleinste Spanne der Kurven: Wenige Prozent oder km/h sollen nicht wie ein Sprung aussehen */
 const MIN_SPAN = frozen({ humidity: 20, aqi: 30, uv: 3, wind: 20, vis: 10000 });
+/** Farben der Verläufe wie auf den Skalen der Kacheln (css/app.css: .uv-bar, .aq-bar): [Wert, Farbe] */
+const UV_SCALE = frozen([[0, 'var(--lv-low)'], [0.3, 'var(--lv-mod)'], [0.55, 'var(--lv-high)'], [0.78, 'var(--lv-vhigh)'], [1, 'var(--lv-ext)']].map(([x, c]) => [x * UV_LEVEL.extreme, c]));
+const AQ_SCALE = frozen(AQI_LEVELS.map(([x]) => [x, `var(--aq-${x})`]));
 const flipped = new Set(); // umgedrehte Kacheln
 export const resetFlips = () => flipped.clear();
 
@@ -86,9 +89,9 @@ export const range = (lo, hi) => (lo === hi ? `Bleibt bei ${hi}` : `${lo.split(/
 
 // Rückseiten, in „Heute“ und im Tagesdetail gleich: { unit, curve, back }; t: dayCourse
 export const rhChart = (chart, rh) => chart(rh, { minSpan: MIN_SPAN.humidity, top: 100 });
-export function uvBack(t, series) {
+export function uvBack(t, series, id) {
   const v = t.of(series), hi = peaks(v)?.hi, top = hi && Math.round(hi.x);
-  return top > 0 ? { curve: t.chart(v, { zero: true, minSpan: MIN_SPAN.uv, cls: 'cv-uv' }), back: `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` } : {};
+  return top > 0 ? { curve: t.chart(v, { zero: true, minSpan: MIN_SPAN.uv, scale: UV_SCALE, id }), back: `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` } : {};
 }
 export function visBack(t, series) {
   const v = t.of(series), lo = peaks(v)?.lo;
@@ -122,7 +125,7 @@ export function tilesOf(d, ti, { air, scene }, now) {
   const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
   const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
   const uv = { name: 'UV-Index', title: `UV · ${day.label}`, tid: 't-uv', left: `<p class="tile-big">${uvBig}</p>`, extra: `<div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>`,
-    foot: esc(uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`), ...uvBack(tomorrow ? dayCourse(d, day.i, now) : today, h.uv) };
+    foot: esc(uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`), ...uvBack(tomorrow ? dayCourse(d, day.i, now) : today, h.uv, 'uv-g') };
 
   // Niederschlag: Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
   const sum24 = from(h.precip).reduce((a, x) => a + (x || 0), 0), hourPrecip = h.precip[s] ?? c.precip ?? 0;
@@ -144,7 +147,7 @@ export function tilesOf(d, ti, { air, scene }, now) {
   const aqi = air?.aqi, aq = aqi ? of(h.time).map((t) => aqi.hours?.get(t) ?? null) : [], aqP = peaks(aq);
   const airTile = aqi && { id: 'aqi-tile', name: 'Luftqualität', tid: 't-aqi', left: `<div class="aq-row"><p class="tile-big">${aqi.value}</p><span class="aq-word">${esc(aqi.label)}</span></div>`,
     extra: `<div class="aq-bar" aria-hidden="true"><i style="left:${Math.min(100, Math.max(0, aqi.value))}%"></i></div>`, foot: esc(aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft'),
-    curve: aqP && chart(aq, { zero: true, minSpan: MIN_SPAN.aqi }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
+    curve: aqP && chart(aq, { zero: true, minSpan: MIN_SPAN.aqi, scale: AQ_SCALE, id: 'aq-g' }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
 
   // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen
   const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h) };

@@ -76,19 +76,29 @@ function niceAxis(lo, hi) {
   }
 }
 
+/** Farbe eines Werts auf der Skala [[Wert, Farbe], …] */
+function colorAt(scale, x) {
+  const k = scale.findIndex(([v]) => v >= x);
+  if (k <= 0) return scale.at(k)[1];
+  const [a, from] = scale[k - 1], [b, to] = scale[k];
+  return `color-mix(in srgb, ${to} ${(((x - a) / (b - a)) * 100).toFixed(0)}%, ${from})`;
+}
+
 /**
  * Verlauf eines Tages; '' ohne Werte. v: Werte in gleichen Schritten, in der Einheit der Anzeige.
  * marks: Zeitmarken { at (0…1), text }, now: Stelle von jetzt (0…1) oder null, label: Zahl der Werte-Achse als Text,
  * zero: Achse ab 0, minSpan: kleinste gezeigte Spanne, top: höchster möglicher Wert, bars: Klasse je Balken, second: zweite
- * Kurve, cls: Klasse
+ * Kurve, scale: Farben [[Wert, Farbe], …] aufsteigend – die Kurve trägt an jeder Stelle die Farbe ihres Werts, id: dafür eindeutig
  */
-export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, cls = '' }) {
+export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, scale = null, id = '' }) {
   const have = [...v, ...(second || [])].filter((x) => x != null);
   if (v.filter((x) => x != null).length < 2) return '';
   const hi0 = Math.max(...have), lo0 = zero ? 0 : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
   const hiWant = Math.min(top, hi0 + (zero ? room : room / 2)), { lo, hi, step } = niceAxis(zero ? 0 : Math.max(0, Math.min(lo0, hiWant - minSpan)), hiWant);
   const { w, h, gap } = CURVE, up = (x) => 1 - (x - lo) / (hi - lo), y = (x) => (up(x) * h).toFixed(1), px = (i, n) => (i / (n - 1)) * w;
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
+  const paint = scale ? `url(#${id})` : 'currentColor';
+  const defs = scale ? `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(scale[0][0])}" y2="${y(scale.at(-1)[0])}">${scale.map(([x, c]) => `<stop offset="${((x - scale[0][0]) / (scale.at(-1)[0] - scale[0][0])).toFixed(3)}" style="stop-color:${c}"/>`).join('')}</linearGradient></defs>` : '';
   let body, dot = '';
   if (bars) {
     const wide = w / v.length;
@@ -96,16 +106,16 @@ export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 
   } else {
     const line = (a) => a.map((x, i) => (x == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${px(i, a.length).toFixed(1)} ${y(x)}`)).join('');
     const first = v.findIndex((x) => x != null), last = v.findLastIndex((x) => x != null);
-    body = `<path class="cv-area" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" d="${line(second)}"/>` : ''}`;
+    body = `<path class="cv-area" fill="${paint}" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" stroke="${paint}" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" stroke="currentColor" d="${line(second)}"/>` : ''}`;
     if (now != null) {
       const at = now * (v.length - 1), i = Math.min(v.length - 2, Math.floor(at)), p = v[i], q = v[i + 1];
-      if (p != null && q != null) dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(p + (q - p) * (at - i)) * 100).toFixed(1)}%"></i>`;
+      if (p != null && q != null) { const x = p + (q - p) * (at - i); dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(x) * 100).toFixed(1)}%${scale ? `;color:${colorAt(scale, x)}` : ''}"></i>`; }
     }
   }
   const texts = ticks.map(label);
-  return `<div class="cv ${cls}" style="--yw:${Math.max(...texts.map((t) => t.length))}ch" aria-hidden="true">
+  return `<div class="cv" style="--yw:${Math.max(...texts.map((t) => t.length))}ch" aria-hidden="true">
       <div class="cv-y">${ticks.map((t, k) => `<span style="top:${(up(t) * 100).toFixed(1)}%">${texts[k]}</span>`).join('')}</div>
-      <div class="cv-in"><svg class="cv-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path class="cv-grid" d="${ticks.slice(1).map((t) => `M0 ${y(t)}H${w}`).join('')}"/><path class="cv-base" d="M0 ${h}H${w}"/>${body}</svg>${dot}</div>
+      <div class="cv-in"><svg class="cv-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${defs}<path class="cv-grid" d="${ticks.slice(1).map((t) => `M0 ${y(t)}H${w}`).join('')}"/><path class="cv-base" d="M0 ${h}H${w}"/>${body}</svg>${dot}</div>
       <div class="cv-ax">${marks.map((m) => `<span style="left:${(m.at * 100).toFixed(1)}%">${m.text}</span>`).join('')}<span class="cv-uhr">Uhr</span></div></div>`;
 }
 
