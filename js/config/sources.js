@@ -188,9 +188,11 @@ export const RV_COVERAGE_ZOOM = 6;
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
  *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
  *  reserve: so viele davon nur für Kacheln, die die Karte gerade zeigt (Vorladen und Hochrechnung warten dann).
+ *  answer: so viele davon lässt auch der Film im Voraus („grob zuerst“) frei – so viele braucht „Regen in X Minuten“ für
+ *  einen Ort (4 Bilder × 4 Kacheln und die Abdeckung), sonst steht dort bis zu einer Minute „wird berechnet“.
  *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. Wartende Abrufe sehen spätestens alle
  *  recheckMs nach, ob ihre Kachel noch gebraucht wird (sonst verfallen sie, js/radar-tiles.js: want). */
-export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60, recheckMs: 1000 });
+export const TILE_RATE = frozen({ perMin: 90, reserve: 20, answer: 17, pauseS: 60, recheckMs: 1000 });
 /** Eigener Speicher für geladene Radarkacheln (Cache-Speicher des Browsers, js/radar-tiles.js): ein Treffer zählt nicht
  *  für die Abrufgrenze. Bilder, die aus der Bildliste gefallen sind, werden gelöscht; höchstens max Kacheln (je 13–40 KB) */
 export const TILE_STORE = frozen({ name: 'rr-radar-tiles', max: 600 });

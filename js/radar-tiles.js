@@ -172,11 +172,12 @@ let cv = null, ctx = null;
 // reihen sich ein; die Zeitgrenze (TIMEOUT_MS.tile) läuft erst ab dem Abruf.
 const sent = new Map();   // Server -> Zeitpunkte (ms) der Abrufe der letzten Minute
 const paused = new Map(); // Server -> Pause bis (ms)
-/** ms bis zum nächsten freien Abruf bei diesem Server (0 = sofort; dann ist der Abruf schon gezählt); urgent: für die Karte */
-export function tileWait(host, now = Date.now(), urgent = true) {
+/** ms bis zum nächsten freien Abruf bei diesem Server (0 = sofort; dann ist der Abruf schon gezählt); urgent: für die Karte;
+ *  keep: so viele Abrufe der Minute müssen frei bleiben */
+export function tileWait(host, now = Date.now(), urgent = true, keep = urgent ? 0 : TILE_RATE.reserve) {
   const list = (sent.get(host) || []).filter((t) => now - t < MIN_MS);
   sent.set(host, list);
-  const max = urgent ? TILE_RATE.perMin : TILE_RATE.perMin - TILE_RATE.reserve;
+  const max = TILE_RATE.perMin - keep;
   const wait = Math.max((paused.get(host) || 0) - now, list.length >= max ? list[list.length - max] + MIN_MS - now : 0);
   if (wait <= 0) list.push(now);
   return Math.max(0, wait);
@@ -203,7 +204,7 @@ const wanted = (url) => { const s = wants.get(url); return !s || [...s].some((f)
 class Unwanted extends Error {}
 
 // Reihenfolge der wartenden Abrufe je Server: erst „grob zuerst“ (favorTile: wenige Abrufe, mit denen der ganze Film
-// läuft; dürfen wie die Karte in die Reserve), dann die Karte (eilig), dann das übrige Vorladen; sonst wer zuerst kam
+// läuft; dürfen in die Reserve, bis auf TILE_RATE.answer), dann die Karte (eilig), dann das übrige Vorladen; sonst wer zuerst kam
 const slots = new Map(); // Kachel-URL, die auf die Abrufgrenze wartet -> { host, urgent, seq, wake }
 const favored = new Set();
 const MAX_FAVORED = STORE.painted;
@@ -214,7 +215,9 @@ export function favorTile(url) {
   favored.add(url);
   slots.get(url)?.wake?.();
 }
-const rank = (url, s) => (favored.has(url) ? 2 : s.urgent ? 1 : 0);
+/** Darf „grob zuerst“ bei diesem Server gerade nicht mehr (TILE_RATE.answer)? Dann geht es auch nicht mehr vor */
+const coarseFull = (host, now = Date.now()) => (sent.get(host) || []).filter((t) => now - t < MIN_MS).length >= TILE_RATE.perMin - TILE_RATE.answer;
+const rank = (url, s) => (favored.has(url) && !coarseFull(s.host) ? 2 : s.urgent ? 1 : 0);
 /** Wartet beim selben Server ein Abruf, der vorgeht? */
 function behind(url, s) {
   const r = rank(url, s);
@@ -236,7 +239,7 @@ async function tileSlot(host, url, urgent) {
   try {
     for (;;) {
       if (!wanted(url)) throw new Unwanted(url);
-      const w = behind(url, s) ? TILE_RATE.recheckMs : tileWait(host, Date.now(), s.urgent || favored.has(url));
+      const w = behind(url, s) ? TILE_RATE.recheckMs : s.urgent ? tileWait(host) : tileWait(host, Date.now(), false, favored.has(url) ? TILE_RATE.answer : undefined);
       if (w <= 0) break;
       await new Promise((r) => { s.wake = r; setTimeout(r, Math.min(w, TILE_RATE.recheckMs)); });
     }
@@ -248,7 +251,7 @@ async function tileSlot(host, url, urgent) {
 }
 /** Wartet der Abruf dieser Kachel noch als Hintergrundabruf (Vorladen, Hochrechnung), die Karte braucht sie aber jetzt:
  *  ab sofort als eilig behandeln (sonst wartet die sichtbare Kachel auf das Kontingent des Hintergrunds) */
-function urgeSlot(url) {
+export function urgeSlot(url) {
   const s = slots.get(url);
   if (s && !s.urgent) { s.urgent = true; s.wake?.(); }
 }
@@ -321,9 +324,9 @@ async function blobPixels(blob, size) {
   return ctx.getImageData(0, 0, size, size).data;
 }
 
-/** Kachelbild laden und seine Pixel lesen (RGBA, size×size); Fehler werden geworfen */
-export async function tilePixels(url, size = TILE) {
-  return blobPixels(await tileBlob(url), size);
+/** Kachelbild laden und seine Pixel lesen (RGBA, TILE×TILE); urgent wie bei tileBlob; Fehler werden geworfen */
+export async function tilePixels(url, urgent = false) {
+  return blobPixels(await tileBlob(url, urgent), TILE);
 }
 
 /** Kachelbild laden und dekodieren (decodeRGBA im Worker, wenn es geht) */

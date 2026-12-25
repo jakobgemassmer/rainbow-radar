@@ -205,8 +205,8 @@ export const SKY_GLOW_MIN = 90;
 /** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
 export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]);
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
- *  wächst von 6 km/h am nächsten Tag auf 16 km/h (errKmh) nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
-export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph: 5, ms: 2 } });
+ *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
+export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
 /** Tagesfazit im Wetterkopf (js/day-text.js) */
 export const DAY_TEXT = frozen({
   dayFrom: 6,      // Uhr – der Tag im Fazit beginnt hier (Regen davor gehört zur Nacht)

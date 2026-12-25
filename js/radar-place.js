@@ -193,7 +193,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     // erst hier in Worte fassen: Die Zeitzone des Orts kommt oft später als das Radar
     const words = text && rainText(text, zone());
     const say = text === undefined ? { title: 'Regen wird berechnet …', sub: '' }
-      : text === null ? { title: cur.fail ? 'Radar gerade nicht erreichbar' : 'Kein Radar', sub: cur.fail ? 'Bitte später noch einmal antippen' : 'Hier misst kein Regenradar', code: null }
+      : text === null ? { title: cur.fail ? 'Radar gerade nicht erreichbar' : 'Kein Radar', sub: cur.fail ? 'Bitte später noch einmal antippen' : 'Kein Regenradar verfügbar', code: null }
         : !words ? (dryTo ? { ...dryText(text.length ? text : cur.series, zone()), code: dry } : { title: 'Kein Regen in Sicht', sub: '', code: dry }) : words;
     const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc(say.sub)}</span></div>`;
     const hd = box.querySelector('.rp-text');

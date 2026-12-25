@@ -15,8 +15,8 @@ import { esc, $, $$ } from './util.js';
 const chev = uiIcon('chevron', 'ui-ic pl-chev');
 const group = (title, html) => `${title ? `<h3 class="group-title">${title}</h3>` : ''}<div class="group">${html}</div>`;
 /** Zeile, die eine Unterseite öffnet */
-const goRow = (id, title, { value = '', sub = '' } = {}) => `<button type="button" class="row set-row" data-go="${id}">
-    <span class="row-text"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ''}</span>${value ? `<span class="set-val">${esc(value)}</span>` : ''}${chev}</button>`;
+const goRow = (id, title, value = '') => `<button type="button" class="row set-row" data-go="${id}">
+    <span class="row-text"><span class="row-title">${title}</span></span>${value ? `<span class="set-val">${esc(value)}</span>` : ''}${chev}</button>`;
 const choice = (name, title, options, current) => `<fieldset class="row row-static seg-row">
     <legend class="row-title">${title}</legend>
     <div class="seg">${options.map(([v, l]) => `<label class="seg-opt"><input type="radio" name="${name}" value="${v}" ${current === v ? 'checked' : ''}><span data-label="${l}">${l}</span></label>`).join('')}</div>
@@ -30,9 +30,9 @@ const UNIT_LABELS = { temp: 'Temperatur', wind: 'Wind', pressure: 'Luftdruck', p
 function mainHtml() {
   const s = S.getSettings(), pollen = pollenSelection(s.pollen);
   return `<div class="set">
-    ${group('Anzeige', choice('theme', 'Modus', THEME_OPTIONS, s.theme || 'auto') + goRow('pollen', 'Pollen', { value: pollen.map((p) => p.name).join(', ') || 'Keine' }))}
+    ${group('Anzeige', choice('theme', 'Modus', THEME_OPTIONS, s.theme || 'auto') + goRow('pollen', 'Pollen', pollen.map((p) => p.name).join(', ') || 'Keine'))}
     ${group('Einheiten', Object.entries(UNIT_OPTIONS).map(([k, opts]) => choice(`u-${k}`, UNIT_LABELS[k], opts, s[k])).join(''))}
-    ${group('Über die App', goRow('methodik', 'Methodik', { value: 'So wird gerechnet' }) + goRow('quellen', 'Datenquellen') + goRow('daten', 'Datenschutz', { value: 'Ohne Tracking' })
+    ${group('Über die App', goRow('methodik', 'Methodik') + goRow('quellen', 'Datenquellen') + goRow('daten', 'Datenschutz')
     + (canInstall() ? `<button type="button" class="row set-row" data-action="install"><span class="row-text"><span class="row-title">App installieren</span></span>${uiIcon('install', 'ui-ic set-ic')}</button>` : ''))}
     <p class="set-foot">${aboutHtml()}</p></div>`;
 }
@@ -51,13 +51,13 @@ function pollenHtml() {
 }
 
 const methodHtml = () => `<div class="set"><p class="set-lead">Wie die App zu ihren Angaben kommt</p>
-  ${group('', methodTopics().map((t) => goRow(t.id, t.title, { sub: t.sub })).join(''))}<p class="set-foot">${DISCLAIMER}</p></div>`;
-const topicHtml = (t) => `<div class="set">${t.text ? group('', `<div class="set-text set-intro"><p>${t.text}</p></div>`) : ''}${t.items ? group('', t.items.map(([a, b]) => text(a, b)).join('')) : ''}</div>`;
+  ${group('', methodTopics().map((t) => goRow(t.id, t.title)).join(''))}<p class="set-foot">${DISCLAIMER}</p></div>`;
+const topicHtml = (t) => `<div class="set">${t.text ? group('', text('', t.text)) : ''}${t.items ? group('', t.items.map(([a, b]) => text(a, b)).join('')) : ''}</div>`;
 const sourcesHtml = () => `<div class="set">${group('', dataSources().map(([a, b]) => text(a, b)).join(''))}${group('Lizenzhinweise', licenceNotes().map((x) => text('', x)).join(''))}</div>`;
 
 function privacySheet() {
   const p = privacy();
-  return `<div class="set">${group('', `<div class="set-text set-intro"><p>${p.short}</p></div>`)}
+  return `<div class="set">${group('', text('', p.short))}
     ${group(p.device[0], `${text('', p.device[1])}<div class="wipe">
       <button type="button" class="row set-row wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
       <div class="wipe-confirm" hidden>

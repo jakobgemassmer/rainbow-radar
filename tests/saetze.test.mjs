@@ -23,7 +23,7 @@ const say = (d, p, st = 'ok') => { const a = rainAnswer(d, p, st); return `${a.s
 
 check('Trocken: bis wann, und für welchen Umkreis', say(day(null), radar()) === 'dry|Trocken bis mindestens 13:30|Kein Regen im Umkreis von 2 km', say(day(null), radar()));
 check('Regen kommt: Satz des Radars', say(day(null), radar(20, 45)) === 'rain|Leichter Regen ab ca. 12:20|Etwa 25 Min., danach trocken', say(day(null), radar(20, 45)));
-check('Kein Radar am Ort: die Vorhersage sagt, wie lange es trocken bleibt', say(day(4), null, 'none') === 'none|Hier misst kein Regenradar|Laut Vorhersage bis 16 Uhr trocken', say(day(4), null, 'none'));
+check('Kein Radar am Ort: die Vorhersage sagt, wie lange es trocken bleibt', say(day(4), null, 'none') === 'none|Kein Regenradar verfügbar|Laut Vorhersage bis 16 Uhr trocken', say(day(4), null, 'none'));
 check('… mit „morgen“, wenn es erst am nächsten Tag regnet', say(day(20), null, 'none').endsWith('bis morgen 08 Uhr trocken'), say(day(20), null, 'none'));
 check('Radar nicht erreichbar, es regnet laut Vorhersage', /^none\|Radar gerade nicht erreichbar\|Laut Vorhersage jetzt: .*Regen/.test(say(day(0, 61), null, 'error')), say(day(0, 61), null, 'error'));
 check('Ohne Regen in Sicht: Zahl der Stunden', /^none\|.*\|Laut Vorhersage \d+ Stunden trocken$/.test(say(day(null), null, 'error')), say(day(null), null, 'error'));

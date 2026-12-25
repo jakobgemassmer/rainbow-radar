@@ -442,7 +442,9 @@ async function shortTest(browser, base, errors) {
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
     check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
     {
-      const box = await page.locator('#chart24 svg').boundingBox();
+      // Zeichnet die Ansicht gerade neu, hat das alte Diagramm keine Maße mehr: noch einmal messen
+      let box = null;
+      for (let n = 0; n < 20 && !box; n++) { if (n) await page.waitForTimeout(100); box = await page.locator('#chart24 svg').boundingBox(); }
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       check('Diagramm: Wert beim Überstreichen', await page.isVisible('#chart24 .chart-tip'));
       check('Diagramm: Temperatur im Hinweis in Temperaturfarbe', await page.$eval('#chart24 .chart-tip .tip-temp', (e) => getComputedStyle(e).color !== getComputedStyle(e.parentElement).color));
@@ -497,7 +499,7 @@ async function shortTest(browser, base, errors) {
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
       // Berlin ist in den Testdaten trocken: Das steht nach der Berechnung auch da, mit Uhrzeit und ohne Balken
-      const computed = await page.waitForFunction(async () => Object.keys((await import('./js/state.js')).storage.read('rain', {})).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
+      const computed = await page.waitForFunction(() => !['busy', undefined].includes(document.querySelector('#rain-soon')?.dataset.state), null, { timeout: 20000 }).then(() => true, () => false);
       await page.waitForTimeout(300);
       const dryBox = await page.$eval('#rain-soon', (e) => ({ state: e.dataset.state, text: e.innerText.replace(/\s+/g, ' '), bars: e.querySelectorAll('.nc-bars i').length }));
       check('Regen in X Minuten: trocken -> „Trocken bis mindestens …“, ohne Balken', computed && dryBox.state === 'dry' && /^Trocken bis mindestens \d\d:\d\d Kein Regen im Umkreis von 2 km$/.test(dryBox.text) && dryBox.bars === 0, JSON.stringify(dryBox));
@@ -610,7 +612,7 @@ async function shortTest(browser, base, errors) {
       await ctx2.addInitScript(() => { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2, name: 'Ohne Radar', admin: '', country: '', cc: 'ID', lat: 52.52, lon: 13.4 } })); });
       await p2.reload();
       const none = await p2.waitForSelector('#rain-soon[data-state="none"]', { timeout: 20000 }).then((e) => e.evaluate((x) => ({ text: x.innerText.replace(/\s+/g, ' '), bars: x.querySelectorAll('.nc-bars i.no-radar').length })), () => null);
-      check('Regen in X Minuten: ohne Radar steht das da, mit der Vorhersage und leeren Balken', none && /^Hier misst kein Regenradar Laut Vorhersage /.test(none.text) && none.bars === 19, JSON.stringify(none));
+      check('Regen in X Minuten: ohne Radar steht das da, mit der Vorhersage und leeren Balken', none && /^Kein Regenradar verfügbar Laut Vorhersage /.test(none.text) && none.bars === 19, JSON.stringify(none));
       await ctx2.close();
       api.rvNoCoverage = false;
     }
@@ -793,7 +795,14 @@ async function shortTest(browser, base, errors) {
         await page.keyboard.press('Escape'); await page.waitForTimeout(450);
         const t3 = await title();
         check('Einstellungen: Unterseiten, Zurück und Escape gehen Seite für Seite zurück', [t0, t1, t2, t3].join() === 'Radar,Methodik,Einstellungen,–' && page.url().endsWith('#orte'), [t0, t1, t2, t3, page.url()].join());
-        check('Methodik: Niederschlagsgrenze nicht auf 0 gerundet', /unter etwa 0,\d/.test(body), body.match(/unter etwa.{0,12}/)?.[0]);
+        await openSettings(page, 'methodik');
+        const topics = await page.$$eval('.sheet .set-row .row-title', (e) => e.map((x) => x.textContent).join());
+        check('Methodik: Themen, erst was überall gilt, dann je Ansicht', topics === 'Allgemeine Regeln,Heute,Vorschau,Radar,Klima,Warnungen', topics);
+        await page.click('.sheet [data-go="m-vorschau"]');
+        await page.waitForFunction(() => !document.querySelector('.sheet-still'));
+        const look = await page.evaluate(() => { const p = [...document.querySelectorAll('.sheet .set-text p')].map((e) => { const c = getComputedStyle(e); return [c.fontWeight, c.color, c.fontSize].join(); }); return { same: new Set(p).size === 1, weight: p[0].split(',')[0], first: document.querySelector('.sheet .set-text h4').textContent }; });
+        check('Methodik: Erklärtext oben sieht aus wie die übrigen; „Heute und morgen“ steht zuerst', look.same && look.weight === '400' && look.first === 'Heute und morgen' && /Deutschland und Umgebung/.test(body), JSON.stringify(look));
+        await closeSettings(page);
       }
       // Orte beginnt immer oben, auch nach Herunterscrollen und Umweg über Heute
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));

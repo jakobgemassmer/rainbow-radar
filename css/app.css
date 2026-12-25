@@ -1224,7 +1224,6 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .set-text h4 { margin: 0 0 3px; font-size: 1rem; font-weight: 600; }
 .set-text p { color: var(--label2); }
 .set-text em { font-style: normal; color: var(--label); }
-.set-intro p { color: var(--label); }
 .set-fold summary { list-style: none; }
 .set-fold summary::-webkit-details-marker { display: none; }
 .set-fold summary:active { background: var(--fill); }

@@ -6,7 +6,7 @@
 // zeigt Echos in der Nähe: Die Abdeckungskarte ist nicht überall aktuell (Indonesien fehlt dort, obwohl es Radarbilder gibt).
 import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowShare, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET, FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
-import { tilePixels, warmTiles, TILE, dec } from './radar-tiles.js';
+import { tilePixels, urgeSlot, warmTiles, TILE, dec } from './radar-tiles.js';
 import { pointNowcast, pointRegion, nowcastZoom, warmNowcast } from './nowcast.js';
 import { dwdCoverage, dwdCovers, warmDwd } from './dwd-radar.js';
 import { lon2px, lat2px, kmPerPx } from './math.js';
@@ -35,11 +35,13 @@ const LEADS = Array.from({ length: (SPAN + RADAR_MAX_AGE_MIN) / STEP + 1 }, (_, 
 
 const covCache = lru(STORE.coverage); // Kachel-URL -> Promise<Pixel|null>
 /** Hat die Radarquelle am Ort Radar? Abdeckungskarte: schwarz = kein Radar, durchsichtig = abgedeckt. Unbekannt (Fehler) zählt als ja */
-async function covered(list, lat, lon) {
+async function covered(list, lat, lon, urgent) {
   const z = RADAR.coverageZoom, px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE);
   const url = RADAR.coverageUrl(list, z, tx, ty);
-  const p = covCache.get(url) ?? covCache.set(url, tilePixels(url).catch(() => null));
+  // eilig: Sonst wartet die Antwort auf „Heute“ bis zu einer Minute, wenn Karte und Vorladen das Kontingent gerade verbraucht haben
+  if (urgent) urgeSlot(url);
+  const p = covCache.get(url) ?? covCache.set(url, tilePixels(url, urgent).catch(() => null));
   const d = await p;
   if (!d) return true;
   const i = (Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE)) * 4; // RGBA
@@ -84,7 +86,7 @@ export async function rainSoon(place, { signal, urgent = false } = {}) {
   const { past, src } = list;
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) throw new Error('Radarbilder zu alt');
-  if (src === RADAR && !(await covered(list, place.lat, place.lon)) && !(await echoNear(list, src, place.lat, place.lon, urgent))) return null;
+  if (src === RADAR && !(await covered(list, place.lat, place.lon, urgent)) && !(await echoNear(list, src, place.lat, place.lon, urgent))) return null;
   const nc = await pointNowcast({
     loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),
     past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list, urgent) : null,

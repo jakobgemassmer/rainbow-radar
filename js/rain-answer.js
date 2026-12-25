@@ -49,5 +49,5 @@ export function rainAnswer(d, p, radar) {
     return wet ? { state: 'rain', ...wet } : { state: 'dry', ...dryText(p, d.tz, d.current.code) };
   }
   if (radar === 'busy') return { state: 'busy', title: 'Regen wird berechnet …', sub: 'Radar am Ort', code: null };
-  return { state: 'none', title: radar === 'none' ? 'Hier misst kein Regenradar' : 'Radar gerade nicht erreichbar', sub: forecastSays(d), code: null };
+  return { state: 'none', title: radar === 'none' ? 'Kein Regenradar verfügbar' : 'Radar gerade nicht erreichbar', sub: forecastSays(d), code: null };
 }
