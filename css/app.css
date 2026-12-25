@@ -1631,11 +1631,16 @@ html.layer-open { overflow: hidden; }
   background: var(--card); box-shadow: 0 -6px 26px rgba(0, 0, 0, .28); transition: transform .55s cubic-bezier(.4, 0, .6, 1); animation: hint-in .5s cubic-bezier(.2, .8, .3, 1);
 }
 .start.out .start-sheet { transform: translateY(105%); }
-.start-sheet h1 { margin: 0 0 16px; font-family: var(--font-display); font-size: 1.6875rem; line-height: 1.2; text-align: center; text-wrap: balance; }
+/* Überschrift und Satz bleiben auf schmalen Handys einzeilig; bei großer Schrift dürfen sie umbrechen */
+.start-sheet h1 { margin: 0 0 6px; font-family: var(--font-display); font-size: min(1.6875rem, 6.6vw); line-height: 1.2; text-align: center; text-wrap: balance; }
+.start-sub { margin: 0 0 18px; font-size: min(1rem, 4.1vw); line-height: 1.35; text-align: center; text-wrap: balance; color: var(--label2); }
+.big-text .start-sheet { max-height: 100%; overflow-y: auto; }
+.big-text .start-sheet h1 { font-size: min(1.6875rem, 10vw); }
+.big-text .start-sub { font-size: 1rem; }
 .start-sheet .btn { display: flex; gap: 9px; width: 100%; min-height: 54px; border-radius: 14px; }
-.start-sheet .btn svg { width: 19px; height: 19px; }
+.start-sheet .btn svg { flex: none; width: 19px; height: 19px; }
 .start-second { margin-top: 10px; background: var(--fill); color: var(--accent); }
-.start-priv { display: flex; gap: 9px; margin: 16px 4px 0; font-size: 0.875rem; line-height: 19px; color: var(--label2); }
+.start-priv { display: flex; gap: 9px; margin: 16px 4px 0; font-size: 0.875rem; line-height: 1.36; color: var(--label2); }
 .start-priv svg { flex: none; width: 17px; height: 17px; margin-top: 1px; }
 .start-priv button { padding: 12px 0; margin: -12px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; }
 

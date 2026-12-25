@@ -19,7 +19,8 @@ export function firstStart(on, { onGps, onSearch } = {}) {
   el.innerHTML = `<p class="start-brand"><img src="${APP_ICON}" alt="" width="38" height="38">Rainbow Radar</p>
     <p class="start-live" hidden><i></i><span></span></p>
     <section class="start-sheet" aria-labelledby="start-t">
-      <h1 id="start-t">Regnet es gleich bei dir?</h1>
+      <h1 id="start-t">Schirm oder Sonnenbrille?</h1>
+      <p class="start-sub">Wetter, Regenradar und Klima für deinen Ort</p>
       <button type="button" class="btn btn-primary" data-start="gps">${uiIcon('location-fill')}<span>Meinen Standort verwenden</span></button>
       <button type="button" class="btn start-second" data-start="search">${uiIcon('search')}<span>Ort suchen</span></button>
       <p class="start-priv">${uiIcon('shield')}<span>Kein Konto, kein Tracking. Dein Ort wird nur für die Wetterabfrage genutzt. <button type="button" data-start="privacy">Datenschutz</button></span></p>

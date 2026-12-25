@@ -347,6 +347,8 @@ async function shortTest(browser, base, errors) {
     await page.goto(BASE);
     await page.waitForSelector('.start-sheet');
     check('Erststart: Karte und Blatt mit beiden Wegen zum Ort', await page.evaluate(() => location.hash === '#start' && document.querySelectorAll('.start-sheet .btn').length === 2));
+    const oneLine = await page.evaluate(() => ['.start-sheet h1', '.start-sub'].map((q) => { const e = document.querySelector(q); return Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)); }).join());
+    check('Erststart: Überschrift und Satz darunter je in einer Zeile', oneLine === '1,1', oneLine);
     // Vorschau für geteilte Links: Bild liegt unter demselben Pfad wie in og:image angegeben
     const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((m) => [m.getAttribute('property'), m.content])));
     const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
@@ -1861,7 +1863,8 @@ async function shortTest(browser, base, errors) {
     await later(10);
     await page.waitForFunction(() => +document.querySelector('.tl').value === 22, null, { timeout: 10000 }).catch(() => {});
     const b = await tlState();
-    check('Neues Radarbild automatisch geladen, gewählte Uhrzeit bleibt', b.val === 22 && b.time === a.time && b.kind === 'Hochrechnung', `${JSON.stringify(a)} → ${JSON.stringify(b)}`);
+    const hm = (x) => x.time.slice(-5); // ohne Wochentag: Um Mitternacht fällt er weg, sobald der neue Tag begonnen hat
+    check('Neues Radarbild automatisch geladen, gewählte Uhrzeit bleibt', b.val === 22 && hm(b) === hm(a) && b.kind === 'Hochrechnung', `${JSON.stringify(a)} → ${JSON.stringify(b)}`);
     await setTl(18);
     const c = await tlState();
     await later(20);
