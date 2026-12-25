@@ -614,8 +614,8 @@ async function shortTest(browser, base, errors) {
       // am Ort selbst: kein Radar, dafür die Vorhersage
       await ctx2.addInitScript(() => { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2, name: 'Ohne Radar', admin: '', country: '', cc: 'ID', lat: 52.52, lon: 13.4 } })); });
       await p2.reload();
-      const none = await p2.waitForSelector('#rain-soon[data-state="none"]', { timeout: 20000 }).then((e) => e.evaluate((x) => ({ text: x.innerText.replace(/\s+/g, ' '), bars: x.querySelectorAll('.nc-bars i.no-radar').length })), () => null);
-      check('Regen in X Minuten: ohne Radar steht das da, mit der Vorhersage und leeren Balken', none && /^Kein Regenradar verfügbar Laut Vorhersage /.test(none.text) && none.bars === 19, JSON.stringify(none));
+      const none = await p2.waitForSelector('#rain-soon[data-state="none"]', { timeout: 20000 }).then((e) => e.evaluate((x) => ({ text: x.innerText.replace(/\s+/g, ' '), bars: x.querySelectorAll('.nc-bars, .nc-axis').length })), () => null);
+      check('Regen in X Minuten: ohne Radar steht das da, mit der Vorhersage, ohne leere Balken', none && /^Kein Regenradar verfügbar Laut Vorhersage /.test(none.text) && none.bars === 0, JSON.stringify(none));
       await ctx2.close();
       api.rvNoCoverage = false;
     }
@@ -3232,6 +3232,31 @@ async function shortTest(browser, base, errors) {
     const bar = await page.evaluate(() => { const t = document.querySelector('.tl-track').getBoundingClientRect(), n = document.querySelector('.tl-now').getBoundingClientRect(), g = getComputedStyle(document.querySelector('.tl-track'), '::before').backgroundImage; return { at: (n.left + n.width / 2 - t.left) / t.width, solid: /linear-gradient/.test(g), hatch: /repeating-linear-gradient/.test(g) }; });
     check('Radar: Regler links voll, rechts schraffiert, der Strich dazwischen auf „jetzt“', bar.solid && bar.hatch && bar.at > 0.3 && bar.at < 0.7 && /\* 0\.\d+/.test(await now()), JSON.stringify([bar, await now()]));
     check('Radar: Regenbalken haben auch ohne gewählten Ort einen Namen', !!(await page.getAttribute('.rp-bars', 'aria-label')));
+    const label = await page.$eval('.loc-pill i', (e) => ({ text: e.textContent.replace(/\s+/g, ' '), cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }));
+    check('Radar: langer Ortsname steht ganz auf der Karte', label.text === 'Neustadt an der Weinstraße' && !label.cut, JSON.stringify(label));
+    for (const pct of [130, 150, 200]) {
+      await page.evaluate((p) => document.documentElement.style.setProperty('font-size', `${p}%`, 'important'), pct);
+      const bad = [];
+      for (const v of ['heute', 'klima']) {
+        await page.evaluate((x) => { location.hash = `#${x}`; }, v);
+        await page.waitForSelector(v === 'heute' ? '#view-heute .moon-tile' : '#view-klima .clim-table tbody tr', { timeout: 20000 });
+        await page.waitForTimeout(400);
+        // Abgeschnitten, aus der Karte ragend oder übereinander: gemessen am Text selbst
+        bad.push(...await page.evaluate((x) => {
+          const box = document.querySelector(x === 'heute' ? '#view-heute .moon-tile' : '#view-klima .clim-col'), out = [], seen = [], edge = box.getBoundingClientRect().right;
+          for (const e of box.querySelectorAll('.tile-label, .moon-now b, .moon-now span, .moon-next dt, .moon-next dd, .clim-tile-l span, .clim-tile-v, .clim-tile-s, .clim-line span, .clim-table :is(tbody, tfoot) :is(th, td)')) {
+            if (!e.textContent.trim()) continue;
+            const r = document.createRange(); r.selectNodeContents(e);
+            const b = r.getBoundingClientRect(), t = e.textContent.trim();
+            if (b.right > edge || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${x}: ${t} abgeschnitten`);
+            for (const [o, name] of seen) if (Math.min(b.right, o.right) - Math.max(b.left, o.left) > 1 && Math.min(b.bottom, o.bottom) - Math.max(b.top, o.top) > 4) out.push(`${x}: ${t} über ${name}`);
+            seen.push([b, t]);
+          }
+          return out;
+        }, v));
+      }
+      check(`Schrift ${pct} %: Mondkachel und Klima ganz lesbar, nichts übereinander`, !bad.length, [...new Set(bad)].slice(0, 6).join(', '));
+    }
     for (const pct of [150, 200]) {
       await page.evaluate((p) => document.documentElement.style.setProperty('font-size', `${p}%`, 'important'), pct);
       await page.waitForFunction(() => document.documentElement.classList.contains('big-text'));

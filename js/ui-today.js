@@ -285,18 +285,18 @@ function skeleton() {
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
   `+${Math.round((RADAR_SPAN_MIN * (i + 1)) / RAIN_BARS.axisMarks)} min`)];
 const NC_COUNT = RADAR_SPAN_MIN / STEP + 1;
-/** Balken bei Regen; ohne Radar schraffiert; bei Trockenheit nur im breiten Fenster (dort behält die Karte ihre Höhe) */
+/** Balken bei Regen; bei Trockenheit nur im breiten Fenster (dort behält die Karte ihre Höhe); ohne Radar nur der Hinweis */
 function rainBlock(say, p, isDay, wide) {
   const { state } = say, none = state === 'none';
   const icon = say.code == null ? uiIcon(none ? 'info' : 'radar', `ui-ic nc-ic nc-${state}`) : wxIcon(wxIconKey(say.code, isDay), 'wx nc-ic');
   const bar = (x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : RAIN_BARS.dryPct}%"></i>`;
-  const bars = none ? '<i class="no-radar"></i>'.repeat(NC_COUNT) : p?.length ? p.map(bar).join('') : `<i class="dry" style="height:${RAIN_BARS.dryPct}%"></i>`.repeat(NC_COUNT);
+  const bars = p?.length ? p.map(bar).join('') : `<i class="dry" style="height:${RAIN_BARS.dryPct}%"></i>`.repeat(NC_COUNT);
   return `
     <div class="nc" id="rain-soon" data-state="${state}">
       <div class="nc-head">${icon}
         <p class="nc-txt"><strong>${esc(say.title)}</strong><span>${esc(say.sub)}</span></p>
       </div>
-      ${wide || none || state === 'rain' ? `<div class="nc-bars" aria-hidden="true">${bars}</div>
+      ${(wide && !none) || state === 'rain' ? `<div class="nc-bars" aria-hidden="true">${bars}</div>
       <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>` : ''}
     </div>`;
 }

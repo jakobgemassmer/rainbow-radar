@@ -75,6 +75,7 @@ export const RADAR_TAP = frozen({
   dotPx: 22, zIndex: 1000,
   edgePx: 10,           // Abstand der Blase vom Kartenrand
   pad: { side: 26, top: 190, bottom: 130 }, // so weit bleibt der Punkt vom Rand der Karte (oben die Blase, unten die Leiste)
+  nameLine: 22,         // Ortsnamen auf der Karte: längere stehen in zwei Zeilen (Zeichen)
   nearS: 200,           // s – Balken zu einem Zwischenbild: nächster Wert höchstens so weit entfernt
   digits: 4, nameDigits: 3, names: 40, // Nachkommastellen der Koordinaten; Ortsnamen: gerundet gemerkt, höchstens so viele
 });

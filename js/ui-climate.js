@@ -174,11 +174,12 @@ function wire(root, place) {
   });
 }
 
-/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis fitFont.minPx) */
+/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis fitFont.minPx). Bei sehr großer Schrift bricht sie um */
 function fitLine(root) {
   const span = root.querySelector('.clim-line span');
   if (!span) return;
   span.style.fontSize = '';
+  if (document.documentElement.classList.contains('big-text')) return;
   let size = parseFloat(getComputedStyle(span).fontSize);
   while (span.scrollWidth > span.clientWidth + CC.fitFont.step && size > CC.fitFont.minPx) {
     size -= CC.fitFont.step;
@@ -336,6 +337,9 @@ function placeTip(el, ms, i, { sea, snowy }) {
 }
 
 function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
+  // Einheit je Wert: Bei sehr großer Schrift steht jeder Monat in zwei Zeilen ohne Spaltenköpfe (css/app.css: .big-text .clim-table)
+  const pu = U.precipUnit(), wetUnit = 'Tage';
+  const unit = (cell, u) => cell.replace('<td', `<td data-u="${u}"`);
   const wet = (m) => Math.round((m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0));
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
   const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
@@ -347,14 +351,13 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
     return td(n, 'clim-d', `--k:${Math.min(1, n / CC.tableFull.days).toFixed(2)};--p:${p}%`);
   };
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
-      <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
-      ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`)}</tr>`).join('');
+      <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? unit(tcell(sea[i]), 'Meer') : ''}
+      ${unit(td(m.precip != null ? precipSum(m.precip) : '–'), pu)}${unit(dayCell(m), wetUnit)}${unit(td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`), 'h')}</tr>`).join('');
   const avg = (arr) => mean(arr.filter((x) => x != null));
   const yt = (k) => avg(ms.map((m) => m[k]));
   const seaAvg = sea ? avg(sea) : null;
-  const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? td(seaAvg != null ? deg(seaAvg) : '–') : ''}
-      ${td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0)))}${td(ms.reduce((a, m) => a + wet(m), 0))}${td(f1(yt('sun') || 0))}</tr>`;
-  const pu = U.precipUnit();
+  const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? unit(td(seaAvg != null ? deg(seaAvg) : '–'), 'Meer') : ''}
+      ${unit(td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0))), pu)}${unit(td(ms.reduce((a, m) => a + wet(m), 0)), wetUnit)}${unit(td(f1(yt('sun') || 0)), 'h')}</tr>`;
   const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
   const src = oneYear
     ? `Jahr ${yr}`

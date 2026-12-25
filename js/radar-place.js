@@ -26,6 +26,13 @@ import { RADAR_TAP as TAP } from './config/display.js';
 
 const names = lru(TAP.names); // Ortsname je Stelle (auf TAP.nameDigits gerundet)
 
+/** Langer Ortsname in zwei möglichst gleich langen Zeilen („Rothenburg ob der Tauber“), damit das Schild so schmal bleibt wie sein Text */
+function twoLines(name) {
+  if (name.length <= TAP.nameLine) return name;
+  const mid = name.length / 2, cut = [...name.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+  return cut == null ? name : `${name.slice(0, cut)}\n${name.slice(cut + 1)}`;
+}
+
 /** Messung am Ort je Bild der Liste: [{ t, wet, rate, cover, snow }] (nur Bilder, deren Kachel lädt) */
 async function measured(list, { lat, lon }, times) {
   const z = nowcastZoom(NOWCAST.point.zoom), px = lon2px(lon, z), py = lat2px(lat, z);
@@ -61,7 +68,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     const p = place();
     if (!p) { pill?.remove(); pill = null; pillHtml = ''; return; }
     const w = now();
-    const html = `<span class="loc-dot"></span><b class="loc-pill">${p.name ? `<i>${esc(p.name)}</i>` : ''}${w ? `${wxIcon(wxIconKey(w.code, w.isDay), 'wx')}${U.temp(w.temp)}` : ''}</b>`;
+    const html = `<span class="loc-dot"></span><b class="loc-pill">${p.name ? `<i>${esc(twoLines(p.name))}</i>` : ''}${w ? `${wxIcon(wxIconKey(w.code, w.isDay), 'wx')}${U.temp(w.temp)}` : ''}</b>`;
     const icon = () => L.divIcon({ className: 'loc-pin', html: (pillHtml = html), iconSize: [TAP.dotPx, TAP.dotPx] });
     if (!pill) pill = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: icon() }).addTo(map);
     else if (html !== pillHtml) pill.setIcon(icon());
@@ -186,7 +193,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     const code = x?.wet ? codeForRate(x.rate, x.snow) : cur.series ? dry : w?.code;
     const word = x ? (x.wet ? (x.snow ? 'Schnee' : 'Regen') : 'trocken') : w && !cur.series ? wxText(w.code, isDay) : '';
     el.querySelector('.rp-wx').innerHTML = code == null ? '' : wxIcon(wxIconKey(code, isDay), 'wx');
-    el.querySelector('b').textContent = name;
+    el.querySelector('b').textContent = twoLines(name);
     el.querySelector('.rp-now').textContent = [w && U.temp(w.temp), word].filter(Boolean).join(' · ') || (cur.wDone ? 'Wetter nicht verfügbar' : 'Lädt …');
     el.querySelector('.rp-go').setAttribute('aria-label', `Zu ${cur.place.name || 'diesem Ort'} wechseln`);
     const dryTo = cur.series?.at(-1).t;
