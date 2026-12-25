@@ -4,11 +4,15 @@ import { reducedMotion } from './util.js';
 
 /** px – ab dieser Fensterbreite */
 const WIDE_FROM = 1000;
-/** Spalten des Kachelrasters im schmalen Fenster und ab 720 px (css/app.css) */
-export const TILE_COLS = [2, 3];
+/** px – ab dieser Fensterbreite drei Kacheln nebeneinander (im breiten Fenster zwei je Spalte) */
+const THREE_FROM = 720;
 
-const mq = typeof matchMedia === 'function' ? matchMedia(`(min-width: ${WIDE_FROM}px)`) : { matches: false, addEventListener() {} };
+const media = (px) => (typeof matchMedia === 'function' ? matchMedia(`(min-width: ${px}px)`) : { matches: false, addEventListener() {} });
+const mq = media(WIDE_FROM), mq3 = media(THREE_FROM);
 export const isWide = () => mq.matches;
+/** Spalten des Kachelrasters */
+export const tileCols = () => (mq3.matches && !mq.matches ? 3 : 2);
+export const onTileCols = (fn) => mq3.addEventListener('change', fn);
 /** fn(breit) bei jedem Wechsel; setzt die Klasse gleich */
 export function initWide(fn) {
   const set = () => document.documentElement.classList.toggle('wide', mq.matches);

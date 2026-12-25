@@ -27,7 +27,7 @@ const OSM = link('https://www.openstreetmap.org/copyright', 'OpenStreetMap');
 export const SAT = () => `${link('https://www.eumetsat.int/', 'EUMETSAT')}${NB}${new Date().getFullYear()}`;
 /** Vermerk auf der Karte: jeder Name ausgeschrieben und mit Link (OpenStreetMap, DWD und RainViewer verlangen ihn sichtbar an
  *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in „Info“ (CC BY 4.0 lässt das zu).
- *  id: Radarquelle (js/radar-source.js), model: Modell zu sehen, sat: Satellitenbild zu sehen */
+ *  id: Radarquelle (js/radar-source.js), model: Werte von Open-Meteo zu sehen (Modell, Temperatur am Ort), sat: Satellitenbild zu sehen */
 export const MAP_BASE = `© ${OSM}`;
 export const mapCredit = (id, { model, sat } = {}) => [
   (id === 'dwd' || sat) && DWD, sat && SAT(), RAINVIEWER, model && OPEN_METEO,

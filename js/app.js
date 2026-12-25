@@ -20,8 +20,9 @@ import { openWarnings } from './ui-warnings.js';
 import { initPlaces, onShowPlaces, refreshFavs, renderInstall } from './ui-places.js';
 import { loadFavCurrent } from './ui-favs.js';
 import { openFavMenu } from './fav-menu.js';
-import { initTilesEdit, startTilesEdit, stopTilesEdit, showHint } from './tiles-edit.js';
-import { isWide, initWide, placeCard, radarCard } from './wide.js';
+import { initTilesEdit, startTilesEdit, stopTilesEdit } from './tiles-edit.js';
+import { hintOnce, hintView } from './hint.js';
+import { isWide, initWide, placeCard, radarCard, onTileCols } from './wide.js';
 import { initSide } from './side.js';
 import { firstStart, startBusy, startFrame, startLeave } from './first-start.js';
 import { initPullToRefresh } from './ptr.js';
@@ -219,7 +220,8 @@ function show(name, { focusSearch = false, edit = false } = {}) {
   // Orte beginnt immer oben (Suche); die anderen Ansichten behalten ihre Position (bis ein anderer Ort gewählt wird)
   if (changed) window.scrollTo(0, section === 'orte' ? 0 : view.scroll[name] || 0);
   if (changed) radarCard(over, (over && last === 'radar') || (name === 'radar' && last === 'uebersicht'));
-  showHint(name === 'heute');
+  hintView(name);
+  if (name === 'radar' && S.currentPlace()) hintOnce('mapHint');
   if (section === 'orte') onShowPlaces({ focusSearch, edit, part: isWide() ? name : 'orte' });
   if (over) radarModeNow();
   if (map || over) openRadar();
@@ -297,6 +299,7 @@ function init() {
   initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, onPick: (p) => pickPlace(p), onFrame: startFrame });
   initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }) });
   initWide(() => { if (view.current) go(view.current, { replace: true }); });
+  onTileCols(render);
   window.addEventListener('resize', placeCard);
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
   setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(sectionOf(view.current)); });

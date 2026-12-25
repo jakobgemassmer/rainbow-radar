@@ -1,34 +1,33 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
-import { wxText, wxIconKey, skyClass, WMO } from './weathercodes.js';
+import { heroHtml, fitHero, watchHero } from './hero.js';
+import { tilesOf, flipTile, resetFlips } from './ui-tiles.js';
+import { readValues, rollValues } from './roll.js';
+import { hintOnce } from './hint.js';
+import { wxText, wxIconKey, WMO } from './weathercodes.js';
 import * as U from './units.js';
 import { canInstall, standalone } from './install.js';
 import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
-import { heroFx, precipFx, swayStyle } from './fx.js';
-import { sunArc, compassRose } from './dials.js';
-import { HOUR_COUNT, SKELETON, RAIN_BARS, PRECIP_SUM_H } from './config/display.js';
-import { fmtHour, fmtTime, fmtHM, fmtAgo } from './time.js';
+import { HOUR_COUNT, SKELETON, RAIN_BARS } from './config/display.js';
+import { fmtHour, fmtTime, fmtAgo } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
-import { dayText, dayRange } from './day-text.js';
 import { moonTile, openMoon } from './ui-moon.js';
-import { readTiles, tileSpans, tileColumns, tileOf, isDefaultOrder } from './tiles.js';
-import { editingTiles, watchHold, tileHint } from './tiles-edit.js';
-import { isWide, TILE_COLS } from './wide.js';
-import { tile, errorCard, simpleNote } from './ui-parts.js';
+import { readTiles, tileSpans, tileColumns, bigTiles, isDefaultOrder } from './tiles.js';
+import { editingTiles, watchHold } from './tiles-edit.js';
+import { isWide, tileCols } from './wide.js';
+import { errorCard, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
 import { precipKind, isPrecipCode } from './wx.js';
 import { maybeStorm, todayIndex } from './days.js';
-import { PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL, RADAR_SPAN_MIN } from './config/thresholds.js';
+import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { rainText, barHeight } from './rain-soon.js';
-import { pollenSelection, POLLEN_LEVELS } from './air.js';
-import { sunDay, sunRuns } from './sun.js';
-import { getSettings, placeKey } from './state.js';
+import { placeKey } from './state.js';
 import { frozen } from './config/freeze.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
@@ -96,18 +95,17 @@ export function renderToday(root, ctx, layout = 'heute') {
   const { data: d, p: rainP } = ctx.today;
   const c = d.current;
   const tz = d.tz;
-  const iconKey = wxIconKey(c.code, c.isDay);
-  const cond = wxText(c.code, c.isDay);
   const todayIdx = todayIndex(d, c.time);
 
   const status = statusLine(fc, error);
 
   // anderer Ort: Stundenleiste von vorn („Jetzt“), keine Stunde aufgeklappt. Leiste neu anlegen statt zurücksetzen:
   // „Heute“ ist beim Ortswechsel noch ausgeblendet, beim Einblenden stellt der Browser sonst ihren alten Stand her
-  const stripKey = place ? placeKey(place) : '';
+  const stripKey = place ? placeKey(place) : '', samePlace = stripPos.place === stripKey;
   if (stripPos.place !== stripKey) {
     Object.assign(stripPos, { place: stripKey, left: 0 });
     openHour = null;
+    resetFlips();
     root.querySelector('.hourly')?.remove();
   }
 
@@ -127,19 +125,15 @@ export function renderToday(root, ctx, layout = 'heute') {
         ${precipLegend(d.hourly, d.hourIndex, HOUR_COUNT)}
       </div>
     </section>`,
-    sun: sunTile(d, todayIdx, nowSec),
-    wind: windTile(c),
-    ...smallTiles(d, todayIdx, ctx.air),
     moon: moonTile(tz, place?.lat ?? 0),
   };
-  const ids = saved.order.filter((id) => html[id] && !saved.hidden.includes(id));
-  const box = (id, span) => `<div class="tb${span ? '' : ' tb-all'}" id="tb-${id}" data-tile="${id}"${span ? ` style="${span}"` : ''}>${html[id]}</div>`;
-  // Raster: im schmalen Fenster je nach Breite zwei oder drei Spalten (css/app.css: --s2, --s3), sonst zwei je Spalte
-  const grid = (list) => {
-    const [s2, s3] = TILE_COLS.map((n) => tileSpans(list, n));
-    return `<div class="tiles tiles-today">${list.map((id, k) => box(id, tileOf(id).wide ? '' : `--s2:${s2[k].span};--s3:${s3[k].span}`)).join('')}</div>`;
-  };
-  const hero = heroHtml(d, nowSec, cond, iconKey);
+  const tiles = tilesOf(d, todayIdx, ctx.air, nowSec);
+  const ids = saved.order.filter((id) => (html[id] ?? tiles[id]?.(false)) && !saved.hidden.includes(id));
+  const big = bigTiles(ids), cols = tileCols();
+  // Raster (js/tiles.js: tileSpans): Was mehr als eine Spalte füllt, zeigt seine breite Form
+  const box = ({ id, span }) => `<div class="tb${span === cols ? ' tb-all' : ''}" id="tb-${id}" data-tile="${id}" style="--s:${span}">${html[id] ?? tiles[id](span > 1)}</div>`;
+  const grid = (list) => `<div class="tiles tiles-today" style="--cols:${cols}">${tileSpans(list, cols, big).map(box).join('')}</div>`;
+  const hero = heroHtml(d, nowSec);
   const adjust = `<button type="button" class="tiles-edit-btn" data-action="edit-tiles"><span>${uiIcon('sliders')}Kacheln anpassen</span></button>`;
   let body;
   if (over) {
@@ -147,12 +141,13 @@ export function renderToday(root, ctx, layout = 'heute') {
       <section class="card daychart-card" aria-labelledby="over-t"><div class="over-head"><h2 class="card-title" id="over-t">${d.daily.time.length}-Tage-Vorschau</h2><span>Tag antippen für mehr</span></div><div class="daychart" id="over-chart" data-own="chart"></div></section>`;
   } else if (wide) {
     const rest = ids.filter((id) => id !== 'hours'), h = ids.includes('hours');
-    const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, height: (id) => (tileOf(id).wide ? WIDE_PX.wide : WIDE_PX.small) });
+    const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, big, height: (id) => (big.has(id) ? WIDE_PX.wide : WIDE_PX.small) });
     body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${adjust}`;
   } else body = `${hero}${grid(ids)}${adjust}`;
 
   // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
   // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
+  const before = samePlace ? readValues(root) : null;
   morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
     ${status}
     ${body}
@@ -174,6 +169,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const stopChart = chartEl ? autoResize(chartEl, draw) : () => {};
   const fit = () => { fitHero(root); fitTiles(root); };
   fit();
+  if (before) rollValues(root, before);
   document.fonts?.ready.then(fit);
   const stopFit = autoResize(root.querySelector('.hero'), fit);
   stopResize = () => { stopChart(); stopFit(); };
@@ -182,14 +178,18 @@ export function renderToday(root, ctx, layout = 'heute') {
   lastPlace = place;
   if (openHour != null) showHourDetail(root, openHour, false);
   else closeHourDetail(root);
-  if (layout === 'heute') tileHint();
+  if (layout === 'heute') hintOnce('tileHint');
+  lastNow = nowSec;
   if (!root.dataset.wired) {
     root.dataset.wired = '1';
     root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('hourly')) stripPos.left = e.target.scrollLeft; }, { capture: true, passive: true });
     watchHold(root); // Kachel gedrückt halten: sortieren
+    watchHero(root, () => ({ d: lastData, now: lastNow }));
     root.addEventListener('click', (e) => {
       const moon = e.target.closest('[data-moon]');
       if (moon) { openMoon(moon, { tz: lastData.tz, lat: lastPlace?.lat ?? 0 }); return; }
+      const flip = e.target.closest('.flip-btn');
+      if (flip) { flipTile(flip.parentElement); return; }
       const b = e.target.closest('[data-hour]');
       if (!b) return;
       const i = +b.dataset.hour;
@@ -200,46 +200,9 @@ export function renderToday(root, ctx, layout = 'heute') {
 }
 
 /** px – geschätzte Höhen im breiten Fenster (Kopf mit Stunden, breite und schmale Kachel): verteilt selbst sortierte Kacheln */
-const WIDE_PX = frozen({ top: 473, wide: 230, small: 144 });
+const WIDE_PX = frozen({ top: 430, wide: 180, small: 144 });
 
-// ---------- Wetterkopf: links jetzt, rechts Lage und Spanne, darunter das Tagesfazit (js/day-text.js) ----------
-
-function heroHtml(d, now, cond, iconKey) {
-  const c = d.current, { hi, lo } = dayRange(d, now);
-  return `<section class="hero hero-now ${skyClass(c.code, c.isDay)}" aria-labelledby="today-title">
-      ${heroFx(c.code, c.isDay)}
-      <div class="hero-main">
-        <div class="hero-temp" aria-label="Temperatur ${U.temp(c.temp, true)}">${U.temp(c.temp)}</div>
-        ${wxIcon(iconKey, 'wx wx-hero', cond)}
-        <div class="hero-side">
-          <p class="hero-cond" lang="de">${esc(cond)}</p>
-          ${hi != null && lo != null ? `<p class="hero-range"><span aria-label="Höchstwert ${U.temp(hi)}">↑ ${U.temp(hi)}</span> <span aria-label="Tiefstwert ${U.temp(lo)}">↓ ${U.temp(lo)}</span></p>` : ''}
-          <p class="hero-sub">Gefühlt ${U.temp(c.feels)}</p>
-        </div>
-      </div>
-      <p class="hero-text"><span>${dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' ')}</span></p>
-    </section>`;
-}
-
-/** Wetterkopf: höchstens zwei Zeilen Fazit (sonst fallen die unwichtigeren Sätze weg, zuletzt wird die Schrift kleiner), und
- *  lange Wetterwörter neben großen Zahlen („Gefrierender Nieselregen“) rücken Zahl und Symbol zusammen */
-const HERO_FIT = frozen({ lines: 2, minPx: 13 });
-function fitHero(root) {
-  const el = root.querySelector('.hero-text'), side = root.querySelector('.hero-side');
-  if (!el?.offsetParent) return;
-  const span = el.firstElementChild, parts = [...el.querySelectorAll('.ht')];
-  el.style.fontSize = '';
-  for (const p of parts) p.hidden = false;
-  const lines = () => span.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
-  const max = HERO_FIT.lines + 0.5;
-  for (let k = parts.length - 1; k > 0 && lines() > max; k--) parts[k].hidden = true;
-  for (let px = parseFloat(getComputedStyle(el).fontSize) - 1; px >= HERO_FIT.minPx && lines() > max; px--) el.style.fontSize = `${px}px`;
-  const hero = side.closest('.hero'), row = side.parentElement;
-  hero.classList.remove('hero-tight');
-  if (side.scrollWidth > side.clientWidth || side.offsetHeight > row.querySelector('.wx-hero').getBoundingClientRect().height + 4) hero.classList.add('hero-tight');
-}
-
-let lastData = null, lastPlace = null;
+let lastData = null, lastPlace = null, lastNow = 0;
 let openHour = null;
 
 function closeHourDetail(root) {
@@ -367,148 +330,3 @@ function chartLabel(d) {
   }
   return `Temperaturverlauf der nächsten ${HOUR_COUNT - 1} Stunden zwischen ${U.temp(tmin, true)} und ${U.temp(tmax, true)}, Niederschlag gesamt ${U.precip(sum)}.`;
 }
-
-function windTile(c) {
-  const dir = c.windDir;
-  return `
-    <section class="card wind-card" aria-labelledby="t-wind" aria-describedby="t-wind-dir">
-      <span class="sr-only" id="t-wind-dir">${dir != null ? `Wind aus ${esc(U.compassLong(dir))}` : ''}</span>
-      <h2 class="card-title" id="t-wind">Wind</h2>
-      <div class="wind-wrap">
-        <div class="wind-rows">
-          <div class="wind-row"><span class="tile-big">${U.wind(c.wind, false)}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Wind</span></span></div>
-          <div class="wind-row"><span class="tile-big">${U.wind(c.gust, false)}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Böen</span></span></div>
-          <p class="tile-foot">${esc(U.beaufortText(c.wind))}</p>
-        </div>
-        ${compassRose(dir, c.wind, swayStyle(c.wind, c.gust))}
-      </div>
-    </section>`;
-}
-
-// Tageszeit für die Himmelsfarbe der Sonnenkachel
-const GLOW = SKY_GLOW_MIN * 60, TWILIGHT = TWILIGHT_MIN * 60;
-function skyPhase(now, rise, set, isDay) {
-  if (!rise || !set || set <= rise) return isDay ? 'day' : 'night'; // Polartag/-nacht
-  if (now < rise - TWILIGHT || now > set + TWILIGHT) return 'night';
-  if (now < rise + GLOW) return 'dawn';
-  if (now > set - GLOW) return 'dusk';
-  return 'day';
-}
-
-function sunTile(d, ti, now) {
-  const tz = d.tz;
-  const day = sunDay(d, ti, now);
-  const rise = d.daily.sunrise[day.i], set = d.daily.sunset[day.i];
-  const phase = skyPhase(now, rise, set, d.current.isDay);
-  const sh = d.daily.sunshine?.[day.i]; // dieselbe Zahl wie im Tagesdetail der Vorschau
-  const sunTxt = sh != null ? `${fmtHM(sh)} Sonnenstunden` : '';
-  // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
-  const arc = rise && set && set > rise
-    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set), night: phase === 'night', text: sunTxt })
-    : '';
-  return `
-    <section class="card sun-card sky-${phase}" aria-labelledby="t-sun">
-      <h2 class="card-title" id="t-sun">Sonne · ${day.label}</h2>
-      ${arc}
-      <div class="sun-row">
-        <div><span class="muted">Aufgang</span><p class="tile-big">${rise ? fmtTime(rise, tz) : '–'}</p></div>
-        <div class="sun-right"><span class="muted">Untergang</span><p class="tile-big">${set ? fmtTime(set, tz) : '–'}</p></div>
-      </div>
-    </section>`;
-}
-
-/** Schmale Kacheln: { id: HTML }, leer ohne Daten */
-function smallTiles(d, ti, air) {
-  const c = d.current;
-  const h = d.hourly;
-  const s = d.hourIndex;
-
-  // UV und Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
-  const day = sunDay(d, ti, Math.floor(Date.now() / 1000));
-  const tomorrow = day.label === 'Morgen';
-
-  // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
-  const uvMax = d.daily.uvMax[day.i];
-  const uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
-  const uvPos = Math.min(100, ((uvShown || 0) / UV_LEVEL.extreme) * 100);
-  const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
-  const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
-  const uvFoot = uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`;
-
-  // Niederschlag
-  let sum24 = 0;
-  for (let i = s; i < Math.min(h.time.length, s + PRECIP_SUM_H); i++) sum24 += h.precip[i] || 0;
-  // Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
-  const hourPrecip = h.precip[s] ?? c.precip ?? 0;
-  // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0")
-  const shownPrecip = U.precipShown(hourPrecip);
-  // Regen, Schnee oder beides wie der angezeigte Wert: die laufende Stunde (nicht die nächsten 24 h)
-  const kind = precipKind(hourPrecip, h.snow?.[s], c.code);
-
-  // Druck-Tendenz der nächsten PRESSURE_TREND.hours Stunden
-  const next = h.pressure[s + PRESSURE_TREND.hours], ref = next != null && h.pressure[s] != null ? next - h.pressure[s] : 0;
-  const trend = ref > PRESSURE_TREND.hpa ? 'steigend' : ref < -PRESSURE_TREND.hpa ? 'fallend' : 'konstant';
-
-  return {
-    humidity: tile('Luftfeuchtigkeit', U.percent(c.rh), c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : ''),
-    uv: `<section class="tile" aria-labelledby="t-uv">
-      <h3 class="tile-title" id="t-uv">UV · ${day.label}</h3>
-      <p class="tile-big">${uvBig}</p>
-      <div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>
-      <p class="tile-foot">${esc(uvFoot)}</p>
-    </section>`,
-    aqi: aqiTile(air?.aqi),
-    pollen: pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label),
-    precip: tile('Niederschlag', U.precip(hourPrecip), `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, { fx: precipFx(shownPrecip, kind) }),
-    vis: visTile(c.vis, h.vis.slice(s + 1, s + PRECIP_SUM_H)),
-    pressure: tile('Luftdruck', U.pressure(c.pressure), `Tendenz ${trend}`),
-  };
-}
-
-// Sichtweite: Wert, Wort, drei Hügelketten (je weiter die Sicht, desto mehr sind zu sehen) und der niedrigste Wert der nächsten 24 h
-const VIS_FULL = frozen([1500, 8000, 24000]); // m – ab dieser Sicht steht die nahe, mittlere, ferne Kette klar da
-const VIS_FAINT = 0.08;
-function visTile(vis, next) {
-  if (vis == null) return '';
-  const lo = Math.min(vis, ...next.filter((v) => v != null)), [near, mid, far] = VIS_FULL.map((m) => Math.min(1, Math.max(VIS_FAINT, vis / m)).toFixed(2));
-  return `<section class="tile" id="vis-tile" aria-labelledby="t-vis">
-      <h3 class="tile-title" id="t-vis">Sichtweite</h3>
-      <div class="aq-row"><p class="tile-big">${U.visibility(vis)}</p><span class="aq-word">${U.visWord(vis)}</span></div>
-      <svg class="vis-hills" viewBox="0 0 160 34" preserveAspectRatio="none" aria-hidden="true"><path style="opacity:${far}" d="M0 34V17l22-9 20 8 26-13 24 12 22-7 24 9 22-6v23z"/><path style="opacity:${mid}" d="M0 34V24c18-8 34-6 52-1s34 4 54-3 38-5 54 1v13z"/><path style="opacity:${near}" d="M0 34v-5c30-5 54-4 84-1s52 1 76-4v10z"/></svg>
-      <p class="tile-foot">Nächste ${PRECIP_SUM_H}h: ab ${U.visibility(lo)}</p>
-    </section>`;
-}
-
-// Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
-function aqiTile(aqi) {
-  if (!aqi) return '';
-  const pos = Math.min(100, Math.max(0, aqi.value));
-  const foot = aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft';
-  return `<section class="tile" id="aqi-tile" aria-labelledby="t-aqi">
-      <h3 class="tile-title" id="t-aqi">Luftqualität</h3>
-      <div class="aq-row"><p class="tile-big">${aqi.value}</p><span class="aq-word">${esc(aqi.label)}</span></div>
-      <div class="aq-bar" aria-hidden="true"><i style="left:${pos}%"></i></div>
-      <p class="tile-foot">${esc(foot)}</p>
-    </section>`;
-}
-
-// Pollen: gewählte Arten (höchstens drei), je vier Stufen als drei Balkensegmente
-function pollenTile(pollen, label = 'Heute') {
-  const sel = pollenSelection(getSettings().pollen);
-  if (!pollen || !sel.length) return '';
-  const rows = sel.map((p) => ({ p, lv: pollen[p.id]?.level ?? null }));
-  const top = rows.reduce((a, r) => (r.lv != null && r.lv > (a?.lv ?? 0) ? r : a), null);
-  const head = top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
-  return `<section class="tile" id="pollen-tile" aria-labelledby="t-pollen">
-      <h3 class="tile-title" id="t-pollen">Pollen · ${label}</h3>
-      <p class="pl-head">${esc(head)}</p>
-      <ul class="pl-rows">${rows.map(({ p, lv }) => `
-        <li aria-label="${esc(p.name)}: ${lv == null ? 'keine Angabe' : POLLEN_LEVELS[lv]}">
-          <span>${esc(p.name)}</span>
-          <b class="pl-seg pl-l${lv ?? 0}" aria-hidden="true"><i></i><i></i><i></i></b>
-        </li>`).join('')}
-      </ul>
-    </section>`;
-}
-
-

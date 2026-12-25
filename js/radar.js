@@ -297,7 +297,7 @@ function createMap() {
   updateNote();
   places = createRadarPlace({
     map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), tz: () => st.tz,
-    onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar',
+    onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: updateAttribution,
   });
   // Karte wächst oder schrumpft (breites Fenster): Mitte behalten
   new ResizeObserver(() => { if (els.map.clientWidth) map.invalidateSize({ animate: false, debounceMoveend: true }); }).observe(els.map);
@@ -387,7 +387,7 @@ function setAttribution(id) {
 function updateAttribution() {
   if (!map) return; // ohne Karte (Vorladen): beim Anlegen der Karte
   const cs = layers.cloud ? clouds?.source : '', sat = cs === 'sat' || cs === 'mix';
-  const a = mapCredit(attrId, { model: layers.cloud || tl.current?.kind === 'model', sat });
+  const a = mapCredit(attrId, { model: layers.cloud || tl.current?.kind === 'model' || !!places?.weather, sat });
   if (a === attr) return;
   if (attr) map.attributionControl.removeAttribution(attr);
   map.attributionControl.addAttribution((attr = a));

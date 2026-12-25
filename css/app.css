@@ -193,7 +193,7 @@ main { outline: none; }
 
 /* ---------- Stundenleiste ---------- */
 .hourly {
-  list-style: none; margin: 0 calc(-1 * var(--pad)); padding: 10px calc(var(--pad) - 6px) 2px;
+  list-style: none; margin: 0 calc(-1 * var(--pad)); padding: 0 calc(var(--pad) - 6px);
   display: flex; overflow-x: auto; overscroll-behavior-x: contain;
   scroll-snap-type: x proximity; scroll-padding: 0 var(--pad);
   scrollbar-width: none; -webkit-overflow-scrolling: touch;
@@ -205,8 +205,8 @@ main { outline: none; }
   font-variant-numeric: tabular-nums;
 }
 .hr-btn {
-  display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; min-height: 44px;
-  padding: 6px 0 8px; border: 0; border-radius: 12px; background: none;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; min-height: 44px;
+  padding: 6px 0; border: 0; border-radius: 12px; background: none;
 }
 .hr-btn:active { background: var(--fill); }
 .hr-btn[aria-expanded="true"] { background: var(--fill2); }
@@ -217,13 +217,16 @@ main { outline: none; }
 .hd-k { display: inline-flex; align-items: center; gap: 3px; font-size: 0.75rem; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hd-v { font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hd-v .muted { font-weight: 400; font-size: 0.8125rem; }
-.hr-t { font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.hr-t { font-size: 0.875rem; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.hr .wx-sm { width: 32px; height: 32px; }
 .hr-now .hr-t { color: var(--accent); }
-.hr-temp { font-size: 1.125rem; font-weight: 500; }
+.hr-temp { font-size: 1.125rem; line-height: 23px; font-weight: 500; }
+.h24-card { padding-top: 7px; padding-bottom: 7px; }
+.h24-card .nc + .hourly { margin-top: 6px; }
 .drop-ic { width: 0.8em; height: 0.8em; flex: none; color: var(--rain-text); }
 .flake-ic { width: 0.95em; height: 0.95em; flex: none; color: var(--snow); }
 .pop-ics { display: inline-flex; gap: 1px; }
-.sk-row { gap: 10px; padding-top: 14px; }
+.sk-row { gap: 10px; padding-top: 4px; }
 
 /* ---------- Diagramm ---------- */
 .chart { position: relative; margin-top: 8px; min-height: var(--hour-chart-h); }
@@ -324,9 +327,14 @@ main { outline: none; }
 .sun-card { --sun-part: color-mix(in srgb, var(--sun) 45%, #fff); --sun-cloud: rgba(70,85,110,.4); }
 .sun-card.sky-dusk, .sun-card.sky-night { --sun-part: color-mix(in srgb, var(--sun) 55%, #1b2a55); --sun-cloud: rgba(190,200,225,.32); }
 .sun-card.sky-day, .sun-card.sky-dawn { --label: #000; --label2: #3a3f4a; --sep: rgba(40,50,70,.35); color: #000; }
-.sun-row { display: flex; justify-content: space-between; gap: 32px; margin-top: 4px; }
-.sun-right { text-align: right; }
-.sun-row .muted { font-size: var(--foot-fs, 0.875rem); }
+.sun-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.sun-t { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+.sun-mark { flex: none; width: 25px; height: 25px; fill: none; stroke: var(--label2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sun-s .sun-arc { margin-top: 4px; }
+.sun-s .sun-row { margin-top: auto; gap: 4px; }
+.sun-s .sun-t { gap: 2px; }
+.sun-s .sun-t b { font-size: 0.9375rem; font-weight: 600; }
+.sun-s .sun-mark { width: 17px; height: 17px; }
 .fit-title .tiles .tile .tile-title, .fit-big .tiles .tile .tile-big, .fit-foot .tiles .tile .tile-foot { white-space: nowrap; }
 .fit-title-wrap .tiles .tile .tile-title, .fit-big-wrap .tiles .tile .tile-big, .fit-foot-wrap .tiles .tile .tile-foot { white-space: normal; }
 .sun-row .tile-big { margin-top: 0; }
@@ -347,7 +355,7 @@ main { outline: none; }
 .sk-text { height: 1em; vertical-align: middle; }
 .sk-circle { width: 88px; height: 88px; border-radius: 50%; }
 .sk-temp { width: 110px; height: 76px; }
-.sk-hour { flex: none; width: 3rem; height: 110px; }
+.sk-hour { flex: none; width: 3rem; height: 80px; }
 .sk-chart { display: block; height: var(--hour-chart-h); }
 .sk-day-chart { height: var(--day-chart-h); }
 @keyframes pulse { 50% { opacity: 0.45; } }
@@ -476,6 +484,16 @@ button.row:active { background: var(--fill); }
 .tabbar a svg { width: 26px; height: 26px; }
 .tabbar a[aria-current="page"] { color: var(--accent); }
 .tabbar a:active { opacity: 0.6; }
+/* Beim Wechsel macht jedes Symbol seine eigene Bewegung: Die Sonne dreht sich, das Blatt klappt, das Radar schwenkt, das
+   Thermometer steigt, die Nadel fällt */
+.tabbar a[aria-current="page"]:is([data-view="heute"], [data-view="radar"]) svg { animation: tab-turn 1.1s cubic-bezier(.3, .7, .2, 1); }
+.tabbar a[aria-current="page"][data-view="vorschau"] svg { animation: tab-flip .8s; transform-origin: 50% 10%; }
+.tabbar a[aria-current="page"][data-view="klima"] svg { animation: tab-fill .8s; }
+.tabbar a[aria-current="page"][data-view="orte"] svg { animation: tab-drop .7s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes tab-turn { from { transform: rotate(-180deg); } }
+@keyframes tab-flip { 40% { transform: perspective(90px) rotateX(-75deg); } }
+@keyframes tab-fill { from { clip-path: inset(80% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes tab-drop { from { transform: translateY(-22px); } }
 
 /* ---------- Toast ---------- */
 .toast {
@@ -1231,14 +1249,65 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hero-tight .wx-hero { width: 62px; height: 62px; }
 .hero-tight .hero-cond { font-size: 0.9375rem; line-height: 18px; }
 .hero-now .fx-glow { left: 60px; }
+.hero > .hero-fx { position: static; }
+/* Durch den Tag wischen (js/hero.js): Der Finger liegt immer auf dem Kopf selbst, nie auf etwas, das sich gerade ändert */
+@media (any-pointer: coarse) { .hero-now { touch-action: pan-y; } .hero-now > * { pointer-events: none; } }
+/* Wo man gerade ist: ein kaum sichtbarer Strich am unteren Rand, darauf ein Punkt */
+.hero > .hero-way { position: absolute; left: 50%; bottom: 5px; width: 46px; height: 2px; margin-left: -23px; border-radius: 1px; background: color-mix(in srgb, var(--label) 11%, transparent); }
+.hero-way::after { content: ''; position: absolute; left: calc(var(--at, 0) * (100% - 6px)); top: 0; width: 6px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--label) 34%, transparent); }
+@media (any-pointer: fine) and (not (any-pointer: coarse)) { .hero > .hero-way { display: none; } }
 @media (max-width: 380px) { .hero-now { padding-left: 14px; padding-right: 14px; } .hero-now .hero-temp { font-size: 4.25rem; } .hero-now .wx-hero { width: 70px; height: 70px; } .hero-tight .hero-temp { font-size: 3.5rem; } .hero-tight .wx-hero { width: 56px; height: 56px; } .hero-now .hero-main { gap: 6px; } }
 
-/* Raster: jede Kachel in einem Kästchen (.tb), damit sie sich sortieren lässt; --s2/--s3: Spalten, die sie füllt */
-.tiles-today > .tb { display: grid; min-width: 0; grid-column: span var(--s2, 2); -webkit-touch-callout: none; }
+/* Raster: jede Kachel in einem Kästchen (.tb), damit sie sich sortieren lässt; --s: Spalten, die sie füllt */
+.tiles-today { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+.tiles-today > .tb { display: grid; min-width: 0; grid-column: span var(--s, 2); -webkit-touch-callout: none; }
 .tiles-today > .tb > * { margin: 0; min-width: 0; }
 .tiles-today > .tb-all { grid-column: 1 / -1; }
-@media (min-width: 720px) { .tiles-today > .tb:not(.tb-all) { grid-column: span var(--s3, 3); } }
 @media (pointer: coarse) { .tiles-today > .tb { -webkit-user-select: none; user-select: none; } }
+
+/* Breite Kachel: Wert links, Verlauf rechts */
+.tile.tile-w { min-height: 108px; }
+.tw { flex: 1; display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 62%); justify-content: space-between; gap: 18px; align-items: end; }
+.tw-l { align-self: start; min-width: 0; }
+.tw .aq-row { flex-direction: column; }
+.tw .cv-svg { height: 50px; }
+.cv { min-width: 0; }
+.cv-svg { display: block; width: 100%; height: 48px; overflow: visible; color: var(--accent); }
+.cv-svg path { vector-effect: non-scaling-stroke; }
+.cv-line { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.cv-2 { stroke-width: 1.5; opacity: .5; }
+.cv-area { fill: currentColor; opacity: .14; }
+.cv-base { stroke: var(--sep); stroke-width: 1; }
+.cv-uv { color: var(--lv-high); }
+.cv-rain { fill: var(--chart-rain); }
+.cv-snow { fill: var(--snow); }
+.cv-ax { position: relative; height: 15px; margin-top: 2px; font-size: 0.6875rem; line-height: 15px; color: var(--label2); font-variant-numeric: tabular-nums; }
+.cv-ax span { position: absolute; transform: translateX(-50%); }
+.cv-ax span:first-child { transform: none; }
+
+/* Schmale Kachel dreht sich beim Antippen um, hinten steht der Verlauf */
+.flip { position: relative; display: grid; perspective: 700px; }
+.flip > :is(.tile, .tile-back) { grid-area: 1 / 1; min-width: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; transition: transform .6s cubic-bezier(.4, 0, .2, 1); }
+.flip > .tile-back { transform: rotateY(180deg); }
+.flip.on > .tile { transform: rotateY(-180deg); }
+.flip.on > .tile-back { transform: none; }
+.tile-back { display: flex; flex-direction: column; padding: 12px 14px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-sm); }
+.bk-t { margin-bottom: 9px; font-size: var(--title-fs, 0.8125rem); font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.bk-f { margin-top: auto; padding-top: 5px; font-size: 0.8125rem; line-height: 17px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.flip-btn { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: var(--radius); background: none; }
+
+/* Wind schmal: Die Zahlen brechen nie um, der Kompass nimmt, was daneben frei ist */
+.ws { display: flex; align-items: center; gap: 8px; margin: 5px 0 0 -3px; }
+.ws .compass { flex: 1 1 0; width: 0; min-width: 40px; max-width: 74px; height: auto; aspect-ratio: 1; }
+.ws-n { flex: none; margin-left: auto; font-size: 0.8125rem; font-weight: 600; line-height: 30px; color: var(--label2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ws-n b { font-size: 1.375rem; font-weight: 500; color: var(--label); }
+.compass-s .c-lbl { font-size: 18px; }
+.wind-s .tile-foot { padding-top: 4px; }
+
+/* Zählwerk (js/roll.js): Der neue Wert steht unsichtbar im Text, davor rollen die Ziffern */
+.roll { position: relative; display: inline-block; clip-path: inset(0 -1px); -webkit-text-fill-color: transparent; }
+.roll::before { content: attr(data-r); position: absolute; left: 0; top: 0; white-space: pre; -webkit-text-fill-color: currentColor; animation: roll .8s cubic-bezier(.3, .9, .3, 1) both; }
+@keyframes roll { from { transform: translateY(var(--a)); } to { transform: translateY(var(--b)); } }
 
 /* Mondkachel: in beiden Erscheinungsbildern Nacht */
 .moon-tile {
@@ -1311,6 +1380,9 @@ html.layer-open { overflow: hidden; }
 .te-item:nth-child(3n) .te-box { animation-delay: -.27s; }
 .te-wide .te-box { flex-direction: row; align-items: center; justify-content: space-between; min-height: 52px; --j: .22deg; }
 .te-box svg { width: 24px; height: 24px; color: var(--label2); }
+.te-item:not(.te-wide) .te-box svg { display: none; }
+.te-wide .te-name { flex: 1; min-width: 0; }
+.te-wide .te-box { gap: 12px; }
 .te-name { font-size: 0.9375rem; font-weight: 600; }
 .te-item:not(.te-wide) .te-name { font-size: 0.8125rem; color: var(--label2); text-transform: uppercase; letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .te-box b { font-size: 1.25rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1334,13 +1406,17 @@ html.layer-open { overflow: hidden; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .35); font-size: 1rem; line-height: 1.3; animation: hint-in .45s cubic-bezier(.2, .8, .3, 1) .5s backwards;
 }
 .tile-hint.off { display: none; }
+/* auf der Karte oben, neben den Knöpfen: unten liegen Zeitleiste und Quellen */
+.hint-radar { top: calc(env(safe-area-inset-top) + 62px); right: 66px; bottom: auto; margin-left: 0; animation-name: hint-down; }
+.wide .hint-radar { left: calc(var(--side) + 16px); }
 .tile-hint button { flex: none; min-width: 52px; min-height: 44px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--accent-contrast) 22%, transparent); color: inherit; font-weight: 600; }
+@keyframes hint-down { from { opacity: 0; transform: translateY(-24px); } }
 @keyframes hint-in { from { opacity: 0; transform: translateY(24px); } }
 
 /* =====================================================================
    Erster Start (js/first-start.js): Radar als Hintergrund, Blatt davor
    ===================================================================== */
-.start-mode .tabbar, .start-mode .side, .start-mode :is(.map-top, .map-side, .map-panel, .map-info, .map-status, .map-shrink) { display: none; }
+.start-mode .tabbar, .start-mode .side, .start-mode :is(.map-top, .map-side, .map-panel, .map-status, .map-shrink) { display: none; }
 .start-mode .radar { left: 0; bottom: 0; }
 .start-mode .map { pointer-events: none; }
 .start-mode .leaflet-bottom { transform: translateY(calc(-1 * var(--start-pad, 0px))); transition: transform .55s cubic-bezier(.3, .8, .3, 1); pointer-events: auto; }
@@ -1411,8 +1487,7 @@ html.layer-open { overflow: hidden; }
 .wide .loc-name h1, .wide .large-title h1 { font-size: 1.75rem; }
 .wide-cols { display: grid; grid-template-columns: minmax(0, 492fr) minmax(0, 404fr); gap: 0 var(--gap); align-items: start; }
 .wide-over { align-items: stretch; }
-.wide .tiles { grid-template-columns: 1fr 1fr; }
-.wide .tiles-today > .tb:not(.tb-all) { grid-column: span var(--s2, 2); }
+.wide .tiles:not(.tiles-today) { grid-template-columns: 1fr 1fr; }
 .wide .wide-cols > div:last-child > .tiles-today { margin-top: 12px; }
 .wide #hour-detail, .wide .h24-card { min-width: 0; }
 .wide .tiles-edit-btn { max-width: 380px; margin-left: auto; margin-right: auto; }

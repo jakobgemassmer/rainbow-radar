@@ -1,30 +1,34 @@
 // Tagesfazit im Wetterkopf: ein Urteil über den ganzen Tag aus denselben Stunden, die „Heute“ darunter zeigt (js/view-data.js):
 // wie der Himmel überwiegend ist, wann am Tag etwas fällt, was sonst auffällt. Was gerade fällt und wann es aufhört, sagt
 // „Regen in X Minuten“ (js/rain-soon.js) – hier stehen nur Tageszeiten, keine Uhrzeiten.
-// Der erste Satz ist das Fazit, die übrigen folgen nach Wichtigkeit; die Ansicht zeigt so viele, wie in zwei Zeilen passen
-// (js/ui-today.js: fitHero).
+// Kurz und ohne Regenmenge (die steht im Diagramm und in der Niederschlagskachel). Der erste Satz ist das Fazit, die übrigen
+// folgen nach Wichtigkeit; die Ansicht zeigt so viele, wie in zwei Zeilen passen (js/hero.js: fitHero). Zu morgen steht
+// erst etwas ab Sonnenuntergang, spätestens ab T.tomorrowFrom Uhr.
 import * as U from './units.js';
 import { localParts, HOUR_S } from './time.js';
 import { max, min, mean, pick } from './stats.js';
 import { isRainHour, dayHours, todayIndex, sunny } from './days.js';
-import { CLOUD_CODES, DRIZZLE_CODES, isThunder, isFog, isFreezing, isCloudCode, SNOW_CODES } from './weathercodes.js';
-import { cloudCode, isPrecipCode, isHeavy, snowShare, kindOf } from './wx.js';
+import { CLOUD_CODES, DRIZZLE_CODES, isThunder, isFog, isFreezing, SNOW_CODES } from './weathercodes.js';
+import { cloudCode, isHeavy, snowShare, kindOf } from './wx.js';
 import { UV_LEVEL, LONG_RAIN, DAY_TEXT as T } from './config/thresholds.js';
 
 /** Zahl und Einheit nicht trennen */
 const glue = (s) => s.replace(/(\d) (?=\D)/g, '$1\u00a0');
 const snowDepth = (cm) => (U.precipUnit() === 'in' ? `${U.fmtNum(U.cmToIn(cm), 1)} in` : `${U.fmtNum(Math.round(cm))} cm`);
-const rainSum = (mm) => (U.precipUnit() === 'in' ? U.precip(mm) : `${U.fmtNum(Math.round(mm))} mm`);
 const hourOf = (d, i) => localParts(d.hourly.time[i], d.tz).h;
 const part = (h) => T.parts.find((p) => h < p.to);
 
 // ---------- Himmel ----------
 
 /** Wörter je Stufe der Bewölkung (CLOUD_CODES), am Tag und in der Nacht */
-const DAY_SKY = ['sonnig', 'überwiegend sonnig', 'mal Sonne, mal Wolken', 'viele Wolken, wenig Sonne', 'überwiegend bedeckt'];
-const NIGHT_SKY = ['klar', 'überwiegend klar', 'teils bewölkt', 'stark bewölkt', 'bedeckt'];
-/** Kurz, für „erst …, später …“ und neben Regen */
+const DAY_SKY = ['sonnig', 'überwiegend sonnig', 'Sonne und Wolken', 'viele Wolken', 'überwiegend bedeckt'];
+const NIGHT_SKY = ['klar', 'meist klar', 'teils bewölkt', 'bewölkt', 'bedeckt'];
+/** Kurz, für „erst …, später …“ */
 const SHORT_SKY = ['sonnig', 'sonnig', 'Sonne und Wolken', 'viele Wolken', 'bedeckt'];
+/** Am Tag neben Regen (abends und nachts steht der Regen allein) */
+const WET_SKY = ['sonnig', 'meist sonnig', 'Sonne und Wolken', 'viele Wolken', 'bedeckt'];
+/** Für morgen: „Morgen auch heiter“, „Morgen eher bedeckt“ */
+const NEXT_SKY = ['sonnig', 'heiter', 'wolkig', 'bewölkt', 'bedeckt'];
 
 /** Stufe 0–4 der mittleren Bewölkung; Nebel- und Regenstunden zählen mit ihrer Bewölkung */
 function sky(d, idx) {
@@ -32,7 +36,7 @@ function sky(d, idx) {
   return c == null ? null : CLOUD_CODES.indexOf(cloudCode(c));
 }
 
-/** Satzteil zum Himmel: { text, wet: kürzer neben Regen, dry: Zusatz, wenn nichts fällt } */
+/** Satzteil zum Himmel: { text, dry: Zusatz, wenn nichts fällt, wet: Himmel neben Regen, own: braucht kein „Heute“ davor } */
 function skyPhrase(d, idx, night) {
   const h = d.hourly, light = night ? idx : idx.filter((i) => h.isDay[i] === 1), use = light.length ? light : idx, k = sky(d, use);
   const fog = use.filter((i) => isFog(h.code[i]));
@@ -40,14 +44,15 @@ function skyPhrase(d, idx, night) {
   if (fog.length >= T.fogH) {
     if (fog.length > use.length / 2) return { text: night ? 'neblig' : 'trüb durch Nebel', dry: 'aber trocken' };
     const after = use.filter((i) => i > fog.at(-1)), a = after.length ? sky(d, after) : null;
-    if (night || fog[0] - use[0] > T.gapH) return { text: `${(night ? NIGHT_SKY : DAY_SKY)[k]}, ${part(hourOf(d, fog[0])).at} Nebel` };
+    if (night) return { text: `${part(hourOf(d, fog[0])).at} Nebel`, own: true };
+    if (fog[0] - use[0] > T.gapH) return { text: `${WET_SKY[k]}, ${part(hourOf(d, fog[0])).at} Nebel` };
     return { text: a == null ? 'neblig' : `erst Nebel, später ${SHORT_SKY[a]}` };
   }
   if (!night && use.length >= T.trendH) {
     const half = Math.floor(use.length / 2), a = sky(d, use.slice(0, half)), b = sky(d, use.slice(half));
     if (Math.abs(a - b) >= T.trendSteps && SHORT_SKY[a] !== SHORT_SKY[b]) return { text: `erst ${SHORT_SKY[a]}, später ${SHORT_SKY[b]}` };
   }
-  return { text: (night ? NIGHT_SKY : DAY_SKY)[k], wet: !night && (k === 2 || k === 3) ? SHORT_SKY[k] : undefined, dry: k <= 1 ? 'und trocken' : k === 2 ? 'es bleibt trocken' : 'aber trocken' };
+  return { text: (night ? NIGHT_SKY : DAY_SKY)[k], wet: WET_SKY[k], dry: k <= 1 ? 'und trocken' : k === 2 ? 'trocken' : 'aber trocken' };
 }
 
 // ---------- Niederschlag ----------
@@ -89,7 +94,7 @@ function wetDay(x, night) {
 }
 
 /**
- * Fazit eines Zeitraums: { text, rain: was fällt oder null }.
+ * Fazit eines Zeitraums: { text, rain: was fällt oder null, own: ganzer Satz ohne „Heute“ oder „Abends“ }.
  * soon: Regen, der bis zu dieser Stunde aufhört, bleibt weg (steht bei „Regen in X Minuten“)
  */
 function verdict(d, di, idx, { night = false, soon = -1 } = {}) {
@@ -98,7 +103,7 @@ function verdict(d, di, idx, { night = false, soon = -1 } = {}) {
   const list = all.filter((e) => e.b > soon || matters(describe(d, idx.filter((i) => i >= e.a && i < e.b))));
   if (!list.length) {
     const dry = all.length ? 'meist trocken' : s.dry;
-    return { rain: null, text: [s.text, dry].filter(Boolean).join(dry?.startsWith('und') ? ' ' : ', ') };
+    return { rain: null, own: s.own, text: [s.text, dry].filter(Boolean).join(dry?.startsWith('und') ? ' ' : ', ') };
   }
   const wet = idx.filter((i) => list.some((e) => i >= e.a && i < e.b)), light = idx.filter((i) => d.hourly.isDay[i] === 1);
   // Schauer nur, wenn der Regen überwiegend bei Tag fällt und die Sonne an dem Tag genug scheint
@@ -112,7 +117,7 @@ function verdict(d, di, idx, { night = false, soon = -1 } = {}) {
   else if (list.length === 2 && mid(first) !== mid(list[1])) when = `${mid(first).at} und ${mid(list[1]).at}`;
   else if (first.a === idx[0] && !open) when = T.until.find((u) => (hourOf(d, first.b) || 24) <= u.to).name;
   else when = (open && first.b - first.a > T.gapH) || (long && mid({ a: first.a, b: first.a + 1 }) !== mid({ a: first.b - 1, b: first.b })) ? part(hourOf(d, first.a)).from : mid(first).at;
-  return { rain: x, text: [s.wet ?? s.text, `${when} ${x.word}`].filter(Boolean).join(', ') };
+  return { rain: x, own: night, text: [night ? '' : s.wet || s.text, `${when} ${x.word}`].filter(Boolean).join(', ') };
 }
 
 // ---------- Zusätze ----------
@@ -121,35 +126,49 @@ function verdict(d, di, idx, { night = false, soon = -1 } = {}) {
 function extras(d, idx, x, { night = false, hi = null } = {}) {
   const h = d.hourly, out = [], gust = max(pick(h.gust, idx)) || 0, lo = min(pick(h.temp, idx));
   const deep = x?.kind === 'snow' && x.cm >= T.snowCm;
-  if (x?.ice || deep) out.push(deep ? `Rund ${snowDepth(x.cm)} Neuschnee, Straßen werden glatt.` : 'Straßen werden glatt.');
-  if (x && !x.storm && idx.some((i) => h.storm?.[i] > 0)) out.push('Gewitter sind möglich.');
+  if (x?.ice || deep) out.push(deep ? `Rund ${snowDepth(x.cm)} Neuschnee, Glätte.` : 'Glätte möglich.');
+  if (x && !x.storm && idx.some((i) => h.storm?.[i] > 0)) out.push('Gewitter möglich.');
   if (gust >= T.gustKmh) out.push(`${gust >= T.stormKmh ? 'Stürmisch' : 'Windig'}, Böen um ${U.wind(Math.round(gust / T.gustStep) * T.gustStep)}.`);
-  if (x && x.kind === 'rain' && !x.storm && x.mm >= T.sumMm) out.push(`Insgesamt etwa ${rainSum(x.mm)}.`);
   if (night) {
     if (lo != null && lo < T.frostC) out.push(`Frost bis ${U.temp(lo)}.`);
-    else if (lo != null && lo >= T.warmNightC) out.push(`Es bleibt warm, kaum unter ${U.temp(lo)}.`);
+    else if (lo != null && lo >= T.warmNightC) out.push(`Warm, kaum unter ${U.temp(lo)}.`);
     return out;
   }
-  if (hi != null && hi >= T.hotC) out.push(`Heiß mit bis zu ${U.temp(hi)}.`);
+  if (hi != null && hi >= T.hotC) out.push(`Heiß, bis ${U.temp(hi)}.`);
   if (hi != null && hi < T.frostC) out.push('Dauerfrost.');
-  if (max(pick(h.uv, idx)) >= UV_LEVEL.veryHigh) out.push(hourOf(d, idx[0]) < T.halfFrom ? 'Mittags sehr hohe UV-Strahlung.' : 'Noch sehr hohe UV-Strahlung.');
+  if (max(pick(h.uv, idx)) >= UV_LEVEL.veryHigh) out.push(hourOf(d, idx[0]) < T.halfFrom ? 'Mittags sehr hoher UV-Index.' : 'UV-Index noch sehr hoch.');
   return out;
 }
 
-/** Ausblick am Tag: „Morgen deutlich kälter, höchstens 3°.“, sonst „Morgen Regen bis 9°.“ */
-function outlook(d, ti) {
-  const code = d.daily.code?.[ti + 1], hi = d.daily.tmax?.[ti + 1], diff = hi - d.daily.tmax?.[ti];
-  if (code == null || hi == null) return '';
-  if (diff <= -T.changeC) return `Morgen deutlich kälter, höchstens ${U.temp(hi)}.`;
-  if (diff >= T.changeC) return `Morgen deutlich wärmer, bis ${U.temp(hi)}.`;
-  const what = isThunder(code) ? 'Gewitter' : isPrecipCode(code) ? (SNOW_CODES.has(code) ? 'Schnee' : 'Regen')
-    : isFog(code) ? 'Nebel' : isCloudCode(code) ? `${code === d.daily.code[ti] ? 'wieder ' : ''}${SHORT_SKY[CLOUD_CODES.indexOf(code)]}` : '';
-  return what ? `Morgen ${what} bis ${U.temp(hi)}.` : '';
+// ---------- Morgen ----------
+
+/** Ein Tag (ab T.dayFrom Uhr) in wenigen Wörtern: { text, sky: nur der Himmel, trocken }, null ohne Stunden */
+function dayWord(d, di) {
+  const idx = (dayHours(d)[di]?.hours || []).filter((x) => x.h >= T.dayFrom).map((x) => x.i);
+  if (!idx.length) return null;
+  const light = idx.filter((i) => d.hourly.isDay[i] === 1), x = describe(d, idx, sunny(d, di, light) === true);
+  if (x.hours && (x.storm || x.ice || x.kind !== 'rain' || x.mm > T.dropsMm)) {
+    const rain = x.kind === 'rain' && !x.storm && !x.ice && !x.drizzle;
+    return { text: rain && x.mm >= T.muchMm ? 'viel Regen' : x.word };
+  }
+  if (light.filter((i) => isFog(d.hourly.code[i])).length > light.length / 2) return { text: 'neblig', sky: true };
+  const k = sky(d, light.length ? light : idx);
+  return k == null ? null : { text: NEXT_SKY[k], sky: true };
 }
+
+/** „Morgen auch bedeckt, bis 12°.“, „Morgen eher heiter, bis 7°.“, „Morgen viel Regen, bis 9°.“ */
+function tomorrow(d, ti) {
+  const m = dayWord(d, ti + 1), hi = d.daily.tmax?.[ti + 1];
+  if (!m) return '';
+  const how = dayWord(d, ti)?.text === m.text ? 'auch ' : m.sky ? 'eher ' : '';
+  return `Morgen ${how}${m.text}${hi == null ? '' : `, bis ${U.temp(hi)}`}.`;
+}
+/** Ab Sonnenuntergang, spätestens ab T.tomorrowFrom Uhr Ortszeit (nach Mitternacht ist „heute“ schon der neue Tag) */
+const showTomorrow = (d, ti, now, hour) => hour >= T.tomorrowFrom || (d.daily.sunset?.[ti] != null && now >= d.daily.sunset[ti]);
 
 /**
  * Tagesfazit: [Fazit, Zusatz, …] nach Wichtigkeit. Tagsüber gilt es bis Mitternacht, vor Sonnenaufgang dem ganzen Tag, nach
- * Einbruch der Dunkelheit der Nacht und dem nächsten Tag.
+ * Einbruch der Dunkelheit der Nacht.
  * @param d   Daten von „Heute“ (ctx.today.data)
  * @param now Zeit (s)
  */
@@ -157,26 +176,13 @@ export function dayText(d, now = Date.now() / 1000) {
   const h = d.hourly, s = d.hourIndex, ti = todayIndex(d, now), days = dayHours(d), hour = localParts(now, d.tz).h;
   const dayOf = (di) => (days[di]?.hours || []).filter((x) => x.h >= T.dayFrom).map((x) => x.i);
   const today = dayOf(ti).filter((i) => i >= s), light = today.filter((i) => h.isDay[i] === 1);
-  const soon = s + T.soonH;
-  const out = [];
-  if (today.length && (hour < T.halfFrom || light.length >= T.lightH)) {
-    const lead = hour < T.halfFrom ? 'Heute' : hour < T.lateFrom ? 'Nachmittag und Abend' : 'Bis zum Abend';
-    const v = verdict(d, ti, today, { soon });
-    out.push(`${lead} ${v.text}.`, ...extras(d, today, v.rain, { hi: d.daily.tmax?.[ti] }), outlook(d, ti));
-  } else {
-    const next = dayOf(ti + 1), night = h.time.map((_, i) => i).filter((i) => i >= s && (next.length ? i < next[0] : h.time[i] < now + T.trendH * HOUR_S));
-    if (!night.length) return [];
-    const v = verdict(d, ti, night, { night: true, soon }), add = extras(d, night, v.rain, { night: true });
-    out.push(`${hour >= T.nightFrom ? 'Nacht' : 'Abend und Nacht'} ${v.text}.`);
-    const urgent = (t) => /glatt|Stürmisch/.test(t), hi = d.daily.tmax?.[ti + 1];
-    out.push(...add.filter(urgent));
-    if (next.length) {
-      const m = verdict(d, ti + 1, next);
-      out.push(`Morgen ${hi == null ? '' : `${U.temp(hi)}, `}${m.text}.`, ...extras(d, next, m.rain).filter(urgent).map((t) => t.replace('Stürmisch', 'Dabei stürmisch')));
-    }
-    out.push(...add.filter((t) => !urgent(t)));
-  }
-  return out.filter(Boolean).map(glue);
+  const day = today.length > 0 && (hour < T.halfFrom || light.length >= T.lightH), next = dayOf(ti + 1);
+  const idx = day ? today : h.time.map((_, i) => i).filter((i) => i >= s && (next.length ? i < next[0] : h.time[i] < now + T.trendH * HOUR_S));
+  if (!idx.length) return [];
+  const v = verdict(d, ti, idx, { night: !day, soon: s + T.soonH });
+  const lead = day ? (hour < T.halfFrom ? 'Heute' : 'Heute noch') : hour >= T.nightFrom ? 'Nachts' : 'Abends';
+  const more = extras(d, idx, v.rain, { night: !day, hi: d.daily.tmax?.[ti] }), urgent = (t) => /Glätte|Stürmisch/.test(t);
+  return [`${v.own ? v.text[0].toUpperCase() + v.text.slice(1) : `${lead} ${v.text}`}.`, ...more.filter(urgent), showTomorrow(d, ti, now, hour) && tomorrow(d, ti), ...more.filter((t) => !urgent(t))].filter(Boolean).map(glue);
 }
 
 /** Höchst- und Tiefstwert von heute (Wetterkopf) */

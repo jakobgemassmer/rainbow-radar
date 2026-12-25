@@ -432,8 +432,8 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
 {
   const say = (p, day = true) => wxText(cloudCode(p), day);
   check('Stufen: unter 12, 12, 30, 60, 85 %', [0, 11.9, 12, 29.9, 30, 59.9, 60, 84.9, 85, 100].map((p) => say(p)).join('|')
-    === 'Sonnig|Sonnig|Überwiegend sonnig|Überwiegend sonnig|Wolkig|Wolkig|Stark bewölkt|Stark bewölkt|Bedeckt|Bedeckt');
-  check('Nachts: Klar, Überwiegend klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Überwiegend klar|Wolkig|Stark bewölkt|Bedeckt');
+    === 'Sonnig|Sonnig|Heiter|Heiter|Wolkig|Wolkig|Stark bewölkt|Stark bewölkt|Bedeckt|Bedeckt');
+  check('Nachts: Klar, Meist klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Meist klar|Wolkig|Stark bewölkt|Bedeckt');
   check('Trockene Codes weichen der Bewölkung; ohne Angabe bleiben sie, Nebel und Regen auch',
     dryCode(3, 0, 70) === MOSTLY_CLOUDY && dryCode(0, 0, 90) === 3 && dryCode(2, 0, null) === 2 && dryCode(45, 0, 10) === 45 && dryCode(61, 1, 10) === 61);
   check('Favorit: gespeicherter Code der früheren vier Stufen folgt der Bewölkung', currentCode({ code: 2, cloud: 70 }, null) === MOSTLY_CLOUDY

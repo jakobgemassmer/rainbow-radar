@@ -23,7 +23,7 @@ export function effectiveCloud(total, low, mid) {
   return Math.round(lower + HIGH_CLOUD_WEIGHT * (total - lower));
 }
 
-// Untergrenzen der Stufen ab „Überwiegend sonnig“, in der Reihenfolge von CLOUD_CODES
+// Untergrenzen der Stufen ab „Heiter“, in der Reihenfolge von CLOUD_CODES
 const CLOUD_FROM = Object.values(CLOUD_CODE);
 /** Code nur nach Bewölkung (%): eine der fünf Stufen (CLOUD_CODE); ohne Angabe „Bedeckt“ */
 export const cloudCode = (cloud) => (cloud == null ? CLOUD_CODES.at(-1) : CLOUD_CODES[CLOUD_FROM.filter((from) => cloud >= from).length]);

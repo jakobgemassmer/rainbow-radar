@@ -6,9 +6,9 @@ import { fxPhase, streakTime } from './fx.js';
 /** s – Funkeln der Sterne im Sonnenbogen */
 const STAR_TWINKLE_S = 3.6;
 
-// ---------------- Sonnenbogen (viewBox 0 0 200 84) ----------------
+// ---------------- Sonnenbogen (viewBox 0 0 200 68) ----------------
 
-const ARC = { cx: 100, cy: 70, rx: 80, ry: 56 };
+const ARC = { cx: 100, cy: 57, rx: 84, ry: 43 };
 /** Anteil der Taglänge, um den sich Bogenabschnitte überlappen (keine Haarlinien zwischen den Stücken) */
 const ARC_OVERLAP = 0.002;
 const STARS = [[18, 12, 1.1], [44, 26, 0.8], [70, 8, 1.2], [96, 20, 0.7], [128, 10, 0.9], [150, 30, 0.7], [186, 14, 1], [112, 36, 0.6], [30, 44, 0.6], [176, 46, 0.7]];
@@ -43,15 +43,44 @@ export function sunArc({ rise, set, now, runs, night, text }) {
   const segs = runs.length ? seg(runs[0], 'sa-end') + (runs.length > 1 ? seg(runs.at(-1), 'sa-end') : '')
     + runs.slice(1, -1).map((r) => seg(r, '')).join('') : '';
   const left = `${X - RX} ${Y}`, right = `${X + RX} ${Y}`;
-  return `<svg class="sun-arc" viewBox="0 0 200 84" aria-hidden="true">
+  return `<svg class="sun-arc" viewBox="0 0 200 68" aria-hidden="true">
       ${night ? `<g class="sa-stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" style="--d:${fxPhase(STAR_TWINKLE_S, (x * 7 + y) % 10 / 10)}"/>`).join('')}</g>
         <path class="sa-moon" d="M170 8a11 11 0 1 0 9 17a9 9 0 1 1-9-17z"/>` : ''}
       ${segs || `<path d="M${left}A${RX} ${RY} 0 0 1 ${right}" class="sa-path"/>
       ${up ? `<path d="M${left}A${RX} ${RY} 0 0 1 ${cx.toFixed(1)} ${cy.toFixed(1)}" class="sa-done"/>` : ''}`}
-      <path d="M6 70H194" class="sa-horizon"/>
-      ${text ? `<text x="100" y="62" class="sa-txt">${text}</text>` : ''}
+      <path d="M4 57H196" class="sa-horizon"/>
+      ${text ? `<text x="100" y="51" class="sa-txt">${text}</text>` : ''}
       ${up ? sunGlyph(cx, cy) : ''}
     </svg>`;
+}
+
+/** Auf- bzw. Untergang als Zeichen: halbe Sonne am Horizont, Pfeil hinauf oder hinab */
+export const sunMark = (up) => `<svg class="sun-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20.5h20M6.5 20.5a5.5 5.5 0 0 1 11 0M3.5 13l1.6 1.6M20.5 13l-1.6 1.6M12 ${up ? '10V3M8.8 6 12 2.8 15.2 6' : '2.8v7M8.8 6.700 12 9.900l3.200-3.200'}"/></svg>`;
+
+// ---------------- Verlauf der nächsten Stunden in den Kacheln (viewBox 0 0 100 40, in die Breite gezogen) ----------------
+
+const CURVE = { w: 100, top: 3, base: 38, gap: 0.3 };
+/**
+ * Kurve oder Balken über gleich lange Schritte; '' ohne Werte.
+ * zero: Grundlinie bei 0, minSpan: kleinste gezeigte Spanne, bars: Klasse je Balken, second: zweite Kurve, cls: Klasse
+ */
+export function dayCurve(v, { zero = false, minSpan = 0, bars = null, second = null, cls = '' } = {}) {
+  const have = [...v, ...(second || [])].filter((x) => x != null);
+  if (v.filter((x) => x != null).length < 2) return '';
+  const hi0 = Math.max(...have), lo0 = zero ? Math.min(0, ...have) : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
+  const lo = zero ? lo0 : lo0 - room / 2, hi = Math.max(lo + 1e-6, hi0 + (zero ? room : room / 2));
+  const { w, top, base, gap } = CURVE, y = (x) => (base - ((x - lo) / (hi - lo)) * (base - top)).toFixed(1);
+  let body;
+  if (bars) {
+    const step = w / v.length;
+    body = v.map((x, i) => (x > 0 ? `<path class="${bars[i]}" d="M${(step * (i + gap / 2)).toFixed(1)} ${base}V${y(x)}h${(step * (1 - gap)).toFixed(1)}V${base}z"/>` : '')).join('');
+  } else {
+    const px = (i, n) => ((i / (n - 1)) * w).toFixed(1);
+    const line = (a) => a.map((x, i) => (x == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${px(i, a.length)} ${y(x)}`)).join('');
+    const first = v.findIndex((x) => x != null), last = v.findLastIndex((x) => x != null);
+    body = `<path class="cv-area" d="${line(v)}L${px(last, v.length)} ${base}L${px(first, v.length)} ${base}Z"/><path class="cv-line" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" d="${line(second)}"/>` : ''}`;
+  }
+  return `<svg class="cv-svg ${cls}" viewBox="0 0 100 40" preserveAspectRatio="none"><path class="cv-base" d="M0 ${base}H100"/>${body}</svg>`;
 }
 
 // ---------------- Kompass (viewBox 0 0 120 120) ----------------
@@ -66,8 +95,8 @@ function windStreaks(kmh) {
 }
 
 /** Kompass: Zifferblatt mit Teilstrichen und Himmelsrichtungen, Navigationspfeil in Windrichtung.
- *  sway: CSS-Variablen fürs Pendeln des Pfeils (js/fx.js swayStyle) */
-export function compassRose(dir, wind, sway) {
+ *  sway: CSS-Variablen fürs Pendeln des Pfeils (js/fx.js swayStyle); small: ohne feine Striche, größere Buchstaben */
+export function compassRose(dir, wind, sway, small = false) {
   let minor = '', major = '';
   for (let i = 0; i < 72; i++) {
     if (i % 18 === 0) continue; // Platz für N/O/S/W
@@ -80,9 +109,9 @@ export function compassRose(dir, wind, sway) {
   // Pfeil zeigt, wohin der Wind weht; Punkt am Rand markiert, woher er kommt
   const rot = dir == null ? 0 : (dir + 180) % 360;
   const fromA = dir == null ? 0 : (dir * Math.PI) / 180;
-  return `<svg class="compass" viewBox="0 0 120 120" aria-hidden="true">
+  return `<svg class="compass${small ? ' compass-s' : ''}" viewBox="0 0 120 120" aria-hidden="true">
     <circle cx="60" cy="60" r="58" class="c-face"/>
-    <path d="${minor}" class="c-minor"/><path d="${major}" class="c-major"/>
+    ${small ? '' : `<path d="${minor}" class="c-minor"/>`}<path d="${major}" class="c-major"/>
     <text x="60" y="11" class="c-lbl c-n">N</text><text x="109" y="60" class="c-lbl">O</text>
     <text x="60" y="109" class="c-lbl">S</text><text x="11" y="60" class="c-lbl">W</text>
     <defs><clipPath id="c-clip"><circle cx="60" cy="60" r="33"/></clipPath></defs>

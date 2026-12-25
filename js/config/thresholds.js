@@ -169,7 +169,7 @@ export const MODEL_MAP_MIN_MM = 0.05;
  *  Wie die effektive Bewölkung des DWD (MOSMIX „Neff“), siehe effectiveCloud in js/wx.js. */
 export const HIGH_CLOUD_WEIGHT = 0.5;
 
-/** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
+/** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Heiter“, ab partly „Wolkig“,
  *  ab mostlyCloudy „Stark bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
 export const CLOUD_CODE = frozen({ mostlyClear: 12, partly: 30, mostlyCloudy: 60, overcast: 85 });
 
@@ -210,8 +210,9 @@ export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph:
 /** Tagesfazit im Wetterkopf (js/day-text.js) */
 export const DAY_TEXT = frozen({
   dayFrom: 6,      // Uhr – der Tag im Fazit beginnt hier (Regen davor gehört zur Nacht)
-  halfFrom: 12, lateFrom: 16, nightFrom: 21, // Uhr – ab hier „Nachmittag und Abend“, „Bis zum Abend“ bzw. nur noch „Nacht“
-  lightH: 2,       // h – bleibt weniger Tageslicht, gilt das Fazit der Nacht und dem nächsten Tag
+  halfFrom: 12, nightFrom: 21, // Uhr – ab hier „Heute noch …“ bzw. nur noch „Nacht“
+  tomorrowFrom: 20, // Uhr – spätestens ab hier ein Satz zu morgen, sonst ab Sonnenuntergang
+  lightH: 2,       // h – bleibt weniger Tageslicht, gilt das Fazit der Nacht
   gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
   longH: 4,        // h – länger: „ab dem Nachmittag“ statt „am Nachmittag“
   soonH: 2,        // h – Regen, der bis dahin aufhört, steht nur bei „Regen in X Minuten“ …
@@ -220,11 +221,10 @@ export const DAY_TEXT = frozen({
   dropsMm: 0.3, someMm: 1.5, // mm – bis dahin „ein paar Tropfen“ bzw. „etwas Regen“
   trendH: 6, trendSteps: 2, // h / Stufen der Bewölkung – ab so viel Tageslicht und Unterschied „erst …, später …“
   fogH: 2,         // h – ab so viel Nebel nennt ihn das Fazit
-  sumMm: 5,        // mm – ab dieser Menge nennt es sie
+  sumMm: 5, muchMm: 8, // mm – darunter „leichter Regen“ an einem ganz nassen Tag; ab muchMm morgen „viel Regen“
   snowCm: 1, muchSnowCm: 5, // cm – darunter „etwas Schnee“, ab muchSnowCm „viel Schnee“
   gustKmh: 50, stormKmh: 75, gustStep: 5, // km/h – windig, stürmisch (DWD: Windböen ab 50, Sturmböen ab 75), gerundet auf gustStep
   hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
-  changeC: 5,      // °C – ab diesem Unterschied „deutlich kälter/wärmer“ als heute
   // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
   parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'am Morgen', from: 'ab dem Morgen' },
     { to: 12, at: 'am Vormittag', from: 'ab dem Vormittag' }, { to: 14, at: 'mittags', from: 'ab Mittag' }, { to: 18, at: 'am Nachmittag', from: 'ab dem Nachmittag' },

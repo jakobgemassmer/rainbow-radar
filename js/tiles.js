@@ -2,12 +2,14 @@
 // js/ui-today.js, sortiert in js/tiles-edit.js.
 import { storage } from './state.js';
 
-/** Alle Kacheln in der Grundordnung; wide: volle Breite, side: Spalte im breiten Fenster (Tablet, Computer) bei Grundordnung */
+/** So viele Kacheln oben sind breit, alle darunter schmal */
+const BIG_FIRST = 4;
+/** Alle Kacheln in der Grundordnung; always: überall breit (schmal wären sie nicht lesbar), side: Spalte im breiten Fenster (Tablet, Computer) bei Grundordnung */
 export const TILES = [
-  { id: 'hours', name: 'Nächste Stunden', icon: 'clock', wide: true },
-  { id: 'chart', name: 'Temperatur & Niederschlag', icon: 'chart', wide: true },
-  { id: 'sun', name: 'Sonne', icon: 'sun', wide: true, side: true },
-  { id: 'wind', name: 'Wind', icon: 'wind', wide: true, side: true },
+  { id: 'hours', name: 'Nächste Stunden', icon: 'clock', always: true },
+  { id: 'chart', name: 'Temperatur & Niederschlag', icon: 'chart', always: true },
+  { id: 'sun', name: 'Sonne', icon: 'sun', side: true },
+  { id: 'wind', name: 'Wind', icon: 'wind', side: true },
   { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
   { id: 'uv', name: 'UV', side: true },
   { id: 'aqi', name: 'Luftqualität', side: true },
@@ -35,15 +37,18 @@ export const readTiles = () => cleanTiles(storage.read('tiles', null));
 export const saveTiles = (t) => storage.write('tiles', cleanTiles(t));
 export const isDefaultOrder = ({ order }) => order.join() === IDS.join();
 
+/** Breite Kacheln der gezeigten Reihenfolge ids: Set der ids */
+export const bigTiles = (ids) => new Set(ids.filter((id, i) => i < BIG_FIRST || tileOf(id).always));
+
 /**
- * Breite jeder Kachel in einem Raster mit cols Spalten: schmale nebeneinander, die letzte vor einer breiten Kachel oder am
+ * Breite jeder Kachel in einem Raster mit cols Spalten (big: bigTiles der ganzen Reihenfolge): schmale nebeneinander, die letzte vor einer breiten Kachel oder am
  * Ende füllt die Zeile. @returns [{ id, span }] (span = cols: ganze Zeile)
  */
-export function tileSpans(ids, cols) {
+export function tileSpans(ids, cols, big = bigTiles(ids)) {
   let col = 0;
   return ids.map((id, k) => {
-    if (tileOf(id).wide) { col = 0; return { id, span: cols }; }
-    const next = ids[k + 1], last = !next || tileOf(next).wide, span = last ? cols - col : 1;
+    if (big.has(id)) { col = 0; return { id, span: cols }; }
+    const next = ids[k + 1], last = !next || big.has(next), span = last ? cols - col : 1;
     col = (col + span) % cols;
     return { id, span };
   });
@@ -53,11 +58,11 @@ export function tileSpans(ids, cols) {
  * Zwei Spalten im breiten Fenster. Grundordnung: wie in TILES festgelegt (side); selbst sortiert: der Reihe nach immer in die
  * kürzere Spalte, schmale paarweise. first: Höhe, die links schon steht (Wetterkopf); height(id): geschätzte Höhe
  */
-export function tileColumns(ids, custom, { first, height }) {
+export function tileColumns(ids, custom, { first, height, big = bigTiles(ids) }) {
   if (!custom) return [ids.filter((id) => !tileOf(id).side), rightOrder(ids.filter((id) => tileOf(id).side))];
   const cols = [[], []], at = [first, 0];
   for (let k = 0; k < ids.length; k++) {
-    const pair = !tileOf(ids[k]).wide && ids[k + 1] && !tileOf(ids[k + 1]).wide ? [ids[k], ids[k + 1]] : [ids[k]];
+    const pair = !big.has(ids[k]) && ids[k + 1] && !big.has(ids[k + 1]) ? [ids[k], ids[k + 1]] : [ids[k]];
     const c = at[1] < at[0] ? 1 : 0;
     cols[c].push(...pair);
     at[c] += height(ids[k]);

@@ -15,6 +15,7 @@ import { lon2px, lat2px, wrapLon, distKm, KM_PER_DEG } from './math.js';
 import { getFavorites, placeKey } from './state.js';
 import { fmtTime } from './time.js';
 import { cssPx } from './css-vars.js';
+import { hideHint } from './hint.js';
 import { esc, lru, reducedMotion } from './util.js';
 import * as U from './units.js';
 import { WET_DBZ } from './config/thresholds.js';
@@ -66,8 +67,9 @@ async function measured(list, { lat, lon }, times) {
  * @param o.now          () => { temp, code, isDay } des gewählten Orts oder null
  * @param o.tz           () => Zeitzone der Karte
  * @param o.onPick       (Ort) => void – zum Ort wechseln
+ * @param o.changed      () => void – Schild oder Blase neu gezeichnet (Quellenvermerk)
  */
-export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, enabled }) {
+export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, enabled, changed = () => {} }) {
   const box = panel.querySelector('.rp'), bars = panel.querySelector('.rp-bars');
   const root = panel.closest('.radar');
   let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text, run }
@@ -137,6 +139,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     bubble.querySelector('.rp-go').addEventListener('click', () => { const c = cur; if (c) { close(); onPick(c.place); } });
     root.classList.add('place-open');
     box.inert = false;
+    hideHint('mapHint');
     barsFor = null;
     draw();
     intoView();
@@ -154,7 +157,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       cur.w = map1?.[placeKey(p)] || null;
       if (cur.w?.tz) cur.place.tz = cur.w.tz;
       cur.wDone = true;
-      draw(); shift();
+      draw(); shift(); changed();
     };
     const rain = async () => {
       const [nc, list] = await Promise.all([rainSoon(p, { urgent: true }).catch(() => null), radarList(p).catch(() => null)]);
@@ -247,5 +250,5 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
   box.querySelector('.rp-x').addEventListener('click', close);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur && !e.defaultPrevented) close(); });
 
-  return { draw() { if (cur) draw(); else drawPill(); }, close, get open() { return !!cur; } };
+  return { draw() { if (cur) draw(); else drawPill(); changed(); }, close, get open() { return !!cur; }, /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.w; } };
 }

@@ -11,7 +11,7 @@ export const MOSTLY_CLOUDY = 102;
 export const SLEET = 68;
 /** Eigene Codes nur für den Tag (js/days.js: dayCode): gemischt sowie Dauerregen und anhaltender Schneefall [helle, dunkle Wolke] */
 export const DAY = { mixed: 168, rain: [163, 165], snow: [173, 175] };
-/** Codes nur nach Bewölkung: sonnig, überwiegend sonnig, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
+/** Codes nur nach Bewölkung: sonnig, heiter, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
 export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, MOSTLY_CLOUDY, WMO.overcast];
 /** Trocken und ohne Nebel: nur Bewölkung */
 export const isCloudCode = (code) => CLOUD_CODES.includes(code);
@@ -51,7 +51,7 @@ export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
 
 const T = {
   0: ['Sonnig', 'Klar'],
-  1: ['Überwiegend sonnig', 'Überwiegend klar'],
+  1: ['Heiter', 'Meist klar'], // kurz, damit es im Wetterkopf in eine Zeile passt
   2: ['Wolkig'],
   102: ['Stark bewölkt'], // eigener Code
   3: ['Bedeckt'],

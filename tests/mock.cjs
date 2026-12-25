@@ -359,7 +359,7 @@ function airQuality(lat, lon, nowTs = Math.floor(Date.now() / 1000)) {
   return {
     latitude: lat, longitude: lon, timezone: f.timezone, utc_offset_seconds: off,
     current: { time: nowTs - (nowTs % 3600), european_aqi: 46, european_aqi_pm2_5: 31, european_aqi_pm10: 22, european_aqi_ozone: 46, european_aqi_nitrogen_dioxide: 12 },
-    hourly: { time, grass_pollen: curve(40), birch_pollen: curve(8), alder_pollen: curve(0), mugwort_pollen: curve(20), ragweed_pollen: curve(0), olive_pollen: curve(0) },
+    hourly: { time, european_aqi: time.map((t, i) => 30 + Math.round(16 * Math.sin((Math.PI * (i % 24)) / 24))), grass_pollen: curve(40), birch_pollen: curve(8), alder_pollen: curve(0), mugwort_pollen: curve(20), ragweed_pollen: curve(0), olive_pollen: curve(0) },
   };
 }
 module.exports.airQuality = airQuality;

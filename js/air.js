@@ -38,7 +38,7 @@ export function airUrl(lat, lon) {
   const q = new URLSearchParams({
     latitude: coord(lat), longitude: coord(lon), timezone: 'auto', timeformat: 'unixtime', forecast_days: String(SHORT_DAYS),
     current: AQI_FIELDS.join(','),
-    hourly: POLLEN.map((p) => p.v).join(','),
+    hourly: ['european_aqi', ...POLLEN.map((p) => p.v)].join(','),
   });
   return `${AIR_URL}?${q}`;
 }
@@ -64,7 +64,7 @@ export const pollenLevel = (p, v) => (v == null ? null : p.lv.filter((x) => v >=
 
 /**
  * Aufbereitung für die Kacheln.
- * @returns { aqi: { value, label, main } | null, pollen, pollenTomorrow: { [id]: { value, level } } | null }
+ * @returns { aqi: { value, label, main, hours: Map(Zeit → Index) } | null, pollen, pollenTomorrow: { [id]: { value, level } } | null }
  *          Pollen: Tagesmittel heute bzw. morgen (Ortszeit); null außerhalb Europas
  */
 export function computeAir(raw, now = Date.now() / 1000) {
@@ -76,7 +76,7 @@ export function computeAir(raw, now = Date.now() / 1000) {
     const label = AQI_LEVELS.filter(([x]) => v >= x).at(-1)[1];
     let main = null, best = -1;
     for (const [k, name] of AQI_PARTS) { const x = num(c[k]); if (x != null && x > best) { best = x; main = name; } }
-    aqi = { value: Math.round(v), label, main: v >= AQI_MAIN ? main : null };
+    aqi = { value: Math.round(v), label, main: v >= AQI_MAIN ? main : null, hours: new Map((raw.hourly?.time || []).map((t, i) => [t, num(raw.hourly.european_aqi?.[i])])) };
   }
   // heutiger Tag in Ortszeit, dazu morgen (die Kachel schaltet abends wie die Sonnenkachel um). Tage nach der
   // Zeitzone, nicht nach dem festen Versatz des Abrufs: der stimmt am Tag der Zeitumstellung nur bis 2/3 Uhr

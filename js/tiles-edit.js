@@ -1,13 +1,10 @@
 // „Heute anpassen“: Kacheln ziehen, ausblenden und wieder einblenden. Hinein führen Gedrückthalten einer Kachel und der Knopf
 // „Kacheln anpassen“; die Kacheln stehen dann klein und wackeln leicht. Ordnung und Auswahl speichert js/tiles.js.
-// Dazu der Hinweis auf diese Funktion, einmal je Kanal (Testversion, fertige Version).
 import { uiIcon } from './icons.js';
 import { esc, reducedMotion } from './util.js';
-import { storage } from './state.js';
-import { afterSplash } from './stage.js';
+import { hideHint } from './hint.js';
 import { readTiles, saveTiles, tileOf, tileSpans } from './tiles.js';
 import { frozen } from './config/freeze.js';
-import { APP_VERSION } from './config/sources.js';
 
 const HOLD = frozen({ ms: 480, slackPx: 9, vibrateMs: 12, clickMs: 900 }); // Gedrückthalten: Dauer, erlaubtes Zittern; danach zählt das Loslassen so lange nicht als Tippen
 const DRAG = frozen({ grabMs: 140, slackPx: 8, moveMs: 200, edgePx: 70, scrollPx: 9, lift: 1.05 }); // Ziehen: kurz halten, sonst rollt die Seite; am Rand rollt sie mit
@@ -67,18 +64,18 @@ function glide(root, sel, from, ms, skip = null) {
 
 /** Kacheln, die „Heute“ gerade zeigt, mit ihrem Wert (steht klein in der Kachel) */
 function valuesOf(root) {
-  return new Map([...root.querySelectorAll('.tb')].map((e) => [e.dataset.tile, (e.querySelector('.tile-big, .pl-head, .moon-now b')?.textContent || '').trim()]));
+  return new Map([...root.querySelectorAll('.tb')].map((e) => [e.dataset.tile, (e.querySelector('.tile-big, .ws-n b, .sun-t b, .pl-head, .moon-now b')?.textContent || '').trim()]));
 }
 
 export function startTilesEdit(focusId = '') {
   const root = app?.root();
   if (edit || !root?.querySelector('.tb')) return;
-  hideHint();
+  hideHint('tileHint');
   const from = rects(root, '.tb'), t = readTiles();
   edit = { ...t, root, scroll: window.scrollY, values: valuesOf(root) };
   document.documentElement.classList.add('tiles-editing');
   root.innerHTML = `<div class="te no-swipe">
-      <header class="te-head"><div><h1 id="te-t" tabindex="-1">Heute anpassen</h1><p>Ziehen oder ausblenden</p></div>
+      <header class="te-head"><div><h1 id="te-t" tabindex="-1">Heute anpassen</h1><p>Ziehen oder ausblenden. Die ersten vier sind breit.</p></div>
         <button type="button" class="btn btn-primary te-done">Fertig</button></header>
       <ul class="te-grid" aria-labelledby="te-t"></ul>
       <div class="te-off"></div>
@@ -110,8 +107,8 @@ const visible = () => edit.order.filter((id) => !edit.hidden.includes(id));
 
 function itemHtml({ id, span }) {
   const t = tileOf(id), name = esc(t.name), v = edit.values.get(id);
-  return `<li class="te-item${t.wide ? ' te-wide' : ''} te-${id}" data-tile="${id}" tabindex="0" style="grid-column:span ${span}" aria-label="${name}. Pfeiltasten verschieben">
-      <div class="te-box"><span class="te-name">${name}</span>${t.wide ? uiIcon(t.icon) : `<b>${esc(v || '')}</b>`}</div>
+  return `<li class="te-item${span > 1 ? ' te-wide' : ''} te-${id}" data-tile="${id}" tabindex="0" style="grid-column:span ${span}" aria-label="${name}. Pfeiltasten verschieben">
+      <div class="te-box"><span class="te-name">${name}</span>${t.always ? '' : `<b>${esc(v || '')}</b>`}${t.icon ? uiIcon(t.icon) : ''}</div>
       <button type="button" class="te-del" data-del="${id}" aria-label="${name} ausblenden">${uiIcon('minus')}</button>
     </li>`;
 }
@@ -191,7 +188,11 @@ function wireDrag(grid) {
     d.at = performance.now();
     // umhängen statt neu zeichnen: Die gezogene Kachel muss dasselbe Element bleiben, sonst bricht die Berührung ab
     const list = visible();
-    for (const { id, span } of tileSpans(list, COLS)) grid.querySelector(`[data-tile="${id}"]`).style.gridColumn = `span ${span}`;
+    for (const { id, span } of tileSpans(list, COLS)) {
+      const e = grid.querySelector(`[data-tile="${id}"]`);
+      e.style.gridColumn = `span ${span}`;
+      e.classList.toggle('te-wide', span > 1);
+    }
     orderAround(grid, d.li, list);
     glide(grid, '.te-item', from, DRAG.moveMs, d.li);
   };
@@ -246,30 +247,3 @@ function orderAround(grid, keep, list) {
   for (const id of list.slice(0, k)) keep.before(el(id));
   for (const id of list.slice(k + 1)) grid.append(el(id));
 }
-
-// ---------- Hinweis ----------
-
-/** Test- und fertige Version merken sich getrennt, dass der Hinweis da war: Wer testet, sieht ihn in der fertigen noch einmal */
-/** Fassung des Hinweises: Eine höhere zeigt ihn allen noch einmal */
-const HINT_REV = 2;
-const CHANNEL = /-/.test(APP_VERSION) ? 'test' : 'release';
-let hint = null;
-function hideHint() { hint?.remove(); hint = null; }
-
-/** Einmaliger Hinweis über der Tableiste, sobald „Heute“ Daten zeigt */
-export function tileHint() {
-  const seen = storage.read('tileHint', {});
-  if (hint || edit || seen?.[CHANNEL] === HINT_REV) return;
-  storage.write('tileHint', { ...seen, [CHANNEL]: HINT_REV });
-  hint = document.createElement('div');
-  hint.className = 'tile-hint no-swipe';
-  hint.setAttribute('role', 'status');
-  afterSplash(() => {
-    if (!hint) return;
-    hint.innerHTML = '<p>Tipp: Halte eine Kachel gedrückt, um sie zu verschieben oder auszublenden.</p><button type="button">OK</button>';
-    hint.querySelector('button').addEventListener('click', hideHint);
-    document.body.append(hint);
-  });
-}
-/** nur in „Heute“ zu sehen */
-export const showHint = (on) => hint?.classList.toggle('off', !on);
