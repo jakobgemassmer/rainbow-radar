@@ -1,10 +1,7 @@
 // Zeichnungen: Sonnenbogen und Kompass für „Heute“ (SVG), Schneeflocke für die Radarkarte (Canvas).
 // Wie js/icons.js reine Geometrie im eigenen Koordinatensystem (viewBox) – keine Einstellwerte.
 // Was angezeigt wird (Zeiten, Stufen, Windstärke), entscheidet js/ui-today.js.
-import { fxPhase, streakTime } from './fx.js';
-
-/** s – Funkeln der Sterne im Sonnenbogen */
-const STAR_TWINKLE_S = 3.6;
+import { fxPhase, starDelay, streakTime } from './fx.js';
 
 // ---------------- Sonnenbogen (viewBox 0 0 200 68) ----------------
 
@@ -44,7 +41,7 @@ export function sunArc({ rise, set, now, runs, night, text }) {
     + runs.slice(1, -1).map((r) => seg(r, '')).join('') : '';
   const left = `${X - RX} ${Y}`, right = `${X + RX} ${Y}`;
   return `<svg class="sun-arc" viewBox="0 0 200 68" aria-hidden="true">
-      ${night ? `<g class="sa-stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" style="--d:${fxPhase(STAR_TWINKLE_S, (x * 7 + y) % 10 / 10)}"/>`).join('')}</g>
+      ${night ? `<g class="sa-stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" style="--d:${starDelay((x * 7 + y) % 10 / 10)}"/>`).join('')}</g>
         <path class="sa-moon" d="M170 8a11 11 0 1 0 9 17a9 9 0 1 1-9-17z"/>` : ''}
       ${segs || `<path d="M${left}A${RX} ${RY} 0 0 1 ${right}" class="sa-path"/>
       ${up ? `<path d="M${left}A${RX} ${RY} 0 0 1 ${cx.toFixed(1)} ${cy.toFixed(1)}" class="sa-done"/>` : ''}`}

@@ -52,7 +52,7 @@ export function dayCourse(d, i, now) {
   const hourOf = (k) => +fmtHourShort(all[k], tz), from = all[full[0]], share = (now - from) / (all[full.at(-1)] - from);
   const marks = (n) => idx.flatMap((k, j) => (hourOf(k) % MARK_H ? [] : [{ at: j / n, text: String(hourOf(k)) }]));
   return {
-    idx, of: (arr) => full.map((k) => arr?.[k] ?? null), when: (j) => `um ${hourOf(full[j])} Uhr`,
+    idx, of: (arr) => full.map((k) => arr?.[k] ?? null), when: (j) => `um\u00a0${hourOf(full[j])}\u00a0Uhr`,
     chart: (v, o) => dayCurve(v, { marks: marks(o.bars ? v.length : v.length - 1), now: share >= 0 && share <= 1 ? share : null, label: (x) => U.fmtNum(x, x % 1 ? 1 : 0), ...o }),
   };
 }
@@ -88,7 +88,10 @@ export function peaks(v) {
 export const range = (lo, hi) => (lo === hi ? `Bleibt bei ${hi}` : `${lo.split(/\s/)[0]} bis ${hi}`);
 
 // Rückseiten, in „Heute“ und im Tagesdetail gleich: { unit, curve, back }; t: dayCourse
-export const rhChart = (chart, rh) => chart(rh, { minSpan: MIN_SPAN.humidity, top: 100 });
+export function rhBack(t, series) {
+  const v = t.of(series), p = peaks(v);
+  return p ? { unit: '%', curve: t.chart(v, { minSpan: MIN_SPAN.humidity, top: 100 }), back: range(U.percent(p.lo.x), U.percent(p.hi.x)) } : {};
+}
 export function uvBack(t, series, id) {
   const v = t.of(series), hi = peaks(v)?.hi, top = hi && Math.round(hi.x);
   return top > 0 ? { curve: t.chart(v, { scale: UV_SCALE, id }), back: `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` } : {};
@@ -100,7 +103,7 @@ export function visBack(t, series) {
 /** Böen, dünn darunter der Wind */
 export function windBack(t, h) {
   const of = (series) => t.of(series).map((x) => (x == null ? x : U.windValue(x))), gusts = t.of(h.gust), hi = peaks(gusts)?.hi;
-  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: `Böen ${U.wind(hi.x, false)} ${t.when(hi.i)}` } : {};
+  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: `Böen ${U.wind(hi.x)} ${t.when(hi.i)}` } : {};
 }
 
 // ---------- Alle Kacheln ----------
@@ -114,10 +117,8 @@ export function tilesOf(d, ti, { air, scene }, now) {
   const day = sunDay(d, ti, now), tomorrow = day.label === 'Morgen';
 
   // Luftfeuchtigkeit
-  const rh = of(h.rh), rhP = peaks(rh);
-  const humidity = { name: 'Luftfeuchtigkeit', unit: '%', tid: 't-luftfeuchtigkeit', left: `<p class="tile-big">${U.percent(c.rh)}</p>`, foot: c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '',
-    curve: rhP && rhChart(chart, rh) };
-  if (rhP) { humidity.back = range(U.percent(rhP.lo.x), U.percent(rhP.hi.x)); humidity.wideFoot = [humidity.foot, humidity.back].filter(Boolean).join(' · '); }
+  const humidity = { name: 'Luftfeuchtigkeit', tid: 't-luftfeuchtigkeit', left: `<p class="tile-big">${U.percent(c.rh)}</p>`, foot: c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '', ...rhBack(today, h.rh) };
+  if (humidity.back) humidity.wideFoot = [humidity.foot, humidity.back].filter(Boolean).join(' · ');
 
   // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
   const uvMax = d.daily.uvMax[day.i], uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;

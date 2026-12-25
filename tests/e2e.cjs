@@ -3065,14 +3065,16 @@ async function shortTest(browser, base, errors) {
     await page.tap('[data-flip="d-wind"] .flip-btn');
     await page.waitForTimeout(700);
     const t2 = await turned();
-    check('Tagesdetail: Windkachel dreht sich um, 24 Stunden dieses Tages mit Achsen, und zurück', t1.on && t1.x === '0,6,12,18' && !t1.dot && t1.y && /^Böen \d+ um \d+ Uhr$/.test(t1.text) && !t2.on, JSON.stringify([t1, t2]));
+    check('Tagesdetail: Windkachel dreht sich um, 24 Stunden dieses Tages mit Achsen, und zurück', t1.on && t1.x === '0,6,12,18' && !t1.dot && t1.y && /^Böen \d+\skm\/h\sum\s\d+\sUhr$/.test(t1.text) && !t2.on, JSON.stringify([t1, t2]));
     const t = await page.evaluate(() => {
       const all = [...document.querySelectorAll('.day-tiles > *')], box = (e) => e.getBoundingClientRect(), q = (s) => document.querySelector(`.day-tiles ${s}`);
       return { names: all.map((e) => e.querySelector('.tile-title').textContent).join(), pairs: all.every((e, i) => i % 2 || (Math.abs(box(e).top - box(all[i + 1]).top) < 1 && box(e).left < box(all[i + 1]).left)),
         sun: q('.sun-h span').textContent, weight: +getComputedStyle(q('.sun-h')).fontWeight < +getComputedStyle(q('.sun-t b')).fontWeight, inArc: box(q('.sun-h')).bottom < box(q('.sun-arc')).bottom,
         temps: [...document.querySelectorAll('[aria-labelledby="d-temp"] .tile-big > span[style]')].map((e) => getComputedStyle(e).color), flips: [...document.querySelectorAll('.day-tiles .flip')].map((e) => e.dataset.flip).join(), press: !!q('[aria-labelledby="d-pressure"] .cv'), bars: document.querySelectorAll('.day-bars i').length,
-        word: q('[aria-labelledby="d-vis"] .vis-line b')?.textContent || '', baro: q('[aria-labelledby="d-druck"]').innerText.replace(/\s+/g, ' '), dew: q('[aria-labelledby="d-rh"] .tile-foot').textContent, sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-card .scene'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length };
+        word: q('[aria-labelledby="d-vis"] .vis-line b')?.textContent || '', baro: q('[aria-labelledby="d-druck"]').innerText.replace(/\s+/g, ' '), dew: q('[aria-labelledby="d-rh"] .tile-foot').textContent, sky: getComputedStyle(q('.cloud-tile')).backgroundImage.startsWith('linear-gradient'), hills: !!q('.vis-card .scene'), out: all.filter((e) => e.scrollWidth > e.clientWidth + 1).length,
+        high: all.map((e) => Math.round(box(e).height)), stars: [...new Set([...document.querySelectorAll('.day-tiles .moon-stars circle')].map((e) => getComputedStyle(e).animationName + getComputedStyle(e).animationDuration))].join() };
     });
+    check('Tagesdetail: Luftfeuchtigkeit und Luftdruck nicht höher als die höchste Kachel darüber, Sterne beim Mond funkeln', t.high.at(-1) === t.high.at(-2) && t.high.at(-1) <= Math.max(...t.high.slice(0, 8)) && t.stars === 'fx-twinkle3.6s', JSON.stringify([t.high, t.stars]));
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
     // Vergleich der Höchstwerte: morgen mit heute, übermorgen mit dem Vortag, heute mit morgen
@@ -3087,7 +3089,7 @@ async function shortTest(browser, base, errors) {
       && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot) && [d0, d1, d2].every((x) => x.flush), JSON.stringify([d0, d1, d2]));
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
     check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
-      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis,d-rh' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
     const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
     const seen = [];
     for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {

@@ -1,6 +1,7 @@
 // Mond: Phase, nächster Neumond und Vollmond – selbst gerechnet (Meeus, Astronomical Algorithms, Kap. 49; auf wenige
 // Minuten genau) – und sein Bild. Die Zahlen sind astronomische Konstanten und Zeichenmaße, keine Einstellungen.
 import { dayKey } from './time.js';
+import { starDelay } from './fx.js';
 import { LOCALE } from './config/display.js';
 
 const RAD = Math.PI / 180;
@@ -60,10 +61,12 @@ export function moonSvg(id, phase, { south = false } = {}) {
     <g fill="#d9d4bd"><circle cx="23" cy="22" r="7"/><circle cx="38" cy="17" r="4"/><circle cx="41" cy="33" r="8"/><circle cx="24" cy="42" r="5"/><circle cx="36" cy="48" r="3"/></g></g></g></svg>`;
 }
 
-/** Sterne der Mondkachel: feste Lage (kleiner Zufallsgenerator mit festem Start) */
+/** Sterne der Mondkachel [x, y, r]: feste Lage (kleiner Zufallsgenerator mit festem Start) */
 const STARS = (() => {
   let s = 9;
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  return Array.from({ length: 11 }, () => `<circle cx="${(66 + r() * 104).toFixed(1)}" cy="${(3 + r() * 34).toFixed(1)}" r="${(0.4 + r() * 0.7).toFixed(1)}" opacity="${(0.2 + r() * 0.45).toFixed(2)}"/>`).join('');
+  return Array.from({ length: 11 }, () => [66 + r() * 104, 3 + r() * 34, 0.5 + r() * 0.7]);
 })();
-export const moonStars = () => `<svg class="moon-stars" viewBox="0 0 173 132" preserveAspectRatio="xMidYMid slice" fill="#fff" aria-hidden="true">${STARS}</svg>`;
+/** Sie funkeln wie die in der Sonnenkachel, jeder für sich */
+export const moonStars = () => `<svg class="moon-stars" viewBox="0 0 173 132" preserveAspectRatio="xMidYMid slice" fill="#fff" aria-hidden="true">${
+  STARS.map(([x, y, r], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" style="--d:${starDelay((i * 7) % 11 / 11)}"/>`).join('')}</svg>`;

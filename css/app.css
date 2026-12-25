@@ -318,6 +318,7 @@ main { outline: none; }
 .sun-arc .sa-rays { stroke: var(--sun); stroke-width: 2.2; stroke-linecap: round; }
 .sun-arc .sa-glow { fill: var(--sun); opacity: .22; }
 .sun-arc .sa-stars circle { fill: #fff; opacity: .8; }
+.moon-stars circle { opacity: .6; }
 .sun-arc .sa-moon { fill: #f4f1e3; }
 
 /* Sonnenkachel: Himmel je nach Tageszeit – im hellen und dunklen Modus gleich */
@@ -615,7 +616,7 @@ button.row:active { background: var(--fill); }
 
 /* Sonnenkachel */
 .sun-arc .sa-rays { transform-box: fill-box; transform-origin: center; animation: spin 40s linear infinite; }
-.sun-arc .sa-stars circle { animation: fx-twinkle 3.6s ease-in-out infinite var(--d, 0s); }
+.sun-arc .sa-stars circle, .moon-stars circle { animation: fx-twinkle 3.6s ease-in-out infinite var(--d, 0s); }
 
 /* Wind: Pfeil pendelt, Linien ziehen in Windrichtung */
 .compass .c-sway {
@@ -676,7 +677,7 @@ button.row:active { background: var(--fill); }
   .sk { animation: none; }
   .tap-ring, .rp-halo, .rp-bubble, .te-box { animation: none !important; }
   .fx, .compass .c-streaks { display: none; }
-  .compass .c-sway, .sun-arc .sa-rays, .sun-arc .sa-stars circle, .wx-hero { animation: none !important; }
+  .compass .c-sway, .sun-arc .sa-rays, .sun-arc .sa-stars circle, .moon-stars circle, .wx-hero { animation: none !important; }
 }
 
 /* ---------- Kontrasterhöhung ---------- */
@@ -813,8 +814,7 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .sheet-body .tiles .tile { min-height: 0; }
 /* Kacheln im Tagesdetail (js/day-tiles.js): immer zu zweit, Paare gehören nebeneinander */
 .tiles.day-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.day-tiles .tile > .cv { margin-top: 9px; }
-.day-tiles .tile > .cv .cv-svg { height: 38px; }
+.day-tiles .press-in { max-width: 92px; } /* so hoch wie die Kacheln darüber */
 .temp-vs { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 0.9375rem; white-space: nowrap; }
 .temp-vs b { font-weight: 600; }
 .temp-vs svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--label); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -1468,7 +1468,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .tile-back { display: flex; flex-direction: column; padding: 12px 14px; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-sm); }
 .bk-t { margin-bottom: 9px; font-size: var(--title-fs, 0.8125rem); font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
 .bk-t span { font-weight: 500; text-transform: none; letter-spacing: 0; }
-.bk-f { margin-top: auto; padding-top: 5px; font-size: 0.8125rem; line-height: 17px; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bk-f { margin-top: auto; padding-top: 5px; font-size: 0.8125rem; line-height: 17px; color: var(--label2); font-variant-numeric: tabular-nums; }
+@media (max-width: 389px) { .bk-f { font-size: 0.75rem; letter-spacing: -0.02em; } [data-flip$="wind"] .bk-f { font-size: 0.6875rem; } } /* „Böen 51 km/h um 17 Uhr“ in einer Zeile */
 .flip-btn { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: var(--radius); background: none; }
 
 /* Wind schmal: Die Zahlen brechen nie um, der Kompass nimmt, was daneben frei ist */
