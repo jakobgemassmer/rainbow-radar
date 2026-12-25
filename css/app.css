@@ -304,7 +304,7 @@ main { outline: none; }
 
 /* Sonne */
 .sun-arc { width: 100%; max-width: 300px; height: auto; margin: -9px auto -3px; overflow: visible; }
-.sun-arc .sa-txt { font-size: 11px; font-weight: 600; fill: var(--label); text-anchor: middle; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.sun-arc .sa-txt { font-size: 11px; font-weight: 400; fill: var(--label); text-anchor: middle; font-family: var(--font); font-variant-numeric: tabular-nums; }
 .sun-arc .sa-path { fill: none; stroke: var(--sep); stroke-width: 2.5; stroke-dasharray: 3 5; stroke-linecap: round; }
 .sun-arc .sa-done { fill: none; stroke: var(--sun); stroke-width: 3; stroke-linecap: round; }
 .sun-arc .sa-seg { fill: none; stroke-width: 4; stroke-linecap: butt; }
@@ -335,17 +335,17 @@ main { outline: none; }
 .sun-mark { flex: none; width: 25px; height: 25px; fill: none; stroke: var(--label2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sun-s .sun-arc { margin: 4px auto 0; }
 .sun-in { position: relative; width: 100%; max-width: 300px; margin: 0 auto; }
-.sun-h { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 0.9375rem; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sun-h { display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 0.9375rem; line-height: 1; font-weight: 400; font-variant-numeric: tabular-nums; }
 .sun-in:not(.no-arc) .sun-h { position: absolute; left: 0; right: 0; bottom: calc(16% + 3px); }
 .no-arc .sun-h { margin: 12px 0; }
 .sun-dot { flex: none; width: 15px; height: 15px; fill: var(--sun); stroke: var(--sun); stroke-width: 2.2; stroke-linecap: round; }
 .sun-s .sun-row { margin-top: auto; gap: 4px; }
 .sun-s .sun-t { gap: 2px; }
-.sun-s .sun-t b { font-size: 0.9375rem; font-weight: 600; }
+.sun-s .sun-t b { font-size: 0.9375rem; font-weight: 500; }
 .sun-s .sun-mark { width: 17px; height: 17px; }
 .fit-title .tiles .tile .tile-title, .fit-big .tiles .tile .tile-big, .fit-foot .tiles .tile .tile-foot { white-space: nowrap; }
 .fit-title-wrap .tiles .tile .tile-title, .fit-big-wrap .tiles .tile .tile-big, .fit-foot-wrap .tiles .tile .tile-foot { white-space: normal; }
-.sun-row .tile-big { margin-top: 0; }
+.sun-row .tile-big { margin-top: 0; font-weight: 400; }
 .sun-card .tile-foot, .wind-card .tile-foot { padding-top: 8px; }
 
 
@@ -1118,11 +1118,13 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 
 /* ---------- Luftqualität und Pollen ---------- */
 /* Sichtweite: die Kachel ist ein Bild (js/scene.js) – Himmel wie im Kopf, unten die Landschaft, im hellen und dunklen Modus gleich */
-.tile.vis-card { position: relative; overflow: hidden; background: var(--sky); padding-bottom: 43%; }
+.tile.vis-card { position: relative; overflow: hidden; background: var(--sky); padding-bottom: 38%; }
 .tile.vis-wide { padding-bottom: 22%; }
 .vis-card > :not(.scene) { position: relative; z-index: 1; }
-.vis-line { margin-top: 1px; font-size: 0.8125rem; color: var(--label2); text-wrap: balance; }
-.vis-line b { font-weight: 600; color: var(--label); }
+/* die Wertung neben der Zahl; wo es zu schmal ist, darunter */
+.vis-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.vis-line .tile-big span { font-size: 0.9375rem; }
+.vis-line b { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
 .scene { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
 .scene-hills { --far: #8fa6c4; --mid: #5f7f98; --near: #2f6350; }
 .scene-sea { --far: #8fb0b8; --mid: #3f8fc4; --near: #5d8a5a; }

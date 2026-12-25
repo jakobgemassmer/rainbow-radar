@@ -308,8 +308,11 @@ async function shortTest(browser, base, errors) {
     serverVersion = '9.9.9-kurz';
     await page.reload();
     const now = () => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('rr-shell-')).join()).catch(() => '');
-    for (let i = 0; i < 60 && await now() !== 'rr-shell-v9.9.9-kurz'; i++) await page.waitForTimeout(250);
-    check('Neue Version übernimmt, App startet', await now() === 'rr-shell-v9.9.9-kurz' && await seen(page, '.hero-temp'), await now());
+    // Antwort merken: Die App lädt sich danach neu, eine zweite Frage träfe mitten hinein und bliebe leer
+    let shell = '';
+    for (let i = 0; i < 60 && (shell = await now()) !== 'rr-shell-v9.9.9-kurz'; i++) await page.waitForTimeout(250);
+    const runs = await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.includes('9.9.9-kurz') && !!document.querySelector('.hero-temp'), null, { timeout: 20000 }).then(() => true, () => false);
+    check('Neue Version übernimmt, App startet', shell === 'rr-shell-v9.9.9-kurz' && runs, JSON.stringify({ shell, runs }));
     serverVersion = null;
     await ctx.close();
   }
@@ -500,9 +503,9 @@ async function shortTest(browser, base, errors) {
       check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
       check('Kacheln: Luftqualität und Mond nach dem UV-Index, Pollen zuletzt', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('moon-t') === air.order.indexOf('t-uv') + 2 && air.order.at(-1) === 'pollen-tile', air.order.join());
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
-      check('Sichtweite: Wert, Wort und niedrigster Wert des Tages', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut) · ab [\d,]+ km$/i.test(vis), vis);
-      const scene = await page.evaluate(() => ({ cls: document.querySelector('#vis-tile .scene')?.getAttribute('class'), low: document.querySelector('.vis-line').getBoundingClientRect().height < 24 }));
-      check('Sichtweite: Bild passt zum Ort (Berlin: Stadt), Höhen nur einmal abgefragt', scene.cls === 'scene scene-city' && scene.low && api.elevation >= 1, JSON.stringify([scene, api.elevation]));
+      check('Sichtweite: Wert und Wort', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut)$/i.test(vis), vis);
+      const scene = await page.evaluate(() => ({ cls: document.querySelector('#vis-tile .scene')?.getAttribute('class'), row: document.querySelector('.vis-line').getBoundingClientRect().height < 40 }));
+      check('Sichtweite: Bild passt zum Ort (Berlin: Stadt), Höhen nur einmal abgefragt', scene.cls === 'scene scene-city' && scene.row && api.elevation >= 1, JSON.stringify([scene, api.elevation]));
       await page.locator('.tiles-today').screenshot({ path: path.join(OUT, '03c-kacheln-luft-pollen.png') });
       // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
       await page.reload({ waitUntil: 'commit' });
@@ -741,7 +744,15 @@ async function shortTest(browser, base, errors) {
       await page.waitForSelector('#pollen-tile');
       const rows = await page.$$eval('#pollen-tile li span', (els) => els.map((e) => e.textContent).join());
       check('Pollen-Kachel zeigt die gewählten Arten', rows === 'Gräser,Birke,Beifuß', rows);
+      // keine Art gewählt: Hinweis statt fehlender Kachel
+      const pick = async () => { for (const v of ['grass', 'birch', 'mugwort']) await page.click(`label:has(input[name="pollen"][value="${v}"])`); };
       await page.click('.tabbar a[data-view="orte"]');
+      await pick();
+      await page.click('.tabbar a[data-view="heute"]');
+      const none = await page.$eval('#pollen-tile', (e) => e.innerText.replace(/\s+/g, ' ')).catch(() => 'fehlt');
+      check('Pollen-Kachel ohne gewählte Art: Hinweis', /Keine Art gewählt.*Einstellungen/.test(none), none);
+      await page.click('.tabbar a[data-view="orte"]');
+      await pick();
       await page.click('label:has(input[name="pollen"][value="mugwort"])');
       await page.click('label:has(input[name="pollen"][value="alder"])');
       await page.click('[data-action="pollen-toggle"]');

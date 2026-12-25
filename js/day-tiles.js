@@ -8,7 +8,7 @@ import { moonTile } from './ui-moon.js';
 import { DAY_MID, isRainHour } from './days.js';
 import { skyClass } from './weathercodes.js';
 import { cloudCode, isPrecipCode, precipKind } from './wx.js';
-import { mean, min, pick } from './stats.js';
+import { mean, pick } from './stats.js';
 import { GUST_ROUGH, MIN_PRECIP, PRESSURE_LEVEL, UV_LEVEL } from './config/thresholds.js';
 
 /** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
@@ -91,7 +91,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}
       ${moonTile(d.tz, lat, moonTime(d, i), 'd-moon')}
       ${turn('cloud', 'Bewölkung', tile('cloud', 'Bewölkung', U.percent(agg.cloud), MID, sky == null ? {} : { cls: `cloud-tile ${skyClass(sky, true)}`, fx: heroFx(sky, true) }), cloudP && { unit: '%', curve: course.chart(clouds, { zero: true, minSpan: 100, top: 100 }), back: range(U.percent(cloudP.lo.x), U.percent(cloudP.hi.x)) })}
-      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', visTile({ tid: 'd-vis', vis: visMid, low: min(vis), code: dl.code[i], isDay: true, scene }), visBack(course, h.vis))}
+      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', visTile({ tid: 'd-vis', vis: visMid, code: dl.code[i], isDay: true, scene }), visBack(course, h.vis))}
       ${tile('rh', 'Luftfeuchtigkeit', `${U.percent(agg.rh)}${dew == null ? '' : ' <span class="tile-sub">im Mittel</span>'}`, dew == null ? MID : `Taupunkt ${U.temp(dew)}`, { mid: rhChart(course.chart, course.of(h.rh)) })}
       ${pressureTile({ tid: 'd-druck', hpa: agg.pressure, diff: press.length > 1 ? press.at(-1) - press[0] : null, from: PRESSURE_LEVEL.dayHpa })}
     </div>`;

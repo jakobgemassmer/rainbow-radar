@@ -95,7 +95,7 @@ export function uvBack(t, series, id) {
 }
 export function visBack(t, series) {
   const v = t.of(series), lo = peaks(v)?.lo;
-  return lo ? { min: lo.x, unit: U.visUnit(), curve: t.chart(v.map((x) => (x == null ? x : U.visValue(x))), { zero: true, minSpan: U.visValue(MIN_SPAN.vis) }), back: `Ab ${U.visibility(lo.x)} ${t.when(lo.i)}` } : {};
+  return lo ? { unit: U.visUnit(), curve: t.chart(v.map((x) => (x == null ? x : U.visValue(x))), { zero: true, minSpan: U.visValue(MIN_SPAN.vis) }), back: `Ab ${U.visibility(lo.x)} ${t.when(lo.i)}` } : {};
 }
 /** Böen, dünn darunter der Wind */
 export function windBack(t, h) {
@@ -136,8 +136,7 @@ export function tilesOf(d, ti, { air, scene }, now) {
     curve: mmP && U.precipShown(mmP.hi.x) > 0 && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && `Spitze ${when(mmP.hi.i)}` };
 
   // Sichtweite: schmal wie breit ein Bild, der Verlauf steht auf der Rückseite
-  const visDay = visBack(today, h.vis);
-  const view = (big) => (c.vis == null ? '' : curved('vis', { name: 'Sichtweite', ...visDay, own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, low: visDay.min, code: c.code, isDay: c.isDay, scene, big }) }));
+  const view = (big) => (c.vis == null ? '' : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big }) }));
 
   // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
   const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];
@@ -231,12 +230,11 @@ const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `S
 
 /**
  * Sichtweite: die ganze Kachel ein Bild – Himmel nach dem Wetter (wie der Kopf), unten die Landschaft des Orts, die bei schlechter
- * Sicht verschwindet. vis: Sicht (m), low: niedrigste des Tages, code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
+ * Sicht verschwindet. vis: Sicht (m), code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
  */
-export const visTile = ({ id, tid, vis, low, code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
+export const visTile = ({ id, tid, vis, code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
       <h3 class="tile-title" id="${tid}">Sichtweite</h3>
-      <p class="tile-big">${U.visibility(vis)}</p>
-      <p class="vis-line"><b>${U.visWord(vis)}</b>${low == null ? '' : ` · ab ${U.visibility(low)}`}</p>
+      <div class="vis-line"><p class="tile-big">${U.visibility(vis).replace(/\s(\S+)$/, ' <span>$1</span>')}</p><b>${U.visWord(vis)}</b></div>
       ${scene ? sceneSvg(scene, vis, big) : ''}
     </section>`;
 
@@ -255,22 +253,23 @@ export function pressureTile({ tid, hpa, diff, from, big = false }) {
     </section>`;
 }
 
-// Pollen: gewählte Arten (höchstens drei), je vier Stufen als drei Balkensegmente
+// Pollen: gewählte Arten (höchstens drei), je vier Stufen als drei Balkensegmente; ohne gewählte Art ein Hinweis (ausblenden
+// lässt sich die Kachel unter „Kacheln anpassen“)
 function pollenTile(pollen, label = 'Heute') {
   const sel = pollenSelection(getSettings().pollen);
-  if (!pollen || !sel.length) return '';
+  if (!pollen) return '';
   const rows = sel.map((p) => ({ p, lv: pollen[p.id]?.level ?? null }));
   const top = rows.reduce((a, r) => (r.lv != null && r.lv > (a?.lv ?? 0) ? r : a), null);
-  const head = top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
+  const head = top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : !sel.length ? 'Keine Art gewählt' : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
   return `<section class="tile" id="pollen-tile" aria-labelledby="t-pollen">
       <h3 class="tile-title" id="t-pollen">Pollen · ${label}</h3>
       <p class="pl-head">${esc(head)}</p>
-      <ul class="pl-rows">${rows.map(({ p, lv }) => `
+      ${rows.length ? `<ul class="pl-rows">${rows.map(({ p, lv }) => `
         <li aria-label="${esc(p.name)}: ${lv == null ? 'keine Angabe' : POLLEN_LEVELS[lv]}">
           <span>${esc(p.name)}</span>
           <b class="pl-seg pl-l${lv ?? 0}" aria-hidden="true"><i></i><i></i><i></i></b>
         </li>`).join('')}
-      </ul>
+      </ul>` : '<p class="tile-foot">Auswahl in den Einstellungen</p>'}
     </section>`;
 }
 
