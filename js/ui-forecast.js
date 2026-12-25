@@ -283,7 +283,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const chartEl = body.querySelector('#daychart24');
   if (idx.length > 1) {
     const band = hourBand(d.hourly, idx, sp, ds);
-    const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: idx[0], count: idx.length, firstLabel: null, band, now: Date.now() / 1000 });
+    const draw = () => hourChart(chartEl, { hourly: d.hourly, tz, start: idx[0], count: idx.length, band, now: Date.now() / 1000 });
     requestAnimationFrame(draw);
     stopSheetResize = autoResize(chartEl, draw);
   }

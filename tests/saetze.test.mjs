@@ -3,6 +3,9 @@
 import { rainAnswer } from '../js/rain-answer.js';
 import { dayPhrase } from '../js/day-phrase.js';
 import { timeline, STEP } from '../js/rain-soon.js';
+import { reach, wayMarks, fitMarks } from '../js/way.js';
+import { levelHeight } from '../js/charts.js';
+import { RAIN_RATE, SNOW_RATE } from '../js/config/thresholds.js';
 
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
@@ -42,6 +45,24 @@ for (const [name, s, code, want] of [
   ['trocken, wolkig', [DRY, DRY, DRY, DRY], DRY, 'Sonne und Wolken'], ['bedeckt', [3, 3, 3, 3], 3, 'Bedeckt'],
   ['Vergangenes zählt nicht', [null, null, DRY, 61], 61, 'Abends Regen'],
 ]) { const got = dayPhrase(segs(...s), code); check(`Tag: ${name}`, got === want, got); }
+
+// ---------- Zeitraum von „Heute“ (Zeitleiste im Kopf und Diagramm) ----------
+{
+  const from = Date.UTC(2026, 5, 1, -2) / 1000, hours = (hourIndex) => ({ tz: 'Europe/Berlin', hourIndex, hourly: { time: Array.from({ length: 72 }, (_, i) => from + i * 3600) } });
+  const words = (h) => wayMarks(hours(h)).map((m) => `${m.x}:${m.text}`).join(' ');
+  check('Zeitraum: Tagesbeginn bis 24 Stunden voraus', reach(hours(9)).join() === '-9,24' && reach(hours(0)).map(Math.abs).join() === '0,24', reach(hours(9)).join());
+  check('Zeitraum: Jetzt, Anfang, Ende, Mitternacht zuerst, dann die runden Stunden', words(9) === '0:Jetzt -9:00 Uhr 24:09 Uhr 15:Morgen -3:06 Uhr 3:12 Uhr 9:18 Uhr 21:06 Uhr', words(9));
+  const fits = fitMarks([[0, 30], [100, 130], [35, 60], [50, 80]].map(([left, right]) => ({ left, right })), 10).join();
+  check('Zeitraum: Was einer wichtigeren Beschriftung zu nah kommt, fällt weg', fits === 'true,true,false,true', fits);
+}
+
+// ---------- Balkenhöhe nach Stufen ----------
+{
+  const third = (x, n) => Math.abs(x * 3 - n) < 1e-9;
+  check('Balken: Die Stufen beginnen bei den Grenzen der Wetterwörter', third(levelHeight(RAIN_RATE.moderate), 1) && third(levelHeight(RAIN_RATE.heavy), 2) && third(levelHeight(SNOW_RATE.moderate, 1), 1) && third(levelHeight(SNOW_RATE.heavy, 1), 2));
+  const all = Array.from({ length: 300 }, (_, i) => levelHeight(i / 10));
+  check('Balken: mehr Regen ist nie niedriger, höchstens volle Höhe', all.every((h, i) => !i || h >= all[i - 1]) && all[0] === 0 && all.at(-1) === 1);
+}
 
 console.log(fail ? `\n${fail} Fehler` : '\nAlles bestanden');
 process.exit(fail ? 1 : 0);

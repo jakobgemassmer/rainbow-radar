@@ -249,12 +249,12 @@ main { outline: none; }
 .tip-temp { font-weight: 600; }
 .chart-svg { width: 100%; height: var(--hour-chart-h); overflow: visible; }
 .chart-svg text { font-size: 11px; fill: var(--label2); font-family: var(--font); font-variant-numeric: tabular-nums; }
-.chart-svg .val { font-size: 12px; font-weight: 600; fill: var(--label); }
+.chart-svg .val { font-size: 12px; font-weight: 600; fill: var(--label); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .chart-svg .ygrid { stroke: var(--sep); stroke-width: 0.5; opacity: .55; }
 .chart-svg .base { stroke: var(--sep); stroke-width: 1; }
 .chart-svg .bars .b-rain { fill: var(--chart-rain); opacity: .55; }
 .chart-svg .bars .b-snow { fill: var(--snow); opacity: .65; }
-.chart-svg .pt-ax { fill: var(--rain-text); }
+.chart-svg .bars .past { opacity: .5; } /* schon gefallen */
 .chart-svg .tline { fill: none; stroke: var(--chart-temp); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .chart-svg .pt { fill: var(--card); stroke: var(--chart-temp); stroke-width: 2; }
 .chart-card { padding-top: 12px; padding-bottom: 12px; }

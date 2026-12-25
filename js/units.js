@@ -5,7 +5,7 @@ import { UV_LEVEL, VIS_LEVEL, BEAUFORT_KMH } from './config/thresholds.js';
 import { LOCALE } from './config/display.js';
 
 /** mm je Zoll (Niederschlag in inch) */
-export const MM_PER_INCH = 25.4;
+const MM_PER_INCH = 25.4;
 /** cm je Zoll (Schnee in inch) */
 const CM_PER_INCH = 2.54;
 /** km/h je mph (Wind) */

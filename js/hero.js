@@ -8,17 +8,12 @@ import { wxText, wxIconKey, skyClass, SNOW_CODES } from './weathercodes.js';
 import { isRainHour } from './days.js';
 import * as U from './units.js';
 import { heroFx } from './fx.js';
-import { fmtHour, dayKey, localParts } from './time.js';
+import { fmtHour, dayKey } from './time.js';
 import { esc, reducedMotion } from './util.js';
 import { morph } from './morph.js';
 import { dayText, dayRange } from './day-text.js';
 import { frozen } from './config/freeze.js';
-import { HOUR_COUNT } from './config/display.js';
-
-/** Zeitleiste: weitere Uhrzeiten alle everyH Stunden, Abstand der Beschriftungen, Rand (%), ab dem sie bündig steht statt mittig */
-const WAY = frozen({ everyH: 6, gapPx: 10, edgePct: 6 });
-/** Stunden ab jetzt, durch die man wischen kann: [früheste (≤ 0), späteste] */
-const reach = (d) => [-Math.min(HOUR_COUNT - 1, d.hourIndex), Math.min(HOUR_COUNT, d.hourly.time.length - d.hourIndex) - 1];
+import { WAY, reach, wayMarks, fitMarks } from './way.js';
 
 /** x: { temp, feels, code, isDay }, text: Sätze als HTML, k: gezeigte Stunde ab jetzt */
 function inner(d, now, x, text, k = 0) {
@@ -48,19 +43,11 @@ function way(d, at, k) {
     rain += `<i class="hw-wet${snow ? ' snow' : ''}" style="left:${pct(a).toFixed(1)}%;width:${(pct(b) - pct(a)).toFixed(1)}%"></i>`;
     a = b - 1;
   }
-  const clock = (x) => fmtHour(h.time[i0 + x], d.tz), mark = (x, text, cls = '') => {
-    const p = pct(x), side = p < WAY.edgePct ? ' hw-l' : p > 100 - WAY.edgePct ? ' hw-r' : '';
+  const mark = ({ x, text }, cls = '') => {
+    const p = pct(x), edge = WAY.edge * 100, side = p < edge ? ' hw-l' : p > 100 - edge ? ' hw-r' : '';
     return `<span class="hw-t${cls}${side}" style="left:${p.toFixed(1)}%">${text}</span>`;
   };
-  const marks = [mark(0, 'Jetzt')], more = [];
-  if (first < 0) marks.push(mark(first, clock(first)));
-  marks.push(mark(last, clock(last)));
-  for (let x = first + 1; x < last; x++) {
-    const { h: hour24 } = localParts(h.time[i0 + x], d.tz);
-    if (!hour24) marks.push(mark(x, 'Morgen'));
-    else if (x && hour24 % WAY.everyH === 0) more.push(mark(x, clock(x)));
-  }
-  return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${marks.join('')}${more.join('')}${k ? mark(k, clock(k), ' hw-now') : ''}</div>`;
+  return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${wayMarks(d).map((m) => mark(m)).join('')}${k ? mark({ x: k, text: fmtHour(h.time[i0 + k], d.tz) }, ' hw-now') : ''}</div>`;
 }
 const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
@@ -79,13 +66,10 @@ export function heroHtml(d, now) {
 function fitWay(root) {
   const el = root.querySelector('.hero-way');
   if (!el?.offsetParent) return;
-  const taken = [], marks = [...el.querySelectorAll('.hw-t:not(.hw-now)')];
+  const marks = [...el.querySelectorAll('.hw-t:not(.hw-now)')];
   for (const m of marks) m.hidden = false;
-  const at = marks.map((m) => m.getBoundingClientRect());
-  marks.forEach((m, i) => {
-    const r = at[i];
-    if (taken.some((t) => r.left < t.right + WAY.gapPx && r.right > t.left - WAY.gapPx)) m.hidden = true; else taken.push(r);
-  });
+  const fits = fitMarks(marks.map((m) => m.getBoundingClientRect()));
+  marks.forEach((m, i) => { m.hidden = !fits[i]; });
 }
 
 /** Wetterkopf: höchstens zwei Zeilen Fazit (sonst fallen die unwichtigeren Sätze weg, zuletzt wird die Schrift kleiner), und

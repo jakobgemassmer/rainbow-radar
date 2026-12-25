@@ -376,9 +376,9 @@ async function shortTest(browser, base, errors) {
       for (let i = 0; i < 3 && !(v?.tip && v.detailTitle); i++) {
         if (!(await page.$('#hour-detail:not([hidden])'))) await page.click('.hr-btn >> nth=0');
         await page.waitForSelector('#hour-detail:not([hidden])');
-        box = await page.locator('#chart24 svg').boundingBox();
+        box = await page.locator('#chart24 .now-mark line').boundingBox(); // der Strich steht auf „Jetzt“
         if (!box) { await page.waitForTimeout(300); continue; }
-        await page.mouse.move(box.x + 31, box.y + box.height / 2);
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.waitForSelector('#chart24 .chart-tip:not([hidden])', { timeout: 3000 }).catch(() => {});
         v = await page.evaluate(() => {
           const t = (sel) => document.querySelector(sel)?.textContent.trim();
@@ -440,7 +440,7 @@ async function shortTest(browser, base, errors) {
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
-    check('Diagramm: Niederschlagsachse rechts (mm, 0,5 / 2 / 5)', (await page.$$eval('#chart24 .paxis text', (t) => t.map((e) => e.textContent).join())) === 'mm,0,5,2,5');
+    check('Diagramm: Niederschlagsachse mit Wörtern, jede Stufe zwischen zwei Linien', await page.$eval('#chart24 svg', (e) => [...e.querySelectorAll('.paxis text')].map((t) => t.textContent).join() === 'leicht,mittel,stark' && e.querySelectorAll('.ygrid').length === 4));
     {
       // Zeichnet die Ansicht gerade neu, hat das alte Diagramm keine Maße mehr: noch einmal messen
       let box = null;
@@ -1463,7 +1463,7 @@ async function shortTest(browser, base, errors) {
       document.body.appendChild(el);
       const time = Array.from({ length: 24 }, (_, k) => 1e9 + k * 3600);
       const hourly = { time, temp: time.map((_, k) => 5 + k / 4), precip: time.map(() => 0), snow: time.map(() => 0), pop: time.map(() => 0), code: time.map(() => 1), isDay: time.map(() => 1) };
-      const mark = (now) => { hourChart(el, { hourly, tz: 'UTC', start: 0, count: 24, firstLabel: null, now }); const l = el.querySelector('.now-mark line'); return l ? +l.getAttribute('x1') : null; };
+      const mark = (now) => { hourChart(el, { hourly, tz: 'UTC', start: 0, count: 24, now }); const l = el.querySelector('.now-mark line'); return l ? +l.getAttribute('x1') : null; };
       const r = { mid: mark(time[12] + 1800), last: mark(time[23]), late: mark(time[23] + 1800), next: mark(time[23] + 3600), before: mark(time[0] - 1) };
       el.remove();
       return r;
@@ -3200,9 +3200,13 @@ async function shortTest(browser, base, errors) {
     const way = await page.evaluate(() => {
       const box = (e) => e.getBoundingClientRect(), marks = [...document.querySelectorAll('.hero-way .hw-t')].filter((e) => e.checkVisibility()).map((e) => [e.textContent, box(e).left, box(e).right]).sort((a, b) => a[1] - b[1]);
       const h1 = document.querySelector('#today-title');
-      return { marks, hero: document.querySelector('.hero-now').offsetHeight, weight: getComputedStyle(document.querySelector('.hw-t')).fontWeight, h1: [h1.scrollHeight <= h1.clientHeight + 1, h1.scrollWidth <= h1.clientWidth + 1].join() };
+      const chart = [...document.querySelectorAll('#chart24 .xt')].sort((a, b) => a.getAttribute('x') - b.getAttribute('x')).map((e) => e.textContent);
+      const jetzt = [...document.querySelectorAll('#chart24 .xt')].find((e) => e.textContent === 'Jetzt'), nowX = +document.querySelector('#chart24 .now-mark line').getAttribute('x1');
+      const line = Math.abs(nowX - jetzt.getAttribute('x')) < 1;
+      return { marks, chart, line, hero: document.querySelector('.hero-now').offsetHeight, weight: getComputedStyle(document.querySelector('.hw-t')).fontWeight, h1: [h1.scrollHeight <= h1.clientHeight + 1, h1.scrollWidth <= h1.clientWidth + 1].join() };
     });
     check('Kopf: Zeitleiste mit „Jetzt“, nicht fett, nichts überlappt, Kopf bleibt 189 px hoch', way.marks.some((m) => m[0] === 'Jetzt') && way.marks.length >= 3 && way.marks.every((m, i, a) => !i || m[1] > a[i - 1][2]) && way.weight === '400' && way.hero === 189, JSON.stringify(way));
+    check('Diagramm: dieselbe Zeitachse wie im Kopf (bis zur selben Stunde), der Strich steht auf „Jetzt“', way.chart.includes('Jetzt') && way.chart.at(-1) === way.marks.at(-1)[0] && way.chart.length >= 3 && way.line, JSON.stringify([way.chart, way.line]));
     check('Langer Ortsname steht ganz da (zwei Zeilen)', way.h1 === 'true,true', way.h1);
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });

@@ -1,11 +1,12 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
-import { MM_PER_INCH, cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
-import { fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
+import { cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
+import { fmtHour, fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
-import { snowToMm, codeKind } from './wx.js';
-import { LEGEND_MM, MIN_PRECIP } from './config/thresholds.js';
+import { snowToMm, codeKind, snowMostly } from './wx.js';
+import { WAY, fitMarks } from './way.js';
+import { LEGEND_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE } from './config/thresholds.js';
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
@@ -17,22 +18,29 @@ import { smoothPath, bandPath, rgbToLch, lchToRgb, mixLch } from './math.js';
 /** Stundendiagramm: Maße in px (Höhe: --hour-chart-h in css/tokens.css) */
 const HOUR_CHART = frozen({
   width: { min: 260, fallback: 320 }, // mindestens so breit; fallback, solange die Breite noch unbekannt ist
-  pad: { l: 30, r: 32, t: 22, b: 24 }, // links Temperatur-, rechts Niederschlagsachse
-  tempStep: 5,            // ° – Abstand der Temperaturachse
-  minTempMarks: 4,        // mindestens so viele Achsenwerte
-  // Niederschlagsachse: [Obergrenze, Achsenwerte]; die erste, die die größte Stundenmenge fasst
-  precipScales: {
-    mm: [[10, [0.5, 2, 5]], [20, [1, 5, 10]], [50, [2, 10, 25]], [100, [5, 20, 50]]],
-    in: [[0.4, [0.02, 0.1, 0.2]], [0.8, [0.05, 0.2, 0.4]], [2, [0.1, 0.5, 1]], [4, [0.2, 1, 2]]],
-  },
-  bar: { share: 0.56, minPx: 3, radius: 1.5 }, // Balkenbreite als Anteil der Stundenbreite
+  pad: { l: 30, r: 36, t: 22, b: 24 }, // links Temperatur-, rechts Niederschlagsachse
+  // ° – Abstand der Temperaturachse: der kleinste, mit dem der Verlauf in LEVELS.length gleiche Schritte passt. So liegen
+  // die Linien genau auf den Grenzen der Regenstufen
+  tempSteps: [5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50],
+  full: { rain: 20, snow: 10 }, // mm/h – ab hier ist der Balken so hoch wie das Diagramm
+  bar: { share: 0.56, minPx: 2.5, radius: 1.5 }, // Balkenbreite als Anteil der Stundenbreite
   // Zeitachse: Abstand der Beschriftung (Stunden), Mindestabstände (px)
-  labels: { every: 3, narrowEvery: 6, narrowPx: 34, firstPx: 24, px: 14, gap: 4, charPx: 6 },
+  labels: { every: 3, narrowEvery: 6, narrowPx: 34, px: 14, gap: 4, charPx: 6 },
   // Versatz der Texte (px)
-  text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, valChar: 7.5, valOver: 4, top: 6 },
+  text: { xAxis: 7, yAxis: 6, pAxis: 6, baseline: 4, above: 9, below: 17, valChar: 7.5, valOver: 4, top: 6 },
   legendInset: 10,        // Legende beginnt so weit links vom Diagrammanfang
   hideTipMs: 1000,        // Anzeige der Stunde nach dem Loslassen so lange stehen lassen
 });
+/** Stufen der Niederschlagsachse von unten nach oben, jede gleich hoch */
+const LEVELS = ['leicht', 'mittel', 'stark'];
+/** Höhe eines Balkens (0…1) nach mm/h: in jeder Stufe ein Drittel, mit den Grenzen für Wetterwort und Symbol (RAIN_RATE, SNOW_RATE;
+ *  js/wx.js). Ganz unten gestaucht (Wurzel), damit wenig Regen sichtbar bleibt. snow: Schneeanteil (0…1) */
+export function levelHeight(mm, snow = 0) {
+  const s = snowMostly(snow), { moderate, heavy } = s ? SNOW_RATE : RAIN_RATE, full = s ? HOUR_CHART.full.snow : HOUR_CHART.full.rain;
+  if (mm < moderate) return Math.sqrt(Math.max(0, mm) / moderate) / LEVELS.length;
+  if (mm < heavy) return (1 + (mm - moderate) / (heavy - moderate)) / LEVELS.length;
+  return (2 + Math.min(1, (mm - heavy) / (full - heavy))) / LEVELS.length;
+}
 /** Tagesdiagramm der Vorschau: Maße in px (Höhe: --day-chart-h in css/tokens.css) */
 const DAY_CHART = frozen({
   widthFallback: 358,     // Breite, solange sie noch unbekannt ist
@@ -131,11 +139,12 @@ function tempGradient(id, yTop, yBot, tMaxC, tMinC, opacity = 1) {
 
 /**
  * Verlauf Temperatur (Linie, temperaturabhängig eingefärbt) + Niederschlag (Balken: Regen blau, Schnee lila),
- * mit Temperaturachse links (5°-Schritte, dezente waagerechte Hilfslinien) und Niederschlagsachse rechts.
+ * mit Temperaturachse links (dezente waagerechte Hilfslinien) und Stufen für den Niederschlag rechts (leicht, mittel, stark).
  * Antippen/Wischen zeigt Uhrzeit, Temperatur und Niederschlag der Stunde.
- * opts: { hourly, tz, start, count, firstLabel, band ([u,o] °C je Stunde), now (Jetzt-Strich, Unix-s) }
+ * opts: { hourly, tz, start, count, band ([u,o] °C je Stunde), now (Jetzt-Strich, Unix-s) }; auf „Heute“ statt now:
+ * at (Stunde von jetzt; was davor liegt, ist blasser) und marks (Beschriftung der Zeitachse, js/way.js)
  */
-export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabel = 'Jetzt', band = null, now = null }) {
+export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, band = null, now = null, at = null, marks = null }) {
   const C = HOUR_CHART, TX = C.text, LB = C.labels;
   const W = Math.max(C.width.min, Math.round(el.clientWidth || C.width.fallback));
   const H = cssPx('--hour-chart-h'); // Höhe steht in css/tokens.css
@@ -159,13 +168,13 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const bandVals = bandV ? bandV.flat().filter((v) => v != null) : [];
   const tMin = Math.min(...valid, ...bandVals), tMax = Math.max(...valid, ...bandVals);
 
-  // Temperaturachse: immer gleiche Schritte (5°); über dem höchsten und unter dem tiefsten Wert (inkl. Band)
-  // steht je noch ein Achsenwert, insgesamt mindestens minTempMarks – fehlende kommen auf die Seite, auf der
-  // die Kurve dem Randwert näher ist. Die Achse nutzt die volle Höhe (Kurve und Regenbalken dürfen
-  // sich überschneiden).
-  const stepT = C.tempStep;
-  let axTop = Math.floor(tMax / stepT) * stepT + stepT, axBot = Math.ceil(tMin / stepT) * stepT - stepT;
-  while ((axTop - axBot) / stepT + 1 < C.minTempMarks) {
+  // Temperaturachse: LEVELS.length gleiche Schritte; über dem höchsten und unter dem tiefsten Wert (inkl. Band) steht je noch ein
+  // Achsenwert. Bleibt ein Schritt übrig, kommt er auf die Seite, auf der die Kurve dem Randwert näher ist. Die Achse nutzt die volle
+  // Höhe (Kurve und Regenbalken dürfen sich überschneiden).
+  const lowest = (s) => Math.ceil(tMin / s) * s - s, highest = (s) => Math.floor(tMax / s) * s + s, spanOf = (s) => highest(s) - lowest(s);
+  const stepT = C.tempSteps.find((s) => spanOf(s) <= LEVELS.length * s) ?? C.tempSteps.at(-1);
+  let axTop = highest(stepT), axBot = lowest(stepT);
+  while (axTop - axBot < LEVELS.length * stepT) {
     if (tMin - axBot <= axTop - tMax) axBot -= stepT; else axTop += stepT;
   }
 
@@ -176,18 +185,10 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const pxPerDeg = (baseY - pad.t) / (axTop - axBot);
   const y = (v) => pad.t + (axTop - v) * pxPerDeg;
 
-  // Niederschlagsachse bis 10 mm/h, gestaucht (Wurzel): wenig Regen bleibt sichtbar, Starkregen passt hinein
+  // Niederschlagsachse: Wörter statt Zahlen, jede Stufe zwischen zwei Linien (nur, wenn überhaupt etwas fällt)
   const inch = precipUnit() === 'in';
-  // Obergrenze wächst mit, wenn eine Stunde mehr bringt (20, 50, 100 mm bzw. 0,8 / 2 / 4 in)
-  const maxMm = Math.max(0, ...precsMm);
-  const SCALES = inch ? C.precipScales.in : C.precipScales.mm;
-  const toMm = (v) => (inch ? v * MM_PER_INCH : v);
-  const [top, tickVals] = SCALES.find(([t]) => toMm(t) >= maxMm) || SCALES[SCALES.length - 1];
-  const pTop = toMm(top);
-  const yP = (mm) => baseY - Math.sqrt(Math.min(1, mm / pTop)) * plotH;
-  const pTicks = tickVals.map((v) => [v, fmtNumShort(v)]);
-  let pAxis = `<text x="${W - pad.r + TX.pAxis}" y="${(pad.t + TX.baseline).toFixed(1)}" class="pt-ax pt-unit">${inch ? 'in' : 'mm'}</text>`;
-  for (const [v, lbl] of pTicks) pAxis += `<text x="${W - pad.r + TX.pAxis}" y="${(yP(toMm(v)) + TX.baseline).toFixed(1)}" class="pt-ax">${lbl}</text>`;
+  const pAxis = !precsMm.some((p) => p >= LEGEND_MM) ? '' : LEVELS.map((word, i) =>
+    `<text x="${W - pad.r + TX.pAxis}" y="${(baseY - ((i + 0.5) / LEVELS.length) * plotH + TX.baseline).toFixed(1)}">${word}</text>`).join('');
   const bw = Math.max(C.bar.minPx, (plotW / idx.length) * C.bar.share);
 
   const pts = [];
@@ -209,26 +210,28 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   precsMm.forEach((p, k) => {
     if (p <= 0) return;
     const bx = (x(k) - bw / 2).toFixed(1), w = bw.toFixed(1);
-    const yt = Math.min(baseY - C.bar.radius, yP(p)), ys = baseY - (baseY - yt) * (1 - snowShare[k]);
+    const yt = Math.min(baseY - C.bar.radius, baseY - levelHeight(p, snowShare[k]) * plotH), ys = baseY - (baseY - yt) * (1 - snowShare[k]);
     bars += `<clipPath id="${gid}b${k}"><rect x="${bx}" y="${yt.toFixed(1)}" width="${w}" height="${(baseY - yt).toFixed(1)}" rx="${C.bar.radius}"/></clipPath>` +
-      `<g data-k="${k}" clip-path="url(#${gid}b${k})">` +
+      `<g data-k="${k}"${at != null && idx[k] < at ? ' class="past"' : ''} clip-path="url(#${gid}b${k})">` +
       (snowShare[k] < 1 ? `<rect class="b-rain" x="${bx}" y="${ys.toFixed(1)}" width="${w}" height="${(baseY - ys).toFixed(1)}"/>` : '') +
       (snowShare[k] > 0 ? `<rect class="b-snow" x="${bx}" y="${yt.toFixed(1)}" width="${w}" height="${(ys - yt).toFixed(1)}"/>` : '') + '</g>';
   });
 
-  // Achsbeschriftung alle 3 Stunden
+  // Zeitachse: Beschriftungen wie im Kopf (marks), sonst alle 3 Stunden
   let ticks = '';
-  const step = x(LB.every) - x(0) < LB.narrowPx ? LB.narrowEvery : LB.every; // bei schmalen Diagrammen weniger Beschriftungen
-  idx.forEach((i, k) => {
+  const tick = (k, text, anchor = 'middle') => { ticks += `<text x="${x(k).toFixed(1)}" y="${H - TX.xAxis}" text-anchor="${anchor}" class="xt">${text}</text>`; };
+  if (marks) for (const m of marks) {
+    const k = at + m.x - start, p = k / (idx.length - 1);
+    if (p >= 0 && p <= 1) tick(k, m.text, p < WAY.edge ? 'start' : p > 1 - WAY.edge ? 'end' : 'middle');
+  } else {
+    const step = x(LB.every) - x(0) < LB.narrowPx ? LB.narrowEvery : LB.every; // bei schmalen Diagrammen weniger Beschriftungen
     // Zu nah am Anfang? Grobe Vorauswahl; ob der Text wirklich passt, wird nach dem Zeichnen gemessen
-    if (k % step !== 0 || (k > 0 && x(k) - pad.l < (firstLabel ? LB.firstPx : LB.px))) return;
-    const lbl = k === 0 && firstLabel ? firstLabel : fmtHourShort(hourly.time[i], tz);
-    // Alle Beschriftungen mittig unter ihrer Stunde – auch "Jetzt" unter dem Diagrammanfang
-    ticks += `<text x="${x(k).toFixed(1)}" y="${H - TX.xAxis}" text-anchor="middle" class="xt">${lbl}</text>`;
-  });
+    idx.forEach((i, k) => { if (k % step === 0 && (!k || x(k) - pad.l >= LB.px)) tick(k, fmtHourShort(hourly.time[i], tz)); });
+  }
 
-  // Aktuelle Uhrzeit (optional, im Tagesdetail von heute): senkrechter Strich wie beim Antippen
+  // Aktuelle Uhrzeit (optional): senkrechter Strich wie beim Antippen, auf „Heute“ genau auf der Stunde „Jetzt“
   let nowMark = '';
+  if (at != null) now = hourly.time[at];
   if (now != null) {
     const t0 = hourly.time[idx[0]], tN = hourly.time[idx[idx.length - 1]];
     const dt = idx.length > 1 ? (tN - t0) / (idx.length - 1) : HOUR_S;
@@ -275,8 +278,8 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     ${spreadPath ? '' : `<path d="${area}" fill="url(#${gid})" mask="url(#${gid}m)"/>`}
     ${spreadPath}
     <path d="${line}" class="tline" style="stroke:url(#${gid})"/>
-    <g class="marks">${mark(kMax, true)}${kMin !== kMax ? mark(kMin, false) : ''}</g>
     ${nowMark}
+    <g class="marks">${mark(kMax, true)}${kMin !== kMax ? mark(kMin, false) : ''}</g>
     <g class="cursor" style="display:none"><line y1="${pad.t - TX.top}" y2="${baseY}"/><circle r="5"/></g>
   </svg><div class="chart-tip" hidden></div>`;
 
@@ -291,7 +294,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const cur = svg.querySelector('.cursor');
   const cl = cur.querySelector('line'), cc = cur.querySelector('circle');
   const tip = el.querySelector('.chart-tip');
-  const marks = svg.querySelector('.marks');
+  const points = svg.querySelector('.marks');
   let lastK = -1;
   const showAt = (clientX) => {
     const r = svg.getBoundingClientRect();
@@ -300,12 +303,12 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     lastK = k;
     const px = x(k);
     cur.style.display = '';
-    marks.style.opacity = '0';
+    points.style.opacity = '0';
     cl.setAttribute('x1', px); cl.setAttribute('x2', px);
     if (temps[k] != null) { cc.setAttribute('cx', px); cc.setAttribute('cy', y(temps[k])); cc.style.fill = tempColor(tempsC[k]); }
     svg.querySelectorAll('.bars g.on').forEach((b) => b.classList.remove('on'));
     svg.querySelector(`.bars g[data-k="${k}"]`)?.classList.add('on');
-    const t = k === 0 && firstLabel ? firstLabel : fmtHourShort(hourly.time[idx[k]], tz) + ' Uhr';
+    const t = idx[k] === at ? 'Jetzt' : fmtHour(hourly.time[idx[k]], tz);
     // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
     const sn = snowCm[k];
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
@@ -319,7 +322,7 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
     tip.style.transform = `translateX(${Math.max(0, Math.min(W - tw, px - tw / 2)).toFixed(0)}px)`;
   };
   const hide = () => {
-    lastK = -1; cur.style.display = 'none'; tip.hidden = true; marks.style.opacity = '';
+    lastK = -1; cur.style.display = 'none'; tip.hidden = true; points.style.opacity = '';
     svg.querySelectorAll('.bars g.on').forEach((b) => b.classList.remove('on'));
   };
   // Nach dem Loslassen bzw. Verlassen kehrt die Ansicht nach spätestens hideTipMs zurück
@@ -333,17 +336,15 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hideSoon(); });
 }
 
-/** Entfernt Achsbeschriftungen, die die vorherige (z. B. "Jetzt") überlappen – gemessen an der echten Textbreite */
-function dropOverlappingTicks(svg, { gap: GAP, charPx }) {
+/** Entfernt Achsbeschriftungen, die eine frühere überlappen – gemessen an der echten Textbreite */
+function dropOverlappingTicks(svg, { charPx, gap }) {
   const width = (t) => { try { return t.getComputedTextLength() || t.textContent.length * charPx; } catch { return t.textContent.length * charPx; } };
-  let prevEnd = -Infinity;
-  for (const t of svg.querySelectorAll('text.xt')) {
-    const w = width(t), x = +t.getAttribute('x');
-    const a = t.getAttribute('text-anchor');
-    const start = a === 'start' ? x : a === 'end' ? x - w : x - w / 2;
-    if (start < prevEnd + GAP) { t.remove(); continue; }
-    prevEnd = start + w;
-  }
+  const all = [...svg.querySelectorAll('text.xt')];
+  const fits = fitMarks(all.map((t) => {
+    const w = width(t), a = t.getAttribute('text-anchor'), left = +t.getAttribute('x') - (a === 'start' ? 0 : a === 'end' ? w : w / 2);
+    return { left, right: left + w };
+  }), gap);
+  all.forEach((t, i) => { if (!fits[i]) t.remove(); });
 }
 
 /** Zeichnet bei Größenänderung neu (gedrosselt per rAF + Breitenvergleich) */

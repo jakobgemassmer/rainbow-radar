@@ -28,6 +28,7 @@ import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
 import { barHeight, STEP } from './rain-soon.js';
 import { rainAnswer } from './rain-answer.js';
+import { reach, wayMarks } from './way.js';
 import { placeKey } from './state.js';
 import { frozen } from './config/freeze.js';
 
@@ -124,7 +125,7 @@ export function renderToday(root, ctx, layout = 'heute') {
       <div class="chart" id="chart24" data-own="chart" role="img" aria-label="${esc(chartLabel(d))}"></div>
       <div class="legend" aria-hidden="true">
         <span><i class="lg-line lg-temp"></i>Temperatur</span>
-        ${precipLegend(d.hourly, d.hourIndex, HOUR_COUNT)}
+        ${precipLegend(d.hourly, wayHours(d).start, wayHours(d).count)}
       </div>
     </section>`,
     moon: moonTile(tz, place?.lat ?? 0),
@@ -167,7 +168,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   }
 
   const chartEl = root.querySelector('#chart24');
-  const draw = () => chartEl && hourChart(chartEl, { hourly: d.hourly, tz, start: d.hourIndex, count: HOUR_COUNT });
+  const draw = () => chartEl && hourChart(chartEl, { hourly: d.hourly, tz, ...wayHours(d), at: d.hourIndex, marks: wayMarks(d) });
   draw();
   const stopChart = chartEl ? autoResize(chartEl, draw) : () => {};
   const fit = () => { fitHero(root); fitTiles(root); };
@@ -323,13 +324,19 @@ function hourlyItems(d) {
   return out.join('');
 }
 
+/** Stunden des Diagramms: derselbe Zeitraum wie die Zeitleiste im Kopf (js/way.js) */
+function wayHours(d) {
+  const [first, last] = reach(d);
+  return { start: d.hourIndex + first, count: last - first + 1 };
+}
+
 function chartLabel(d) {
   const h = d.hourly;
-  const s = d.hourIndex, e = Math.min(h.time.length, s + HOUR_COUNT);
+  const { start: s, count } = wayHours(d), e = s + count;
   let tmin = Infinity, tmax = -Infinity, sum = 0;
   for (let i = s; i < e; i++) {
     if (h.temp[i] != null) { tmin = Math.min(tmin, h.temp[i]); tmax = Math.max(tmax, h.temp[i]); }
     sum += h.precip[i] || 0;
   }
-  return `Temperaturverlauf der nächsten ${HOUR_COUNT - 1} Stunden zwischen ${U.temp(tmin, true)} und ${U.temp(tmax, true)}, Niederschlag gesamt ${U.precip(sum)}.`;
+  return `Temperaturverlauf von ${s < d.hourIndex ? 'Tagesbeginn' : 'jetzt'} bis in ${HOUR_COUNT - 1} Stunden zwischen ${U.temp(tmin, true)} und ${U.temp(tmax, true)}, Niederschlag gesamt ${U.precip(sum)}.`;
 }
