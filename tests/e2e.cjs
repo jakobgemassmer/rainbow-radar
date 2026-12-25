@@ -2807,12 +2807,24 @@ async function shortTest(browser, base, errors) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx, { hint: true });
     await ctx.addInitScript(() => { try { localStorage.getItem('rr:v1:tileHint') || localStorage.setItem('rr:v1:tileHint', '{"test":true,"release":true}'); } catch { /* fremder Rahmen */ } }); // alte Fassung gesehen
+    // Speicherstand in dem Moment, in dem das Startbild verschwindet
+    await ctx.addInitScript(() => {
+      let on = false;
+      new MutationObserver(() => {
+        const now = document.documentElement?.classList.contains('splash-on');
+        if (on && !now) window.__atSplashEnd ??= localStorage.getItem('rr:v1:tileHint');
+        on = now;
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    });
     await seedFavs(ctx);
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
     const hint = await page.waitForSelector('.tile-hint button', { timeout: 15000 }).then(() => page.textContent('.tile-hint p'), () => '');
+    const early = await page.evaluate(() => window.__atSplashEnd);
+    check('Tipp gilt hinter dem Startbild noch nicht als gesehen', !!early && !/:2/.test(early), String(early));
     await page.screenshot({ path: path.join(OUT, '80-hinweis.png') });
+    await page.waitForFunction(() => /:2/.test(localStorage.getItem('rr:v1:tileHint')), null, { timeout: 8000 }).catch(() => {});
     await page.reload();
     await page.waitForSelector('.hero-temp');
     await page.waitForFunction(() => !document.documentElement.classList.contains('splash-on'));

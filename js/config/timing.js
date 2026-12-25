@@ -122,3 +122,6 @@ export const SW_ACTIVATE_RETRY_MS = 1000;
 export const SW_ACTIVATE_TRIES = 3;
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;
+
+/** So lange muss ein einmaliger Tipp zu sehen sein, bis er als gesehen gilt (js/hint.js) */
+export const HINT_SEEN_MS = 2000;

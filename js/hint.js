@@ -3,6 +3,7 @@
 import { storage } from './state.js';
 import { afterSplash } from './stage.js';
 import { APP_VERSION } from './config/sources.js';
+import { HINT_SEEN_MS } from './config/timing.js';
 
 const CHANNEL = /-/.test(APP_VERSION) ? 'test' : 'release';
 /** Fassung (rev): Eine höhere zeigt den Tipp allen noch einmal */
@@ -11,15 +12,31 @@ const HINTS = {
   mapHint: { view: 'radar', rev: 1, text: 'Tipp: Tippe auf die Karte, um das Wetter an diesem Ort zu sehen.' },
 };
 const open = new Map(); // id → Element
+const timers = new Map(); // id → läuft, solange der Tipp zu sehen ist
 let shown = '';
 
-export function hideHint(id) { open.get(id)?.remove(); open.delete(id); }
+const wasSeen = (id) => storage.read(id, {})?.[CHANNEL] === HINTS[id].rev;
+const markSeen = (id) => storage.write(id, { ...storage.read(id, {}), [CHANNEL]: HINTS[id].rev });
+/** Als gesehen gilt er erst nach kurzer Zeit auf dem Bildschirm: nicht hinter dem Startbild, nicht in einer anderen Ansicht */
+function watchSeen(id) {
+  clearTimeout(timers.get(id));
+  if (open.get(id)?.isConnected && HINTS[id].view === shown) timers.set(id, setTimeout(() => { if (document.visibilityState === 'visible') markSeen(id); }, HINT_SEEN_MS));
+}
+
+/** Tipp schließen (OK oder selbst entdeckt) */
+export function hideHint(id) {
+  const el = open.get(id);
+  if (!el) return;
+  clearTimeout(timers.get(id));
+  markSeen(id);
+  el.remove();
+  open.delete(id);
+}
 
 /** Tipp zeigen, wenn er noch nicht zu sehen war */
 export function hintOnce(id) {
-  const { rev, text, view } = HINTS[id], seen = storage.read(id, {});
-  if (open.has(id) || seen?.[CHANNEL] === rev) return;
-  storage.write(id, { ...seen, [CHANNEL]: rev });
+  const { text, view } = HINTS[id];
+  if (open.has(id) || wasSeen(id)) return;
   const el = document.createElement('div');
   open.set(id, el);
   el.className = `tile-hint no-swipe hint-${view}`;
@@ -30,10 +47,11 @@ export function hintOnce(id) {
     el.innerHTML = `<p>${text}</p><button type="button">OK</button>`;
     el.querySelector('button').addEventListener('click', () => hideHint(id));
     document.body.append(el);
+    watchSeen(id);
   });
 }
 /** Ansicht gewechselt: Tipps sind nur in ihrer zu sehen */
 export function hintView(name) {
   shown = name;
-  for (const [id, el] of open) el.classList.toggle('off', HINTS[id].view !== name);
+  for (const [id, el] of open) { el.classList.toggle('off', HINTS[id].view !== name); watchSeen(id); }
 }
