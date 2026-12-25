@@ -88,17 +88,19 @@ function colorAt(scale, x) {
  * Verlauf eines Tages; '' ohne Werte. v: Werte in gleichen Schritten, in der Einheit der Anzeige.
  * marks: Zeitmarken { at (0…1), text }, now: Stelle von jetzt (0…1) oder null, label: Zahl der Werte-Achse als Text,
  * zero: Achse ab 0, minSpan: kleinste gezeigte Spanne, top: höchster möglicher Wert, bars: Klasse je Balken, second: zweite
- * Kurve, scale: Farben [[Wert, Farbe], …] aufsteigend – die Kurve trägt an jeder Stelle die Farbe ihres Werts, id: dafür eindeutig
+ * Kurve, scale: feste Skala ab 0 { colors: [[Wert, Farbe], …] aufsteigend, ticks: beschriftete Werte }: Die Achse zeigt immer die
+ * ganze Skala (nur Werte darüber verlängern sie), die Kurve trägt an jeder Stelle die Farbe ihres Werts; id: dafür eindeutig
  */
 export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, scale = null, id = '' }) {
   const have = [...v, ...(second || [])].filter((x) => x != null);
   if (v.filter((x) => x != null).length < 2) return '';
   const hi0 = Math.max(...have), lo0 = zero ? 0 : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
-  const hiWant = Math.min(top, hi0 + (zero ? room : room / 2)), { lo, hi, step } = niceAxis(zero ? 0 : Math.max(0, Math.min(lo0, hiWant - minSpan)), hiWant);
+  const colors = scale?.colors;
+  const hiWant = Math.min(top, hi0 + (zero ? room : room / 2)), { lo, hi, step } = scale ? { lo: 0, hi: Math.max(hi0, colors.at(-1)[0]) } : niceAxis(zero ? 0 : Math.max(0, Math.min(lo0, hiWant - minSpan)), hiWant);
   const { w, h, gap } = CURVE, up = (x) => 1 - (x - lo) / (hi - lo), y = (x) => (up(x) * h).toFixed(1), px = (i, n) => (i / (n - 1)) * w;
-  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
+  const ticks = scale ? scale.ticks : Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
   const paint = scale ? `url(#${id})` : 'currentColor';
-  const defs = scale ? `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(scale[0][0])}" y2="${y(scale.at(-1)[0])}">${scale.map(([x, c]) => `<stop offset="${((x - scale[0][0]) / (scale.at(-1)[0] - scale[0][0])).toFixed(3)}" style="stop-color:${c}"/>`).join('')}</linearGradient></defs>` : '';
+  const defs = scale ? `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(0)}" y2="${y(colors.at(-1)[0])}">${colors.map(([x, c]) => `<stop offset="${(x / colors.at(-1)[0]).toFixed(3)}" style="stop-color:${c}"/>`).join('')}</linearGradient></defs>` : '';
   let body, dot = '';
   if (bars) {
     const wide = w / v.length;
@@ -109,7 +111,7 @@ export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 
     body = `<path class="cv-area" fill="${paint}" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" stroke="${paint}" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" stroke="currentColor" d="${line(second)}"/>` : ''}`;
     if (now != null) {
       const at = now * (v.length - 1), i = Math.min(v.length - 2, Math.floor(at)), p = v[i], q = v[i + 1];
-      if (p != null && q != null) { const x = p + (q - p) * (at - i); dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(x) * 100).toFixed(1)}%${scale ? `;color:${colorAt(scale, x)}` : ''}"></i>`; }
+      if (p != null && q != null) { const x = p + (q - p) * (at - i); dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(x) * 100).toFixed(1)}%${scale ? `;color:${colorAt(colors, x)}` : ''}"></i>`; }
     }
   }
   const texts = ticks.map(label);

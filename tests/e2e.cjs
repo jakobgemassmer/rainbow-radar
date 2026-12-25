@@ -2898,10 +2898,11 @@ async function shortTest(browser, base, errors) {
     // Achsen: der ganze Tag in 6-Stunden-Schritten, runde Werte links, bei Kurven ein Punkt auf jetzt
     const axes = await page.evaluate(() => [...document.querySelectorAll('.tiles-today .cv')].map((e) => {
       const xs = [...e.querySelectorAll('.cv-ax span:not(.cv-uhr)')], ys = [...e.querySelectorAll('.cv-y span')], num = ys.map((x) => +x.textContent.replace('.', '').replace(',', '.')), d = e.querySelector('.cv-dot');
-      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: !!e.querySelector('.cv-rain, .cv-snow') };
+      const scale = { uv: '0,6,11', aqi: '0,50,100' }[e.closest('.tb').dataset.tile]; // UV und Luftqualität: immer die ganze Skala
+      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: !!e.querySelector('.cv-rain, .cv-snow') };
     }));
     const dayShare = await page.evaluate(() => { const [h, m] = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date()).split(':').map(Number); return ((h * 60 + m) / 1440) * 100; });
-    check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse, Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || Math.abs(a.dot - dayShare) < 1)), JSON.stringify([dayShare, axes]));
+    check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse (UV 0–11, Luftqualität 0–100), Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || Math.abs(a.dot - dayShare) < 1)), JSON.stringify([dayShare, axes]));
     // Umdrehen
     const flips = await page.$$eval('.flip', (e) => e.map((x) => x.dataset.flip).join());
     const face = () => page.evaluate(() => { const f = document.querySelector('[data-flip="humidity"]'); return [f.querySelector('.flip-btn').getAttribute('aria-pressed'), f.querySelector('.tile').getAttribute('aria-hidden'), f.querySelector('.tile-back').getAttribute('aria-hidden'), new DOMMatrix(getComputedStyle(f.querySelector('.tile-back')).transform).m11.toFixed(0)].join(); });
@@ -2997,15 +2998,15 @@ async function shortTest(browser, base, errors) {
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
     // Vergleich der Höchstwerte: morgen mit heute, übermorgen mit dem Vortag, heute mit morgen
-    const look = () => page.evaluate(() => { const e = document.querySelector('[aria-labelledby="d-temp"]'); return { max: +e.querySelector('.tile-big span').textContent.replace('−', '-').replace('°', ''), vs: e.querySelector('.temp-vs').textContent, foot: e.querySelector('.temp-than').textContent }; });
+    const look = () => page.evaluate(() => { const e = document.querySelector('[aria-labelledby="d-temp"]'); return { max: +e.querySelector('.tile-big span').textContent.replace('−', '-').replace('°', ''), vs: e.querySelector('.temp-vs').textContent, foot: e.querySelector('.temp-than').textContent, flush: Math.abs(e.querySelector('.temp-vs b').getBoundingClientRect().left - e.querySelector('.temp-than').getBoundingClientRect().left) < 1 }; });
     const go = async (k) => { await page.click(`.sheet [data-nav="${k}"]`); await page.waitForTimeout(400); return look(); };
     const d1 = await look(), d2 = await go(1);
     await go(-1);
     const d0 = await go(-1);
     await go(1);
     const say = (a, b) => (a === b ? 'Gleich' : `${Math.abs(b - a)}° ${b > a ? 'wärmer' : 'kälter'}`);
-    check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
-      && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot), JSON.stringify([d0, d1, d2]));
+    check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten, zweite Zeile bündig mit der Zahl', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
+      && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot) && [d0, d1, d2].every((x) => x.flush), JSON.stringify([d0, d1, d2]));
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
     check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
       t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));

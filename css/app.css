@@ -799,7 +799,7 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .temp-vs b { font-weight: 600; }
 .temp-vs svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--label); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .temp-vs circle { stroke: none; fill: color-mix(in srgb, var(--label) 11%, transparent); }
-.temp-than { margin-top: 2px; font-size: var(--foot-fs, 0.875rem); line-height: 1.2; color: var(--label2); }
+.temp-than { margin: 2px 0 0 29px; /* bündig mit der Zahl darüber: Zeichen + Abstand */ font-size: var(--foot-fs, 0.875rem); line-height: 1.2; color: var(--label2); }
 .temp-than + .tile-foot { padding-top: 12px; }
 .temp-vs .down path { transform: rotate(180deg); transform-origin: 12px 12px; }
 .day-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: end; height: 26px; margin-top: 6px; }
