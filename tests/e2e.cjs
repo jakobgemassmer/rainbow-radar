@@ -2911,9 +2911,9 @@ async function shortTest(browser, base, errors) {
   if (turn('11', 12)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
-    const tokio = { id: 4, name: 'Tokio', admin: 'Tokio', country: 'Japan', cc: 'JP', lat: 35.69, lon: 139.69, tz: 'Asia/Tokyo' };
-    // Dieser Favorit liegt so nah am gewählten Ort, dass er auf derselben Karte anzutippen ist, hat aber eine andere Zeitzone
-    const near = { ...tokio, id: 5, name: 'Nachbarort', lat: 35.99, lon: 139.29, tz: 'Europe/London' };
+    // Zwei Orte auf derselben Karte, zwischen denen in den Testdaten die Zeitzone wechselt (tests/mock.cjs: tzFor, 3° um Tokio)
+    const tokio = { id: 4, name: 'Grenzort', admin: '', country: 'Japan', cc: 'JP', lat: 35.69, lon: 136.9, tz: 'Asia/Tokyo' };
+    const near = { ...tokio, id: 5, name: 'Nachbarort', lat: 35.99, lon: 136.5, tz: 'UTC' };
     await ctx.addInitScript(([p, f]) => {
       localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p }));
       localStorage.setItem('rr:v1:favorites', JSON.stringify([p, f]));
@@ -2968,13 +2968,14 @@ async function shortTest(browser, base, errors) {
       return [pin.left + pin.width / 2 + ((q.lon - p.lon) / 360) * k, pin.top + pin.height / 2 + (y(q.lat) - y(p.lat)) * k];
     }, [tokio, near]);
     await page.touchscreen.tap(at[0], at[1]);
-    await page.waitForFunction(() => document.querySelector('.tl-in').textContent, null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('.tl-in').textContent && document.querySelector('.rp-bubble svg'), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500); // auch nachdem sein Wetter (mit eigener Zeitzone) da ist
     const c1 = await clock(), name = await page.textContent('.rp-bubble b').catch(() => '');
     await page.screenshot({ path: path.join(OUT, '111-radar-ortszeit.png') });
     await page.click('.rp-x');
     await page.waitForTimeout(200);
     const c2 = await clock(), min = (x) => { const [h, m] = x[0].slice(-5).split(':').map(Number); return h * 60 + m; };
-    check('Radar: Uhrzeit springt auf den angetippten Ort um („in Nachbarort“) und beim Schließen zurück', name === 'Nachbarort' && c1[1] === 'in Nachbarort' && c0[1] === '' && c2[1] === '' && c2[0] === c0[0] && min(c1) !== min(c0) && (min(c0) - min(c1)) % 60 === 0, JSON.stringify([c0, c1, c2, name, at]));
+    check('Radar: Uhrzeit springt auf den angetippten Ort um („in Nachbarort“) und beim Schließen zurück', name === 'Nachbarort' && c1[1] === 'in Nachbarort' && c0[1] === '' && c2[1] === '' && c2[0] === c0[0] && (min(c0) - min(c1) + 24 * 60) % (24 * 60) === 9 * 60, JSON.stringify([c0, c1, c2, name, at]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Tagesdetail: ' + e));
     await ctx.close();
   }
