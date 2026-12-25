@@ -2416,6 +2416,16 @@ async function shortTest(browser, base, errors) {
       return { fresh: hit !== before, stays: hit.isConnected };
     }, place(4, 'Rom', 41.9, 12.5, 'IT'));
     check('Vorschau: neue Daten beim Öffnen nur einmal gezeichnet', kept.fresh && kept.stays, JSON.stringify(kept));
+    // Ansicht verlassen und wieder öffnen, nichts ist neu: Das Diagramm steht noch, auch Bilder später
+    const same = await page.evaluate(async () => {
+      const frames = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => requestAnimationFrame(r)); };
+      const hit = document.querySelector('#daychart .dc-hit'), open = (v) => document.querySelector(`.tabbar a[data-view="${v}"]`).click();
+      open('heute'); await frames();
+      const away = hit.isConnected;
+      open('vorschau'); await frames();
+      return { away, back: hit.isConnected };
+    });
+    check('Vorschau: verlassen und zurück zeichnet das Diagramm nicht neu', same.away && same.back, JSON.stringify(same));
     // Neuladen (auch nach einem App-Update): kein Startbild, aber Aufbau wieder einmal
     await page.reload();
     check('Startbild: nicht beim Neuladen', await page.evaluate(() => !document.documentElement.classList.contains('splash-on')));

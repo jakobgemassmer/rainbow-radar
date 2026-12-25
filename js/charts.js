@@ -333,7 +333,9 @@ export function autoResize(el, draw) {
   let raf = 0;
   const ro = new ResizeObserver(() => {
     const w = el.clientWidth;
-    if (Math.abs(w - lastW) < 2) return;
+    // ausgeblendet (Breite 0) bleibt alles stehen: Zurück in der Ansicht zeichnete es sich sonst neu, und ersetzte dabei das
+    // Element unter dem Finger, dessen Ziehen dann nicht mehr ankäme
+    if (!w || Math.abs(w - lastW) < 2) return;
     lastW = w;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(draw);
