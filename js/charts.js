@@ -10,6 +10,7 @@ import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js'
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { cssPx } from './css-vars.js';
+import { sum } from './stats.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { smoothPath, bandPath, rgbToLch, lchToRgb, mixLch } from './math.js';
 
@@ -28,7 +29,7 @@ const HOUR_CHART = frozen({
   // Zeitachse: Abstand der Beschriftung (Stunden), Mindestabstände (px)
   labels: { every: 3, narrowEvery: 6, narrowPx: 34, firstPx: 24, px: 14, gap: 4, charPx: 6 },
   // Versatz der Texte (px)
-  text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, edge: 24, top: 6 },
+  text: { xAxis: 7, yAxis: 6, pAxis: 9, baseline: 4, above: 9, below: 17, valChar: 7.5, valOver: 4, top: 6 },
   legendInset: 10,        // Legende beginnt so weit links vom Diagrammanfang
   hideTipMs: 1000,        // Anzeige der Stunde nach dem Loslassen so lange stehen lassen
 });
@@ -89,11 +90,28 @@ export function tempColor(c) {
   const i = Math.round((Math.max(T_MIN, Math.min(T_MAX, +c || 0)) - T_MIN) / TEMP_STEP);
   return TEMP_LUT[i];
 }
-/** Dieselbe Farbe als Schrift (Stil-Angabe): im hellen Modus etwas dunkler, sonst wären Rosa und Flieder kaum lesbar */
+/** Dieselbe Farbe als Schrift (Stil-Angabe; css/app.css wählt nach Design): je Farbe nur so weit abgedunkelt (hell) oder
+ *  aufgehellt (dunkel), dass sie sich gut lesen lässt – Rosa und Orange brauchen im hellen Design viel, Blau im dunklen */
+const INK = { contrast: 4.6, step: 0.02, light: { bg: [255, 255, 255], to: 0 }, dark: { bg: [44, 44, 46], to: 255 } };
+/** Leuchtdichte nach WCAG 2 */
+const WCAG = { linear: 0.04045, low: 12.92, off: 0.055, gamma: 2.4, rgb: [0.2126, 0.7152, 0.0722], flare: 0.05 };
+const inks = new Map();
 export function tempInk(c) {
   const color = tempColor(c);
-  return `color:${color};color:color-mix(in srgb, ${color} var(--temp-ink), #000)`;
+  if (!inks.has(color)) {
+    const rgb = color.match(/\d+/g).map(Number);
+    const ink = ({ bg, to }) => {
+      let part = 0, out = rgb;
+      while (contrast(out, bg) < INK.contrast && part < 1) { part += INK.step; out = rgb.map((v) => Math.round(v + (to - v) * part)); }
+      return `rgb(${out.join()})`;
+    };
+    inks.set(color, `--ink-l:${ink(INK.light)};--ink-d:${ink(INK.dark)}`);
+  }
+  return inks.get(color);
 }
+const luminance = (rgb) => sum(rgb.map((v) => v / 255).map((x, i) => WCAG.rgb[i] * (x <= WCAG.linear ? x / WCAG.low : ((x + WCAG.off) / (1 + WCAG.off)) ** WCAG.gamma)));
+/** Kontrast zweier Farben nach WCAG */
+function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + WCAG.flare) / (Math.min(x, y) + WCAG.flare); }
 /** Waagerechter CSS-Verlauf von tMinC (links) bis tMaxC (rechts) – Legende passend zur gezeigten Linie */
 function tempRangeGradient(tMinC, tMaxC) {
   const n = TEMP_GRADIENT_STOPS.legend;
@@ -238,9 +256,10 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, firstLabe
   const mark = (k, above) => {
     const px = x(k), py = y(temps[k]);
     if (!above && py + TX.below > baseY - 2) above = true; // unten kein Platz bis zur Zeitachse
-    const anchor = px < TX.edge ? 'start' : px > W - TX.edge ? 'end' : 'middle';
+    // am Rand nach innen rücken: Links stehen die Temperaturen der Achse, rechts die Regenmengen
+    const half = (fmtTemp(tempsC[k]).length * TX.valChar) / 2, tx = Math.max(pad.l + half, Math.min(W - pad.r - half + TX.valOver, px));
     return `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.5" class="pt" style="stroke:${tempColor(tempsC[k])}"/>` +
-      `<text x="${px.toFixed(1)}" y="${(above ? py - TX.above : py + TX.below).toFixed(1)}" text-anchor="${anchor}" class="val">${fmtTemp(tempsC[k])}</text>`;
+      `<text x="${tx.toFixed(1)}" y="${(above ? py - TX.above : py + TX.below).toFixed(1)}" text-anchor="middle" class="val">${fmtTemp(tempsC[k])}</text>`;
   };
 
   el.innerHTML = `<svg class="chart-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">

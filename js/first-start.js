@@ -33,7 +33,7 @@ export function firstStart(on, { onGps, onSearch } = {}) {
     const what = e.target.closest('[data-start]')?.dataset.start;
     if (what === 'gps') onGps();
     if (what === 'search') onSearch();
-    if (what === 'privacy') openSheet({ title: 'Datenschutz', render: (body) => { body.innerHTML = `<div class="info-text"><div class="method start-info">${privacyHtml({ wipe: false })}</div></div>`; } });
+    if (what === 'privacy') openSheet({ title: 'Datenschutz', render: (body) => { body.innerHTML = `<div class="info-text"><div class="method start-info">${privacyHtml()}</div></div>`; } });
   });
 }
 

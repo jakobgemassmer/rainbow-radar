@@ -108,8 +108,10 @@ export function createTimeline(els, { show, label, onPlay }) {
       if (nowIdx >= 0 && max > 0) {
         const r = pos(nowIdx) / max;
         els.now.hidden = false;
-        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * cssPx('--range-thumb')}px)`;
-      } else els.now.hidden = true;
+        const thumb = cssPx('--range-thumb');
+        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * thumb}px)`;
+        els.now.parentElement.style.setProperty('--now', `calc(5px + (100% - 10px) * ${r.toFixed(4)})`);
+      } else { els.now.hidden = true; els.now.parentElement.style.setProperty('--now', '0px'); }
       if (frames.length < 2) stop(); // nichts mehr abzuspielen
       select(i);
     },

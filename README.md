@@ -8,11 +8,11 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
 
 - **Erster Start:** Deutschlandkarte mit laufendem Radar, von dort über den Standort oder die Suche nach „Heute“
 - **Heute:** aktuelles Wetter mit Fazit für den ganzen Tag (ab Sonnenuntergang mit einem Blick auf morgen; waagerecht darüber wischen zeigt die nächsten 24 Stunden), Information zu Regen/Schnee in nächsten 90 Minuten, Stundenansicht für 24 Stunden, Sonnenbogen mit Sonnenschein, Wind, Detailkacheln zu Luftfeuchtigkeit, UV, Luftqualität und Pollen (nur Europa), Niederschlag, Luftdruck, Sichtweite und Mond (Antippen zeigt einen ganzen Umlauf); die ersten vier Kacheln sind breit, kleine drehen sich beim Antippen um und zeigen den Verlauf; Kacheln gedrückt halten, um sie zu verschieben oder auszublenden; Antippen des Ortsnamens öffnet die Favoriten
-- **Vorschau:** 14 Tage mit Diagramm und Tagesabschnitten; Niederschlagsrisiko, Spannen und Einigkeit aus rund 160 Ensemble-Läufen von 5 Wetterdiensten
+- **Vorschau:** 14 Tage mit Diagramm und einer Zeile je Tag (Antippen zeigt die Tagesabschnitte); Niederschlagsrisiko, Spannen und Einigkeit aus rund 160 Ensemble-Läufen von 5 Wetterdiensten
 - **Radar:** Niederschlag der letzten 90 Minuten und Hochrechnung für die nächsten 90 Minuten (in Deutschland und Umgebung vom DWD, sonst eigene), lädt neue Radarbilder automatisch nach, „Morgen“-Modus aus dem Wettermodell, Wolken aus dem Satellitenbild, Infoknopf mit Farben und Mengen (mm/h); Antippen der Karte zeigt Wetter und Regenverlauf an dieser Stelle (in Stadtnähe rastet es auf die Stadt ein)
 - **Klima:** typisches Wetter im aktuellen Monat mit Vergleich der nächsten 7 Tage, Klimadiagramm und Klimatabelle (Temperatur, Tage mit Regen und Schnee, Sonnenstunden und Wassertemperatur) – Mittel 1991–2020 sowie das letzte volle Jahr
 - **Warnungen:** amtlich vom DWD (nur Deutschland) und aus der Vorhersage berechnet
-- **Orte:** Suche, Favoriten mit dem Himmel des jeweiligen Orts, GPS-Standort
+- **Orte:** Suche, Favoriten mit dem Himmel des jeweiligen Orts, GPS-Standort; oben rechts die Einstellungen (Modus, Einheiten, Pollen, Methodik, Quellen, Datenschutz)
 - **Tablet quer und Computer (ab 1000 px Breite):** Seitenleiste mit Favoriten, Übersicht mit Radarkarte und 14 Tagen auf einem Blick
 - **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
 - **Bewegung:** Startbild und Ziehen zum Aktualisieren mit dem Regenbogen des Logos (`js/rainbow.js`), Diagramm und Favoritenliste bauen sich je Ort und Sitzung einmal auf (`js/stage.js`); „Bewegung reduzieren“ schaltet das ab

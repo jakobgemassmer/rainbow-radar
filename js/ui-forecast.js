@@ -1,13 +1,15 @@
-// Ansicht "Vorschau": Diagramm über FORECAST_DAYS Tage + Tagesliste mit vier Abschnitten; Detail-Sheet je Tag.
+// Ansicht "Vorschau": Diagramm über FORECAST_DAYS Tage, darunter eine Zeile je Tag; Detail-Sheet je Tag.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtDateLong } from './time.js';
-import { dayChart, hourChart, autoResize, precipLegend } from './charts.js';
+import { fmtWeekday, fmtWeekdayShort, fmtDateLong, fmtDay } from './time.js';
+import { dayChart, hourChart, autoResize, precipLegend, tempInk } from './charts.js';
+import { dayPhrase } from './day-phrase.js';
+import { max } from './stats.js';
 import { buildDayChart } from './day-build.js';
 import { placeKey } from './state.js';
-import { SEGMENTS, daySegments, dayHours, aggregate, maybeStorm, fromNow, DAY_MID } from './days.js';
+import { daySegments, dayHours, aggregate, maybeStorm, fromNow, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
 import { precipKind, isPrecipCode } from './wx.js';
@@ -69,7 +71,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
       <div class="daychart" id="daychart" data-own="chart"></div>
     </section>
     <section class="card daylist-card" aria-label="Tage im Überblick">
-      <div class="seg-head" aria-hidden="true">${SEGMENTS.map((s) => `<span>${s.label}</span>`).join('')}</div>
+      ${days ? confKey() : ''}
       <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY)).join('')}</ol>
     </section>
     ${sourceLine('vorschau', place)}`);
@@ -98,25 +100,37 @@ function dayName(d, i) {
 }
 
 /** Einigkeit der Modelle als drei Punkte (●●● sicher … ●○○ unsicher) */
-function confBadge(lv, text) {
-  const on = lv === 'hi' ? 3 : lv === 'mid' ? 2 : 1;
-  return `<span class="conf conf-${lv}"><i aria-hidden="true">${[0, 1, 2].map((k) => `<b${k < on ? ' class="on"' : ''}></b>`).join('')}</i>${esc(text)}</span>`;
-}
+const dots = (lv) => { const on = lv === 'hi' ? 3 : lv === 'mid' ? 2 : 1; return `<i aria-hidden="true">${[0, 1, 2].map((k) => `<b${k < on ? ' class="on"' : ''}></b>`).join('')}</i>`; };
+const confBadge = (lv, text = '') => `<span class="conf conf-${lv}">${dots(lv)}${esc(text)}</span>`;
 
 const PENDING = 'wird abgeglichen';
+/** Was die Punkte in den Zeilen heißen, einmal über der Liste */
+const confKey = () => `<p class="conf-key" aria-hidden="true"><span class="ck-t">Vorhersage</span>${Object.entries(LEVEL_TEXT).map(([lv, t]) => confBadge(lv, t)).join('')}</p>`;
 
-/** Eine Zeile der Tagesliste; pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
+/** Eine Zeile der Tagesliste: Tag, Symbol, was der Tag bringt, Regenrisiko mit Sicherheit, Höchst- und Tiefstwert in der Farbe
+ *  ihrer Temperatur. pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
 function dayRow(d, i, ds, pending) {
-  const t = d.daily.time[i] + DAY_MID;
-  const segs = daySegments(d, i);
-  const lv = ds?.level;
-  const aria = `${dayName(d, i)}, ${fmtDateLong(t, d.tz)}: ${wxText(d.daily.code[i])}, ${U.temp(d.daily.tmin[i], true)} bis ${U.temp(d.daily.tmax[i], true)}` +
-    (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '') +
-    (d.daily.left[i].mm >= MIN_PRECIP ? `, ${isToday(i) ? 'noch ' : ''}${U.precip(d.daily.left[i].mm)} Niederschlag` : '') + '. Details öffnen';
+  const dl = d.daily, t = dl.time[i] + DAY_MID, today = isToday(i), code = dl.code[i], segs = daySegments(d, i);
+  const lv = today ? null : ds?.level, name = dayName(d, i), say = dayPhrase(segs, code);
+  // das Risiko der Nacht davor nur, wenn der Satz von ihr spricht („Nur nachts Regen“)
+  const risk = max(segs.slice(today || say.startsWith('Nur nachts') ? 0 : 1).filter((s) => s.agg && !s.past).map((s) => s.agg.pop).filter((v) => v != null));
+  const pop = risk != null && Math.round(risk) >= SHOW_POP ? Math.round(risk) : null, mm = dl.left[i].mm;
+  const kind = precipKind(mm, dl.left[i].cm, code, dl.tmean?.[i]);
+  const rest = !today || pop != null ? '' : dl.precip[i] >= MIN_PRECIP && mm < MIN_PRECIP ? 'Kein Regen mehr' : 'Trocken';
+  const second = [pop != null ? `<span class="dr-pop${kind === 'snow' ? ' is-snow' : ''}">${popIcon(kind)}${pop} %</span>` : '',
+    pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv ? confBadge(lv) : '', rest].filter(Boolean).join('');
+  const aria = `${name}, ${fmtDateLong(t, d.tz)}: ${say}, ${U.temp(dl.tmin[i], true)} bis ${U.temp(dl.tmax[i], true)}`
+    + (pop != null ? `, Niederschlagsrisiko ${pop} %` : '')
+    + (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '')
+    + (mm >= MIN_PRECIP ? `, ${today ? 'noch ' : ''}${U.precip(mm)} Niederschlag` : '') + '. Details öffnen';
+  const deg = (v, cls) => `<span class="${cls}"${v == null ? '' : ` style="${tempInk(v)}"`}>${U.temp(v)}</span>`;
   return `<li>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
-      <span class="dr-day"><span class="dr-name">${esc(dayName(d, i))}</span><span class="dr-date">${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}</span>${pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv && lv !== 'hi' ? confBadge(lv, LEVEL_TEXT[lv]) : ''}</span>
-      ${segs.map((s) => segCell(s)).join('')}
+      <span class="dr-day"><span class="dr-name">${today ? 'Heute' : esc(fmtWeekdayShort(t, d.tz).slice(0, 2))}</span><span class="dr-date">${fmtDay(t, d.tz)}</span></span>
+      ${wxIcon(wxIconKey(code, true), 'wx dr-ic')}
+      <span class="dr-text"><span class="dr-say">${esc(say)}</span>${second ? `<span class="dr-more">${second}</span>` : ''}</span>
+      <span class="dr-temps">${deg(dl.tmax[i], 'dr-hi')}${deg(dl.tmin[i], 'dr-lo')}</span>
+      ${uiIcon('chevron', 'ui-ic pl-chev')}
     </button>
   </li>`;
 }
@@ -124,9 +138,8 @@ function dayRow(d, i, ds, pending) {
 /** So viele Zeichen Temperaturspanne passen in einen Abschnitt; längere („−17 bis −10 °C“) kleiner */
 const RANGE_FITS = 12;
 
-/** Ein Tagesabschnitt; day: Index des Tages im Tagesdetail (zeigt mehr), sonst null */
-function segCell(s, day = null, range = null) {
-  const full = day != null;
+/** Ein Tagesabschnitt im Tagesdetail; day: Index des Tages, range: Spanne der Modelle */
+function segCell(s, day, range = null) {
   const a = s.agg;
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
@@ -135,15 +148,15 @@ function segCell(s, day = null, range = null) {
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
   const span = range ? U.tempRange(range[0], range[1]) : '';
   const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
-  return `<span class="seg-cell${s.past && !full ? ' past' : ''}">
-    ${full ? `<span class="sc-label">${s.label}</span>` : ''}
+  return `<span class="seg-cell">
+    <span class="sc-label">${s.label}</span>
     ${wxIcon(wxIconKey(a.code, s.key === 'night' ? false : a.isDay), 'wx sc-icon')}
     <span class="sc-temp">${U.temp(temp)}</span>
     ${span ? `<span class="sc-range${span.length > RANGE_FITS ? ' is-long' : ''}">${span}</span>` : ''}
     <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
-    ${full ? `<span class="sc-mm">${a.precip >= MIN_PRECIP ? U.precip(a.precip) : '–'}</span>` : ''}
+    <span class="sc-mm">${a.precip >= MIN_PRECIP ? U.precip(a.precip) : '–'}</span>
     <span class="sc-wind">${windArrow(a.windDir)}${U.wind(a.wind, false)}<small> ${U.windUnit()}</small></span>
-    ${full ? `<span class="sc-gust">Böen ${gustText(day, a.gust, a.wind, false)}</span>` : ''}
+    <span class="sc-gust">Böen ${gustText(day, a.gust, a.wind, false)}</span>
     <span class="sc-uv">${uv != null ? `<i class="uv-badge ${U.uvLevel(uv).cls}">UV ${uv}</i>` : ''}</span>
   </span>`;
 }

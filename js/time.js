@@ -42,6 +42,8 @@ export const fmtHour = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).r
 export const fmtHourShort = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '');
 export const fmtWeekday = (ts, tz) => fmt(tz, { weekday: 'long' }).format(ms(ts));
 export const fmtWeekdayShort = (ts, tz) => fmt(tz, { weekday: 'short' }).format(ms(ts)).replace('.', '');
+/** Tag im Monat: „25.“ */
+export const fmtDay = (ts, tz) => `${fmt(tz, { day: 'numeric' }).format(ms(ts)).replace(/\D/g, '')}.`;
 export const fmtDateLong = (ts, tz) => fmt(tz, { weekday: 'long', day: 'numeric', month: 'long' }).format(ms(ts));
 
 /** Lokale Kalenderteile eines Zeitstempels in tz: {y,m,d,h,min} */

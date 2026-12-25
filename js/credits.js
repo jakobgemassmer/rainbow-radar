@@ -1,4 +1,4 @@
-// Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für „Info“ (js/ui-info.js).
+// Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für die Einstellungen (js/ui-info.js).
 import { inGermany } from './math.js';
 import { isWide } from './wide.js';
 import { dwdCovers } from './dwd-radar.js';
@@ -26,7 +26,7 @@ const DWD_RASTER = `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben`;
 const OSM = link('https://www.openstreetmap.org/copyright', 'OpenStreetMap');
 export const SAT = () => `${link('https://www.eumetsat.int/', 'EUMETSAT')}${NB}${new Date().getFullYear()}`;
 /** Vermerk auf der Karte: jeder Name ausgeschrieben und mit Link (OpenStreetMap, DWD und RainViewer verlangen ihn sichtbar an
- *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in „Info“ (CC BY 4.0 lässt das zu).
+ *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in den Einstellungen (CC BY 4.0 lässt das zu).
  *  id: Radarquelle (js/radar-source.js), model: Werte von Open-Meteo zu sehen (Modell, Temperatur am Ort), sat: Satellitenbild zu sehen */
 export const MAP_BASE = `© ${OSM}`;
 const OM_MAP = link(OM_URL, 'Open-Meteo'); // kurz, damit der Streifen in eine Zeile passt
@@ -51,5 +51,5 @@ export function sourceLine(view, place) {
     vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
     klima: [`${FORECAST} – Klima aus der ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
-  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details unter ${isWide() ? 'Einstellungen' : `Orte${NB}→${NB}Info`}</span></p>`;
+  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details unter ${isWide() ? 'Einstellungen' : `Orte${NB}→${NB}Einstellungen`}</span></p>`;
 }

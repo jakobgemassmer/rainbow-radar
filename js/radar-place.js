@@ -8,6 +8,7 @@ import { wxIconKey, WMO, wxText } from './weathercodes.js';
 import { isPrecipCode, codeForRate, snowMajority } from './wx.js';
 import { getCurrentMany, reverseGeocode } from './api.js';
 import { rainSoon, timeline, rainText, barHeight } from './rain-soon.js';
+import { dryText } from './rain-answer.js';
 import { radarList } from './radar-source.js';
 import { TILE, dec, rateOf, isSnow } from './radar-tiles.js';
 import { nowcastZoom } from './nowcast.js';
@@ -141,9 +142,9 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       draw(); shift(); changed();
     };
     const rain = async () => {
-      const [nc, list] = await Promise.all([rainSoon(p, { urgent: true }).catch(() => null), radarList(p).catch(() => null)]);
+      const [nc, list] = await Promise.all([rainSoon(p, { urgent: true }).catch(() => undefined), radarList(p).catch(() => null)]);
       if (!live()) return;
-      if (!nc) { cur.text = null; draw(); return; }
+      if (!nc) { cur.text = null; cur.fail = nc === undefined; draw(); return; }
       cur.nc = nc;
       const first = tl.frames[0]?.t ?? nc.t0, past = list ? await measured(list, p, [first, nc.t0]) : [];
       if (!live()) return;
@@ -192,8 +193,8 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     // erst hier in Worte fassen: Die Zeitzone des Orts kommt oft später als das Radar
     const words = text && rainText(text, zone());
     const say = text === undefined ? { title: 'Regen wird berechnet …', sub: '' }
-      : text === null ? { title: 'Kein Radar', sub: 'Hier misst kein Regenradar', code: null }
-        : !words ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(dryTo, zone())} trocken`, code: dry } : words;
+      : text === null ? { title: cur.fail ? 'Radar gerade nicht erreichbar' : 'Kein Radar', sub: cur.fail ? 'Bitte später noch einmal antippen' : 'Hier misst kein Regenradar', code: null }
+        : !words ? (dryTo ? { ...dryText(text.length ? text : cur.series, zone()), code: dry } : { title: 'Kein Regen in Sicht', sub: '', code: dry }) : words;
     const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc(say.sub)}</span></div>`;
     const hd = box.querySelector('.rp-text');
     if (hd.dataset.html !== head) { hd.dataset.html = head; hd.innerHTML = head; }

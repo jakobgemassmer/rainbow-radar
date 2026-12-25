@@ -20,6 +20,25 @@ export function initWide(fn) {
   mq.addEventListener('change', () => { set(); fn(mq.matches); });
 }
 
+// ---------- Sehr große Schrift ----------
+/** Ab 150 % Schriftgröße (px am <html>), oder wenn der Browserzoom ein Handy schmaler macht als das kleinste Gerät */
+const BIG_FROM = { rem: 24, narrow: 300 };
+/** Klasse „big-text“ am <html>: Kopf und Zeilen stehen untereinander (css/app.css). fn() bei jedem Wechsel */
+export function initBigText(fn) {
+  const html = document.documentElement, probe = document.createElement('i');
+  probe.style.cssText = 'position:absolute;width:1rem;height:0;visibility:hidden';
+  probe.setAttribute('aria-hidden', 'true');
+  document.body.append(probe);
+  const set = () => {
+    const big = parseFloat(getComputedStyle(html).fontSize) >= BIG_FROM.rem || window.innerWidth < BIG_FROM.narrow;
+    return html.classList.contains('big-text') !== big && (html.classList.toggle('big-text', big), true);
+  };
+  const check = () => { if (set()) fn(); };
+  set();
+  new ResizeObserver(check).observe(probe); // Schriftgröße im System geändert
+  window.addEventListener('resize', check);
+}
+
 // ---------- Radarkarte in der Übersicht ----------
 // Es ist dieselbe Karte wie in der Ansicht „Radar“: In der Übersicht liegt sie über ihrem Platz (#radar-slot), beim Vergrößern
 // wächst sie von dort auf die ganze Fläche und schrumpft beim Schließen zurück.

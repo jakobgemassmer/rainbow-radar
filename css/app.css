@@ -121,8 +121,9 @@ main { outline: none; }
 }
 .loc-name h1 {
   font-family: var(--font-display); font-size: 2.125rem; font-weight: 700; line-height: 1.15;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance;
 }
+.loc-name h1.long { font-size: 1.625rem; } /* damit auch lange Namen in zwei Zeilen passen */
 .loc-sub { display: flex; color: var(--label2); font-size: 0.9375rem; margin-top: 2px; white-space: nowrap; }
 .loc-sub-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .loc-time { flex: none; font-variant-numeric: tabular-nums; }
@@ -466,12 +467,6 @@ button.row:active { background: var(--fill); }
 .info-text .method ul { list-style: none; padding: 0; margin-bottom: 0; }
 .info-text .method li { padding-left: 1em; text-indent: -1em; }
 .info-text .method li::before { content: '– '; }
-.info-text .wipe { margin-top: 4px; }
-.info-text .wipe-ask { width: 100%; margin-top: 6px; }
-.info-text .wipe-confirm p { color: var(--label); }
-.info-text .wipe-btns { display: flex; gap: 10px; margin-top: 10px; }
-.info-text .wipe-btns .btn { flex: 1; }
-.info-text .wipe-cancel { background: var(--fill2); color: var(--label); }
 
 /* ---------- Tab-Leiste ---------- */
 .tabbar {
@@ -713,24 +708,37 @@ button.row:active { background: var(--fill); }
 .day-svg .dc-hit:active { fill: var(--fill); }
 
 .daylist-card { padding: 4px 0 0; overflow: hidden; }
-.seg-head, .day-row { display: grid; grid-template-columns: repeat(4, 1fr); }
-.seg-head {
-  padding: 8px 8px 6px; font-size: 0.75rem; font-weight: 600; color: var(--label2); text-align: center;
-  border-bottom: 0.5px solid var(--sep);
-}
+/* Was die drei Punkte heißen: einmal über der Liste, in den Zeilen stehen nur noch die Punkte */
+.conf-key { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 7px 14px 8px; border-bottom: 0.5px solid var(--sep); font-size: 0.75rem; color: var(--label2); }
+.conf-key .ck-t { margin-right: auto; }
+.conf-key .conf { margin-left: 0; font-weight: 400; }
 .daylist { list-style: none; margin: 0; padding: 0; }
 .daylist li + li { border-top: 0.5px solid var(--sep); }
 .day-row {
-  width: 100%; padding: 8px 8px 10px; border: 0; background: none; text-align: center; row-gap: 2px;
+  display: grid; grid-template-columns: 2.6em 32px minmax(0, 1fr) auto 12px; align-items: center; gap: 9px;
+  width: 100%; min-height: 56px; padding: 6px 12px 6px 14px; border: 0; background: none; text-align: left;
 }
 .day-row:active { background: var(--fill); }
-.dr-day { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 0 6px 4px; text-align: left; }
-.dr-name { font-weight: 600; }
-.dr-date { color: var(--label2); font-size: 0.875rem; }
+.day-row > .pl-chev { width: 12px; height: 12px; color: var(--label2); }
+.dr-day, .dr-text { display: flex; flex-direction: column; min-width: 0; }
+.dr-name { font-weight: 600; line-height: 1.25; }
+.dr-date { color: var(--label2); font-size: 0.8125rem; line-height: 1.25; }
+.dr-ic { width: 32px; height: 32px; }
+.dr-say { font-size: 0.9375rem; line-height: 1.25; text-wrap: balance; }
+.dr-more { display: flex; align-items: center; gap: 8px; min-height: 1.35em; font-size: 0.8125rem; color: var(--label2); font-variant-numeric: tabular-nums; }
+.dr-more .conf { margin-left: 0; }
+.dr-pop { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--rain-text); white-space: nowrap; }
+.dr-pop.is-snow { color: var(--snow-text); }
+.dr-temps { display: flex; gap: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dr-temps span { min-width: 2em; text-align: right; }
+.dr-hi { font-weight: 700; }
+.dr-lo { font-weight: 500; }
+@media (max-width: 380px) { .day-row { grid-template-columns: 2.4em 28px minmax(0, 1fr) auto; gap: 7px; padding-inline: 12px; } .day-row > .pl-chev { display: none; } .dr-ic { width: 28px; height: 28px; } .dr-say { font-size: 0.875rem; } .dr-temps span { min-width: 2em; } .conf-key { justify-content: space-between; padding-inline: 12px; } .conf-key .ck-t { display: none; } }
+.big-text .day-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.big-text .day-row > .pl-chev { display: none; }
+.big-text .dr-text { grid-column: 1 / -1; grid-row: 2; }
+.big-text .dr-more { flex-wrap: wrap; }
 .seg-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; font-variant-numeric: tabular-nums; }
-.seg-cell.past > * { color: var(--label2) !important; }
-.seg-cell.past .sc-icon { opacity: .45; }
-.seg-cell.past .uv-badge { background: transparent !important; color: var(--label2) !important; box-shadow: inset 0 0 0 1px var(--sep); }
 .sc-icon { width: 32px; height: 32px; }
 .sc-temp { font-size: 1.0625rem; font-weight: 600; }
 .sc-rain.is-snow { color: var(--snow-text); }
@@ -772,6 +780,18 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .sheet-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px 16px; }
 .sheet-title { flex: 1; min-width: 0; font-size: 1.1875rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-extra { display: flex; }
+.sheet-back { flex: none; display: flex; align-items: center; min-height: 44px; margin-left: -12px; padding: 0 6px 0 2px; border: 0; background: none; color: var(--accent); }
+.sheet-back:active { opacity: .55; }
+.sheet-back .ui-ic { width: 20px; height: 20px; }
+/* Unterseite: Titel in der Mitte zwischen „Zurück“ und Schließen */
+.sheet-sub .sheet-title { text-align: center; font-size: 1.0625rem; font-weight: 600; }
+.sheet-sub .sheet-head { display: grid; grid-template-columns: minmax(5.4rem, 1fr) auto minmax(5.4rem, 1fr); }
+.sheet-sub .sheet-extra { display: none; }
+.sheet-sub .sheet-close { justify-self: end; }
+.sheet-tall { height: calc(100dvh - env(safe-area-inset-top) - 18px); overflow: hidden; }
+.sheet-tall .sheet-body { flex: 1; background: var(--bg); }
+.sheet-still { position: absolute; left: 0; right: 0; }
+.sheet-still.over { z-index: 1; }
 .sheet-close { color: var(--label2); }
 .sheet-close .ui-ic { width: 18px; height: 18px; }
 .sheet-body {
@@ -953,11 +973,18 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .scale-bar { display: flex; gap: 2px; width: 64px; }
 .scale-bar i { flex: 1; height: 7px; border-radius: 2px; }
 .tl-track { position: relative; margin-top: 6px; height: 32px; }
+/* Regler: links vom Jetzt-Strich gemessen (blau), rechts davon gerechnet (schraffiert); --now setzt js/radar-timeline.js */
+.tl-track { isolation: isolate; --now: 0px; }
+.tl-track::before {
+  content: ''; position: absolute; z-index: -1; left: calc(var(--range-thumb) / 2 - 5px); right: calc(var(--range-thumb) / 2 - 5px); top: 11px; height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg, var(--accent) var(--now), transparent var(--now)), repeating-linear-gradient(135deg, var(--tl-hatch) 0 4px, var(--tl-hatch2) 4px 8px);
+}
 .tl {
+  position: relative; z-index: 1;
   -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; background: transparent; cursor: pointer;
 }
-.tl::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--fill2); }
-.tl::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill2); }
+.tl::-webkit-slider-runnable-track { height: 4px; background: none; }
+.tl::-moz-range-track { height: 4px; background: none; }
 .tl::-webkit-slider-thumb {
   -webkit-appearance: none; width: var(--range-thumb); height: var(--range-thumb); margin-top: calc((4px - var(--range-thumb)) / 2); border-radius: 50%;
   background: #fff; border: 0.5px solid rgba(0,0,0,.12); box-shadow: 0 1px 4px rgba(0,0,0,.3);
@@ -965,7 +992,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .tl::-moz-range-thumb { width: var(--range-thumb); height: var(--range-thumb); border-radius: 50%; background: #fff; border: 0.5px solid rgba(0,0,0,.12); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .tl:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .tl-now {
-  position: absolute; top: 4px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px; background: var(--accent);
+  position: absolute; top: 6px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 1.5px; background: var(--label);
   pointer-events: none;
 }
 
@@ -1049,19 +1076,6 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .ri-src { margin-top: 14px; font-size: 0.8125rem; color: var(--label2); }
 
 /* Installieren */
-.install-pill {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 12px; margin: 6px 2px 0 0;
-  border: 0; border-radius: 16px; background: var(--fill); color: var(--accent);
-  font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; position: relative;
-}
-.install-pill::after { content: ''; position: absolute; inset: -6px -2px; } /* Trefferfläche ≥ 44 px */
-.install-pill .ui-ic { width: 16px; height: 16px; }
-.install-pill:active { opacity: .6; }
-@media (max-width: 380px) {
-  .install-pill { width: 32px; padding: 0; justify-content: center; }
-  .install-pill span { display: none; }
-  .install-pill .ui-ic { width: 18px; height: 18px; }
-}
 .install-steps { list-style: none; margin: 4px 0 20px; padding: 0; display: grid; gap: 14px; }
 .install-steps li { display: flex; align-items: center; gap: 12px; font-size: 1.0625rem; }
 .install-steps .is-num {
@@ -1108,12 +1122,15 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .nc-ic { width: 38px; height: 38px; flex: none; }
 .nc-txt strong { display: block; font-size: 1.0625rem; font-weight: 600; }
 .nc-txt { min-width: 0; }
-.nc-txt span { display: block; font-size: 0.875rem; color: var(--label2); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nc-txt span { display: block; font-size: 0.875rem; color: var(--label2); margin-top: 1px; }
 .nc-bars { display: flex; align-items: flex-end; gap: 3px; height: 38px; margin-top: 12px; position: relative; }
 .nc-bars i { flex: 1; border-radius: 2px 2px 0 0; background: var(--chart-rain); min-height: 2px; }
 .nc-bars i.dry { background: var(--fill2); }
 .nc-bars i.snow { background: var(--snow); }
 .nc-bars i.unsure { opacity: .38; }
+.nc-bars i.no-radar { height: 6px; border-radius: 2px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--label2) 60%, transparent) 0 2px, var(--fill) 2px 5px); }
+.nc-ic.ui-ic { padding: 4px; color: var(--label2); }
+.nc-ic.nc-none { color: var(--notice); }
 .nc-axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--label2); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
 /* ---------- Luftqualität und Pollen ---------- */
@@ -1188,16 +1205,41 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .pl-l2 i:nth-child(-n+2) { background: var(--lv-high); }
 .pl-l3 i { background: var(--lv-vhigh); }
 
-/* Einstellungen: Pollenauswahl (aufklappbar, Mehrfachauswahl) */
-.pl-toggle { color: var(--label); cursor: pointer; }
-.pl-toggle .row-title { flex: none; }
-.pl-sum { flex: 1; min-width: 0; text-align: right; color: var(--label2); font-size: 1.0625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-chev { width: 14px; height: 14px; flex: none; color: var(--label3, var(--label2)); transition: transform .2s; }
-.pl-toggle[aria-expanded="true"] .pl-chev { transform: rotate(90deg); }
-.pl-list { border: 0; margin: 0; padding: 0; }
-.pl-list > * { position: relative; }
-.pl-list > *::before { content: ""; position: absolute; top: 0; left: 32px; right: 0; border-top: 0.5px solid var(--sep); }
-.pl-opt { padding-left: 32px; min-height: 46px; cursor: pointer; }
+/* ---------- Einstellungen (js/ui-settings.js) ---------- */
+.set > .group-title:first-child { margin-top: 6px; }
+.set > .group:first-child { margin-top: 4px; }
+.set > .group + .group { margin-top: 14px; }
+.set .group > * + *::before { z-index: 0; }
+.set-row { min-height: 50px; color: var(--label); cursor: pointer; }
+.set-row .row-text { flex: 1 0 auto; max-width: 100%; }
+.set-row:has(.row-sub) .row-text { flex: 1 1 0; }
+.set-row :is(.row-title, .row-sub) { white-space: normal; }
+.set-val { flex: 0 1 auto; min-width: 0; color: var(--label2); text-align: right; text-wrap: balance; }
+.set-ic { flex: none; color: var(--accent); }
+.pl-chev { width: 14px; height: 14px; flex: none; color: var(--label2); transition: transform .2s; }
+.set-lead { margin: 2px 16px 9px; font-size: 0.9375rem; color: var(--label2); }
+.set-note { margin: 8px 16px 0; font-size: 0.8125rem; color: var(--label2); }
+.set-foot { margin: 22px 16px 0; font-size: 0.8125rem; line-height: 1.5; color: var(--label2); text-align: center; }
+.set-text { padding: 12px 16px 13px; font-size: 0.9375rem; line-height: 1.42; overflow-wrap: break-word; }
+.set-text h4 { margin: 0 0 3px; font-size: 1rem; font-weight: 600; }
+.set-text p { color: var(--label2); }
+.set-text em { font-style: normal; color: var(--label); }
+.set-intro p { color: var(--label); }
+.set-fold summary { list-style: none; }
+.set-fold summary::-webkit-details-marker { display: none; }
+.set-fold summary:active { background: var(--fill); }
+.set-fold[open] .pl-chev { transform: rotate(90deg); }
+.set-fold .set-text { padding-top: 0; }
+.wipe-ask { color: var(--danger); }
+.wipe-confirm { padding: 12px 16px 14px; font-size: 0.9375rem; }
+.wipe-btns { display: flex; gap: 10px; margin-top: 10px; }
+.wipe-btns .btn { flex: 1; }
+.wipe-cancel { background: var(--fill2); color: var(--label); }
+.set :focus-visible { outline-offset: -3px; }
+/* Pollenarten: Mehrfachauswahl */
+.pl-list { border: 0; min-width: 0; }
+.set .pl-list > legend + .row::before { display: none; }
+.pl-opt { min-height: 48px; cursor: pointer; }
 .pl-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .pl-opt .row-title { flex: 1; }
 .pl-ck { width: 20px; height: 20px; color: var(--accent); visibility: hidden; }
@@ -1205,8 +1247,15 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .pl-opt input:disabled ~ .row-title { color: var(--label2); opacity: .6; }
 .pl-opt input:disabled { cursor: default; }
 .pl-opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
-.pl-note { margin: 0; padding: 10px 16px 12px 32px; font-size: 0.8125rem; color: var(--label2); }
 @media (prefers-reduced-motion: reduce) { .pl-chev { transition: none; } }
+/* Favoriten: „Bearbeiten“ neben der Überschrift */
+.group-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; }
+.group-head .group-title { margin-top: 0; }
+.group-head .text-btn { margin-right: 12px; font-size: 0.9375rem; }
+.big-text .set-row { flex-wrap: wrap; }
+.big-text .set-row .pl-chev { display: none; }
+.big-text .set-val { flex-basis: 100%; text-align: left; white-space: normal; }
+.big-text .seg-row .seg { width: 100%; grid-auto-flow: row; }
 
 /* ---------- Klima (js/ui-climate.js) ---------- */
 :root {
@@ -1326,11 +1375,57 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hero > .hero-fx { position: static; }
 /* Durch den Tag wischen (js/hero.js): Der Finger liegt immer auf dem Kopf selbst, nie auf etwas, das sich gerade ändert */
 @media (any-pointer: coarse) { .hero-now { touch-action: pan-y; } .hero-now > * { pointer-events: none; } }
-/* Wo man gerade ist: ein kaum sichtbarer Strich am unteren Rand, darauf ein Punkt */
-.hero > .hero-way { position: absolute; left: 50%; bottom: 5px; width: 46px; height: 2px; margin-left: -23px; border-radius: 1px; background: color-mix(in srgb, var(--label) 11%, transparent); }
-.hero-way::after { content: ''; position: absolute; left: calc(var(--at, 0) * (100% - 6px)); top: 0; width: 6px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--label) 34%, transparent); }
+/* Zeitleiste zum Durchwischen: Regenstunden farbig, der Griff steht auf der gezeigten Stunde. Schrift wie „Gefühlt …“ */
+.hero > .hero-way { position: absolute; left: 18px; right: 18px; bottom: 4px; height: calc(12px + 0.95rem); font-size: 0.75rem; line-height: 0.95rem; color: var(--label2); font-variant-numeric: tabular-nums; }
+.hero-way::before, .hw-wet { content: ''; position: absolute; left: 0; top: 5px; width: 100%; height: 3px; border-radius: 1.5px; background: color-mix(in srgb, var(--label) 22%, transparent); }
+.hw-wet { background: var(--ic-rain); }
+.hw-wet.snow { background: var(--ic-snow); }
+.hw-knob { position: absolute; left: calc(var(--at, 0) * 100%); top: 0; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .15), 0 1px 3px rgba(0, 0, 0, .35); }
+.hw-knob::after { content: ''; position: absolute; inset: 4.5px; border-radius: 50%; background: #0064d2; }
+.hw-t { position: absolute; top: 13px; transform: translateX(-50%); white-space: nowrap; }
+.hw-l { transform: none; }
+.hw-r { transform: translateX(-100%); }
+.hw-now { display: none; }
+/* So hoch wie ohne Leiste; mit größerer Schrift wachsen Fazit und Uhrzeiten mit */
+@media (any-pointer: coarse) {
+  .hero-now { height: max(189px, calc(123px + 3.85rem)); padding-top: 10px; }
+  .hero-now .hero-main { height: 86px; }
+  .hero-now .hero-text { margin-top: 5px; padding-top: 5px; min-height: calc(5px + 2.77rem); }
+}
 @media (any-pointer: fine) and (not (any-pointer: coarse)) { .hero > .hero-way { display: none; } }
-@media (max-width: 380px) { .hero-now { padding-left: 14px; padding-right: 14px; } .hero-now .hero-temp { font-size: 4.25rem; } .hero-now .wx-hero { width: 70px; height: 70px; } .hero-tight .hero-temp { font-size: 3.5rem; } .hero-tight .wx-hero { width: 56px; height: 56px; } .hero-now .hero-main { gap: 6px; } }
+@media (max-width: 380px) { .hero-now { padding-left: 14px; padding-right: 14px; } .hero > .hero-way { left: 14px; right: 14px; } .hero-now .hero-temp { font-size: 4.25rem; } .hero-now .wx-hero { width: 70px; height: 70px; } .hero-tight .hero-temp { font-size: 3.5rem; } .hero-tight .wx-hero { width: 56px; height: 56px; } .hero-now .hero-main { gap: 6px; } }
+
+/* Temperatur in ihrer Farbe als Schrift (js/charts.js: tempInk) */
+[style*="--ink-l"] { color: var(--ink-l) !important; }
+[data-theme="dark"] [style*="--ink-l"] { color: var(--ink-d) !important; }
+
+/* Sehr große Schrift (ab 150 %, js/wide.js): alles untereinander, nichts gekürzt, im Kopf ohne Fazit */
+.big-text .hero-now { height: auto; padding: 14px 16px; }
+.big-text .hero-now .hero-main { flex-wrap: wrap; height: auto; gap: 4px 12px; }
+.big-text .hero-now .hero-temp { font-size: min(4rem, 26vw); }
+.big-text .hero-now .wx-hero { width: min(4rem, 26vw); height: min(4rem, 26vw); margin: 0; }
+.big-text .hero-side { flex: 1 0 100%; text-align: left; line-height: 1.35; }
+.big-text .hero-now .hero-cond { font-size: 1.0625rem; line-height: 1.25; }
+.big-text .hero-now .hero-text { display: none; }
+.big-text .hero > .hero-way { position: relative; left: 0; right: 0; bottom: 0; margin-top: 12px; }
+/* … beim Durchwischen steht die gezeigte Stunde am Griff statt im Fazit */
+.big-text .hero-way:has(.hw-now) .hw-t { visibility: hidden; }
+.big-text .hero-way .hw-now { display: block; visibility: visible; color: var(--label); }
+.big-text .loc-name h1 { font-size: 1.5rem; -webkit-line-clamp: none; }
+.big-text .loc-sub { flex-wrap: wrap; }
+.big-text :is(.loc-sub, .loc-sub-t) { white-space: normal; }
+.big-text .nc-head { align-items: flex-start; }
+/* … Kacheln in einer Spalte, Listen und Überschriften mit Umbruch */
+.big-text :is(.tiles, .wide .tiles) { grid-template-columns: minmax(0, 1fr) !important; }
+.big-text .tiles > * { grid-column: 1 / -1 !important; }
+.big-text .view > header:not(.loc-header) h1 { font-size: 1.5rem; }
+.big-text .row :is(.row-title, .row-sub) { white-space: normal; overflow-wrap: anywhere; }
+.big-text .sheet-back span { display: none; }
+.big-text .sheet-sub .sheet-head { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.big-text .sheet-title { white-space: normal; overflow-wrap: anywhere; }
+.big-text .sheet-sub .sheet-title { font-size: 1rem; }
+.big-text :is(.group-head, .sun-row) { flex-wrap: wrap; }
+.big-text :is(.set, .row, .sheet-title) { hyphens: auto; }
 
 /* Raster: jede Kachel in einem Kästchen (.tb), damit sie sich sortieren lässt; --s: Spalten, die sie füllt */
 .tiles-today { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
@@ -1451,7 +1546,8 @@ html.layer-open { overflow: hidden; }
 .fm-more svg { width: 20px; height: 20px; }
 
 /* „Kacheln anpassen“: flach zu sehen, 44 px hoch zu treffen */
-.tiles-edit-btn { display: block; width: 100%; min-height: 44px; margin-top: 11px; padding: 3px 0; border: 0; background: none; color: var(--accent); }
+.tiles-edit-btn { display: block; width: 100%; min-height: 44px; margin-top: 11px; padding: 3px 0; border: 0; background: none; color: var(--accent-on-fill); }
+.tiles-edit-btn + .tiles-edit-btn { margin-top: 3px; }
 .tiles-edit-btn span { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; border-radius: 12px; background: var(--fill); font-size: 0.9375rem; font-weight: 600; }
 .tiles-edit-btn svg { width: 20px; height: 20px; }
 .tiles-edit-btn:active { opacity: .6; }
@@ -1608,13 +1704,11 @@ html.layer-open { overflow: hidden; }
 .wide #view-klima > :is(.large-title, .view-src, .status-msg) { grid-column: 1 / -1; }
 .wide #view-klima #clim-table { margin-top: 0; }
 
-/* Orte (Suche, Favoriten) und Einstellungen sind hier zwei Ansichten */
-.wide [data-part="orte"] :is(.pl-set-a, .pl-set-b), .wide [data-part="einstellungen"] :is(#edit-btn, .search, .search-results, .pl-places) { display: none; }
-.wide [data-part="orte"] { max-width: 720px; }
-.wide [data-part="einstellungen"] #places-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; align-items: start; }
+.wide #view-orte { max-width: 720px; }
 
 /* Blatt von unten: hier ein Fenster in der Mitte */
 .wide .sheet { top: 0; height: fit-content; max-height: min(780px, calc(100dvh - 48px)); margin: auto; border-radius: 22px; }
+.wide .sheet-tall { height: 780px; }
 .wide:not(.start-mode) .sheet { left: var(--side); }
 .wide .sheet-grab { visibility: hidden; }
 .wide .toast { left: calc(50% + var(--side) / 2); bottom: 24px; }

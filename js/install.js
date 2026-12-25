@@ -2,7 +2,7 @@
 // Android/Chrome/Edge: nativer Installationsdialog (beforeinstallprompt).
 // iPhone/iPad (Safari): keine Schnittstelle – Anleitung "Teilen → Zum Home-Bildschirm".
 // In der bereits installierten App (Standalone) erscheint nichts.
-import { openSheet, closeSheet } from './sheet.js';
+import { openSheet, pushSheet, backSheet, isSheetOpen } from './sheet.js';
 import { uiIcon } from './icons.js';
 import { toast } from './util.js';
 
@@ -46,7 +46,8 @@ async function install() {
     return;
   }
   if (isIOS()) {
-    openSheet({
+    // aus den Einstellungen als Unterseite
+    (isSheetOpen() ? pushSheet : openSheet)({
       title: 'App installieren',
       render(body) {
         body.innerHTML = `
@@ -56,7 +57,7 @@ async function install() {
             <li><span class="is-num">3</span><span>Oben rechts auf <b>Hinzufügen</b> tippen</span></li>
           </ol>
           <button type="button" class="btn btn-primary install-ok">Verstanden</button>`;
-        body.querySelector('.install-ok').addEventListener('click', () => closeSheet());
+        body.querySelector('.install-ok').addEventListener('click', () => backSheet());
       },
     });
   }

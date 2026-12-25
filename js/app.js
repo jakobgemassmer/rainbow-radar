@@ -17,12 +17,13 @@ import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
 import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
-import { initPlaces, onShowPlaces, refreshFavs, renderInstall } from './ui-places.js';
+import { initPlaces, onShowPlaces, refreshFavs } from './ui-places.js';
+import { openSettings, refreshSettings } from './ui-settings.js';
 import { loadFavCurrent } from './ui-favs.js';
 import { openFavMenu } from './fav-menu.js';
 import { initTilesEdit, startTilesEdit, stopTilesEdit } from './tiles-edit.js';
 import { hintOnce, hintView } from './hint.js';
-import { isWide, initWide, placeCard, radarCard, onTileCols } from './wide.js';
+import { isWide, initWide, initBigText, placeCard, radarCard, onTileCols } from './wide.js';
 import { initSide } from './side.js';
 import { firstStart, startBusy, startFrame, startLeave } from './first-start.js';
 import { initPullToRefresh } from './ptr.js';
@@ -40,18 +41,18 @@ import { CLOCK_MS, RADAR_REFRESH_MS } from './config/timing.js';
 const ANNOUNCE_MS = 30;
 
 const VIEWS = ['heute', 'vorschau', 'radar', 'klima', 'orte'];
-// weitere Adressen: „Übersicht“ und „Einstellungen“ gibt es nur im breiten Fenster (js/wide.js), „start“ nur ohne Ort (js/first-start.js).
+// weitere Adressen: „Übersicht“ gibt es nur im breiten Fenster (js/wide.js), „start“ nur ohne Ort (js/first-start.js).
 // Sie zeigen Teile derselben Abschnitte der Seite
-const SECTION = { uebersicht: 'heute', einstellungen: 'orte', start: 'radar' };
+const SECTION = { uebersicht: 'heute', start: 'radar' };
 const sectionOf = (name) => SECTION[name] || name;
-const TITLES = { heute: '', uebersicht: 'Übersicht', vorschau: 'Vorschau', radar: 'Radar', klima: 'Klima', orte: 'Orte', einstellungen: 'Einstellungen', start: '' };
+const TITLES = { heute: '', uebersicht: 'Übersicht', vorschau: 'Vorschau', radar: 'Radar', klima: 'Klima', orte: 'Orte', start: '' };
 /** Startansicht mit Ort */
 const home = () => (isWide() ? 'uebersicht' : 'heute');
 /** Ansicht, die es im Fenster gibt */
 function fitView(name) {
   if (!Object.hasOwn(TITLES, name) || (name === 'start' && S.getSelection())) return home();
   if (isWide()) return name === 'vorschau' ? 'uebersicht' : name;
-  return { uebersicht: 'heute', einstellungen: 'orte' }[name] || name;
+  return name === 'uebersicht' ? 'heute' : name;
 }
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [] };
@@ -127,7 +128,7 @@ function render() {
   const vd = x && viewData(fc.data, x.rain, x.spread, x);
   st.warnings = x ? mergeWarnings(x.official, vd.calc) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
-    warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, air: x?.air ?? null, scene: x?.scene ?? null };
+    warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, rainState: x?.rainState ?? 'busy', air: x?.air ?? null, scene: x?.scene ?? null };
   for (const name in RENDERERS) dirty.add(name);
   startBusy(gpsBusy());
   paint(sectionOf(view.current));
@@ -222,7 +223,7 @@ function show(name, { focusSearch = false, edit = false } = {}) {
   if (changed) radarCard(over, (over && last === 'radar') || (name === 'radar' && last === 'uebersicht'));
   hintView(name);
   if (name === 'radar' && S.currentPlace()) hintOnce('mapHint');
-  if (section === 'orte') onShowPlaces({ focusSearch, edit, part: isWide() ? name : 'orte' });
+  if (section === 'orte') onShowPlaces({ focusSearch, edit });
   if (over) radarModeNow();
   if (map || over) openRadar();
   else hideRadar();
@@ -297,8 +298,9 @@ function init() {
     shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
   initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, onPick: (p) => pickPlace(p), onFrame: startFrame });
-  initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }) });
+  initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }), onSettings: openSettings });
   initWide(() => { if (view.current) go(view.current, { replace: true }); });
+  initBigText(render);
   onTileCols(render);
   window.addEventListener('resize', placeCard);
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
@@ -314,13 +316,12 @@ function init() {
     load(); preloadSelected(); prepRadar();
     if (['radar', 'uebersicht'].includes(view.current)) openRadar();
   });
-  S.on('settings', render);
+  S.on('settings', () => { render(); refreshSettings(); });
   S.on('favorites', () => { render(); preloadAll(); });
 
   trackTouches();
   initSwipeNav({ views: VIEWS, current: () => (isWide() ? '' : view.current), go });
-  initInstall(() => { render(); renderInstall(); });
-  renderInstall();
+  initInstall(() => { render(); refreshSettings(); });
 
   stopPull = initPullToRefresh({
     can: () => !!S.currentPlace() && ['heute', 'uebersicht', 'vorschau'].includes(view.current),

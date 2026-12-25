@@ -33,7 +33,7 @@ export const RADAR_TOMORROW_MAX_H = 48;
 
 /** Platzhalter beim ersten Laden: Stunden in der Stundenleiste, Textbreiten im Wetterkopf, Zeilen der Vorschau,
  *  Höhen der Klima-Platzhalter (px). Die Diagramm-Platzhalter haben die Höhe der Diagramme (css/tokens.css) */
-export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 84, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
+export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 48, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
 
 // ---------------- „Regen in X Minuten“ ----------------
 

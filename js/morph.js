@@ -43,7 +43,7 @@ export function morph(root, html) {
 }
 
 // Merkmale, an denen sich ein bedienbares Element nach dem Neuzeichnen wiederfinden lässt
-const FOCUS_KEYS = ['data-action', 'data-i', 'data-hour', 'data-day-row', 'data-nav', 'data-climate', 'data-m', 'aria-controls'];
+const FOCUS_KEYS = ['data-action', 'data-i', 'data-hour', 'data-day-row', 'data-nav', 'data-climate', 'data-m', 'data-go', 'aria-controls'];
 
 function focusSelector(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;

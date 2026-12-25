@@ -17,6 +17,8 @@
   --sep: rgba(60, 60, 67, 0.22); /* Trennlinien */
   --accent: #0064d2;        /* Akzent: Knöpfe, Links, gewählter Tab */
   --accent-contrast: #ffffff; /* Text auf Akzentfarbe */
+  --accent-on-fill: #005cc4; /* Akzentschrift auf --fill: etwas dunkler, damit der Kontrast reicht */
+  --tl-hatch: #7db0ea; --tl-hatch2: #d3e4f8; /* Zeitleiste im Radar: Schraffur der Hochrechnung */
   --fill: rgba(118, 118, 128, 0.12);  /* Flächen: gedrückte Knöpfe, Detailkästen, Kompass */
   --fill2: rgba(118, 118, 128, 0.2);  /* kräftigere Flächen: Hinweis-Abzeichen, Griff des Blattes */
   --tab-bg: #f9f9f9;        /* Tableiste unten */
@@ -33,7 +35,6 @@
   --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
   --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Achsen, Legende) und ihr Tropfen: dunkler als die Balken */
   --snow-text: #8250c4;     /* … ebenso Schnee */
-  --temp-ink: 84%;          /* Temperaturfarbe als Schrift: so viel Farbe, der Rest Schwarz (js/charts.js: tempInk) */
 
   /* Wettersymbole (js/icons.js) */
   --sun: #fab800;           /* Sonne */
@@ -112,6 +113,8 @@
   --sep: rgba(84, 84, 88, 0.65);
   --accent: #3d9bff;
   --accent-contrast: #000000;
+  --accent-on-fill: var(--accent);
+  --tl-hatch: #2f6db3; --tl-hatch2: #22374f;
   --fill: rgba(118, 118, 128, 0.24);
   --fill2: rgba(118, 118, 128, 0.36);
   --tab-bg: #121212;
@@ -126,7 +129,6 @@
   --chart-rain: #4b9dff;
   --rain-text: #5aa8ff;
   --snow-text: #bb95ea;
-  --temp-ink: 100%;
 
   --ic-moon: #dfe4f2;
   --ic-cloud: #d3d9e2;

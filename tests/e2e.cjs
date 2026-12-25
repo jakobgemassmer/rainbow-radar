@@ -263,6 +263,18 @@ async function pullToRefresh(page) {
   await swipe(page, 180, 180, 160, 480);
 }
 
+/** Einstellungen: Blatt aus „Orte“ öffnen (page: Unterseiten der Reihe nach), schließen */
+async function openSettings(page, ...pages) {
+  await page.click('.tabbar a[data-view="orte"]');
+  await page.click('#settings-btn');
+  await page.waitForSelector('.sheet.show .set');
+  await page.waitForTimeout(400);
+  for (const id of pages) { await page.click(`.sheet [data-go="${id}"]`); await page.waitForFunction(() => !document.querySelector('.sheet-still')); }
+}
+async function closeSettings(page) {
+  await page.click('.sheet-close');
+  await page.waitForFunction(() => !document.querySelector('.sheet.show') && !document.documentElement.classList.contains('sheet-open') && !history.state?.sheet);
+}
 function watch(page, errors) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}${/Failed to load resource/.test(m.text()) ? ` (${m.location().url})` : ''}`); });
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
@@ -433,7 +445,7 @@ async function shortTest(browser, base, errors) {
       const box = await page.locator('#chart24 svg').boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       check('Diagramm: Wert beim Überstreichen', await page.isVisible('#chart24 .chart-tip'));
-      check('Diagramm: Temperatur im Hinweis in Temperaturfarbe', await page.$eval('#chart24 .chart-tip .tip-temp', (e) => e.style.color !== ''));
+      check('Diagramm: Temperatur im Hinweis in Temperaturfarbe', await page.$eval('#chart24 .chart-tip .tip-temp', (e) => getComputedStyle(e).color !== getComputedStyle(e.parentElement).color));
       await page.mouse.move(box.x + box.width / 2, box.y - 60);
       await page.waitForTimeout(1150);
       check('Diagramm: nach max. 1 s wieder Ausgangsansicht', await page.isHidden('#chart24 .chart-tip'));
@@ -484,10 +496,11 @@ async function shortTest(browser, base, errors) {
     }
     // Regen in X Minuten (Radar-Hochrechnung am Ort), Luftqualität und Pollen
     {
-      // Berlin ist in den Testdaten trocken: nach der Berechnung keine Zeile (nur bei Regen/Schnee)
+      // Berlin ist in den Testdaten trocken: Das steht nach der Berechnung auch da, mit Uhrzeit und ohne Balken
       const computed = await page.waitForFunction(async () => Object.keys((await import('./js/state.js')).storage.read('rain', {})).length > 0, null, { timeout: 20000 }).then(() => true, () => false);
       await page.waitForTimeout(300);
-      check('Regen in X Minuten: trocken -> keine Zeile', computed && !(await page.$('#rain-soon')));
+      const dryBox = await page.$eval('#rain-soon', (e) => ({ state: e.dataset.state, text: e.innerText.replace(/\s+/g, ' '), bars: e.querySelectorAll('.nc-bars i').length }));
+      check('Regen in X Minuten: trocken -> „Trocken bis mindestens …“, ohne Balken', computed && dryBox.state === 'dry' && /^Trocken bis mindestens \d\d:\d\d Kein Regen im Umkreis von 2 km$/.test(dryBox.text) && dryBox.bars === 0, JSON.stringify(dryBox));
       await page.waitForSelector('#pollen-tile');
       const air = await page.evaluate(() => ({
         order: [...document.querySelectorAll('.tiles-today .tile')].map((t) => t.id || t.querySelector('.tile-title').id),
@@ -510,8 +523,8 @@ async function shortTest(browser, base, errors) {
       // Neustart: Regenzeile und Luftkacheln aus dem Speicher sofort, nicht erst nach dem Laden
       await page.reload({ waitUntil: 'commit' });
       await page.waitForSelector('.hero-temp');
-      const inst = await page.evaluate(() => ({ rain: !!document.querySelector('#rain-soon'), aqi: !!document.querySelector('#aqi-tile'), pollen: !!document.querySelector('#pollen-tile') }));
-      check('Neustart: Luftkacheln sofort da', inst.aqi && inst.pollen, JSON.stringify(inst));
+      const inst = await page.evaluate(() => ({ rain: document.querySelector('#rain-soon')?.dataset.state, aqi: !!document.querySelector('#aqi-tile'), pollen: !!document.querySelector('#pollen-tile') }));
+      check('Neustart: Regenantwort und Luftkacheln sofort da', inst.rain === 'dry' && inst.aqi && inst.pollen, JSON.stringify(inst));
     }
     // Datenspeicher: große Einträge früherer Versionen (localStorage) wandern einmalig nach IndexedDB
     {
@@ -554,7 +567,7 @@ async function shortTest(browser, base, errors) {
       const p2 = await ctx2.newPage();
       watch(p2, errors);
       await p2.goto(BASE);
-      const nc = await p2.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => p2.evaluate(() => {
+      const nc = await p2.waitForSelector('#rain-soon[data-state="rain"]', { timeout: 20000 }).then(() => p2.evaluate(() => {
         const el = document.querySelector('#rain-soon'), sub = el.querySelector('.nc-txt span');
         return { title: el.querySelector('strong')?.textContent, bars: el.querySelectorAll('.nc-bars i').length, first: el.parentElement.firstElementChild === el,
           oneLine: sub.scrollWidth <= sub.clientWidth && sub.getClientRects().length === 1,
@@ -573,7 +586,7 @@ async function shortTest(browser, base, errors) {
       await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
       await p2.reload({ waitUntil: 'commit' });
       await p2.waitForSelector('.hero-temp');
-      check('Neustart: Regenzeile sofort da', !!(await p2.$('#rain-soon')));
+      check('Neustart: Regenzeile sofort da', !!(await p2.$('#rain-soon[data-state="rain"]')));
       await ctx2.close();
     }
     // Abdeckungskarte veraltet (z. B. Indonesien): Echos in der Nähe beweisen Radar, die Regenzeile kommt trotzdem;
@@ -586,13 +599,18 @@ async function shortTest(browser, base, errors) {
       const p2 = await ctx2.newPage();
       watch(p2, errors);
       await p2.goto(BASE);
-      const shown = await p2.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => true, () => false);
+      const shown = await p2.waitForSelector('#rain-soon[data-state="rain"]', { timeout: 20000 }).then(() => true, () => false);
       check('Regen in X Minuten: Abdeckungskarte ohne Radar, aber Echos am Ort -> Zeile trotzdem da', shown);
       const dry = await p2.evaluate(async () => {
         const m = await import('./js/rain-soon.js');
         return m.rainSoon({ lat: 52.52, lon: 13.4 });
       });
       check('Regen in X Minuten: Abdeckungskarte ohne Radar und keine Echos -> keine Aussage', dry === null, JSON.stringify(dry)?.slice(0, 120));
+      // am Ort selbst: kein Radar, dafür die Vorhersage
+      await ctx2.addInitScript(() => { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2, name: 'Ohne Radar', admin: '', country: '', cc: 'ID', lat: 52.52, lon: 13.4 } })); });
+      await p2.reload();
+      const none = await p2.waitForSelector('#rain-soon[data-state="none"]', { timeout: 20000 }).then((e) => e.evaluate((x) => ({ text: x.innerText.replace(/\s+/g, ' '), bars: x.querySelectorAll('.nc-bars i.no-radar').length })), () => null);
+      check('Regen in X Minuten: ohne Radar steht das da, mit der Vorhersage und leeren Balken', none && /^Hier misst kein Regenradar Laut Vorhersage /.test(none.text) && none.bars === 19, JSON.stringify(none));
       await ctx2.close();
       api.rvNoCoverage = false;
     }
@@ -673,17 +691,18 @@ async function shortTest(browser, base, errors) {
 
     // Einheiten umstellen
     const tempC = await page.textContent('.hero-temp');
-    await page.click('.tabbar a[data-view="orte"]');
+    await openSettings(page);
     await page.click('label:has(input[name="u-temp"][value="f"])');
     await page.click('label:has(input[name="u-wind"][value="mph"])');
-    await page.screenshot({ path: path.join(OUT, '04-orte-einstellungen-android-hell.png'), fullPage: true });
+    await page.screenshot({ path: path.join(OUT, '04-orte-einstellungen-android-hell.png') });
+    await closeSettings(page);
     await page.click('.tabbar a[data-view="heute"]');
     const tempF = await page.textContent('.hero-temp');
     const c = parseInt(tempC.replace('−', '-')), f = parseInt(tempF.replace('−', '-'));
     check('°F-Umrechnung', Math.abs(f - (c * 9 / 5 + 32)) <= 1.5, `${tempC} -> ${tempF}`);
     check('mph angezeigt', (await page.textContent('#view-heute')).includes('mph'));
     // zurück auf metrisch
-    await page.click('.tabbar a[data-view="orte"]');
+    await openSettings(page);
     await page.click('label:has(input[name="u-temp"][value="c"])');
     await page.click('label:has(input[name="u-wind"][value="kmh"])');
 
@@ -696,39 +715,44 @@ async function shortTest(browser, base, errors) {
     await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)');
     const ts = await themeState();
     check('Dunkel gewählt: dunkler Hintergrund, Statusleiste und Bedienelemente dunkel', ts.t === 'dark' && ts.bar === '#000000,#000000' && ts.cs === 'dark', JSON.stringify(ts));
-    await page.screenshot({ path: path.join(OUT, '04c-orte-dunkel-gewaehlt.png'), fullPage: true });
+    await page.screenshot({ path: path.join(OUT, '04c-orte-dunkel-gewaehlt.png') });
     // data-theme muss schon vor den App-Modulen stehen (js/theme-boot.js), sonst blitzt es hell auf
     await page.reload({ waitUntil: 'commit' });
     await page.waitForSelector('body');
     const darkEarly = await page.evaluate(() => document.documentElement.dataset.theme === 'dark');
-    await page.waitForSelector('input[name="theme"]');
+    await page.waitForSelector('#settings-btn');
+    await openSettings(page);
     check('Dunkel bleibt nach Neuladen (vor dem ersten Zeichnen gesetzt) und ausgewählt', darkEarly && await page.isChecked('input[name="theme"][value="dark"]'));
     await page.click('label:has(input[name="theme"][value="auto"])');
     await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor !== 'rgb(0, 0, 0)');
     check('Zurück auf System: wieder hell', (await themeState()).t === 'light');
 
-    // Einstellungen: Pollenauswahl (aufklappbar, höchstens drei)
+    // Einstellungen: Pollenauswahl (Unterseite, höchstens drei)
     {
       const st = () => page.evaluate(() => ({
-        open: document.querySelector('[data-action="pollen-toggle"]').getAttribute('aria-expanded'),
-        hidden: document.querySelector('#pollen-list').hidden,
-        sum: document.querySelector('.pl-sum').textContent,
+        title: document.querySelector('.sheet-title').textContent, val: document.querySelector('[data-go="pollen"] .set-val')?.textContent,
         on: [...document.querySelectorAll('input[name="pollen"]:checked')].map((i) => i.value).join(),
         off: [...document.querySelectorAll('input[name="pollen"]:disabled')].map((i) => i.value).join(),
         saved: (JSON.parse(localStorage.getItem('rr:v1:settings')) || {}).pollen?.join(),
       }));
       let s0 = await st();
-      check('Pollen: zugeklappt, Auswahl als Text', s0.open === 'false' && s0.hidden && s0.sum === 'Gräser, Birke, Erle', JSON.stringify(s0));
-      await page.click('[data-action="pollen-toggle"]');
+      check('Pollen: Auswahl steht in der Zeile', s0.title === 'Einstellungen' && s0.val === 'Gräser, Birke, Erle', JSON.stringify(s0));
+      await page.click('[data-go="pollen"]');
+      await page.waitForFunction(() => !document.querySelector('.sheet-still'));
       s0 = await st();
-      check('Pollen: aufgeklappt, drei gewählt, Rest gesperrt', s0.open === 'true' && !s0.hidden && s0.on === 'grass,birch,alder' && s0.off === 'mugwort,ragweed,olive', JSON.stringify(s0));
+      check('Pollen: Unterseite, drei gewählt, Rest gesperrt', s0.title === 'Pollen' && s0.on === 'grass,birch,alder' && s0.off === 'mugwort,ragweed,olive', JSON.stringify(s0));
       await page.click('label:has(input[name="pollen"][value="alder"])');
       const s1 = await st();
       await page.click('label:has(input[name="pollen"][value="mugwort"])');
       s0 = await st();
       check('Pollen: abgewählt -> andere wieder wählbar; Beifuß gewählt und gespeichert, bleibt offen',
-        s1.on === 'grass,birch' && !s1.off && s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.sum === 'Gräser, Birke, Beifuß' && s0.open === 'true', JSON.stringify([s1, s0]));
+        s1.on === 'grass,birch' && !s1.off && s0.on === 'grass,birch,mugwort' && s0.saved === 'grass,birch,mugwort' && s0.title === 'Pollen', JSON.stringify([s1, s0]));
       check('Pollen: Fokus bleibt nach dem Wählen erhalten', await page.evaluate(() => document.activeElement?.value === 'mugwort'));
+      await page.locator('.sheet').screenshot({ path: path.join(OUT, '04d-einstellungen-pollen.png') });
+      await page.click('.sheet-back');
+      await page.waitForFunction(() => document.querySelector('.sheet-title').textContent === 'Einstellungen' && !document.querySelector('.sheet-still'));
+      const back = await st();
+      check('Pollen: „Zurück“ führt zur ersten Seite, die Zeile zeigt die neue Auswahl und hat den Fokus', back.val === 'Gräser, Birke, Beifuß' && await page.evaluate(() => document.activeElement?.dataset.go === 'pollen'), JSON.stringify(back));
       {
         // Design per Tastatur wechseln: die Einstellungen werden neu gezeichnet, der Fokus bleibt auf der Wahl
         const was = await page.$eval('input[name="theme"]:checked', (i) => i.value);
@@ -739,23 +763,38 @@ async function shortTest(browser, base, errors) {
         check('Design per Tastatur: Fokus bleibt auf der gewählten Option', f.name === 'theme' && f.value === f.checked && f.value !== was, JSON.stringify(f));
         await page.click(`label:has(input[name="theme"][value="${was}"])`);
       }
-      await page.locator('#theme').screenshot({ path: path.join(OUT, '04d-einstellungen-pollen.png') });
+      await closeSettings(page);
       await page.click('.tabbar a[data-view="heute"]');
       await page.waitForSelector('#pollen-tile');
       const rows = await page.$$eval('#pollen-tile li span', (els) => els.map((e) => e.textContent).join());
       check('Pollen-Kachel zeigt die gewählten Arten', rows === 'Gräser,Birke,Beifuß', rows);
       // keine Art gewählt: Hinweis statt fehlender Kachel
       const pick = async () => { for (const v of ['grass', 'birch', 'mugwort']) await page.click(`label:has(input[name="pollen"][value="${v}"])`); };
-      await page.click('.tabbar a[data-view="orte"]');
+      await openSettings(page, 'pollen');
       await pick();
+      await closeSettings(page); // schließt auch von der Unterseite aus ganz
       await page.click('.tabbar a[data-view="heute"]');
       const none = await page.$eval('#pollen-tile', (e) => e.innerText.replace(/\s+/g, ' ')).catch(() => 'fehlt');
       check('Pollen-Kachel ohne gewählte Art: Hinweis', /Keine Art gewählt.*Einstellungen/.test(none), none);
-      await page.click('.tabbar a[data-view="orte"]');
+      await openSettings(page, 'pollen');
       await pick();
       await page.click('label:has(input[name="pollen"][value="mugwort"])');
       await page.click('label:has(input[name="pollen"][value="alder"])');
-      await page.click('[data-action="pollen-toggle"]');
+      await closeSettings(page);
+      {
+        // Methodik › Radar: zwei Ebenen tief, Zurück-Geste des Browsers und Escape gehen je eine Seite zurück
+        await openSettings(page, 'methodik', 'm-radar');
+        const title = () => page.evaluate(() => (document.querySelector('.sheet.show') ? document.querySelector('.sheet-title').textContent : '–'));
+        const t0 = await title(), body = await page.textContent('.sheet-body');
+        await page.goBack(); await page.waitForTimeout(450);
+        const t1 = await title();
+        await page.keyboard.press('Escape'); await page.waitForTimeout(450);
+        const t2 = await title();
+        await page.keyboard.press('Escape'); await page.waitForTimeout(450);
+        const t3 = await title();
+        check('Einstellungen: Unterseiten, Zurück und Escape gehen Seite für Seite zurück', [t0, t1, t2, t3].join() === 'Radar,Methodik,Einstellungen,–' && page.url().endsWith('#orte'), [t0, t1, t2, t3, page.url()].join());
+        check('Methodik: Niederschlagsgrenze nicht auf 0 gerundet', /unter etwa 0,\d/.test(body), body.match(/unter etwa.{0,12}/)?.[0]);
+      }
       // Orte beginnt immer oben, auch nach Herunterscrollen und Umweg über Heute
       await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
       await page.click('.tabbar a[data-view="heute"]');
@@ -973,6 +1012,7 @@ async function shortTest(browser, base, errors) {
     await page.waitForSelector('#fav-list .row-temp');
     await page.screenshot({ path: path.join(OUT, '11-orte-iphone-dunkel.png'), fullPage: true });
     // Modus im dunklen System: Hell erzwingen, dann folgt „System“ dem Gerät live
+    await openSettings(page);
     await page.click('label:has(input[name="theme"][value="light"])');
     await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor !== 'rgb(0, 0, 0)');
     check('Hell im dunklen System erzwungen', await page.evaluate(() => document.documentElement.dataset.theme === 'light'));
@@ -981,6 +1021,7 @@ async function shortTest(browser, base, errors) {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     check('System-Modus folgt Wechsel am Gerät ohne Neuladen', true);
+    await closeSettings(page);
     await page.emulateMedia({ colorScheme: 'dark' });
     // Stunde aufgeklappt, dann zu einem schon geladenen Ort wechseln (Tokio): Heute ohne aufgeklappte Stunde
     await page.click('[data-action="pick-fav"] >> nth=0');
@@ -1388,12 +1429,15 @@ async function shortTest(browser, base, errors) {
       return [...svg.querySelectorAll('.dc-spread')].map((p) => p.getBBox().x + p.getBBox().width >= lastX - 1);
     });
     check(`${label}: Band bis zum letzten Tag`, bandEnd.length === 2 && bandEnd.every(Boolean), JSON.stringify(bandEnd));
-    const confs = await page.$$eval('.day-row', (rs) => rs.map((r) => r.querySelector('.conf')?.textContent.trim() || ''));
-    check(`${label}: Einigkeit der Modelle in den Tageszeilen`, confs[0] === '' && confs[4] === 'unsicher' && confs.some((c) => c === 'recht sicher'), confs.slice(0, 8).join('|'));
+    const confs = await page.$$eval('.day-row', (rs) => rs.map((r) => r.querySelectorAll('.conf .on').length));
+    const says = await page.$$eval('.day-row', (rs) => rs.map((r) => r.getAttribute('aria-label')));
+    check(`${label}: Einigkeit der Modelle als Punkte in den Tageszeilen, im Namen der Zeile als Wort`, confs[0] === 0 && confs[4] === 1 && confs.some((c) => c === 2) && confs.every((c, i) => (c === 1) === /Vorhersage unsicher/.test(says[i])), confs.join('|'));
+    const key = await page.$eval('.conf-key', (e) => e.textContent);
+    check(`${label}: Punkte einmal über der Liste erklärt`, key === 'Vorhersagesicherrecht sicherunsicher', key);
     check(`${label}: keine Bereiche in der Tagesliste`, !(await page.$('.daylist .sc-range')));
     check(`${label}: Heute-Diagramm ohne Band`, !(await page.$('#view-heute .spread-band')));
-    const segs = await page.$$eval('.day-row', (r) => r[1].querySelectorAll('.seg-cell').length);
-    check(`${label}: vier Tagesabschnitte je Tag`, segs === 4, String(segs));
+    const line = await page.$$eval('.day-row', (rs) => rs.map((r) => ({ say: r.querySelector('.dr-say').textContent, hi: getComputedStyle(r.querySelector('.dr-hi')).color, lo: getComputedStyle(r.querySelector('.dr-lo')).color, cut: r.scrollWidth > r.clientWidth })));
+    check(`${label}: je Tag ein Satz, Höchst- und Tiefstwert in ihrer Farbe, nichts abgeschnitten`, line.every((l) => l.say.length > 4 && l.hi !== l.lo && !l.cut), JSON.stringify(line.slice(0, 3)));
     await page.screenshot({ path: path.join(OUT, `40${tag}-vorschau.png`) });
     await page.screenshot({ path: path.join(OUT, `40${tag}b-vorschau-voll.png`), fullPage: true });
 
@@ -1845,7 +1889,7 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
-    const rain = await page.waitForSelector('#rain-soon', { timeout: 20000 }).then(() => page.evaluate(async () => ({
+    const rain = await page.waitForSelector('#rain-soon[data-state="rain"]', { timeout: 20000 }).then(() => page.evaluate(async () => ({
       title: document.querySelector('#rain-soon strong')?.textContent || '',
       src: Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src })), () => null);
     check('DWD: „Regen in X Minuten“ aus dem DWD-Radar', rain && /Regen|Schauer/.test(rain.title) && rain.src === 'dwd' && api.dwdRadarCalls > 0, JSON.stringify(rain));
@@ -2104,16 +2148,16 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE + '#orte');
-    await page.waitForSelector('#info .wipe-ask', { state: 'attached' });
+    await page.waitForSelector('[data-action="pick-fav"]');
     const favBefore = (await page.$$('[data-action="pick-fav"]')).length;
-    await page.click('#info details:nth-of-type(2) summary');
+    await openSettings(page, 'daten');
     await page.click('[data-action="wipe-ask"]');
     const asking = await page.evaluate(() => !document.querySelector('.wipe-confirm').hidden && document.querySelector('.wipe-ask').hidden);
     await page.click('[data-action="wipe-cancel"]');
     const back = await page.evaluate(() => document.querySelector('.wipe-confirm').hidden && !document.querySelector('.wipe-ask').hidden);
     await page.click('[data-action="wipe-ask"]');
     await Promise.all([page.waitForNavigation(), page.click('[data-action="wipe"]')]);
-    await page.waitForSelector('#info .wipe-ask', { state: 'attached' });
+    await page.waitForSelector('.start-sheet, #fav-list', { state: 'attached' });
     const after = await page.evaluate(() => ({ favs: document.querySelectorAll('[data-action="pick-fav"]').length,
       favKey: localStorage.getItem('rr:v1:favorites'), theme: (JSON.parse(localStorage.getItem('rr:v1:settings') || '{}').theme) || 'system' }));
     check('Datenschutz: „Daten auf diesem Gerät löschen“ fragt nach, Abbrechen geht zurück, Löschen leert Favoriten und Einstellungen',
@@ -2338,7 +2382,7 @@ async function shortTest(browser, base, errors) {
     check('Uhr: nach Mitternacht Jetzt, dann 01 Uhr', s2[0][1] === 'Jetzt' && s2[1][1] === '01 Uhr', JSON.stringify(s2));
     await page.click('.tabbar a[data-view="vorschau"]');
     const d2 = await days();
-    check('Uhr: nach Mitternacht beginnt die Vorschau mit Heute, 13. Dezember', d2[0] === 'Heute 13. Dezember' && d2[1] === 'Morgen 14. Dezember', d2.join(' | '));
+    check('Uhr: nach Mitternacht beginnt die Vorschau mit Heute, 13. Dezember', d2[0] === 'Heute 13.' && d2[1] === 'Mo 14.', d2.join(' | '));
     // ohne neue Daten: nur die Uhr springt über Mitternacht, die erste Zeile bleibt trotzdem „Heute“ mit dem richtigen Datum
     api.fail = 'net';
     sim += 24 * 3600e3;
@@ -2347,7 +2391,7 @@ async function shortTest(browser, base, errors) {
     await page.click('.tabbar a[data-view="heute"]');
     await page.click('.tabbar a[data-view="vorschau"]');
     const d3 = await days();
-    check('Uhr: ohne Netz nach einem Tag: Vorschau nennt den 13. nicht mehr Heute', !/^Heute 13\./.test(d3[0]) && d3.some((t) => t === 'Heute 14. Dezember'), d3.join(' | '));
+    check('Uhr: ohne Netz nach einem Tag: Vorschau nennt den 13. nicht mehr Heute', !/^Heute 13\./.test(d3[0]) && d3.some((t) => t === 'Heute 14.'), d3.join(' | '));
     api.fail = null; api.now = null;
     allErrors.push(...errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::|Service Worker registration blocked/.test(e)).map((e) => 'Uhr: ' + e));
     await ctx.close();
@@ -2499,24 +2543,25 @@ async function shortTest(browser, base, errors) {
     const errors = []; watch(page, errors);
     await page.goto(BASE);
     await page.waitForSelector('.hero-temp');
-    check('Android: ohne Installationsangebot kein Knopf', (await page.$('.install-pill')) == null);
+    check('Android: ohne Installationsangebot kein Knopf', (await page.$('#view-heute [data-action="install"]')) == null);
     await page.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true });
       e.prompt = () => { window.__prompted = true; };
       e.userChoice = Promise.resolve({ outcome: 'accepted' });
       window.dispatchEvent(e);
     });
-    await page.waitForSelector('.install-pill');
+    await page.waitForSelector('#view-heute [data-action="install"]');
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
-    check('Android im Browser: nur Installieren und Stern (kein Teilen, kein Aktualisieren)',
-      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'install,toggle-fav');
-    await page.click('.tabbar a[data-view="orte"]');
-    check('Android: Installieren auch in Orte', await page.isVisible('#install-group [data-action="install"]'));
+    check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
+      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,App installieren');
+    await openSettings(page);
+    check('Android: Installieren auch in den Einstellungen', await page.isVisible('.sheet [data-action="install"]'));
+    await closeSettings(page);
     await page.click('.tabbar a[data-view="heute"]');
-    await page.click('.install-pill');
+    await page.click('#view-heute [data-action="install"]');
     await page.waitForTimeout(200);
     check('Android: Knopf öffnet den Installationsdialog', await page.evaluate(() => window.__prompted === true));
-    check('Android: Knopf danach ausgeblendet', (await page.$('.install-pill')) == null);
+    check('Android: Knopf danach ausgeblendet', (await page.$('#view-heute [data-action="install"]')) == null);
     allErrors.push(...errors.map((e) => 'Installieren Android: ' + e));
     await ctx.close();
 
@@ -2527,8 +2572,8 @@ async function shortTest(browser, base, errors) {
     const p2 = await ctx2.newPage();
     const e2 = []; watch(p2, e2);
     await p2.goto(BASE);
-    await p2.waitForSelector('.install-pill');
-    await p2.click('.install-pill');
+    await p2.waitForSelector('#view-heute [data-action="install"]');
+    await p2.click('#view-heute [data-action="install"]');
     await p2.waitForSelector('.sheet.show .install-steps');
     check('iPhone: Anleitung „Zum Home-Bildschirm“', (await p2.textContent('.sheet')).includes('Zum Home-Bildschirm'));
     await p2.waitForTimeout(400);
@@ -2547,7 +2592,7 @@ async function shortTest(browser, base, errors) {
     const p3 = await ctx3.newPage();
     await p3.goto(BASE);
     await p3.waitForSelector('.hero-temp');
-    check('Installierte App: kein Installieren-Knopf', (await p3.$('.install-pill')) == null && (await p3.$('#install-group [data-action]')) == null);
+    check('Installierte App: kein Installieren-Knopf', (await p3.$('#view-heute [data-action="install"]')) == null && (await openSettings(p3), await p3.$('.sheet [data-action="install"]')) == null);
     await ctx3.close();
 
     // Installierte App: Teilen statt Aktualisieren. iPhone mit System-Teilen, Android ohne (→ Link kopieren)
@@ -2899,21 +2944,21 @@ async function shortTest(browser, base, errors) {
     await page.waitForTimeout(500);
     const g = await page.evaluate(() => {
       const w = document.querySelector('.tiles-today').offsetWidth, all = [...document.querySelectorAll('.tb')], lines = (e) => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight));
-      return { big: all.filter((e) => e.offsetWidth === w).map((e) => e.dataset.tile).join(), curves: [...document.querySelectorAll('.tile-w .cv-line')].length, h24: document.querySelector('.h24-card').offsetHeight,
+      return { big: all.filter((e) => e.offsetWidth === w).map((e) => e.dataset.tile).join(), curves: [...document.querySelectorAll('.tile-w .cv-line')].length, h24: document.querySelector('.h24-card .hourly').offsetHeight,
         wind: [...document.querySelectorAll('.ws-n p')].map((e) => `${e.innerText.replace(/\s+/g, ' ')} ${lines(e.querySelector('b'))}`).join(), sun: document.querySelectorAll('#tb-sun .sun-mark').length,
         press: document.querySelectorAll('[data-tile="pressure"] .cv').length,
         out: [...document.querySelectorAll('.tb .tile, .tb .tile-back')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.closest('.tb').dataset.tile).join() };
     });
     check('Kacheln: die ersten vier, Stunden und Diagramm breit (und die letzte, die allein steht); breite mit Verlauf, nur der Luftdruck nicht', g.big === 'hours,pressure,uv,aqi,chart,pollen' && g.curves === 2 && !g.press && g.h24 <= 110, JSON.stringify(g));
     check('Wind klein: Wind und Böen je mit Einheit; Sonne klein mit Auf- und Untergang, nichts ragt hinaus', /^\d+ km\/h Wind 1,\d+ km\/h Böen 1$/.test(g.wind) && g.sun === 2 && !g.out, JSON.stringify(g));
-    // Achsen: der ganze Tag in 6-Stunden-Schritten, runde Werte links, bei Kurven ein Punkt auf jetzt
+    // Achsen: der ganze Tag in 6-Stunden-Schritten, runde Werte links, bei Kurven ein Punkt auf jetzt (nicht beim Niederschlag und nicht, wenn der UV-Index abends schon den nächsten Tag zeigt)
     const axes = await page.evaluate(() => [...document.querySelectorAll('.tiles-today .cv')].map((e) => {
       const xs = [...e.querySelectorAll('.cv-ax span:not(.cv-uhr)')], ys = [...e.querySelectorAll('.cv-y span')], num = ys.map((x) => +x.textContent.replace('.', '').replace(',', '.')), d = e.querySelector('.cv-dot');
       const scale = { uv: '0,6,11', aqi: '0,50,100' }[e.closest('.tb').dataset.tile]; // UV und Luftqualität: immer die ganze Skala
-      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: !!e.querySelector('.cv-rain, .cv-snow') };
+      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: !!e.querySelector('.cv-rain, .cv-snow'), tomorrow: /Morgen/.test(e.closest('.tb').querySelector('.tile-title').textContent) };
     }));
     const dayShare = await page.evaluate(() => { const [h, m] = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date()).split(':').map(Number); return ((h * 60 + m) / 1440) * 100; });
-    check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse (UV 0–11, Luftqualität 0–100), Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || Math.abs(a.dot - dayShare) < 1)), JSON.stringify([dayShare, axes]));
+    check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse (UV 0–11, Luftqualität 0–100), Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || (a.tomorrow ? a.dot === null : Math.abs(a.dot - dayShare) < 1))), JSON.stringify([dayShare, axes]));
     // Umdrehen
     const flips = await page.$$eval('.flip', (e) => e.map((x) => x.dataset.flip).join());
     const face = () => page.evaluate(() => { const f = document.querySelector('[data-flip="humidity"]'); return [f.querySelector('.flip-btn').getAttribute('aria-pressed'), f.querySelector('.tile').getAttribute('aria-hidden'), f.querySelector('.tile-back').getAttribute('aria-hidden'), new DOMMatrix(getComputedStyle(f.querySelector('.tile-back')).transform).m11.toFixed(0)].join(); });
@@ -3109,15 +3154,19 @@ async function shortTest(browser, base, errors) {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.layer'), null, { timeout: 3000 }).catch(() => {});
     await page.waitForTimeout(300);
-    await page.click('.side a[data-view="einstellungen"]');
-    const set = await page.evaluate(() => [!!document.querySelector('#units').offsetParent, !!document.querySelector('#info').offsetParent, !!document.querySelector('#fav-list').offsetParent, document.querySelector('#places-title').textContent].join());
+    await page.click('.side [data-side="settings"]');
+    await page.waitForSelector('.sheet.show .set');
+    await page.waitForTimeout(400);
+    const set = await page.evaluate(() => [document.querySelector('.sheet-title').textContent, document.querySelector('.sheet').offsetHeight <= innerHeight, location.hash].join());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
     await page.click('.side a[data-view="klima"]');
     await page.waitForSelector('.clim-table');
     const kl = await page.evaluate(() => document.querySelector('#clim-table').getBoundingClientRect().left > document.querySelector('.clim-hero').getBoundingClientRect().right);
     await page.screenshot({ path: path.join(OUT, `93-${tag}-klima.png`) });
     await page.click('.side-favs .fm-row >> nth=1');
     const stays = await page.waitForFunction(() => location.hash === '#klima' && /Hamburg/.test(document.querySelector('#view-klima .lt-sub')?.textContent), null, { timeout: 5000 }).then(() => true, () => false);
-    check(`${label}: großer Mond, Einstellungen, Klima zweispaltig, Favorit wechselt in der offenen Ansicht`, moon && set === 'true,true,false,Einstellungen' && kl && stays, JSON.stringify({ moon, set, kl, stays }));
+    check(`${label}: großer Mond, Einstellungen, Klima zweispaltig, Favorit wechselt in der offenen Ansicht`, moon && set === 'Einstellungen,true,#heute' && kl && stays, JSON.stringify({ moon, set, kl, stays }));
     await page.click('.side a[data-view="uebersicht"]');
     await page.waitForSelector('#over-chart svg');
     await page.setViewportSize({ width: 820, height: 1180 });
@@ -3125,6 +3174,57 @@ async function shortTest(browser, base, errors) {
     check(`${label}: ins Hochformat gedreht – wieder Tableiste und „Heute“, nichts ragt hinaus`, up && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => `${label}: ` + e));
     await ctx.close();
+  }
+
+  // ---------- 12. Zeitleiste im Kopf, Regler im Radar, große Schrift ----------
+  if (turn('12', 14)) {
+    api.dwdRadar = true;
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    const long = { id: 5, name: 'Neustadt an der Weinstraße', admin: 'Rheinland-Pfalz', country: 'Deutschland', cc: 'DE', lat: 52.52, lon: 13.4, tz: 'Europe/Berlin' };
+    await ctx.addInitScript((p) => { localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })); localStorage.setItem('rr:v1:favorites', JSON.stringify([p])); }, long);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('.hero-temp');
+    await page.waitForSelector('#rain-soon');
+    const way = await page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect(), marks = [...document.querySelectorAll('.hero-way .hw-t')].filter((e) => e.checkVisibility()).map((e) => [e.textContent, box(e).left, box(e).right]).sort((a, b) => a[1] - b[1]);
+      const h1 = document.querySelector('#today-title');
+      return { marks, hero: document.querySelector('.hero-now').offsetHeight, weight: getComputedStyle(document.querySelector('.hw-t')).fontWeight, h1: [h1.scrollHeight <= h1.clientHeight + 1, h1.scrollWidth <= h1.clientWidth + 1].join() };
+    });
+    check('Kopf: Zeitleiste mit „Jetzt“, nicht fett, nichts überlappt, Kopf bleibt 189 px hoch', way.marks.some((m) => m[0] === 'Jetzt') && way.marks.length >= 3 && way.marks.every((m, i, a) => !i || m[1] > a[i - 1][2]) && way.weight === '400' && way.hero === 189, JSON.stringify(way));
+    check('Langer Ortsname steht ganz da (zwei Zeilen)', way.h1 === 'true,true', way.h1);
+    await page.click('.tabbar a[data-view="radar"]');
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 });
+    const now = () => page.evaluate(() => document.querySelector('.tl-track').style.getPropertyValue('--now'));
+    const bar = await page.evaluate(() => { const t = document.querySelector('.tl-track').getBoundingClientRect(), n = document.querySelector('.tl-now').getBoundingClientRect(), g = getComputedStyle(document.querySelector('.tl-track'), '::before').backgroundImage; return { at: (n.left + n.width / 2 - t.left) / t.width, solid: /linear-gradient/.test(g), hatch: /repeating-linear-gradient/.test(g) }; });
+    check('Radar: Regler links voll, rechts schraffiert, der Strich dazwischen auf „jetzt“', bar.solid && bar.hatch && bar.at > 0.3 && bar.at < 0.7 && /\* 0\.\d+/.test(await now()), JSON.stringify([bar, await now()]));
+    check('Radar: Regenbalken haben auch ohne gewählten Ort einen Namen', !!(await page.getAttribute('.rp-bars', 'aria-label')));
+    for (const pct of [150, 200]) {
+      await page.evaluate((p) => document.documentElement.style.setProperty('font-size', `${p}%`, 'important'), pct);
+      await page.waitForFunction(() => document.documentElement.classList.contains('big-text'));
+      const bad = [];
+      for (const v of ['heute', 'vorschau', 'orte']) {
+        await page.evaluate((x) => { location.hash = `#${x}`; }, v);
+        await page.waitForSelector(`#view-${v}:not([hidden])`);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(OUT, `12-schrift-${pct}-${v}.png`), fullPage: true });
+        bad.push(...await page.evaluate((x) => [...document.querySelectorAll(`#view-${x} :is(h1, .loc-sub, .hero-now *, .nc *, .day-row, .day-row *, .row-title, .row-sub, .group-head *)`)]
+          .filter((e) => e.checkVisibility() && !e.closest('.sr-only, .fx, svg') && (e.getBoundingClientRect().right > innerWidth + 1 || (getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1))).map((e) => `${x}: ${e.className || e.localName}`), v));
+        if (v === 'heute') bad.push(...await page.evaluate(() => {
+          const r = (q) => document.querySelector(q).getBoundingClientRect(), out = [];
+          if (document.querySelector('.hero-text').checkVisibility()) out.push('Fazit noch da');
+          if (r('.hero-side').top < r('.hero-temp').bottom - 8) out.push('Angaben neben der Temperatur');
+          if (r('.hero-way').bottom > r('.hero-now').bottom) out.push('Zeitleiste ragt hinaus');
+          return out;
+        }));
+      }
+      check(`Schrift ${pct} %: Kopf untereinander ohne Fazit, nichts abgeschnitten`, !bad.length, [...new Set(bad)].join(', '));
+    }
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Große Schrift: ' + e));
+    await ctx.close();
+    api.dwdRadar = false;
   }
 
   // ---------- Auswertung ----------

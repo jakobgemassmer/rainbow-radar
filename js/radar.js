@@ -129,7 +129,7 @@ export function initRadarView(el, o) {
             <span>Schnee</span>${legendBar(true)}
           </div>
         </div>
-        <div class="rp-grow"><div class="rp-bars" role="img"></div></div>
+        <div class="rp-grow"><div class="rp-bars" role="img" aria-label="Regen am angetippten Ort"></div></div>
         <div class="tl-track">
           <input type="range" class="tl" min="0" max="1" step="1" value="0" aria-label="Zeitpunkt">
           <span class="tl-now" aria-hidden="true" hidden></span>

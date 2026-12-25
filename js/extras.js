@@ -77,11 +77,20 @@ const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
   // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
   load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
-    .then((data) => { saveRain(slot.key, data); return data; })),
+    .then((data) => { saveRain(slot.key, data); if (slot === rainSlot.current) rainWas = { key: slot.key, state: data ? 'ok' : 'none' }; return data; })),
   onUpdate: () => rerender(),
   // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
-  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * MIN_S) { slot.value = null; rerender(); } },
+  onError: (slot) => {
+    if (Date.now() / 1000 - (slot.value?.t0 || 0) <= RADAR_MAX_AGE_MIN * MIN_S) return;
+    const known = rainWas.key === slot.key && rainWas.state === 'error' && !slot.value;
+    slot.value = null;
+    rainWas = { key: slot.key, state: 'error' };
+    if (!known) rerender();
+  },
 });
+let rainWas = { key: '', state: '' }; // wie der letzte Abruf ausging – gilt, bis der nächste fertig ist
+/** Stand des Radars am Ort: 'ok', 'none' (hier misst keins), 'error' (nicht erreichbar) oder 'busy' (zum ersten Mal gefragt) */
+const rainState = (place) => (isOffline() ? 'error' : rainWas.key === S.placeKey(place) ? rainWas.state : 'busy');
 let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
 /** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
 export const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
@@ -149,7 +158,7 @@ function spreadPending(place) {
 export function extrasFor(fc, place) {
   const spread = spreadSlot.get(stampOf(fc), S.placeKey(place), place);
   return {
-    spread, spreadPending: spreadPending(place), rain: rainFor(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
+    spread, spreadPending: spreadPending(place), rain: rainFor(place), rainState: rainState(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
     hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), scene: sceneFor(fc, place), official: inForce(officialFor(fc, place)),
   };
 }

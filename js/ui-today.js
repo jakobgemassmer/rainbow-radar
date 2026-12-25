@@ -5,7 +5,7 @@ import { heroHtml, fitHero, watchHero } from './hero.js';
 import { tilesOf, flipTile, resetFlips } from './ui-tiles.js';
 import { readValues, rollValues } from './roll.js';
 import { hintOnce } from './hint.js';
-import { wxText, wxIconKey, WMO } from './weathercodes.js';
+import { wxText, wxIconKey } from './weathercodes.js';
 import * as U from './units.js';
 import { canInstall, standalone } from './install.js';
 import { shareIconKey } from './share.js';
@@ -22,16 +22,19 @@ import { isWide, tileCols } from './wide.js';
 import { errorCard, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
-import { precipKind, isPrecipCode } from './wx.js';
+import { precipKind } from './wx.js';
 import { maybeStorm, todayIndex } from './days.js';
 import { RADAR_SPAN_MIN } from './config/thresholds.js';
 import { warningBanner } from './ui-warnings.js';
-import { rainText, barHeight } from './rain-soon.js';
+import { barHeight, STEP } from './rain-soon.js';
+import { rainAnswer } from './rain-answer.js';
 import { placeKey } from './state.js';
 import { frozen } from './config/freeze.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
 // aktualisieren per Herunterziehen (ptr.js)
+/** Ab so vielen Zeichen steht der Ortsname kleiner (css/app.css: .long) */
+const LONG_NAME = 18;
 const finePointer = () => matchMedia('(any-pointer: fine)').matches;
 
 let stopResize = null;
@@ -68,11 +71,10 @@ export function renderToday(root, ctx, layout = 'heute') {
   const header = `
     <header class="loc-header">
       <button type="button" class="loc-name" data-action="fav-menu" aria-haspopup="menu" aria-label="Ort wechseln, aktuell ${esc(title)}">
-        <span class="loc-line"><h1 id="today-title">${esc(title)}</h1><span class="loc-chev" aria-hidden="true">${uiIcon('chevron')}</span></span>
+        <span class="loc-line"><h1 id="today-title"${title.length > LONG_NAME ? ' class="long"' : ''}>${esc(title)}</h1><span class="loc-chev" aria-hidden="true">${uiIcon('chevron')}</span></span>
         <span class="loc-sub">${sub}</span>
       </button>
       <div class="hdr-actions">
-        ${canInstall() ? `<button type="button" class="install-pill" data-action="install" aria-label="App installieren">${uiIcon('install', 'ui-ic')}<span aria-hidden="true">Installieren</span></button>` : ''}
         ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${isFav}" aria-label="${isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(isFav ? 'star-fill' : 'star')}</button>` : ''}
         ${standalone() ? `<button type="button" class="icon-btn" data-action="share" aria-label="App teilen">${uiIcon(shareIconKey())}</button>` : ''}
         ${!finePointer() ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
@@ -113,7 +115,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const saved = readTiles();
   const html = {
     hours: `<section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
-      ${rainBlock(rainP, tz, c.code, wide && !isPrecipCode(c.code))}
+      ${rainBlock(rainAnswer(d, rainP, ctx.rainState), rainP, c.isDay, wide)}
       <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
       <div class="hour-detail" id="hour-detail" data-own="detail" aria-live="polite" hidden></div>
     </section>`,
@@ -134,7 +136,8 @@ export function renderToday(root, ctx, layout = 'heute') {
   const box = ({ id, span }) => `<div class="tb${span === cols ? ' tb-all' : ''}" id="tb-${id}" data-tile="${id}" style="--s:${span}">${html[id] ?? tiles[id](span > 1)}</div>`;
   const grid = (list) => `<div class="tiles tiles-today" style="--cols:${cols}">${tileSpans(list, cols, big).map(box).join('')}</div>`;
   const hero = heroHtml(d, nowSec);
-  const adjust = `<button type="button" class="tiles-edit-btn" data-action="edit-tiles"><span>${uiIcon('sliders')}Kacheln anpassen</span></button>`;
+  const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
+  const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
   let body;
   if (over) {
     body = `<div class="wide-cols wide-over"><div>${hero}${grid(['hours'])}</div><div class="radar-slot" id="radar-slot" data-own="radar"></div></div>
@@ -142,8 +145,8 @@ export function renderToday(root, ctx, layout = 'heute') {
   } else if (wide) {
     const rest = ids.filter((id) => id !== 'hours'), h = ids.includes('hours');
     const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, big, height: (id) => (big.has(id) ? WIDE_PX.wide : WIDE_PX.small) });
-    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${adjust}`;
-  } else body = `${hero}${grid(ids)}${adjust}`;
+    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${adjust}${install}`;
+  } else body = `${hero}${grid(ids)}${adjust}${install}`;
 
   // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
   // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
@@ -276,24 +279,24 @@ function skeleton() {
     <section class="card"><div class="sk sk-chart"></div></section>`;
 }
 
-/** „Regen in X Minuten“: Satz und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort – nur wenn in den nächsten RADAR_SPAN_MIN Minuten Regen oder Schnee fällt oder aufhört */
+// ---------- „Regnet es gleich?“: Antwort (js/rain-answer.js) und Balken (5-min-Schritte) aus der Radar-Hochrechnung am Ort ----------
 // Achse: Jetzt und gleiche Abstände bis zum Ende der Hochrechnung (RADAR_SPAN_MIN; bei 90 min und 3 Marken: +30 / +60 / +90 min)
 const NC_AXIS = ['Jetzt', ...Array.from({ length: RAIN_BARS.axisMarks }, (_, i) =>
   `+${Math.round((RADAR_SPAN_MIN * (i + 1)) / RAIN_BARS.axisMarks)} min`)];
-/** always: auch ohne Regen in Sicht (breites Fenster: der Platz ist da, und die Karte behält ihre Höhe) */
-function rainBlock(p, tz, now, always = false) {
-  const dry = always && p?.length ? { title: 'Kein Regen in Sicht', sub: `Mindestens bis ${fmtTime(p.at(-1).t, tz)} trocken`, code: WMO.overcast } : null;
-  const txt = rainText(p, tz, now) || dry; // fällt schon etwas: Wort und Symbol wie im Hero
-  if (!txt) return '';
-  const icon = wxIconKey(txt.code);
+const NC_COUNT = RADAR_SPAN_MIN / STEP + 1;
+/** Balken bei Regen; ohne Radar schraffiert; bei Trockenheit nur im breiten Fenster (dort behält die Karte ihre Höhe) */
+function rainBlock(say, p, isDay, wide) {
+  const { state } = say, none = state === 'none';
+  const icon = say.code == null ? uiIcon(none ? 'info' : 'radar', `ui-ic nc-ic nc-${state}`) : wxIcon(wxIconKey(say.code, isDay), 'wx nc-ic');
+  const bar = (x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : RAIN_BARS.dryPct}%"></i>`;
+  const bars = none ? '<i class="no-radar"></i>'.repeat(NC_COUNT) : p?.length ? p.map(bar).join('') : `<i class="dry" style="height:${RAIN_BARS.dryPct}%"></i>`.repeat(NC_COUNT);
   return `
-    <div class="nc" id="rain-soon">
-      <div class="nc-head">${wxIcon(icon, 'wx nc-ic')}
-        <p class="nc-txt"><strong>${esc(txt.title)}</strong><span>${esc(txt.sub)}</span></p>
+    <div class="nc" id="rain-soon" data-state="${state}">
+      <div class="nc-head">${icon}
+        <p class="nc-txt"><strong>${esc(say.title)}</strong><span>${esc(say.sub)}</span></p>
       </div>
-      <div class="nc-bars" aria-hidden="true">${p.map((x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) 
-        : RAIN_BARS.dryPct}%"></i>`).join('')}</div>
-      <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>
+      ${wide || none || state === 'rain' ? `<div class="nc-bars" aria-hidden="true">${bars}</div>
+      <div class="nc-axis" aria-hidden="true">${NC_AXIS.map((t) => `<span>${t}</span>`).join('')}</div>` : ''}
     </div>`;
 }
 

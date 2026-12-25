@@ -74,7 +74,7 @@ async function warmUp({ lat, lon }) {
 }
 
 /**
- * Hochrechnung am Ort. null, wenn es dort kein Radar gibt oder das neueste Bild zu alt ist.
+ * Hochrechnung am Ort. null, wenn es dort kein Radar gibt; Fehler, wenn es keine oder nur zu alte Bilder gibt.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near, src } (siehe pointNowcast; src: Kennung der Radarquelle)
  */
 export async function rainSoon(place, { signal, urgent = false } = {}) {
@@ -83,7 +83,7 @@ export async function rainSoon(place, { signal, urgent = false } = {}) {
   const list = await radarList({ lat: place.lat, lon: place.lon });
   const { past, src } = list;
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
-  if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) return null;
+  if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) throw new Error('Radarbilder zu alt');
   if (src === RADAR && !(await covered(list, place.lat, place.lon)) && !(await echoNear(list, src, place.lat, place.lon, urgent))) return null;
   const nc = await pointNowcast({
     loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),

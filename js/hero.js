@@ -1,18 +1,22 @@
 // Wetterkopf von „Heute“: links jetzt, rechts Lage und Spanne, darunter das Tagesfazit (js/day-text.js). Waagerecht darüber wischen
 // führt durch die Stunden, nach rechts bis 24 Stunden voraus, nach links zurück bis zum Anfang des Tages – Himmel, Zahl, Symbol und
-// Text gehen mit, beim Loslassen läuft er zurück auf jetzt.
+// Text gehen mit, beim Loslassen läuft er zurück auf jetzt. Die Zeitleiste am unteren Rand zeigt, dass das geht und wo man ist.
+// Ab sehr großer Schrift (js/wide.js: big-text) steht alles untereinander, ohne Fazit.
 // (Für Tastatur und Bildschirmleser stehen dieselben Stunden in der Leiste darunter.)
 import { wxIcon } from './icons.js';
-import { wxText, wxIconKey, skyClass } from './weathercodes.js';
+import { wxText, wxIconKey, skyClass, SNOW_CODES } from './weathercodes.js';
+import { isRainHour } from './days.js';
 import * as U from './units.js';
 import { heroFx } from './fx.js';
-import { fmtHour, dayKey } from './time.js';
+import { fmtHour, dayKey, localParts } from './time.js';
 import { esc, reducedMotion } from './util.js';
 import { morph } from './morph.js';
 import { dayText, dayRange } from './day-text.js';
 import { frozen } from './config/freeze.js';
 import { HOUR_COUNT } from './config/display.js';
 
+/** Zeitleiste: weitere Uhrzeiten alle everyH Stunden, Abstand der Beschriftungen, Rand (%), ab dem sie bündig steht statt mittig */
+const WAY = frozen({ everyH: 6, gapPx: 10, edgePct: 6 });
 /** Stunden ab jetzt, durch die man wischen kann: [früheste (≤ 0), späteste] */
 const reach = (d) => [-Math.min(HOUR_COUNT - 1, d.hourIndex), Math.min(HOUR_COUNT, d.hourly.time.length - d.hourIndex) - 1];
 
@@ -29,7 +33,34 @@ function inner(d, now, x, text, k = 0) {
         </div>
       </div>
       <p class="hero-text"><span>${text}</span></p>
-      <i class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true"></i>`;
+      ${way(d, at, k)}`;
+}
+/** Zeitleiste am unteren Rand: Regen- und Schneestunden farbig, der Griff steht auf der gezeigten Stunde. Die Beschriftungen stehen
+ *  nach Wichtigkeit: Was einer früheren zu nah kommt, blendet fitHero aus. now: gezeigte Uhrzeit, nur bei sehr großer Schrift */
+function way(d, at, k) {
+  const h = d.hourly, i0 = d.hourIndex, [first, last] = reach(d), pct = (x) => ((x - first) / Math.max(1, last - first)) * 100;
+  let rain = '';
+  for (let a = first; a < last; a++) {
+    if (!isRainHour(d, i0 + a)) continue;
+    const snow = SNOW_CODES.has(h.code[i0 + a]);
+    let b = a + 1;
+    while (b < last && isRainHour(d, i0 + b) && SNOW_CODES.has(h.code[i0 + b]) === snow) b++;
+    rain += `<i class="hw-wet${snow ? ' snow' : ''}" style="left:${pct(a).toFixed(1)}%;width:${(pct(b) - pct(a)).toFixed(1)}%"></i>`;
+    a = b - 1;
+  }
+  const clock = (x) => fmtHour(h.time[i0 + x], d.tz), mark = (x, text, cls = '') => {
+    const p = pct(x), side = p < WAY.edgePct ? ' hw-l' : p > 100 - WAY.edgePct ? ' hw-r' : '';
+    return `<span class="hw-t${cls}${side}" style="left:${p.toFixed(1)}%">${text}</span>`;
+  };
+  const marks = [mark(0, 'Jetzt')], more = [];
+  if (first < 0) marks.push(mark(first, clock(first)));
+  marks.push(mark(last, clock(last)));
+  for (let x = first + 1; x < last; x++) {
+    const { h: hour24 } = localParts(h.time[i0 + x], d.tz);
+    if (!hour24) marks.push(mark(x, 'Morgen'));
+    else if (x && hour24 % WAY.everyH === 0) more.push(mark(x, clock(x)));
+  }
+  return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${marks.join('')}${more.join('')}${k ? mark(k, clock(k), ' hw-now') : ''}</div>`;
 }
 const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
@@ -44,10 +75,24 @@ export function heroHtml(d, now) {
     </section>`;
 }
 
+/** Beschriftung der Zeitleiste: Was eine wichtigere (weiter vorn) berührt, fällt weg */
+function fitWay(root) {
+  const el = root.querySelector('.hero-way');
+  if (!el?.offsetParent) return;
+  const taken = [], marks = [...el.querySelectorAll('.hw-t:not(.hw-now)')];
+  for (const m of marks) m.hidden = false;
+  const at = marks.map((m) => m.getBoundingClientRect());
+  marks.forEach((m, i) => {
+    const r = at[i];
+    if (taken.some((t) => r.left < t.right + WAY.gapPx && r.right > t.left - WAY.gapPx)) m.hidden = true; else taken.push(r);
+  });
+}
+
 /** Wetterkopf: höchstens zwei Zeilen Fazit (sonst fallen die unwichtigeren Sätze weg, zuletzt wird die Schrift kleiner), und
  *  lange Wetterwörter neben großen Zahlen („Gefrierender Nieselregen“) rücken Zahl und Symbol zusammen */
 const HERO_FIT = frozen({ lines: 2, minPx: 13 });
 export function fitHero(root) {
+  fitWay(root);
   const el = root.querySelector('.hero-text'), side = root.querySelector('.hero-side');
   if (!el?.offsetParent) return;
   const span = el.firstElementChild, parts = [...el.querySelectorAll('.ht')];
