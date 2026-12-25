@@ -10,22 +10,24 @@ export const TILES = [
   { id: 'chart', name: 'Temperatur & Niederschlag', icon: 'chart', always: true },
   { id: 'sun', name: 'Sonne', icon: 'sun', side: true },
   { id: 'wind', name: 'Wind', icon: 'wind', side: true },
-  { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
+  { id: 'moon', name: 'Mond', side: true },
   { id: 'uv', name: 'UV', side: true },
   { id: 'aqi', name: 'Luftqualität', side: true },
-  { id: 'moon', name: 'Mond', side: true },
+  { id: 'vis', name: 'Sichtweite', side: true },
+  { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
   { id: 'precip', name: 'Niederschlag' },
   { id: 'pressure', name: 'Luftdruck' },
-  { id: 'vis', name: 'Sichtweite', side: true },
   { id: 'pollen', name: 'Pollen', side: true },
 ];
 const IDS = TILES.map((t) => t.id);
+/** Grundordnung bis 1.10.6: Wer nie sortiert, aber etwas ausgeblendet hat, hat sie gespeichert und bekommt die neue */
+const OLD_ORDER = 'hours,chart,sun,wind,humidity,uv,aqi,moon,precip,pressure,vis,pollen';
 export const tileOf = (id) => TILES.find((t) => t.id === id);
 
 /** Gespeicherte Ordnung prüfen: nur bekannte Kacheln, jede einmal; neue (nach einem Update) kommen an ihren Platz der Grundordnung */
 export function cleanTiles(saved) {
   const list = (v) => (Array.isArray(v) ? [...new Set(v)].filter((id) => IDS.includes(id)) : []);
-  const hidden = list(saved?.hidden), order = list(saved?.order);
+  const hidden = list(saved?.hidden), known = list(saved?.order), order = known.join() === OLD_ORDER ? [] : known;
   for (const id of IDS) {
     if (order.includes(id)) continue;
     const before = IDS.slice(0, IDS.indexOf(id)).filter((x) => order.includes(x)).at(-1);

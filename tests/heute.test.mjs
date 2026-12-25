@@ -34,6 +34,8 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const c = cleanTiles({ order: ['wind', 'quatsch', 'wind', 'hours'], hidden: ['uv', 'weg'] });
   check('Gespeicherte Ordnung: Unbekanntes und Doppeltes fällt weg, Neues kommt dazu', c.order.length === all.length && new Set(c.order).size === all.length && c.order.indexOf('wind') < c.order.indexOf('hours') && c.hidden.join() === 'uv', c.order.join());
   check('Ohne oder mit kaputtem Speicher: Grundordnung', [null, 5, { order: 'x' }].every((x) => isDefaultOrder(cleanTiles(x))));
+  const old = 'hours,chart,sun,wind,humidity,uv,aqi,moon,precip,pressure,vis,pollen'.split(','), kept = cleanTiles({ order: old, hidden: ['uv'] });
+  check('Nie sortiert, nur ausgeblendet: neue Grundordnung, Ausgeblendetes bleibt weg', isDefaultOrder(kept) && kept.hidden.join() === 'uv' && !isDefaultOrder(cleanTiles({ order: [...old].reverse() })));
   const full = (ids, n) => { let col = 0; return tileSpans(ids, n).every(({ span }) => { col += span; if (col > n) return false; if (col === n) col = 0; return true; }) && col === 0; };
   const orders = [all, all.filter((x) => x !== 'uv'), ['humidity', 'wind', 'uv', 'aqi', 'moon', 'sun'], [...all].reverse()];
   check('Raster ohne Lücken, bei jeder Ordnung (2 und 3 Spalten)', orders.every((o) => full(o, 2) && full(o, 3)));

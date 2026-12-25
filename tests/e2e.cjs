@@ -516,7 +516,8 @@ async function shortTest(browser, base, errors) {
       check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
       const uvT = await page.textContent('#t-uv');
       check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
-      check('Kacheln: Luftqualität und Mond nach dem UV-Index, Pollen zuletzt', air.order.indexOf('aqi-tile') === air.order.indexOf('t-uv') + 1 && air.order.indexOf('moon-t') === air.order.indexOf('t-uv') + 2 && air.order.at(-1) === 'pollen-tile', air.order.join());
+      check('Kacheln: Grundordnung der kleinen Kacheln', air.order.slice(-8).join() === 'moon-t,t-uv,aqi-tile,vis-tile,t-luftfeuchtigkeit,t-niederschlag,t-luftdruck,pollen-tile', air.order.join());
+      check('Mond: Neumond und Vollmond als saubere Liste (nur Name und Datum)', await page.$$eval('.moon-next > div', (d) => d.length === 2 && d.every((e) => [...e.children].map((c) => c.tagName).join() === 'DT,DD')));
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
       check('Sichtweite: Wert und Wort', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut)$/i.test(vis), vis);
       const scene = await page.evaluate(() => ({ cls: document.querySelector('#vis-tile .scene')?.getAttribute('class'), row: document.querySelector('.vis-line').getBoundingClientRect().height < 40 }));

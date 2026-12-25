@@ -18,7 +18,7 @@ function inner(ms, tz, lat, id) {
   return `${moonStars()}
     <h3 class="tile-title" id="${id}-t">Mond</h3>
     <div class="moon-now">${moonSvg(id, m.phase, { south: lat < 0 })}<div><b>${m.name}</b><span>${m.pct}&nbsp;% voll</span></div></div>
-    <dl class="moon-next"><div><i></i><dt>Neumond</dt><dd>${moonDate(m.newMoon, tz)}</dd></div><div><i class="full"></i><dt>Vollmond</dt><dd>${moonDate(m.fullMoon, tz)}</dd></div></dl>`;
+    <dl class="moon-next"><div><dt><i></i>Neumond</dt><dd>${moonDate(m.newMoon, tz)}</dd></div><div><dt><i class="full"></i>Vollmond</dt><dd>${moonDate(m.fullMoon, tz)}</dd></div></dl>`;
 }
 
 /** id trennt die Kachel in „Heute“ von der im Tagesdetail */

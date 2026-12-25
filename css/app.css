@@ -1499,7 +1499,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .moon-now span { display: block; font-size: 0.8125rem; line-height: 16px; color: var(--label2); font-variant-numeric: tabular-nums; }
 .moon-next { margin: auto 0 0; padding-top: 6px; font-size: 0.8125rem; line-height: 18px; }
 .moon-next div { display: flex; align-items: center; gap: 6px; }
-.moon-next dt { flex: 1; color: var(--label2); }
+.moon-next dt { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--label2); }
 .moon-next dd { margin: 0; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moon-next i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #f1eedd; }
 .moon-next .full { background: #f1eedd; }
