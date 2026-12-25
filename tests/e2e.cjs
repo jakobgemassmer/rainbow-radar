@@ -442,7 +442,9 @@ async function shortTest(browser, base, errors) {
       await page.$eval('.hourly', (e) => { e.scrollLeft = 0; e.dispatchEvent(new Event('scroll')); });
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
-    check('Diagramm: Niederschlagsachse mit Wörtern, jede Stufe zwischen zwei Linien', await page.$eval('#chart24 svg', (e) => [...e.querySelectorAll('.paxis text')].map((t) => t.textContent).join() === 'leicht,mittel,stark' && e.querySelectorAll('.ygrid').length === 4));
+    const axes = await page.$eval('#chart24 svg', (e) => ({ words: [...e.querySelectorAll('.paxis text')].map((t) => t.textContent).join(), lines: e.querySelectorAll('.ygrid').length, bars: e.querySelectorAll('.b-rain, .b-snow').length, now: e.querySelector('.xt')?.textContent }));
+    // Die Testdaten sind kurz nach Mitternacht 24 Stunden lang trocken: dann ohne Achse
+    check('Diagramm: Niederschlagsachse mit Wörtern (nur, wenn etwas fällt), jede Stufe zwischen zwei Linien', axes.words === (axes.bars ? 'leicht,mittel,stark' : '') && axes.lines === 4, JSON.stringify(axes));
     {
       // Zeichnet die Ansicht gerade neu, hat das alte Diagramm keine Maße mehr: noch einmal messen
       let box = null;
