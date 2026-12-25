@@ -2975,6 +2975,16 @@ async function shortTest(browser, base, errors) {
     });
     await page.evaluate(() => document.querySelector('.day-tiles').scrollIntoView());
     await page.screenshot({ path: path.join(OUT, '110-tagesdetail.png') });
+    // Vergleich der Höchstwerte: morgen mit heute, übermorgen mit dem Vortag, heute mit morgen
+    const look = () => page.evaluate(() => { const e = document.querySelector('[aria-labelledby="d-temp"]'); return { max: +e.querySelector('.tile-big span').textContent.replace('−', '-').replace('°', ''), vs: e.querySelector('.temp-vs').textContent, foot: e.querySelector('.tile-foot').innerText.split('\n')[0] }; });
+    const go = async (k) => { await page.click(`.sheet [data-nav="${k}"]`); await page.waitForTimeout(400); return look(); };
+    const d1 = await look(), d2 = await go(1);
+    await go(-1);
+    const d0 = await go(-1);
+    await go(1);
+    const say = (a, b) => (a === b ? 'Gleich' : `${Math.abs(b - a)}° ${b > a ? 'wärmer' : 'kälter'}`);
+    check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
+      && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot), JSON.stringify([d0, d1, d2]));
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
     check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Hügel, Verläufe, Balken',
       t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.curves === 2 && t.bars === 4, JSON.stringify(t));

@@ -56,6 +56,20 @@ function rainBars(segs) {
 
 const deg = (v) => (v == null ? U.temp(v) : `<span style="${tempInk(v)}">${U.temp(v)}</span>`);
 
+const ARROW = '<path d="M12 17V7.4M7.5 11.6 12 7.1l4.5 4.5"/>', SAME = '<path d="M7.5 10h9M7.5 14h9"/>';
+/**
+ * Höchstwert gegen den Vortag, für heute gegen morgen (von gestern gibt es keine Vorhersage): { mid: Zeichen mit „3° wärmer“,
+ * foot: womit verglichen wird }. Gerechnet mit den gerundeten Werten, wie sie überall stehen
+ */
+function versus(d, i) {
+  const { tmax } = d.daily, today = isToday(i), a = tmax[today ? 0 : i - 1], b = tmax[today ? 1 : i];
+  if (a == null || b == null) return { mid: '', foot: '' };
+  const diff = Math.round(U.tempValue(b)) - Math.round(U.tempValue(a)), kind = diff > 0 ? 'warmer' : diff < 0 ? 'colder' : 'same';
+  const text = diff ? `${Math.abs(diff)}° ${diff > 0 ? 'wärmer' : 'kälter'}` : 'Gleich';
+  return { mid: `<p class="temp-vs"><svg class="${kind}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/>${diff ? ARROW : SAME}</svg><b>${text}</b></p>`,
+    foot: `${today ? (diff ? 'wird es morgen' : 'bleibt es morgen') : `${diff ? 'als' : 'wie'} ${i === 1 ? 'heute' : 'am Vortag'}`}<br>` };
+}
+
 /** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, now (s) } */
 export function dayTiles(d, i, { idx, agg, segs, ds, lat, now }) {
   const dl = d.daily, h = d.hourly;
@@ -67,9 +81,10 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, now }) {
   const wind = dl.windMax[i] ?? agg.wind, gust = dl.gustMax[i] ?? agg.gust, dir = dl.windDir[i];
   const uv = dl.uvMax[i], sky = agg.cloud == null ? null : cloudCode(agg.cloud);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
+  const vs = versus(d, i);
   const rise = dl.sunrise[i], set = dl.sunset[i];
   return `<div class="tiles day-tiles">
-      ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`)}
+      ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `${vs.foot}Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: vs.mid })}
       ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), precipKind(left.mm, left.cm, dl.code[i])) })}
       <section class="tile wind-s" aria-labelledby="d-wind"><h3 class="tile-title" id="d-wind">Wind</h3>
         ${dir != null ? `<span class="sr-only">Wind aus ${esc(U.compassLong(dir))}</span>` : ''}

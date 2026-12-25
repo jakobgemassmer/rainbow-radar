@@ -795,6 +795,13 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .tiles.day-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .day-tiles .cv-svg { height: 27px; margin: 5px 0 0; }
 .cv-svg.cv-press { color: var(--press); }
+.temp-vs { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 0.9375rem; white-space: nowrap; }
+.temp-vs b { font-weight: 600; }
+.temp-vs svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.temp-vs circle { stroke: none; fill: var(--label2); }
+.temp-vs .warmer circle { fill: var(--warmer); }
+.temp-vs .colder circle { fill: var(--colder); }
+.colder path { transform: rotate(180deg); transform-origin: 12px 12px; }
 .day-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: end; height: 26px; margin-top: 6px; }
 .day-bars i { min-height: 3px; border-radius: 3px; background: var(--chart-rain); }
 .day-bars .snow { background: var(--snow); }

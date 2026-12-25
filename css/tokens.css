@@ -31,6 +31,8 @@
   /* Diagramme */
   --chart-temp: #d46b00;    /* Temperaturkurve */
   --chart-rain: rgb(var(--rain-rgb)); /* Niederschlagsbalken */
+  --warmer: #ea6c1f;        /* Temperaturkachel im Tagesdetail: Vergleich mit dem Vortag (weißer Pfeil) */
+  --colder: #2b7de0;
   --press: #7360c9;         /* Luftdruckkurve im Tagesdetail */
   --rain-text: #1a66c4;     /* Regenangaben im Text (Menge, Risiko, Achsen, Legende) und ihr Tropfen: dunkler als die Balken */
   --snow-text: #8250c4;     /* … ebenso Schnee */
