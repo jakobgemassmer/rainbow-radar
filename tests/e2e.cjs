@@ -2799,9 +2799,10 @@ async function shortTest(browser, base, errors) {
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
     const pill = await page.textContent('.loc-pill');
-    const mapHint = await page.waitForSelector('.hint-radar button', { timeout: 5000 }).then(() => page.waitForTimeout(500)).then(() => page.evaluate(() => {
+    const mapHint = await page.waitForSelector('.hint-radar button', { timeout: 5000 }).then(() => page.evaluate(async () => {
+      await Promise.all(document.querySelector('.hint-radar').getAnimations().map((x) => x.finished)); // erst messen, wenn er liegt
       const b = document.querySelector('.hint-radar').getBoundingClientRect(), hits = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; };
-      return { text: document.querySelector('.hint-radar p').textContent, over: ['.map-panel', '.map-info', '.map-top', '.leaflet-control-zoom', '.leaflet-control-attribution', '.loc-pill'].filter((q) => document.querySelector(q) && hits(q)).join(), credit: document.querySelector('.leaflet-control-attribution').textContent };
+      return { text: document.querySelector('.hint-radar p').textContent, gap: Math.round(b.top - document.querySelector('.map-top').getBoundingClientRect().bottom), over: ['.map-panel', '.map-info', '.map-top', '.leaflet-control-zoom', '.leaflet-control-attribution', '.loc-pill'].filter((q) => document.querySelector(q) && hits(q)).join(), credit: document.querySelector('.leaflet-control-attribution').textContent };
     }), () => ({}));
     await page.screenshot({ path: path.join(OUT, '84-radartipp.png') });
     const zoom = () => page.evaluate(() => +document.querySelector('.leaflet-proxy').style.transform.match(/scale\(([\d.]+)\)/)[1]);
