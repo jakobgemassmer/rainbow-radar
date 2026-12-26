@@ -1,5 +1,5 @@
 // Kacheln von „Heute“ (js/ui-today.js setzt sie ins Raster, js/tiles.js sagt, welche breit sind). Breite zeigen neben dem Wert den
-// Verlauf des Tages (0 bis 24 Uhr), schmale drehen sich beim Antippen um und zeigen ihn dann – nur Werte, die einen haben.
+// Verlauf des Tages (0 bis 24 Uhr), schmale drehen sich beim Antippen um und zeigen ihn dann, auch wenn er den ganzen Tag bei 0 bleibt.
 // Das Tagesdetail der Vorschau (js/day-tiles.js) nutzt dieselben Bausteine.
 import * as U from './units.js';
 import { esc } from './util.js';
@@ -60,7 +60,8 @@ export function dayCourse(d, i, now) {
 
 /**
  * Kachel in beiden Größen: { id, name, unit, title, left, extra, foot, wideFoot, back, curve, fx, own }.
- * left: Wert (und Wort), extra: nur schmal (Skala), back: Satz unter dem Verlauf, unit: Einheit seiner Achse, own: eigene schmale Vorderseite
+ * left: Wert (und Wort), extra: nur schmal (Skala), back: Satz unter dem Verlauf, unit: Einheit seiner Achse,
+ * zeroAll: den ganzen Tag 0 – nur auf der Rückseite gezeigt, nicht in der breiten Kachel, own: eigene schmale Vorderseite
  */
 const flat = (t, big) => `<section class="tile${big ? ' tile-w' : ''}${t.fx ? ' has-fx' : ''}"${t.id ? ` id="${t.id}"` : ''} aria-labelledby="${t.tid}">${t.fx || ''}
       <h3 class="tile-title" id="${t.tid}">${esc(t.title || t.name)}</h3>
@@ -68,9 +69,9 @@ const flat = (t, big) => `<section class="tile${big ? ' tile-w' : ''}${t.fx ? ' 
       <p class="tile-foot">${(big && t.wideFoot) || t.foot || ''}</p>
     </section>`;
 export function curved(key, t, big = false) {
-  if (big && t.curve) return flat(t, true);
+  if (big && t.curve && !t.zeroAll) return flat(t, true);
   const front = t.own || flat(t, false);
-  if (!t.curve) return front;
+  if (!t.curve || big) return front;
   const on = flipped.has(key);
   return `<div class="flip${on ? ' on' : ''}" data-flip="${key}">${front.replace('<section ', `<section aria-hidden="${on}" `)}
       <div class="tile-back" aria-hidden="${!on}"><p class="bk-t">${esc(t.name)}${t.unit ? ` <span>${t.unit}</span>` : ''}</p>${t.curve}<p class="bk-f">${t.back}</p></div>
@@ -95,7 +96,7 @@ export function rhBack(t, series) {
 }
 export function uvBack(t, series, id) {
   const v = t.of(series), hi = peaks(v)?.hi, top = hi && Math.round(hi.x);
-  return top > 0 ? { curve: t.chart(v, { scale: UV_SCALE, id }), back: `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` } : {};
+  return hi ? { curve: t.chart(v, { scale: UV_SCALE, id }), back: top > 0 ? `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` : 'Bleibt bei 0', zeroAll: !top } : {};
 }
 export function visBack(t, series) {
   const v = t.of(series), lo = peaks(v)?.lo;
@@ -133,9 +134,9 @@ export function tilesOf(d, ti, { air, scene }, now) {
   const sum24 = from(h.precip).reduce((a, x) => a + (x || 0), 0), hourPrecip = h.precip[s] ?? c.precip ?? 0;
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0"); Regen, Schnee oder beides wie
   // der angezeigte Wert: die laufende Stunde (nicht die nächsten 24 h)
-  const kind = precipKind(hourPrecip, h.snow?.[s], c.code), mm = today.idx.map((k) => h.precip[k]), mmP = peaks(mm);
+  const kind = precipKind(hourPrecip, h.snow?.[s], c.code), mm = today.idx.map((k) => h.precip[k]), mmP = peaks(mm), dry = !!mmP && !(U.precipShown(mmP.hi.x) > 0);
   const precip = { name: 'Niederschlag', unit: U.precipUnit(), tid: 't-niederschlag', left: `<p class="tile-big">${U.precip(hourPrecip)}</p>`, foot: `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, fx: precipFx(U.precipShown(hourPrecip), kind),
-    curve: mmP && U.precipShown(mmP.hi.x) > 0 && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && `Spitze ${when(mmP.hi.i)}` };
+    curve: mmP && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && (dry ? `Bleibt bei ${U.precip(0)}` : `Spitze ${when(mmP.hi.i)}`), zeroAll: dry };
 
   // Sichtweite: schmal wie breit ein Bild, der Verlauf steht auf der Rückseite
   const view = (big) => (c.vis == null ? '' : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big }) }));

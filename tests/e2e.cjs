@@ -1218,9 +1218,10 @@ async function shortTest(browser, base, errors) {
         st && starts === 2 && st.ctrl.includes('v=9.9.9-test') && st.version === '9.9.9-test' && st.caches.join() === 'rr-shell-v9.9.9-test', JSON.stringify({ starts, ...st }));
       // Dieselbe Versionsnummer mit neuem Inhalt: Der Browser bemerkt die geänderte sw.js, die App startet neu
       rebuilt = true;
+      const t0 = Date.now();
       await page.reload();
       const fresh = await page.waitForFunction(() => self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
-      check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh);
+      check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh, `${Date.now() - t0} ms`);
       rebuilt = false;
       serverVersion = null;
     }
@@ -3022,7 +3023,7 @@ async function shortTest(browser, base, errors) {
     const axes = await page.evaluate(() => [...document.querySelectorAll('.tiles-today .cv')].map((e) => {
       const xs = [...e.querySelectorAll('.cv-ax span:not(.cv-uhr)')], ys = [...e.querySelectorAll('.cv-y span')], num = ys.map((x) => +x.textContent.replace('.', '').replace(',', '.')), d = e.querySelector('.cv-dot');
       const scale = { uv: '0,6,11', aqi: '0,50,100' }[e.closest('.tb').dataset.tile]; // UV und Luftqualität: immer die ganze Skala
-      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: !!e.querySelector('.cv-rain, .cv-snow'), tomorrow: /Morgen/.test(e.closest('.tb').querySelector('.tile-title').textContent) };
+      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: e.closest('.tb').dataset.tile === 'precip', tomorrow: /Morgen/.test(e.closest('.tb').querySelector('.tile-title').textContent) };
     }));
     const dayShare = await page.evaluate(() => { const [h, m] = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date()).split(':').map(Number); return ((h * 60 + m) / 1440) * 100; });
     check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse (UV 0–11, Luftqualität 0–100), Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || (a.tomorrow ? a.dot === null : Math.abs(a.dot - dayShare) < 1))), JSON.stringify([dayShare, axes]));
@@ -3039,7 +3040,7 @@ async function shortTest(browser, base, errors) {
     await page.tap('[data-flip="humidity"] .flip-btn');
     await page.waitForTimeout(750);
     const f2 = await face();
-    check('Kleine Kachel dreht sich um und zurück – nur, wo es einen Verlauf gibt', f0 === 'false,false,true,-1' && f1 === 'true,true,false,1' && f2 === f0 && /^wind,humidity(,precip)?,vis$/.test(flips), `${flips} | ${f0} | ${f1} | ${f2}`);
+    check('Kleine Kachel dreht sich um und zurück', f0 === 'false,false,true,-1' && f1 === 'true,true,false,1' && f2 === f0 && flips === 'wind,humidity,precip,vis', `${flips} | ${f0} | ${f1} | ${f2}`);
     // Wischen im Kopf
     await page.evaluate(() => window.scrollTo(0, 0));
     const cdp = await ctx.newCDPSession(page), hb = await page.locator('.hero-now').boundingBox(), y = hb.y + 60;
@@ -3576,6 +3577,56 @@ async function shortTest(browser, base, errors) {
     await splashGone(page);
     await openSettings(page, 'howto');
     check('Ausprobieren: ohne gewählten Ort ein Hinweis', /Sobald die App das Wetter/.test(await page.textContent('.sheet-body')) && await page.locator('.ue').count() === 0);
+    await ctx.close();
+  }
+
+  // ---------- 16. Umdrehen: jede Kachel mit Verlauf reagiert auf jedes Antippen, auch ohne UV und Niederschlag ----------
+  if (turn('16', 25)) {
+    api.edit = (raw) => {
+      for (const part of [raw.hourly, raw.daily, raw.minutely_15]) for (const k of Object.keys(part || {})) if (/^(uv_|precipitation|rain|showers|snowfall)/.test(k)) part[k] = part[k].map(() => 0);
+      if (raw.current) raw.current.precipitation = 0;
+    };
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await seedFavs(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#aqi-tile', { timeout: 15000 });
+    await splashGone(page);
+    const state = (id) => page.evaluate((k) => { const f = document.querySelector(`#view-heute [data-flip="${k}"]`); return f && `${f.classList.contains('on')},${f.querySelector('.flip-btn').getAttribute('aria-pressed')}`; }, id);
+    const ids = () => page.$$eval('#view-heute .flip', (e) => e.map((x) => x.dataset.flip));
+    const zero = async (id) => page.evaluate((k) => { const f = document.querySelector(`#view-heute [data-flip="${k}"]`); return f && [f.querySelector('.bk-f').textContent, f.querySelectorAll('.cv-ax span').length, f.querySelector('.tile-back').scrollWidth <= f.querySelector('.tile-back').clientWidth].join(); }, id);
+    const z = [await zero('uv'), await zero('precip')];
+    check('Umdrehen: UV und Niederschlag haben auch bei 0 eine Rückseite', /^Bleibt bei 0,5,true\|Bleibt bei 0\smm,5,true$/.test(z.join('|')), JSON.stringify(z));
+    /** jede Kachel viermal, an verschiedenen Stellen */
+    const tapAll = async () => {
+      const bad = [], list = await ids();
+      for (const id of list) {
+        await page.evaluate((k) => document.querySelector(`#view-heute [data-flip="${k}"]`).scrollIntoView({ block: 'center' }), id);
+        await page.waitForTimeout(120);
+        const b = await page.locator(`#view-heute [data-flip="${id}"]`).boundingBox();
+        for (const [k, [x, y]] of [[0.5, 0.5], [0.15, 0.2], [0.85, 0.8], [0.3, 0.7]].entries()) {
+          await page.touchscreen.tap(b.x + b.width * x, b.y + b.height * y);
+          await page.waitForTimeout(k % 2 ? 700 : 80);
+          const is = await state(id), want = String(k % 2 === 0);
+          if (is !== `${want},${want}`) bad.push(`${id} ${k}: ${is}`);
+        }
+      }
+      return { list: list.join(), bad };
+    };
+    const one = await tapAll();
+    await page.locator('#view-heute [data-flip="uv"] .flip-btn').tap();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(OUT, '160-uv-null.png') });
+    await page.click('.loc-name');
+    await page.locator('.fav-menu .fm-row >> nth=1').click();
+    await page.waitForFunction(() => !document.querySelector('.fav-menu') && document.querySelector('#aqi-tile'), null, { timeout: 8000 });
+    await page.waitForTimeout(900);
+    const kept = await state('uv'), two = await tapAll();
+    check('Umdrehen: jedes Antippen dreht, an jeder Stelle, auch beim nächsten Favoriten', !one.bad.length && !two.bad.length && ['uv', 'precip', 'vis', 'aqi'].every((k) => one.list.includes(k) && two.list.includes(k)) && kept === 'false,false', JSON.stringify([one, kept, two]));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Umdrehen: ' + e));
+    api.edit = null;
     await ctx.close();
   }
 
