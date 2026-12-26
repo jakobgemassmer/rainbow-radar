@@ -1,4 +1,4 @@
-// „Das kann die App“ (Einstellungen): vier Gesten zum Ausprobieren an echten Teilen der App – Stunde antippen, Kachel umdrehen,
+// „Gesten ausprobieren“ (Einstellungen): vier Übungen an echten Teilen der App – Stunde antippen, Kachel umdrehen,
 // Kachel verschieben, auf die Karte tippen. Jede geschaffte bekommt einen Haken. Gezeigt wird das Wetter am gewählten Ort,
 // verstellt wird dabei nichts: Wetterkopf, Kacheln und Karte haben hier ihren eigenen Stand.
 import { createHero, fitHero } from './hero.js';

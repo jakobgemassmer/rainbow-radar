@@ -3485,7 +3485,7 @@ async function shortTest(browser, base, errors) {
     await c2.close();
   }
 
-  // ---------- 15. „Das kann die App“: Gesten in den Einstellungen ausprobieren ----------
+  // ---------- 15. „Gesten ausprobieren“ in den Einstellungen ----------
   if (turn('15', 12)) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -3503,7 +3503,7 @@ async function shortTest(browser, base, errors) {
     const start = await page.evaluate(() => ({ title: document.querySelector('.sheet-title').textContent, tasks: document.querySelectorAll('.ue-task').length, pill: document.querySelector('.ue-map .loc-pill').textContent.trim(), name: document.querySelector('#today-title').textContent,
       twice: [...document.querySelectorAll('[id]')].map((e) => e.id).filter((x, k, a) => a.indexOf(x) !== k).join(), wide: document.querySelector('.sheet-body').scrollWidth <= innerWidth }));
     const s0 = await state();
-    check('Ausprobieren: vier Übungen, nichts erledigt; der gewählte Ort steht schon auf der Karte; keine doppelten Kennungen', start.title === 'Das kann die App' && start.tasks === 4 && s0.ok === '' && start.pill.startsWith(start.name) && /°$/.test(start.pill) && !start.twice && start.wide, JSON.stringify([start, s0]));
+    check('Ausprobieren: vier Übungen, nichts erledigt; der gewählte Ort steht schon auf der Karte; keine doppelten Kennungen', start.title === 'Gesten ausprobieren' && start.tasks === 4 && s0.ok === '' && start.pill.startsWith(start.name) && /°$/.test(start.pill) && !start.twice && start.wide, JSON.stringify([start, s0]));
     await page.screenshot({ path: path.join(OUT, '150-ausprobieren.png') });
     // 1: Stunde
     const want = await page.locator('.ue .hr-temp').nth(4).textContent();

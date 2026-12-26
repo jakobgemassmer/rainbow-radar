@@ -1274,7 +1274,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .pl-opt input:disabled { cursor: default; }
 .pl-opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
 @media (prefers-reduced-motion: reduce) { .pl-chev { transition: none; } }
-/* „Das kann die App“ (js/howto.js): Übungen mit Haken */
+/* „Gesten ausprobieren“ (js/howto.js): Übungen mit Haken */
 .ue-said { margin: 2px 0 0; font-size: 1rem; color: var(--label2); }
 .ue-bar { height: 6px; margin: 10px 0 24px; border-radius: 3px; background: var(--fill2); overflow: hidden; }
 .ue-bar i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); transition: width .4s cubic-bezier(.3, .8, .3, 1); }
