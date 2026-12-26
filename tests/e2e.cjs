@@ -444,8 +444,7 @@ async function shortTest(browser, base, errors) {
     }
     check('Diagramm gezeichnet', await page.$('#chart24 svg path.tline') != null);
     const axes = await page.$eval('#chart24 svg', (e) => ({ words: [...e.querySelectorAll('.paxis text')].map((t) => t.textContent).join(), lines: e.querySelectorAll('.ygrid').length, bars: e.querySelectorAll('.b-rain, .b-snow').length, now: e.querySelector('.xt')?.textContent }));
-    // Die Testdaten sind kurz nach Mitternacht 24 Stunden lang trocken: dann ohne Achse
-    check('Diagramm: Niederschlagsachse mit Wörtern (nur, wenn etwas fällt), jede Stufe zwischen zwei Linien', axes.words === (axes.bars ? 'leicht,mittel,stark' : '') && axes.lines === 4, JSON.stringify(axes));
+    check('Diagramm: Niederschlagsachse mit Wörtern, jede Stufe zwischen zwei Linien', axes.words === 'leicht,mittel,stark' && axes.lines === 4, JSON.stringify(axes));
     {
       // Zeichnet die Ansicht gerade neu, hat das alte Diagramm keine Maße mehr: noch einmal messen
       let box = null;
@@ -3624,6 +3623,16 @@ async function shortTest(browser, base, errors) {
     await page.waitForFunction(() => !document.querySelector('.fav-menu') && document.querySelector('#aqi-tile'), null, { timeout: 8000 });
     await page.waitForTimeout(900);
     const kept = await state('uv'), two = await tapAll();
+    // trocken: Die Stärke steht im Diagramm trotzdem rechts, in „Heute“ und im Tagesdetail
+    const axis = (root) => page.evaluate((q) => { const e = document.querySelector(`${q} svg.chart-svg:has(.paxis)`), r = e.getBoundingClientRect(); return [[...e.querySelectorAll('.paxis text')].map((t) => t.textContent).join(), e.querySelectorAll('.b-rain, .b-snow').length, [...e.querySelectorAll('.paxis text')].every((t) => t.getBoundingClientRect().right <= r.right + 0.5)].join('|'); }, root);
+    const dry = [await axis('#chart24')];
+    await page.locator('#chart24').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, '161-trocken-diagramm.png') });
+    await page.click('.tabbar a[data-view="vorschau"]');
+    await page.locator('.day-row').nth(1).click();
+    await page.waitForSelector('.sheet.show svg.chart-svg .paxis', { state: 'attached', timeout: 5000 });
+    dry.push(await axis('.sheet'));
+    check('Diagramm ohne Niederschlag: Stärke steht trotzdem rechts, auch im Tagesdetail', dry.every((x) => x === 'leicht,mittel,stark|0|true'), JSON.stringify(dry));
     check('Umdrehen: jedes Antippen dreht, an jeder Stelle, auch beim nächsten Favoriten', !one.bad.length && !two.bad.length && ['uv', 'precip', 'vis', 'aqi'].every((k) => one.list.includes(k) && two.list.includes(k)) && kept === 'false,false', JSON.stringify([one, kept, two]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Umdrehen: ' + e));
     api.edit = null;

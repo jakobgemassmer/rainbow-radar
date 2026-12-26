@@ -185,9 +185,9 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, band = nu
   const pxPerDeg = (baseY - pad.t) / (axTop - axBot);
   const y = (v) => pad.t + (axTop - v) * pxPerDeg;
 
-  // Niederschlagsachse: Wörter statt Zahlen, jede Stufe zwischen zwei Linien (nur, wenn überhaupt etwas fällt)
+  // Niederschlagsachse: Wörter statt Zahlen, jede Stufe zwischen zwei Linien; auch an trockenen Tagen, passend zur Legende
   const inch = precipUnit() === 'in';
-  const pAxis = !precsMm.some((p) => p >= LEGEND_MM) ? '' : LEVELS.map((word, i) =>
+  const pAxis = LEVELS.map((word, i) =>
     `<text x="${W - pad.r + TX.pAxis}" y="${(baseY - ((i + 0.5) / LEVELS.length) * plotH + TX.baseline).toFixed(1)}">${word}</text>`).join('');
   const bw = Math.max(C.bar.minPx, (plotW / idx.length) * C.bar.share);
 
