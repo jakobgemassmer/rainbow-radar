@@ -35,7 +35,8 @@ export function flipTile(el) {
   if (on) flipped.add(id); else flipped.delete(id);
   setFlip(el, on);
 }
-function setFlip(el, on) {
+/** Vorder- oder Rückseite zeigen, ohne es sich zu merken */
+export function setFlip(el, on) {
   el.classList.toggle('on', on);
   el.querySelector('.tile').setAttribute('aria-hidden', String(on));
   el.querySelector('.tile-back').setAttribute('aria-hidden', String(!on));

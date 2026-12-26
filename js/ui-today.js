@@ -1,7 +1,7 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
-import { heroHtml, fitHero, watchHero, holdHour } from './hero.js';
+import { createHero, fitHero } from './hero.js';
 import { tilesOf, flipTile, resetFlips } from './ui-tiles.js';
 import { readValues, rollValues } from './roll.js';
 import { hintOnce } from './hint.js';
@@ -38,6 +38,7 @@ import { frozen } from './config/freeze.js';
 const LONG_NAME = 18;
 const finePointer = () => matchMedia('(any-pointer: fine)').matches;
 
+const head = createHero(); // der Wetterkopf
 let stopResize = null;
 // Scrollstand der Stundenleiste: Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu gezeichnet,
 // die Leiste soll dabei nicht an den Anfang springen (nur bei einem anderen Ort)
@@ -117,7 +118,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const html = {
     hours: `<section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
       ${rainBlock(rainAnswer(d, rainP, ctx.rainState), rainP, c.isDay, wide)}
-      <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d)}</ol>
+      <ol class="hourly" tabindex="0" aria-label="Stündliche Vorhersage, horizontal scrollbar">${hourlyItems(d, openHour)}</ol>
       <div class="hour-detail" id="hour-detail" data-own="detail" aria-live="polite" hidden></div>
     </section>`,
     chart: `<section class="card chart-card" aria-labelledby="chart-title">
@@ -139,7 +140,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   // Offene Stunde: Der Kopf zeigt sie weiter; ist sie vorbei, geht es zurück auf jetzt
   const k = openHour == null ? 0 : openHour - d.hourIndex;
   if (k < 0 || k >= HOUR_COUNT) openHour = null;
-  const hero = heroHtml(d, nowSec, openHour == null ? 0 : k);
+  const hero = head.html(d, nowSec, openHour == null ? 0 : k);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
   const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
   const more = moreCard(saved.order.filter((id) => saved.hidden.includes(id)), { ...tiles.short, moon: moonShort(tz) });
@@ -192,7 +193,7 @@ export function renderToday(root, ctx, layout = 'heute') {
     root.dataset.wired = '1';
     root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('hourly')) stripPos.left = e.target.scrollLeft; }, { capture: true, passive: true });
     watchHold(root); // Kachel gedrückt halten: sortieren
-    watchHero(root, () => ({ d: lastData, now: lastNow }));
+    head.watch(root, () => ({ d: lastData, now: lastNow }));
     root.addEventListener('click', (e) => {
       const moon = e.target.closest('[data-moon]');
       if (moon) { openMoon(moon, { tz: lastData.tz, lat: lastPlace?.lat ?? 0 }); return; }
@@ -204,7 +205,7 @@ export function renderToday(root, ctx, layout = 'heute') {
       const i = +b.dataset.hour;
       if (openHour === i) closeHourDetail(root);
       else showHourDetail(root, i, true);
-      holdHour(root, lastData, lastNow, openHour == null ? 0 : openHour - lastData.hourIndex); // der Wetterkopf geht mit
+      head.hold(root, lastData, lastNow, openHour == null ? 0 : openHour - lastData.hourIndex); // der Wetterkopf geht mit
     });
   }
 }
@@ -320,7 +321,8 @@ function rainBlock(say, p, isDay, wide) {
     </div>`;
 }
 
-function hourlyItems(d) {
+/** open: aufgeklappte Stunde; detail: Antippen klappt sie auf (id des Bereichs) */
+export function hourlyItems(d, open, detail = 'hour-detail') {
   const h = d.hourly;
   const tz = d.tz;
   const start = d.hourIndex;
@@ -331,9 +333,9 @@ function hourlyItems(d) {
     const isDay = h.isDay[i] === 1;
     const code = h.code[i], tmp = h.temp[i]; // Stunde „Jetzt“: Werte von jetzt (withRadar)
     const label = isNow ? 'Jetzt' : fmtHour(h.time[i], tz);
-    const aria = `${label}, ${wxText(code, isDay)}, ${U.temp(tmp, true)}. Details anzeigen`;
+    const aria = `${label}, ${wxText(code, isDay)}, ${U.temp(tmp, true)}${detail ? '. Details anzeigen' : ''}`;
     out.push(`<li class="hr${isNow ? ' hr-now' : ''}">
-      <button type="button" class="hr-btn" data-hour="${i}" aria-expanded="${openHour === i}" aria-controls="hour-detail" aria-label="${esc(aria)}">
+      <button type="button" class="hr-btn" data-hour="${i}" ${detail ? `aria-expanded="${open === i}" aria-controls="${detail}"` : `aria-pressed="${open === i}"`} aria-label="${esc(aria)}">
         <span class="hr-t">${label}</span>
         ${wxIcon(wxIconKey(code, isDay), 'wx wx-sm')}
         <span class="hr-temp">${U.temp(tmp)}</span>

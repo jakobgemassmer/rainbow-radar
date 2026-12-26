@@ -679,7 +679,7 @@ button.row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .sk { animation: none; }
-  .tap-ring, .rp-halo, .rp-bubble, .te-box { animation: none !important; }
+  .tap-ring, .rp-halo, .rp-bubble, .te-box, .ue-ck { animation: none !important; }
   .fx, .compass .c-streaks { display: none; }
   .compass .c-sway, .sun-arc .sa-rays, .sun-arc .sa-stars circle, .moon-stars circle, .wx-hero { animation: none !important; }
 }
@@ -1065,8 +1065,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .rp-spot.out { opacity: 0; transition: opacity .2s; }
 .rp-bubble .wx { width: 36px; height: 36px; }
 .rp-wx:empty { display: none; }
-.rp-bubble b { width: max-content; max-width: min(15em, 52vw); font-size: 1.0625rem; line-height: 21px; }
-.rp-now { display: block; font-size: 0.875rem; line-height: 18px; color: var(--label2); font-variant-numeric: tabular-nums; }
+.rp-bubble b { width: max-content; max-width: min(15em, 52vw); font-size: 1.0625rem; line-height: 1.3125rem; }
+.rp-now { display: block; font-size: 0.875rem; line-height: 1.125rem; color: var(--label2); font-variant-numeric: tabular-nums; }
 .rp-go { flex: none; width: 44px; height: 44px; margin-left: 3px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-contrast); }
 .rp-go svg { width: 17px; height: 17px; }
 .rp-go:active { opacity: .7; }
@@ -1268,6 +1268,34 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .pl-opt input:disabled { cursor: default; }
 .pl-opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
 @media (prefers-reduced-motion: reduce) { .pl-chev { transition: none; } }
+/* „Das kann die App“ (js/howto.js): Übungen mit Haken */
+.ue-said { margin: 2px 0 0; font-size: 1rem; color: var(--label2); }
+.ue-bar { height: 6px; margin: 10px 0 24px; border-radius: 3px; background: var(--fill2); overflow: hidden; }
+.ue-bar i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); transition: width .4s cubic-bezier(.3, .8, .3, 1); }
+.ue-task { margin-bottom: 30px; }
+.ue-task > header { display: flex; gap: 12px; margin-bottom: 12px; }
+.ue-task > header h3 { font-size: 1.125rem; line-height: 1.55rem; font-weight: 600; }
+.ue-ck { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--label2); }
+.ue-ck svg { width: 18px; height: 18px; color: var(--accent-contrast); visibility: hidden; }
+.ok > header .ue-ck { background: var(--accent); box-shadow: none; animation: rp-pop .3s cubic-bezier(.2, 1.3, .4, 1); }
+.ok > header .ue-ck svg { visibility: visible; }
+/* Satz davor und danach liegen übereinander, damit beim Wechsel nichts springt */
+.ue-txt { display: grid; font-size: 0.9375rem; line-height: 1.35; color: var(--label2); }
+.ue-txt span { grid-area: 1 / 1; }
+.ue-task:not(.ok) .ue-txt span:last-child, .ok .ue-txt span:first-child { visibility: hidden; }
+.ue .hero-now { margin: 0 0 12px; }
+.ue .card, .ue .tiles { margin: 0; }
+.ue-move { border-radius: var(--radius); }
+.ue-move .te-grid { padding: 0; min-height: var(--h); }
+.ue-move .te-item, .ue-move .te-box { height: 100%; }
+.ue-calm .te-box { animation: none; }
+.ue-map { position: relative; height: max(264px, 16.5rem); border-radius: var(--radius); overflow: hidden; }
+.ue-canvas { position: absolute; inset: 0; z-index: 0; background: #f2efe9; font-family: var(--font); }
+.ue-canvas > p { padding: 16px; color: var(--label2); }
+[data-theme="dark"] .ue-canvas { background: #1f1f21; }
+.ue-map .leaflet-control-attribution { padding: 2px 6px; font-size: 10px; line-height: 15px; color: #444; background: rgba(255, 255, 255, .78); }
+.ue-map .leaflet-control-attribution a { color: inherit; text-decoration: none; }
+[data-theme="dark"] .ue-map .leaflet-control-attribution { background: rgba(28, 28, 30, .72); color: #c7c7cc; }
 /* Favoriten: „Bearbeiten“ neben der Überschrift */
 .group-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; }
 .group-head .group-title { margin-top: 0; }

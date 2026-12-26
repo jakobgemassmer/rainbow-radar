@@ -7,8 +7,8 @@ import { readTiles, saveTiles, tileOf, tileSpans } from './tiles.js';
 import { frozen } from './config/freeze.js';
 
 const HOLD = frozen({ ms: 480, slackPx: 9, vibrateMs: 12, clickMs: 900 }); // Gedrückthalten: Dauer, erlaubtes Zittern; danach zählt das Loslassen so lange nicht als Tippen
-const DRAG = frozen({ grabMs: 140, slackPx: 8, moveMs: 200, edgePx: 70, scrollPx: 9, lift: 1.05 }); // Ziehen: kurz halten, sonst rollt die Seite; am Rand rollt sie mit
-const MORPH_MS = 380; // Übergang zwischen „Heute“ und den kleinen Kacheln
+export const DRAG = frozen({ grabMs: 140, slackPx: 8, moveMs: 200, edgePx: 70, scrollPx: 9, lift: 1.05 }); // Ziehen: kurz halten, sonst rollt die Seite; am Rand rollt sie mit
+export const MORPH_MS = 380; // Übergang zwischen „Heute“ und den kleinen Kacheln
 const COLS = 2;
 
 let app = null;  // { root(), render() }
@@ -20,7 +20,8 @@ export function initTilesEdit(a) { app = a; }
 
 // ---------- Gedrückthalten ----------
 
-export function watchHold(root) {
+/** start: was Gedrückthalten auslöst, bekommt die id der Kachel (js/howto.js: Übung) */
+export function watchHold(root, start = startTilesEdit) {
   let timer = 0, x0 = 0, y0 = 0, id = '';
   const stop = () => { clearTimeout(timer); timer = 0; };
   root.addEventListener('pointerdown', (e) => {
@@ -38,7 +39,7 @@ export function watchHold(root) {
       setTimeout(() => window.removeEventListener('click', eat, { capture: true }), HOLD.clickMs);
       // die gedrückte Kachel verschwindet mit dem Neuzeichnen: Ihr Loslassen kommt dann nur noch bei ihr selbst an
       for (const n of ['touchend', 'touchcancel']) target.addEventListener(n, () => app.released(), { once: true });
-      startTilesEdit(id);
+      start(id);
     }, HOLD.ms);
   });
   root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > HOLD.slackPx) stop(); });
@@ -50,9 +51,9 @@ export function watchHold(root) {
 
 // ---------- Bearbeiten ----------
 
-const rects = (root, sel) => new Map([...root.querySelectorAll(sel)].map((e) => [e.dataset.tile, e.getBoundingClientRect()]));
+export const rects = (root, sel) => new Map([...root.querySelectorAll(sel)].map((e) => [e.dataset.tile, e.getBoundingClientRect()]));
 /** Elemente von ihrer alten Lage (from) an ihre neue gleiten lassen */
-function glide(root, sel, from, ms, skip = null) {
+export function glide(root, sel, from, ms, skip = null) {
   if (reducedMotion()) return;
   for (const e of root.querySelectorAll(sel)) {
     const a = from.get(e.dataset.tile), b = e.getBoundingClientRect();
@@ -63,7 +64,7 @@ function glide(root, sel, from, ms, skip = null) {
 }
 
 /** Kacheln, die „Heute“ gerade zeigt, mit ihrem Wert (steht klein in der Kachel) */
-function valuesOf(root) {
+export function valuesOf(root) {
   return new Map([...root.querySelectorAll('.tb')].map((e) => [e.dataset.tile, (e.querySelector('.tile-big, .ws-n b, .sun-t b, .pl-head, .moon-now b')?.textContent || '').trim()]));
 }
 
@@ -85,7 +86,10 @@ export function startTilesEdit(focusId = '') {
   glide(root, '.te-item', from, MORPH_MS);
   root.querySelector('.te').addEventListener('click', onClick);
   root.querySelector('.te-grid').addEventListener('keydown', onKey);
-  wireDrag(root.querySelector('.te-grid'));
+  wireDrag(root.querySelector('.te-grid'), {
+    host: root.querySelector('.te'), spans: () => tileSpans(visible(), COLS), move, done: () => saveTiles(edit),
+    scroll: (by) => window.scrollBy(0, by), still: () => document.documentElement.scrollHeight <= window.innerHeight + 1,
+  });
   (root.querySelector(`.te-item[data-tile="${focusId}"]`) || root.querySelector('#te-t')).focus({ preventScroll: true });
   app.announce('Kacheln anpassen. Mit den Pfeiltasten verschieben.');
 }
@@ -105,17 +109,18 @@ export function stopTilesEdit({ render = true } = {}) {
 
 const visible = () => edit.order.filter((id) => !edit.hidden.includes(id));
 
-function itemHtml({ id, span }) {
-  const t = tileOf(id), name = esc(t.name), v = edit.values.get(id);
+/** value: Wert in der Kachel, del: mit Knopf zum Ausblenden */
+export function itemHtml({ id, span }, value, del = true) {
+  const t = tileOf(id), name = esc(t.name);
   return `<li class="te-item${span > 1 ? ' te-wide' : ''} te-${id}" data-tile="${id}" tabindex="0" style="grid-column:span ${span}" aria-label="${name}. Pfeiltasten verschieben">
-      <div class="te-box"><span class="te-name">${name}</span>${t.always ? '' : `<b>${esc(v || '')}</b>`}${t.icon ? uiIcon(t.icon) : ''}</div>
-      <button type="button" class="te-del" data-del="${id}" aria-label="${name} ausblenden">${uiIcon('minus')}</button>
+      <div class="te-box"><span class="te-name">${name}</span>${t.always ? '' : `<b>${esc(value || '')}</b>`}${t.icon ? uiIcon(t.icon) : ''}</div>
+      ${del ? `<button type="button" class="te-del" data-del="${id}" aria-label="${name} ausblenden">${uiIcon('minus')}</button>` : ''}
     </li>`;
 }
 
 function draw() {
   const grid = edit.root.querySelector('.te-grid'), off = edit.root.querySelector('.te-off');
-  grid.innerHTML = tileSpans(visible(), COLS).map(itemHtml).join('');
+  grid.innerHTML = tileSpans(visible(), COLS).map((x) => itemHtml(x, edit.values.get(x.id))).join('');
   const hidden = edit.order.filter((id) => edit.hidden.includes(id));
   off.hidden = !hidden.length;
   off.innerHTML = `<span>${hidden.some((id) => !tileOf(id).always) ? 'Ausgeblendet, zu finden unter „Weitere Werte“' : 'Ausgeblendet'}</span>${hidden.map((id) => `<button type="button" data-add="${id}" aria-label="${esc(tileOf(id).name)} wieder zeigen">${uiIcon('plus')}${esc(tileOf(id).name)}</button>`).join('')}`;
@@ -157,13 +162,16 @@ function onKey(e) {
 
 // ---------- Ziehen (Finger und Maus) ----------
 
-function wireDrag(grid) {
+/** o: { host: Element für die gezogene Kachel, spans: () => [{ id, span }] in Reihenfolge, move(id, Ziel-id), done(): losgelassen,
+ *       scroll(px): am Rand mitrollen, still(): nichts zu rollen, der Finger zieht sofort } */
+export function wireDrag(grid, o) {
   let d = null; // { li, ghost, dx, dy, x, y, at: Zeit der letzten Umordnung }
   const begin = (li, x, y) => {
     const r = li.getBoundingClientRect(), ghost = li.cloneNode(true);
     ghost.classList.add('te-ghost');
+    ghost.style.setProperty('--card', getComputedStyle(li).getPropertyValue('--card')); // im Blatt ist sie dunkel heller
     Object.assign(ghost.style, { width: `${r.width}px`, height: `${r.height}px` });
-    edit.root.querySelector('.te').append(ghost);
+    o.host.append(ghost);
     li.classList.add('te-gap');
     d = { li, id: li.dataset.tile, ghost, dx: x - r.left, dy: y - r.top, x, y, at: 0, raf: 0 };
     d.raf = requestAnimationFrame(roll);
@@ -174,7 +182,7 @@ function wireDrag(grid) {
   const roll = () => {
     if (!d) return;
     const by = d.y < DRAG.edgePx ? -DRAG.scrollPx : d.y > window.innerHeight - DRAG.edgePx ? DRAG.scrollPx : 0;
-    if (by) window.scrollBy(0, by);
+    if (by) o.scroll(by);
     d.raf = requestAnimationFrame(roll);
   };
   const drag = (x, y) => {
@@ -184,16 +192,16 @@ function wireDrag(grid) {
     const over = [...grid.children].find((e) => { const r = e.getBoundingClientRect(); return e !== d.li && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
     if (!over) return;
     const from = rects(grid, '.te-item');
-    move(d.id, over.dataset.tile);
+    o.move(d.id, over.dataset.tile);
     d.at = performance.now();
     // umhängen statt neu zeichnen: Die gezogene Kachel muss dasselbe Element bleiben, sonst bricht die Berührung ab
-    const list = visible();
-    for (const { id, span } of tileSpans(list, COLS)) {
+    const list = o.spans();
+    for (const { id, span } of list) {
       const e = grid.querySelector(`[data-tile="${id}"]`);
       e.style.gridColumn = `span ${span}`;
       e.classList.toggle('te-wide', span > 1);
     }
-    orderAround(grid, d.li, list);
+    orderAround(grid, d.li, list.map((x) => x.id));
     glide(grid, '.te-item', from, DRAG.moveMs, d.li);
   };
   const end = () => {
@@ -205,7 +213,7 @@ function wireDrag(grid) {
     ghost.remove();
     li.classList.remove('te-gap');
     if (!reducedMotion()) li.animate({ transform: [`translate(${g.left - r.left}px, ${g.top - r.top}px) scale(${DRAG.lift})`, 'none'] }, { duration: DRAG.moveMs, easing: 'ease-out' });
-    saveTiles(edit);
+    o.done();
   };
 
   // Finger: Passt alles auf den Bildschirm, zieht er sofort; sonst erst nach kurzem Halten, damit sich die Seite rollen lässt
@@ -215,7 +223,7 @@ function wireDrag(grid) {
     const li = e.target.closest('.te-item');
     if (!li || e.touches.length !== 1 || e.target.closest('button')) return;
     const { clientX: x, clientY: y } = e.touches[0];
-    t = { li, x, y, still: document.documentElement.scrollHeight <= window.innerHeight + 1 };
+    t = { li, x, y, still: o.still() };
     if (!t.still) t.timer = setTimeout(() => { if (t) { const s = t; t = null; begin(s.li, s.x, s.y); } }, DRAG.grabMs);
     const onMove = (ev) => {
       const p = ev.touches[0];

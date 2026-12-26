@@ -63,17 +63,6 @@ function hourOf(d, now, k) {
   return { x, html: inner(d, now, x, text, k) };
 }
 
-/** k: festgehaltene Stunde ab jetzt */
-export function heroHtml(d, now, k = 0) {
-  const { x, html } = hourOf(d, now, k);
-  hour = held = k;
-  cancelAnimationFrame(raf);
-  return `<section class="${skyOf(x)}" data-fx="${fxKey(x)}" aria-labelledby="today-title">
-      <div class="hero-fx">${heroFx(x.code, x.isDay)}</div>
-      ${html}
-    </section>`;
-}
-
 /** Beschriftung der Zeitleiste: Was eine wichtigere (weiter vorn) berührt, fällt weg */
 function fitWay(root) {
   const el = root.querySelector('.hero-way');
@@ -106,67 +95,85 @@ export function fitHero(root) {
 // ---------- Durch den Tag wischen ----------
 
 const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28 }); // ab hier zählt es als Wischen; Weg je Stunde; Zeit je Stunde, wenn er von selbst läuft
-let hour = 0, held = 0, raf = 0; // gezeigte und festgehaltene Stunde ab jetzt (negativ: vorher)
 
-/** Kopf auf Stunde k ab jetzt stellen (0: jetzt). Das berührte Element bleibt stehen, nur sein Inhalt ändert sich */
-function showHour(root, d, now, k) {
-  const el = root.querySelector('.hero-now');
-  if (!el || k === hour) return;
-  const { x, html } = hourOf(d, now, k), is = fxKey(x);
-  hour = k;
-  const fx = el.querySelector('.hero-fx'), fxHtml = is === el.dataset.fx ? fx.innerHTML : heroFx(x.code, x.isDay);
-  el.dataset.fx = is;
-  el.className = skyOf(x);
-  morph(el, `<div class="hero-fx">${fxHtml}</div>${html}`);
-  fitHero(root);
-}
+/** Ein Wetterkopf mit eigenem Stand (in „Heute“ und zum Üben in js/howto.js): { html, hold, watch } */
+export function createHero() {
+  let hour = 0, held = 0, raf = 0; // gezeigte und festgehaltene Stunde ab jetzt (negativ: vorher)
 
-/** Kopf Stunde für Stunde auf k laufen lassen */
-function runTo(root, d, now, k) {
-  cancelAnimationFrame(raf);
-  if (reducedMotion()) { showHour(root, d, now, k); return; }
-  const from = hour, dir = Math.sign(k - from), t0 = performance.now();
-  const step = (t) => {
-    const done = Math.min(Math.abs(k - from), Math.max(0, Math.floor((t - t0) / SCRUB.backMs)));
-    showHour(root, d, now, from + dir * done);
-    if (hour !== k) raf = requestAnimationFrame(step);
-  };
-  raf = requestAnimationFrame(step);
-}
-/** Stunde k ab jetzt festhalten (0: wieder jetzt), bis eine andere kommt; auch nach dem Wischen läuft der Kopf dorthin zurück */
-export function holdHour(root, d, now, k) {
-  held = k;
-  runTo(root, d, now, k);
-}
-
-/** get: () => { d, now } – die gezeigten Daten */
-export function watchHero(root, get) {
-  let x0 = 0, y0 = 0, k0 = 0, state = '';
-  root.addEventListener('touchstart', (e) => {
-    state = '';
-    if (e.touches.length !== 1 || !e.target.closest('.hero-now') || !get().d) return;
+  /** k: festgehaltene Stunde ab jetzt */
+  function html(d, now, k = 0) {
+    const { x, html: body } = hourOf(d, now, k);
+    hour = held = k;
     cancelAnimationFrame(raf);
-    [x0, y0, k0, state] = [e.touches[0].clientX, e.touches[0].clientY, hour, 'wait'];
-  }, { passive: true });
-  root.addEventListener('touchmove', (e) => {
-    if (!state) return;
-    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
-    if (state === 'wait') {
-      if (Math.hypot(dx, dy) < SCRUB.lockPx) return;
-      if (Math.abs(dx) <= Math.abs(dy)) { state = ''; return; }
-      state = 'drag';
-      x0 += Math.sign(dx) * SCRUB.lockPx;
-    }
-    e.stopPropagation(); // Ziehen zum Aktualisieren (js/ptr.js) bleibt aus
-    const { d, now } = get(), [first, last] = reach(d);
-    showHour(root, d, now, Math.max(first, Math.min(last, k0 + Math.round((e.touches[0].clientX - x0) / SCRUB.hourPx))));
-  }, { passive: true });
-  const end = () => {
-    state = '';
-    if (hour === held) return;
-    const { d, now } = get();
-    runTo(root, d, now, held);
-  };
-  root.addEventListener('touchend', end);
-  root.addEventListener('touchcancel', end);
+    return `<section class="${skyOf(x)}" data-fx="${fxKey(x)}" aria-labelledby="today-title">
+        <div class="hero-fx">${heroFx(x.code, x.isDay)}</div>
+        ${body}
+      </section>`;
+  }
+
+  /** Kopf auf Stunde k ab jetzt stellen (0: jetzt). Das berührte Element bleibt stehen, nur sein Inhalt ändert sich */
+  function showHour(root, d, now, k) {
+    const el = root.querySelector('.hero-now');
+    if (!el || k === hour) return;
+    const { x, html: next } = hourOf(d, now, k), is = fxKey(x);
+    hour = k;
+    const fx = el.querySelector('.hero-fx'), fxHtml = is === el.dataset.fx ? fx.innerHTML : heroFx(x.code, x.isDay);
+    el.dataset.fx = is;
+    el.className = skyOf(x);
+    morph(el, `<div class="hero-fx">${fxHtml}</div>${next}`);
+    fitHero(root);
+  }
+
+  /** Kopf Stunde für Stunde auf k laufen lassen */
+  function runTo(root, d, now, k) {
+    cancelAnimationFrame(raf);
+    if (reducedMotion()) { showHour(root, d, now, k); return; }
+    const from = hour, dir = Math.sign(k - from), t0 = performance.now();
+    const step = (t) => {
+      const done = Math.min(Math.abs(k - from), Math.max(0, Math.floor((t - t0) / SCRUB.backMs)));
+      showHour(root, d, now, from + dir * done);
+      if (hour !== k) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+  /** Stunde k ab jetzt festhalten (0: wieder jetzt), bis eine andere kommt; auch nach dem Wischen läuft der Kopf dorthin zurück */
+  function hold(root, d, now, k) {
+    held = k;
+    runTo(root, d, now, k);
+  }
+
+  /** get: () => { d, now } – die gezeigten Daten; done: gewischt und losgelassen */
+  function watch(root, get, done = () => {}) {
+    let x0 = 0, y0 = 0, k0 = 0, state = '';
+    root.addEventListener('touchstart', (e) => {
+      state = '';
+      if (e.touches.length !== 1 || !e.target.closest('.hero-now') || !get().d) return;
+      cancelAnimationFrame(raf);
+      [x0, y0, k0, state] = [e.touches[0].clientX, e.touches[0].clientY, hour, 'wait'];
+    }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (!state) return;
+      const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      if (state === 'wait') {
+        if (Math.hypot(dx, dy) < SCRUB.lockPx) return;
+        if (Math.abs(dx) <= Math.abs(dy)) { state = ''; return; }
+        state = 'drag';
+        x0 += Math.sign(dx) * SCRUB.lockPx;
+      }
+      e.stopPropagation(); // Ziehen zum Aktualisieren (js/ptr.js) bleibt aus
+      const { d, now } = get(), [first, last] = reach(d);
+      showHour(root, d, now, Math.max(first, Math.min(last, k0 + Math.round((e.touches[0].clientX - x0) / SCRUB.hourPx))));
+    }, { passive: true });
+    const end = () => {
+      if (state === 'drag') done();
+      state = '';
+      if (hour === held) return;
+      const { d, now } = get();
+      runTo(root, d, now, held);
+    };
+    root.addEventListener('touchend', end);
+    root.addEventListener('touchcancel', end);
+  }
+
+  return { html, hold, watch };
 }

@@ -70,7 +70,7 @@ const preload = createPreload(st, { nc, query: () => map && mapQuery(), listDue:
 
 let leafletPromise = null;
 /** Leaflet einmal laden (mehrere Aufrufe teilen sich das Laden); nach einem Fehler beim nächsten Mal erneut */
-function loadLeaflet() {
+export function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   return (leafletPromise ||= new Promise((resolve, reject) => {
     if (!document.querySelector('link[data-leaflet]')) {

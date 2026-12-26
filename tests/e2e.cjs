@@ -3464,6 +3464,103 @@ async function shortTest(browser, base, errors) {
     await c2.close();
   }
 
+  // ---------- 15. „Das kann die App“: Gesten in den Einstellungen ausprobieren ----------
+  if (turn('15', 12)) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await seedFavs(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#aqi-tile', { timeout: 15000 });
+    await splashGone(page);
+    const today = () => page.evaluate(() => [document.querySelector('#view-heute .hero-text').textContent, [...document.querySelectorAll('#view-heute .tb')].map((e) => e.dataset.tile).join(), document.querySelectorAll('#view-heute .flip.on').length, localStorage.getItem('rr:v1:tiles')].join(' | '));
+    const before = await today();
+    await openSettings(page, 'howto');
+    await page.waitForSelector('.ue-map .loc-pill');
+    const state = () => page.evaluate(() => ({ said: document.querySelector('.ue-said').textContent, ok: [...document.querySelectorAll('.ue-task.ok')].map((e) => e.dataset.task).join() }));
+    const start = await page.evaluate(() => ({ title: document.querySelector('.sheet-title').textContent, tasks: document.querySelectorAll('.ue-task').length, pill: document.querySelector('.ue-map .loc-pill').textContent.trim(), name: document.querySelector('#today-title').textContent,
+      twice: [...document.querySelectorAll('[id]')].map((e) => e.id).filter((x, k, a) => a.indexOf(x) !== k).join(), wide: document.querySelector('.sheet-body').scrollWidth <= innerWidth }));
+    const s0 = await state();
+    check('Ausprobieren: vier Übungen, nichts erledigt; der gewählte Ort steht schon auf der Karte; keine doppelten Kennungen', start.title === 'Das kann die App' && start.tasks === 4 && s0.ok === '' && start.pill.startsWith(start.name) && /°$/.test(start.pill) && !start.twice && start.wide, JSON.stringify([start, s0]));
+    await page.screenshot({ path: path.join(OUT, '150-ausprobieren.png') });
+    // 1: Stunde
+    const want = await page.locator('.ue .hr-temp').nth(4).textContent();
+    await page.locator('.ue .hr-btn').nth(4).tap();
+    await page.waitForTimeout(600);
+    const h = await page.evaluate(() => [document.querySelector('.ue .hero-temp').textContent, document.querySelector('.ue .hero-text').innerText.split('\n')[0], document.querySelector('.ue .hr-btn[aria-pressed="true"] .hr-t').textContent]);
+    const s1 = await state();
+    check('Ausprobieren: Stunde antippen stellt den Wetterkopf der Übung', h[0] === want && h[1].endsWith(h[2]) && s1.ok === 'hour' && s1.said === '1 von 4 ausprobiert', JSON.stringify([want, h, s1]));
+    // 2: Kachel umdrehen
+    await page.locator('.ue .flip-btn').first().tap();
+    const s2 = await state();
+    check('Ausprobieren: Kachel antippen dreht sie um', s2.ok === 'hour,flip' && await page.locator('.ue .flip.on').count() === 1, JSON.stringify(s2));
+    // 3: gedrückt halten, dann ziehen
+    const cdp = await ctx.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y }] });
+    await page.evaluate(() => document.querySelector('.ue-move').scrollIntoView({ block: 'center' }));
+    const box = async (sel) => page.locator(sel).first().boundingBox();
+    const order = () => page.$$eval('.ue-move [data-tile]', (e) => e.map((x) => x.dataset.tile).join());
+    const o0 = await order(), b0 = await box('.ue-move .tb'), high = (await box('.ue-move')).height;
+    await touch('touchStart', b0.x + 50, b0.y + 50);
+    await page.waitForSelector('.ue-move .te-item', { timeout: 3000 });
+    await touch('touchEnd');
+    await page.waitForTimeout(500);
+    const hint = await page.textContent('[data-task="move"] .ue-txt span'), s3a = await state(), b1 = await box('.ue-move .te-item');
+    await touch('touchStart', b1.x + 50, b1.y + 40);
+    await page.waitForTimeout(250);
+    for (let k = 0; k <= 12; k++) { await touch('touchMove', b1.x + 50 + k * 15, b1.y + 40); await page.waitForTimeout(16); }
+    await page.screenshot({ path: path.join(OUT, '151-kachel-ziehen.png') });
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+    const o1 = await order(), s3 = await state();
+    check('Ausprobieren: Gedrückthalten lässt die Kacheln wackeln, Ziehen tauscht sie, die Höhe bleibt', hint.startsWith('Zieh sie') && !s3a.ok.includes('move') && o1 === o0.split(',').reverse().join() && s3.ok.includes('move') && Math.abs((await box('.ue-move')).height - high) < 2
+      && await page.locator('.te-ghost').count() === 0, JSON.stringify([hint, o0, o1, s3a, s3, high]));
+    // 4: Karte
+    await page.evaluate(() => document.querySelector('.ue-map').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(200);
+    const m = await box('.ue-canvas');
+    await page.touchscreen.tap(m.x + 100, m.y + 170);
+    await page.waitForFunction(() => /°/.test(document.querySelector('.ue-map .rp-now')?.textContent || ''), null, { timeout: 5000 });
+    const spot = await page.evaluate(() => { const r = (e) => e.getBoundingClientRect(), c = r(document.querySelector('.ue-canvas')), b = r(document.querySelector('.ue-map .rp-bubble')); return { inside: b.left >= c.left && b.right <= c.right && b.top >= c.top, pill: document.querySelector('.ue-map .loc-pill').checkVisibility(), text: document.querySelector('.ue-map .rp-bubble').innerText, go: document.querySelector('.ue-map .rp-go').localName }; });
+    const s4 = await state();
+    check('Ausprobieren: Karte antippen zeigt das Wetter dort, der gewählte Ort bleibt; alles geschafft', spot.inside && spot.pill && spot.go === 'span' && s4.ok === 'hour,flip,move,map' && s4.said === 'Alles ausprobiert', JSON.stringify([spot, s4]));
+    await page.screenshot({ path: path.join(OUT, '152-alles-ausprobiert.png') });
+    // zurück und noch einmal: von vorn, diesmal mit der Tastatur; „Heute“ blieb, wie es war
+    await page.click('.sheet-back');
+    await page.waitForFunction(() => document.querySelector('.sheet-title').textContent === 'Einstellungen' && !document.querySelector('.sheet-still'));
+    await page.click('.sheet [data-go="howto"]');
+    await page.waitForFunction(() => !document.querySelector('.sheet-still'));
+    const s5 = await state();
+    await page.focus('.ue-move');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    const s6 = await state(), focus = await page.evaluate(() => document.activeElement.dataset.tile);
+    check('Ausprobieren: erneut geöffnet beginnt es von vorn; Verschieben geht mit der Tastatur', s5.ok === '' && s6.ok === 'move' && focus === o0.split(',')[0], JSON.stringify([s5, s6, focus]));
+    // statt zu tippen über den Wetterkopf wischen: Das Blatt bleibt stehen
+    await page.evaluate(() => { document.querySelector('.sheet-body').scrollTop = 0; });
+    const w = await box('.ue .hero-now');
+    await touch('touchStart', w.x + 80, w.y + 60);
+    for (let k = 1; k <= 8; k++) { await touch('touchMove', w.x + 80 + k * 12, w.y + 60); await page.waitForTimeout(16); }
+    const mid = await page.textContent('.ue .hero-text');
+    await touch('touchEnd');
+    await page.waitForTimeout(700);
+    const s7 = await state(), back = await page.textContent('.ue .hero-text');
+    check('Ausprobieren: Wischen über den Wetterkopf zählt auch, er läuft auf jetzt zurück', /Uhr/.test(mid) && mid !== back && s7.ok === 'hour,move' && await page.isVisible('.sheet.show'), JSON.stringify([mid, back, s7]));
+    await closeSettings(page);
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.waitForTimeout(300);
+    const after = await today();
+    check('Ausprobieren: verstellt in „Heute“ nichts', after === before, JSON.stringify([before, after]));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Ausprobieren: ' + e));
+    // ohne Wetter: kurzer Hinweis statt leerer Übungen
+    await page.evaluate(() => localStorage.removeItem('rr:v1:selection'));
+    await page.reload();
+    await splashGone(page);
+    await openSettings(page, 'howto');
+    check('Ausprobieren: ohne gewählten Ort ein Hinweis', /Sobald die App das Wetter/.test(await page.textContent('.sheet-body')) && await page.locator('.ue').count() === 0);
+    await ctx.close();
+  }
+
   turn('Ende', 0);
   check('Keine 404 (Pfade relativ zum Unterpfad)', notFound.length === 0, notFound.join(', '));
   check('Keine Konsolenfehler', allErrors.length === 0, allErrors.join(' | '));

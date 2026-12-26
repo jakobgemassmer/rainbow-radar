@@ -49,16 +49,17 @@ async function measured(list, { lat, lon }, times) {
 /**
  * @param o.map, o.L     Leaflet-Karte
  * @param o.tl           Zeitleiste (js/radar-timeline.js)
- * @param o.panel        Leiste unter der Karte (.map-panel)
+ * @param o.panel        Leiste unter der Karte (.map-panel); ohne sie nur Schild und Blase, ohne Regenverlauf (Übung, js/howto.js)
+ * @param o.root         Element um die Karte (ohne Leiste)
+ * @param o.pad          so weit bleibt der Punkt vom Kartenrand
  * @param o.place        () => gewählter Ort oder null
  * @param o.now          () => { temp, code, isDay } des gewählten Orts oder null
  * @param o.tz           () => Zeitzone der Karte
- * @param o.onPick       (Ort) => void – zum Ort wechseln
+ * @param o.onPick       (Ort) => void – zum Ort wechseln; fehlt er, ist der Pfeil nur ein Bild
  * @param o.changed      () => void – Ort geöffnet, geschlossen oder neu gezeichnet (Quellenvermerk, Uhrzeit)
  */
-export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, enabled, changed = () => {} }) {
-  const box = panel.querySelector('.rp'), bars = panel.querySelector('.rp-bars');
-  const root = panel.closest('.radar');
+export function createRadarPlace({ map, L, tl, panel = null, root = panel?.closest('.radar'), pad = TAP.pad, place, now, tz, onPick, enabled, changed = () => {} }) {
+  const box = panel?.querySelector('.rp'), bars = panel?.querySelector('.rp-bars');
   let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text (Punkte ab jetzt; null: kein Radar), run }
   let run = 0, timer = 0, openedAt = 0, barsFor = null;
 
@@ -88,10 +89,10 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     if (timer) { cancel(); return; } // zweites Tippen: gezoomt wird mit „dblclick“
     ring(e.containerPoint);
     loadCities().catch(() => {});
-    timer = setTimeout(() => { timer = 0; tapped(e.latlng.wrap()); }, TAP.waitMs);
+    timer = setTimeout(() => { timer = 0; tapped(e.latlng.wrap()); }, map.doubleClickZoom.enabled() ? TAP.waitMs : 0);
   });
   // langsamer Doppelklick (Maus): Der Ort ist schon offen, gemeint war der Zoom
-  map.on('dblclick', () => { cancel(); if (cur && performance.now() - openedAt < TAP.slowMs) close(); });
+  map.on('dblclick', () => { cancel(); if (cur && map.doubleClickZoom.enabled() && performance.now() - openedAt < TAP.slowMs) close(); });
   map.on('zoomstart dragstart', cancel);
 
   async function tapped(at) {
@@ -120,13 +121,15 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     openedAt = performance.now();
     spot?.remove();
     spot = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, zIndexOffset: TAP.zIndex,
-      icon: L.divIcon({ className: 'rp-spot', html: `<i class="rp-halo"></i><i class="rp-dot"></i><div class="rp-bubble"><span class="rp-wx"></span><div><b></b><span class="rp-now"></span></div><button type="button" class="rp-go">${uiIcon('chevron')}</button></div>`, iconSize: [TAP.dotPx, TAP.dotPx] }) }).addTo(map);
+      icon: L.divIcon({ className: 'rp-spot', html: `<i class="rp-halo"></i><i class="rp-dot"></i><div class="rp-bubble"><span class="rp-wx"></span><div><b></b><span class="rp-now"></span></div>${onPick ? `<button type="button" class="rp-go">${uiIcon('chevron')}</button>` : `<span class="rp-go" aria-hidden="true">${uiIcon('chevron')}</span>`}</div>`, iconSize: [TAP.dotPx, TAP.dotPx] }) }).addTo(map);
     const bubble = spot.getElement().querySelector('.rp-bubble');
     L.DomEvent.disableClickPropagation(bubble);
-    bubble.querySelector('.rp-go').addEventListener('click', () => { const c = cur; if (c) { close(); onPick(c.place); } });
-    root.classList.add('place-open');
-    box.inert = false;
-    hideHint('mapHint');
+    if (onPick) bubble.querySelector('.rp-go').addEventListener('click', () => { const c = cur; if (c) { close(); onPick(c.place); } });
+    if (box) {
+      root.classList.add('place-open');
+      box.inert = false;
+      hideHint('mapHint');
+    }
     barsFor = null;
     draw();
     changed();
@@ -160,7 +163,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
       barsFor = null;
       draw();
     };
-    nameOf(); weather(); rain();
+    nameOf(); weather(); if (box) rain();
   }
 
   function close() {
@@ -169,7 +172,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     cancel();
     cur = null;
     root.classList.remove('place-open', 'spot-is-place');
-    box.inert = true;
+    if (box) box.inert = true;
     const s = spot;
     spot = null;
     s.getElement()?.classList.add('out');
@@ -195,6 +198,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     el.querySelector('.rp-wx').innerHTML = code == null ? '' : wxIcon(wxIconKey(code, isDay), 'wx');
     el.querySelector('b').textContent = twoLines(name);
     el.querySelector('.rp-now').textContent = [w && U.temp(w.temp), word].filter(Boolean).join(' · ') || (cur.wDone ? 'Wetter nicht verfügbar' : 'Lädt …');
+    if (!box) { drawPill(); return; }
     el.querySelector('.rp-go').setAttribute('aria-label', `Zu ${cur.place.name || 'diesem Ort'} wechseln`);
     const dryTo = cur.series?.at(-1).t;
     // erst hier in Worte fassen: Die Zeitzone des Orts kommt oft später als das Radar
@@ -226,7 +230,7 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
 
   /** Karte so schieben, dass Blase und Punkt frei stehen (oben Umschalter, unten die höhere Leiste) */
   function intoView() {
-    const p = map.latLngToContainerPoint(spot.getLatLng()), s = map.getSize(), { pad } = TAP;
+    const p = map.latLngToContainerPoint(spot.getLatLng()), s = map.getSize();
     const x = Math.max(pad.side, Math.min(s.x - pad.side, p.x)), y = Math.max(pad.top, Math.min(s.y - pad.bottom, p.y));
     if (x !== p.x || y !== p.y) map.panBy([p.x - x, p.y - y], { animate: !reducedMotion() });
     shift();
@@ -239,8 +243,8 @@ export function createRadarPlace({ map, L, tl, panel, place, now, tz, onPick, en
     b.style.setProperty('--dx', `${Math.round(Math.max(TAP.edgePx + half - x, Math.min(max - half - x, 0)))}px`);
   }
   map.on('move', shift);
-  box.querySelector('.rp-x').addEventListener('click', close);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur && !e.defaultPrevented) close(); });
+  box?.querySelector('.rp-x').addEventListener('click', close);
+  if (box) document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur && !e.defaultPrevented) close(); });
 
   return { draw() { if (cur) draw(); else drawPill(); changed(); }, close, get open() { return !!cur; },
     /** Zeitzone des angetippten Orts ('' ohne Ort oder solange sie unbekannt ist) und sein Name (nur ein echter) */

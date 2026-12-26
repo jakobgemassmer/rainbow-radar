@@ -19,6 +19,7 @@ import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { initPlaces, onShowPlaces, refreshFavs } from './ui-places.js';
 import { openSettings, refreshSettings } from './ui-settings.js';
+import { initHowto } from './howto.js';
 import { loadFavCurrent } from './ui-favs.js';
 import { openFavMenu } from './fav-menu.js';
 import { initTilesEdit, startTilesEdit, stopTilesEdit } from './tiles-edit.js';
@@ -301,6 +302,7 @@ function init() {
   });
   initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, onPick: (p) => pickPlace(p), onFrame: startFrame });
   initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }), onSettings: openSettings });
+  initHowto(() => lastData);
   initWide(() => { if (view.current) go(view.current, { replace: true }); });
   initBigText(render);
   onTileCols(render);
