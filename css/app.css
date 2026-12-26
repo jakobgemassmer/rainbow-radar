@@ -1783,7 +1783,7 @@ html.layer-open { overflow: hidden; }
 .wide-cols { display: grid; grid-template-columns: minmax(0, 492fr) minmax(0, 404fr); gap: 0 var(--gap); align-items: start; }
 .wide-over { align-items: stretch; }
 .wide .tiles:not(.tiles-today) { grid-template-columns: 1fr 1fr; }
-.tiles-rows { margin-top: 10px; }
+.tiles-rows { margin-top: 12px; }
 /* Reihen aus vier Spalten (js/tiles.js: tileRows): alles in einer Reihe ist gleich hoch, auch Wetterkopf und Sonne */
 .tr-hero { display: grid; min-width: 0; grid-column: span var(--s, 2); }
 .tr-hero > .hero { margin: 0; height: auto; min-height: 189px; }

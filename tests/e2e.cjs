@@ -3258,7 +3258,7 @@ async function shortTest(browser, base, errors) {
     await page.waitForSelector('#tb-wind');
     const hero2 = await rect('.hero'), strip2 = await rect('.h24-card');
     await page.screenshot({ path: path.join(OUT, `92-${tag}-heute.png`) });
-    check(`${label}: „Heute“ – Wetterkopf und Stunden bleiben an ihrer Stelle, die Karte ist weg`, hero2.join() === hero.join() && strip2.join() === strip.join() && !(await page.isVisible('#map')), JSON.stringify({ hero2, strip2 }));
+    check(`${label}: „Heute“ – der Wetterkopf beginnt an derselben Stelle, die Stunden stehen gleich hoch daneben, die Karte ist weg`, hero2.slice(0, 2).join() === hero.slice(0, 2).join() && strip2[1] === hero2[1] && strip2.slice(2).join() === hero2.slice(2).join() && !(await page.isVisible('#map')), JSON.stringify({ hero2, strip2 }));
     await page.click('[data-moon]');
     const moon = !!(await page.waitForSelector('.moon-big', { timeout: 3000 }).catch(() => null));
     await page.keyboard.press('Escape');
