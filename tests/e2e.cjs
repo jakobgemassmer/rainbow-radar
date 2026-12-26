@@ -3089,9 +3089,9 @@ async function shortTest(browser, base, errors) {
     await page.waitForTimeout(600);
     const p7 = await head();
     check('Stunde antippen: Ansicht gewechselt, danach wieder jetzt', p7.text === h0.text && await page.isHidden('#hour-detail'), JSON.stringify(p7));
-    // Zählwerk: alter Stand 18°, dann neu gezeichnet (Fenster breiter: drei Spalten)
+    // Zählwerk: alter Stand 11° mehr (jede Ziffer anders), dann neu gezeichnet (Fenster breiter: drei Spalten)
     const real = h2.temp;
-    await page.evaluate(() => { document.querySelector('.hero-temp').textContent = '18°'; });
+    await page.evaluate((old) => { document.querySelector('.hero-temp').textContent = old; }, `${parseInt(real, 10) + 11}°`);
     await page.setViewportSize({ width: 760, height: 900 });
     const roll = await page.waitForFunction(() => { const e = document.querySelector('.hero-temp'), r = [...e.querySelectorAll('.roll')]; return r.length && { text: e.textContent, rows: r.map((x) => x.dataset.r.split('\n').join('')).join() }; }, null, { timeout: 3000 }).then((x) => x.jsonValue(), () => ({}));
     await page.waitForTimeout(1100);
