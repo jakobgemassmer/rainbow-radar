@@ -3704,6 +3704,25 @@ async function shortTest(browser, base, errors) {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
     await page.click('.side a[data-view="heute"]');
+    await page.waitForFunction(() => document.querySelector('#tb-pollen') && document.querySelectorAll('.tiles-rows > *').length === 12, null, { timeout: 8000 }).catch(() => {});
+    // Reihen: [Kacheln, unterschiedliche Höhen der sichtbaren Kästen, linker und rechter Rand]
+    const rowsOf = () => page.evaluate(() => {
+      const rows = {}, g = document.querySelector('.tiles-rows').getBoundingClientRect();
+      for (const e of document.querySelectorAll('.tiles-rows > *')) { const r = e.firstElementChild.getBoundingClientRect(); (rows[Math.round(r.top)] ??= []).push({ id: e.dataset.tile || 'hero', r }); }
+      return Object.values(rows).map((l) => ({ ids: l.map((x) => x.id).join(), flush: new Set(l.map((x) => Math.round(x.r.bottom))).size === 1 && Math.abs(l[0].r.left - g.left) < 1 && Math.abs(l.at(-1).r.right - g.right) < 1 }));
+    });
+    const grid0 = await rowsOf();
+    await page.screenshot({ path: path.join(OUT, '172-tablet-heute.png') });
+    check('iPad: Heute in vier bündigen Reihen, zwei zu zweit und zwei zu viert', grid0.map((x) => x.ids).join(' | ') === 'hero,hours | chart,sun | wind,precip,uv,aqi | vis,pollen,moon,humidity' && grid0.every((x) => x.flush), JSON.stringify(grid0));
+    await page.click('[data-action="edit-tiles"]');
+    const inEdit = await page.evaluate(() => [document.querySelectorAll('.te-item').length, document.querySelectorAll('.te-wide').length, document.querySelector('.te-off').innerText.replace(/\s+/g, ' ')].join('|'));
+    check('iPad: „Heute anpassen“ zeigt dieselben Kacheln, drei davon breit', /^11\|3\|.*Luftdruck/.test(inEdit) && !/feucht/.test(inEdit), inEdit);
+    await page.click('[data-del="uv"]');
+    await page.click('.te-done');
+    await page.waitForSelector('.tiles-rows');
+    await page.waitForTimeout(600);
+    const grid1 = await rowsOf();
+    check('iPad: Kachel ausgeblendet – die Reihen bleiben voll und bündig', grid1.length === 4 && !/uv/.test(JSON.stringify(grid1)) && grid1.every((x) => x.flush), JSON.stringify(grid1));
     await page.click('[data-action="edit-tiles"]');
     const te = await page.evaluate(() => { const o = document.querySelector('.te-off'), s = o.querySelector('span').getBoundingClientRect(); return [...o.querySelectorAll('button')].every((b) => b.getBoundingClientRect().top >= s.bottom); });
     check('Heute anpassen: „Ausgeblendet …“ steht allein, die Kacheln darunter', te);

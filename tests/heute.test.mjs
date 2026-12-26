@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 const { moonAt, moonPhaseAt, moonDate, moonSvg } = await import('../js/moon.js');
-const { TILES, cleanTiles, tileSpans, tileColumns, isDefaultOrder } = await import('../js/tiles.js');
+const { TILES, cleanTiles, tileSpans, tileRows, wideTiles, isDefaultOrder } = await import('../js/tiles.js');
 const { dayText, dayRange } = await import('../js/day-text.js');
 const { nearest, loadCities } = await import('../js/towns.js');
 const { CITY_COUNT, CITY_DATA, CITY_SCALE } = await import('../js/cities.js');
@@ -43,8 +43,15 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const full = (ids, n) => { let col = 0; return tileSpans(ids, n).every(({ span }) => { col += span; if (col > n) return false; if (col === n) col = 0; return true; }) && col === 0; };
   const orders = [all, all.filter((x) => x !== 'uv'), ['humidity', 'wind', 'uv', 'aqi', 'moon', 'sun'], [...all].reverse()];
   check('Raster ohne Lücken, bei jeder Ordnung (2 und 3 Spalten)', orders.every((o) => full(o, 2) && full(o, 3)));
-  const cols = tileColumns([...all].reverse(), true, { first: 470, height: () => 150 });
-  check('Zwei Spalten: jede Kachel genau einmal', cols.flat().sort().join() === [...all].sort().join() && cols.every((x) => x.length));
+  // Breites Fenster: jede Reihe genau vier Spalten, jede Kachel einmal, bei jeder Anzahl und Ordnung
+  const cuts = orders.flatMap((o) => o.map((_, n) => o.slice(n))).concat([[]]), say = (r) => r.map((x) => `${x.id}${x.span}`).join(' ');
+  const odd = cuts.filter((o) => { const r = tileRows(o); return !r.every((x) => x.length && x.reduce((a, y) => a + y.span, 0) === 4) || r.flat().map((x) => x.id).sort().join() !== ['hero', ...o].sort().join(); });
+  check('Breites Fenster: jede Reihe voll, jede Kachel genau einmal', !odd.length, odd.map((o) => tileRows(o).map(say).join(' | ')).join(' // '));
+  const start = cleanTiles(null), show = (t, no = '') => tileRows(t.order.filter((x) => !t.hidden.includes(x) && x !== no)).map(say).join(' | ');
+  const base = show(wideTiles(start));
+  check('Breites Fenster, Grundordnung: zwei Reihen groß, zwei Reihen zu viert', base === 'hero2 hours2 | chart2 sun2 | wind1 precip1 uv1 aqi1 | vis1 pollen1 moon1 humidity1', base);
+  const far = show(wideTiles(start, (x) => x !== 'pollen'), 'pollen');
+  check('Ohne Pollen kommt auch der Luftdruck dazu, wer selbst wählt, behält seine Auswahl', far.endsWith('vis1 moon1 humidity1 pressure1') && wideTiles(mine) === mine, far);
 }
 
 // ---------- Tagesfazit ----------

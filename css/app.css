@@ -1476,6 +1476,10 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 /* … Kacheln in einer Spalte, Listen und Überschriften mit Umbruch */
 .big-text :is(.tiles, .wide .tiles) { grid-template-columns: minmax(0, 1fr) !important; }
 .big-text .tiles > * { grid-column: 1 / -1 !important; }
+@media (min-width: 1180px) { /* breites Fenster: schmale Kacheln zu zweit, sonst würden sie riesig */
+  .big-text.wide .tiles-rows { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-auto-flow: dense; }
+  .big-text.wide .tiles-rows > [style="--s:1"] { grid-column: span 1 !important; }
+}
 .big-text .view > header:not(.loc-header) h1 { font-size: 1.5rem; }
 .big-text .row :is(.row-title, .row-sub) { white-space: normal; overflow-wrap: anywhere; }
 .big-text .sheet-back span { display: none; }
@@ -1779,7 +1783,11 @@ html.layer-open { overflow: hidden; }
 .wide-cols { display: grid; grid-template-columns: minmax(0, 492fr) minmax(0, 404fr); gap: 0 var(--gap); align-items: start; }
 .wide-over { align-items: stretch; }
 .wide .tiles:not(.tiles-today) { grid-template-columns: 1fr 1fr; }
-.wide .wide-cols > div:last-child > .tiles-today { margin-top: 12px; }
+.tiles-rows { margin-top: 10px; }
+/* Reihen aus vier Spalten (js/tiles.js: tileRows): alles in einer Reihe ist gleich hoch, auch Wetterkopf und Sonne */
+.tr-hero { display: grid; min-width: 0; grid-column: span var(--s, 2); }
+.tr-hero > .hero { margin: 0; height: auto; min-height: 189px; }
+.tiles-rows .sun-card.card { display: flex; flex-direction: column; justify-content: space-between; }
 .wide #hour-detail, .wide .h24-card { min-width: 0; }
 .wide .tiles-edit-btn { max-width: 380px; margin-left: auto; margin-right: auto; }
 .radar-slot { min-height: 260px; margin-top: 12px; }

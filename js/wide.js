@@ -1,4 +1,4 @@
-// Breites Fenster (Tablet quer, Computer): Seitenleiste statt Tableiste, Übersicht und zweispaltige Ansichten. Hier liegt nur, ob
+// Breites Fenster (Tablet quer, Computer): Seitenleiste statt Tableiste, Übersicht und mehrspaltige Ansichten. Hier liegt nur, ob
 // das Fenster breit ist (css/app.css nutzt dieselbe Grenze über die Klasse „wide“ am <html>), und die Spaltenzahlen.
 import { reducedMotion } from './util.js';
 

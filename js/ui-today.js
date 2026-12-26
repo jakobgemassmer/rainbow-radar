@@ -16,7 +16,7 @@ import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
 import { moonTile, moonShort, openMoon } from './ui-moon.js';
-import { readTiles, tileOf, tileSpans, tileColumns, bigTiles, isDefaultOrder } from './tiles.js';
+import { readTiles, tileOf, tileSpans, tileRows, wideTiles, bigTiles, WIDE_COLS } from './tiles.js';
 import { editingTiles, watchHold } from './tiles-edit.js';
 import { isWide, tileCols } from './wide.js';
 import { errorCard, simpleNote } from './ui-parts.js';
@@ -30,7 +30,6 @@ import { barHeight, STEP } from './rain-soon.js';
 import { rainAnswer } from './rain-answer.js';
 import { reach, wayMarks } from './way.js';
 import { placeKey } from './state.js';
-import { frozen } from './config/freeze.js';
 
 // Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
 // aktualisieren per Herunterziehen (ptr.js)
@@ -114,7 +113,6 @@ export function renderToday(root, ctx, layout = 'heute') {
   }
 
   const wide = isWide(), over = wide && layout === 'uebersicht';
-  const saved = readTiles();
   const html = {
     hours: `<section class="card h24-card" aria-label="Nächste ${HOUR_COUNT - 1} Stunden">
       ${rainBlock(rainAnswer(d, rainP, ctx.rainState), rainP, c.isDay, wide)}
@@ -132,11 +130,12 @@ export function renderToday(root, ctx, layout = 'heute') {
     moon: moonTile(tz, place?.lat ?? 0),
   };
   const tiles = tilesOf(d, todayIdx, ctx, nowSec);
-  const ids = saved.order.filter((id) => (html[id] ?? tiles[id]?.(false)) && !saved.hidden.includes(id));
+  const has = (id) => !!(html[id] ?? tiles[id]?.(false)), saved = wide ? wideTiles(readTiles(), has) : readTiles();
+  const ids = saved.order.filter((id) => has(id) && !saved.hidden.includes(id));
   const big = bigTiles(ids), cols = tileCols();
   // Raster (js/tiles.js: tileSpans): Was mehr als eine Spalte füllt, zeigt seine breite Form
-  const box = ({ id, span }) => `<div class="tb${span === cols ? ' tb-all' : ''}" id="tb-${id}" data-tile="${id}" style="--s:${span}">${html[id] ?? tiles[id](span > 1)}</div>`;
-  const grid = (list) => `<div class="tiles tiles-today" style="--cols:${cols}">${tileSpans(list, cols, big).map(box).join('')}</div>`;
+  const box = (all) => ({ id, span }) => `<div class="tb${span === all ? ' tb-all' : ''}" id="tb-${id}" data-tile="${id}" style="--s:${span}">${html[id] ?? tiles[id](span > 1)}</div>`;
+  const grid = (list) => `<div class="tiles tiles-today" style="--cols:${cols}">${tileSpans(list, cols, big).map(box(cols)).join('')}</div>`;
   // Offene Stunde: Der Kopf zeigt sie weiter; ist sie vorbei, geht es zurück auf jetzt
   const k = openHour == null ? 0 : openHour - d.hourIndex;
   if (k < 0 || k >= HOUR_COUNT) openHour = null;
@@ -149,9 +148,8 @@ export function renderToday(root, ctx, layout = 'heute') {
     body = `<div class="wide-cols wide-over"><div>${hero}${grid(['hours'])}</div><div class="radar-slot" id="radar-slot" data-own="radar"></div></div>
       <section class="card daychart-card" aria-labelledby="over-t"><div class="over-head"><h2 class="card-title" id="over-t">${d.daily.time.length}-Tage-Vorschau</h2><span>Tag antippen für mehr</span></div><div class="daychart" id="over-chart" data-own="chart"></div></section>`;
   } else if (wide) {
-    const rest = ids.filter((id) => id !== 'hours'), h = ids.includes('hours');
-    const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, big, height: (id) => (big.has(id) ? WIDE_PX.wide : WIDE_PX.small) });
-    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${more}${adjust}${install}`;
+    const cells = tileRows(ids).flat().map((x) => (x.id === 'hero' ? `<div class="tr-hero" style="--s:${x.span}">${hero}</div>` : box(WIDE_COLS)(x)));
+    body = `<div class="tiles tiles-today tiles-rows" style="--cols:${WIDE_COLS}">${cells.join('')}</div>${more}${adjust}${install}`;
   } else body = `${hero}${grid(ids)}${more}${adjust}${install}`;
 
   // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
@@ -209,9 +207,6 @@ export function renderToday(root, ctx, layout = 'heute') {
     });
   }
 }
-
-/** px – geschätzte Höhen im breiten Fenster (Kopf mit Stunden, breite und schmale Kachel): verteilt selbst sortierte Kacheln */
-const WIDE_PX = frozen({ top: 430, wide: 180, small: 144 });
 
 let lastData = null, lastPlace = null, lastNow = 0;
 let openHour = null;

@@ -2,21 +2,21 @@
 // js/ui-today.js, sortiert in js/tiles-edit.js.
 import { storage } from './state.js';
 
-/** So viele Kacheln oben sind breit, alle darunter schmal */
-const BIG_FIRST = 4;
-/** Alle Kacheln in der Grundordnung; always: überall breit (schmal wären sie nicht lesbar), side: Spalte im breiten Fenster (Tablet, Computer) bei Grundordnung */
+/** So viele Kacheln oben sind breit, alle darunter schmal; im breiten Fenster (Tablet, Computer) füllen drei mit dem Wetterkopf zwei Reihen */
+const BIG_FIRST = 4, BIG_FIRST_WIDE = 3;
+/** Alle Kacheln in der Grundordnung; always: überall breit (schmal wären sie nicht lesbar), narrow: hat nur eine schmale Form */
 export const TILES = [
   { id: 'hours', name: 'Nächste Stunden', icon: 'clock', always: true },
   { id: 'chart', name: 'Temperatur & Niederschlag', icon: 'chart', always: true },
-  { id: 'sun', name: 'Sonne', icon: 'sun', side: true },
-  { id: 'wind', name: 'Wind', icon: 'wind', side: true },
+  { id: 'sun', name: 'Sonne', icon: 'sun' },
+  { id: 'wind', name: 'Wind', icon: 'wind' },
   { id: 'precip', name: 'Niederschlag' },
-  { id: 'uv', name: 'UV', side: true },
-  { id: 'aqi', name: 'Luftqualität', side: true },
-  { id: 'vis', name: 'Sichtweite', side: true },
-  { id: 'pollen', name: 'Pollen', side: true },
-  { id: 'moon', name: 'Mond' },
-  { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
+  { id: 'uv', name: 'UV' },
+  { id: 'aqi', name: 'Luftqualität' },
+  { id: 'vis', name: 'Sichtweite' },
+  { id: 'pollen', name: 'Pollen', narrow: true },
+  { id: 'moon', name: 'Mond', narrow: true },
+  { id: 'humidity', name: 'Luftfeuchtigkeit' },
   { id: 'pressure', name: 'Luftdruck' },
 ];
 /** Anfangs keine Kachel, nur eine Zeile unter „Weitere Werte“ – wie alles, was jemand ausblendet */
@@ -42,8 +42,8 @@ export const readTiles = () => cleanTiles(storage.read('tiles', null));
 export const saveTiles = (t) => storage.write('tiles', cleanTiles(t));
 export const isDefaultOrder = ({ order }) => order.join() === IDS.join();
 
-/** Breite Kacheln der gezeigten Reihenfolge ids: Set der ids */
-export const bigTiles = (ids) => new Set(ids.filter((id, i) => i < BIG_FIRST || tileOf(id).always));
+/** Breite Kacheln der gezeigten Reihenfolge ids: Set der ids. wide: breites Fenster */
+export const bigTiles = (ids, wide = false) => new Set(ids.filter((id, i) => i < (wide ? BIG_FIRST_WIDE : BIG_FIRST) || tileOf(id).always));
 
 /**
  * Breite jeder Kachel in einem Raster mit cols Spalten (big: bigTiles der ganzen Reihenfolge): schmale nebeneinander, die letzte vor einer breiten Kachel oder am
@@ -59,21 +59,44 @@ export function tileSpans(ids, cols, big = bigTiles(ids)) {
   });
 }
 
+/** Spalten im breiten Fenster; der Wetterkopf und jede breite Kachel füllen zwei */
+export const WIDE_COLS = 4;
+const WIDE_SPAN = 2;
+
 /**
- * Zwei Spalten im breiten Fenster. Grundordnung: wie in TILES festgelegt (side); selbst sortiert: der Reihe nach immer in die
- * kürzere Spalte, schmale paarweise. first: Höhe, die links schon steht (Wetterkopf); height(id): geschätzte Höhe
+ * Ordnung im breiten Fenster. Wer nichts umgestellt oder ausgeblendet hat: Bleiben in der letzten Reihe Plätze frei, kommen so viele
+ * der anfangs ausgeblendeten Kacheln dazu. has(id): Für die Kachel gibt es hier Werte
  */
-export function tileColumns(ids, custom, { first, height, big = bigTiles(ids) }) {
-  if (!custom) return [ids.filter((id) => !tileOf(id).side), rightOrder(ids.filter((id) => tileOf(id).side))];
-  const cols = [[], []], at = [first, 0];
-  for (let k = 0; k < ids.length; k++) {
-    const pair = !big.has(ids[k]) && ids[k + 1] && !big.has(ids[k + 1]) ? [ids[k], ids[k + 1]] : [ids[k]];
-    const c = at[1] < at[0] ? 1 : 0;
-    cols[c].push(...pair);
-    at[c] += height(ids[k]);
-    k += pair.length - 1;
-  }
-  return cols;
+export function wideTiles(t, has = () => true) {
+  if (!isDefaultOrder(t) || t.hidden.join() !== HIDDEN.join()) return t;
+  const ids = t.order.filter((id) => !t.hidden.includes(id) && has(id)), used = WIDE_SPAN + ids.length + bigTiles(ids, true).size * (WIDE_SPAN - 1);
+  const add = HIDDEN.filter(has).slice(0, (WIDE_COLS - (used % WIDE_COLS)) % WIDE_COLS);
+  return { ...t, hidden: t.hidden.filter((id) => !add.includes(id)) };
 }
-/** Rechte Spalte der Grundordnung: Wind vor der Sonne (neben dem Wetterkopf) */
-const rightOrder = (ids) => (ids.includes('wind') ? ['wind', ...ids.filter((id) => id !== 'wind')] : ids);
+
+/**
+ * Reihen im breiten Fenster, jede genau WIDE_COLS Spalten voll. Vorn steht der Wetterkopf ('hero'). Passt eine breite Kachel nicht
+ * mehr in die Reihe, rückt die nächste schmale vor; was am Ende frei bleibt, füllen die Kacheln der letzten Reihe.
+ * @returns [[{ id, span }]] je Reihe
+ */
+export function tileRows(ids) {
+  const big = bigTiles(ids, true), size = (id) => (big.has(id) ? WIDE_SPAN : 1), left = [...ids], rows = [[{ id: 'hero', span: WIDE_SPAN }]];
+  const free = (row) => WIDE_COLS - row.reduce((a, x) => a + x.span, 0);
+  while (left.length) {
+    let row = rows.at(-1);
+    const k = left.findIndex((id) => size(id) <= free(row));
+    if (k >= 0) { const [id] = left.splice(k, 1); row.push({ id, span: size(id) }); } else { fillRow(row, free(row)); rows.push(row = []); }
+  }
+  // Eine schmale Kachel allein in der letzten Reihe: Die Reihe darüber gibt ihr eine schmale ab
+  const [above, last] = rows.slice(-2);
+  if (last?.length === 1 && last[0].span === 1 && above.at(-1).span === 1) last.unshift(above.pop());
+  for (const row of rows) fillRow(row, free(row));
+  return rows;
+}
+/** n freie Spalten auf die Kacheln der Reihe verteilen: erst die schmalen mit breiter Form, dann die übrigen */
+function fillRow(row, n) {
+  for (; n > 0; n--) {
+    const min = Math.min(...row.map((x) => x.span)), list = row.filter((x) => x.span === min);
+    (list.find((x) => !tileOf(x.id)?.narrow) || list[0]).span++;
+  }
+}

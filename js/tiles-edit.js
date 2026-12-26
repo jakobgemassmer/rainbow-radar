@@ -3,7 +3,8 @@
 import { uiIcon } from './icons.js';
 import { esc, reducedMotion } from './util.js';
 import { hideHint } from './hint.js';
-import { readTiles, saveTiles, tileOf, tileSpans } from './tiles.js';
+import { readTiles, saveTiles, tileOf, tileSpans, bigTiles } from './tiles.js';
+import { isWide } from './wide.js';
 import { frozen } from './config/freeze.js';
 
 const HOLD = frozen({ ms: 480, slackPx: 9, vibrateMs: 12, clickMs: 900 }); // Gedrückthalten: Dauer, erlaubtes Zittern; danach zählt das Loslassen so lange nicht als Tippen
@@ -89,11 +90,12 @@ export function startTilesEdit(focusId = '', x = 0, y = 0) {
   const root = app?.root();
   if (edit || !root?.querySelector('.tb')) return null;
   hideHint('tileHint');
-  const from = rects(root, '.tb'), t = readTiles();
-  edit = { ...t, root, scroll: window.scrollY, values: valuesOf(root) };
+  const from = rects(root, '.tb'), t = readTiles(), values = valuesOf(root);
+  // im breiten Fenster steht vielleicht mehr da als gespeichert (js/tiles.js: wideTiles)
+  edit = { ...t, hidden: t.hidden.filter((id) => !values.has(id)), root, scroll: window.scrollY, values };
   document.documentElement.classList.add('tiles-editing');
   root.innerHTML = `<div class="te no-swipe">
-      <header class="te-head"><div><h1 id="te-t" tabindex="-1">Heute anpassen</h1><p>Ziehen oder ausblenden. Die ersten vier sind breit.</p></div>
+      <header class="te-head"><div><h1 id="te-t" tabindex="-1">Heute anpassen</h1><p>Ziehen oder ausblenden. Die ersten ${isWide() ? 'drei' : 'vier'} sind breit.</p></div>
         <button type="button" class="btn btn-primary te-done">Fertig</button></header>
       <ul class="te-grid" aria-labelledby="te-t"></ul>
       <div class="te-off"></div>
@@ -104,7 +106,7 @@ export function startTilesEdit(focusId = '', x = 0, y = 0) {
   root.querySelector('.te').addEventListener('click', onClick);
   root.querySelector('.te-grid').addEventListener('keydown', onKey);
   const take = wireDrag(root.querySelector('.te-grid'), {
-    host: root.querySelector('.te'), spans: () => tileSpans(visible(), COLS), move, done: () => saveTiles(edit),
+    host: root.querySelector('.te'), spans, move, done: () => saveTiles(edit),
     scroll: (by) => window.scrollBy(0, by), still: () => document.documentElement.scrollHeight <= window.innerHeight + 1,
   });
   const li = root.querySelector(`.te-item[data-tile="${focusId}"]`);
@@ -127,6 +129,7 @@ export function stopTilesEdit({ render = true } = {}) {
 }
 
 const visible = () => edit.order.filter((id) => !edit.hidden.includes(id));
+const spans = () => { const ids = visible(); return tileSpans(ids, COLS, bigTiles(ids, isWide())); };
 
 function itemHtml({ id, span }) {
   const t = tileOf(id), name = esc(t.name), v = edit.values.get(id);
@@ -138,7 +141,7 @@ function itemHtml({ id, span }) {
 
 function draw() {
   const grid = edit.root.querySelector('.te-grid'), off = edit.root.querySelector('.te-off');
-  grid.innerHTML = tileSpans(visible(), COLS).map(itemHtml).join('');
+  grid.innerHTML = spans().map(itemHtml).join('');
   const hidden = edit.order.filter((id) => edit.hidden.includes(id));
   off.hidden = !hidden.length;
   off.innerHTML = `<span>${hidden.some((id) => !tileOf(id).always) ? 'Ausgeblendet, zu finden unter „Weitere Werte“' : 'Ausgeblendet'}</span>${hidden.map((id) => `<button type="button" data-add="${id}" aria-label="${esc(tileOf(id).name)} wieder zeigen">${uiIcon('plus')}${esc(tileOf(id).name)}</button>`).join('')}`;
