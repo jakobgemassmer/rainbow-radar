@@ -72,7 +72,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     </section>
     <section class="card daylist-card" aria-label="Tage im Überblick">
       ${days ? confKey() : ''}
-      <ol class="daylist">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY)).join('')}</ol>
+      <ol class="daylist" style="--half:${Math.ceil(n / 2)}">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY)).join('')}</ol>
     </section>
     ${sourceLine('vorschau', place)}`);
 
@@ -125,7 +125,7 @@ function dayRow(d, i, ds, pending) {
     + (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '')
     + (mm >= MIN_PRECIP ? `, ${today ? 'noch ' : ''}${U.precip(mm)} Niederschlag` : '') + '. Details öffnen';
   const deg = (v, cls) => `<span class="${cls}"${v == null ? '' : ` style="${tempInk(v)}"`}>${U.temp(v)}</span>`;
-  return `<li>
+  return `<li${i === Math.ceil(dl.time.length / 2) ? ' class="half"' : ''}>
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
       <span class="dr-day"><span class="dr-name">${today ? 'Heute' : esc(fmtWeekdayShort(t, d.tz).slice(0, 2))}</span><span class="dr-date">${fmtDay(t, d.tz)}</span></span>
       ${wxIcon(wxIconKey(code, true), 'wx dr-ic')}

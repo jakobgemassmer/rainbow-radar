@@ -10,7 +10,7 @@ import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dia
 import { sceneSvg } from './scene.js';
 import { skyClass } from './weathercodes.js';
 import { precipKind } from './wx.js';
-import { pollenSelection, POLLEN_LEVELS } from './air.js';
+import { pollenSelection, inPollenDomain, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
 import { frozen } from './config/freeze.js';
@@ -110,8 +110,12 @@ export function windBack(t, h) {
 
 // ---------- Alle Kacheln ----------
 
-/** { id: (breit) => HTML }, '' ohne Daten; short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
-export function tilesOf(d, ti, { air, scene }, now) {
+const NO_VALUE = 'Gerade keine Angabe';
+/** Kachel, deren Wert gerade fehlt: Sie bleibt an ihrem Platz und sagt es */
+const empty = (tid, name, title = name) => flat({ name, title, tid, left: '<p class="tile-big">–</p>', foot: NO_VALUE }, false);
+
+/** { id: (breit) => HTML }, '' nur, wo es den Wert nie gibt (Pollen außerhalb Europas); short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
+export function tilesOf(d, ti, { air, scene, place }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
 
@@ -139,7 +143,7 @@ export function tilesOf(d, ti, { air, scene }, now) {
     curve: mmP && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && (dry ? `Bleibt bei ${U.precip(0)}` : `Spitze ${when(mmP.hi.i)}`), zeroAll: dry };
 
   // Sichtweite: schmal wie breit ein Bild, der Verlauf steht auf der Rückseite
-  const view = (big) => (c.vis == null ? '' : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big }) }));
+  const view = (big) => (c.vis == null ? empty('t-vis', 'Sichtweite') : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big }) }));
 
   // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
   const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];
@@ -155,23 +159,23 @@ export function tilesOf(d, ti, { air, scene }, now) {
   // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen
   const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h) };
 
-  const make = (key, t) => (big) => (t ? curved(key, t, big) : '');
-  const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, sunS = d.daily.sunshine?.[day.i];
+  const make = (key, t) => (big) => curved(key, t, big);
+  const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, pollenHere = !!place && inPollenDomain(place.lat, place.lon), sunS = d.daily.sunshine?.[day.i];
   const short = {
     sun: sunS != null ? `${fmtHMin(sunS)}${tomorrow ? ' morgen' : ''}` : '',
     wind: c.wind != null ? words(U.wind(c.wind), c.gust != null && `Böen ${U.wind(c.gust, false)}`) : '',
     precip: `${U.precip(sum24)} in ${PRECIP_SUM_H} Stunden`,
     uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(Math.round(uvMax))}, ${uvLabel}` : '',
-    aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : '', vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis).toLowerCase()) : '',
-    pollen: plants ? pollenHead(plants) : '', humidity: c.rh != null ? U.percent(c.rh) : '',
+    aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : NO_VALUE, vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis).toLowerCase()) : NO_VALUE,
+    pollen: plants ? pollenHead(plants) : pollenHere ? NO_VALUE : '', humidity: c.rh != null ? U.percent(c.rh) : '',
     pressure: c.pressure != null ? words(U.pressure(c.pressure), diff != null && pressureTrend(diff, PRESSURE_TREND.hpa)) : '',
   };
   return {
     short,
     sun: (big) => sunTile(d, day, now, big),
     wind: (big) => (big ? windWide(c) : curved('wind', wind, false)),
-    humidity: make('humidity', humidity), uv: make('uv', uv), aqi: make('aqi', airTile), precip: make('precip', precip), vis: view, pressure,
-    pollen: () => pollenTile(plants, day.label),
+    humidity: make('humidity', humidity), uv: make('uv', uv), aqi: airTile ? make('aqi', airTile) : () => empty('t-aqi', 'Luftqualität'), precip: make('precip', precip), vis: view, pressure,
+    pollen: () => (plants || !pollenHere ? pollenTile(plants, day.label) : empty('t-pollen', 'Pollen', `Pollen · ${day.label}`)),
   };
 }
 

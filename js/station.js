@@ -32,7 +32,7 @@ export function parseStation(j) {
   const t = Date.parse(w.timestamp) / 1000, temp = w.temperature, km = src.distance / 1000;
   if (!Number.isFinite(t) || !Number.isFinite(temp) || !Number.isFinite(km) || !Number.isFinite(src.height)) return null;
   const station = typeof src.station_name === 'string' ? src.station_name.slice(0, LIMITS.station) : '';
-  return { t, temp, station, km, height: src.height };
+  return { t, temp, station, km, height: src.height, vis: Number.isFinite(w.visibility) ? w.visibility : null };
 }
 
 // Bright Sky misst alle 10 min; antwortet es nicht, der letzte Stundenwert aus dem Zweig „data“
@@ -69,6 +69,12 @@ export function stationDelta(d, obs, now = Date.now() / 1000) {
   const delta = obs.temp - model;
   if (Math.abs(delta) < STATION.minDelta) return null;
   return Math.max(-STATION.maxDelta, Math.min(STATION.maxDelta, delta));
+}
+
+/** Gemessene Sicht, wenn die Vorhersage gerade keine nennt; sonst dasselbe Objekt */
+export function withSight(d, obs, now = Date.now() / 1000) {
+  if (d.current.vis != null || obs?.vis == null || now - obs.t > STATION.maxAgeMin * MIN_S || obs.km > STATION.maxKm) return d;
+  return { ...d, current: { ...d.current, vis: obs.vis } };
 }
 
 /**

@@ -10,7 +10,7 @@ import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
   APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
+import { TTL_MIN, LIVE_MAX_AGE_S, VIS_NEAR_H, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
@@ -369,6 +369,12 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
   return Object.assign(d, nowParts(d, nowMs));
 }
 
+/** Fehlt die Sicht in dieser Stunde (Open-Meteo lässt einzelne aus), die der nächstgelegenen Stunde; höchstens VIS_NEAR_H entfernt, sonst null */
+function nearValue(list, idx) {
+  for (let n = 1; n <= VIS_NEAR_H; n++) { const v = list[idx + n] ?? list[idx - n]; if (v != null) return v; }
+  return null;
+}
+
 /** „Jetzt“ zum Zeitpunkt nowMs: { current, hourIndex, liveUsed } */
 function nowParts(d, nowMs) {
   const { hourly, live } = d;
@@ -402,7 +408,7 @@ function nowParts(d, nowMs) {
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
       dew: dewUnder(pick(c.dew_point_2m, 'dew'), pick(c.temperature_2m, 'temp')),
-      vis: pick(c.visibility, 'vis'),
+      vis: pick(c.visibility, 'vis') ?? nearValue(hourly.vis, idx),
       uv: h('uv'),
       pop: h('pop'),
     },

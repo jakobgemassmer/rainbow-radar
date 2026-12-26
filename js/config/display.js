@@ -122,4 +122,6 @@ export const LOCALE = 'de-DE';
 /** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */
 export const PRECIP_SUM_H = 24;
 /** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
+/** Falsche Seitenbreite auf dem iPad (js/viewport.js): tolerance px, quarter Grad (Querformat), zoomed Abweichung vom Maßstab 1, tries je Drehung, checkMs nach Start, Drehen und Rückkehr */
+export const VIEWPORT = frozen({ tolerance: 40, quarter: 90, zoomed: 0.02, tries: 3, checkMs: [60, 400, 1200] });
 export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });

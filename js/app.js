@@ -11,7 +11,7 @@ import { initGeo, gpsBusy, locate, relocateOnStart } from './geo.js';
 import { renderToday, resetHour } from './ui-today.js';
 import { renderForecast, daysChart } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
-import { initRadarView, showRadar, hideRadar, setRadarTz, refreshRadarPlace, radarModeNow } from './radar.js';
+import { initRadarView, showRadar, hideRadar, setRadarTz, refreshRadarPlace, radarModeNow, radarNow } from './radar.js';
 import { mergeWarnings } from './warnings.js';
 import { viewData } from './view-data.js';
 import { todayIndex } from './days.js';
@@ -24,9 +24,10 @@ import { loadFavCurrent } from './ui-favs.js';
 import { openFavMenu } from './fav-menu.js';
 import { initTilesEdit, startTilesEdit, stopTilesEdit } from './tiles-edit.js';
 import { hintOnce, hintView } from './hint.js';
+import { initViewport } from './viewport.js';
 import { isWide, initWide, initBigText, placeCard, radarCard, onTileCols } from './wide.js';
 import { initSide } from './side.js';
-import { firstStart, startBusy, startFrame, startLeave } from './first-start.js';
+import { firstStart, startBusy, startFrame, startLeave, startNote } from './first-start.js';
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
@@ -52,8 +53,7 @@ const home = () => (isWide() ? 'uebersicht' : 'heute');
 /** Ansicht, die es im Fenster gibt */
 function fitView(name) {
   if (!Object.hasOwn(TITLES, name) || (name === 'start' && S.getSelection())) return home();
-  if (isWide()) return name === 'vorschau' ? 'uebersicht' : name;
-  return name === 'uebersicht' ? 'heute' : name;
+  return name === 'uebersicht' && !isWide() ? 'heute' : name;
 }
 const view = { current: null, scroll: {} };
 const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [], again: Infinity }; // again: Tageslimit vorbei (ms)
@@ -226,7 +226,7 @@ function show(name, { focusSearch = false, edit = false } = {}) {
   hintView(name);
   if (name === 'radar' && S.currentPlace()) hintOnce('mapHint');
   if (section === 'orte') onShowPlaces({ focusSearch, edit });
-  if (over) radarModeNow();
+  if (over) { radarModeNow(); if (changed) radarNow(); }
   if (map || over) openRadar();
   else hideRadar();
 }
@@ -293,7 +293,7 @@ function init() {
   injectSprite();
   initTilesEdit({ root: () => $('#view-heute'), render: () => { dirty.add('heute'); render(); window.scrollTo(0, 0); }, announce, released: () => { touching = 0; } });
   initExtras(render);
-  initGeo({ render, showToday: showPlace, placesOpen: () => view.current === 'orte' && !isWide() });
+  initGeo({ render, showToday: showPlace, placesOpen: () => view.current === 'orte' && !isWide(), note: startNote });
   initPlaces($('#view-orte'), {
     onSelect: pickPlace,
     onGps: () => locate({ userInitiated: true }),
@@ -303,6 +303,7 @@ function init() {
   initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, onPick: (p) => pickPlace(p), onFrame: startFrame });
   initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }), onSettings: openSettings });
   initHowto(() => lastData);
+  initViewport();
   initWide(() => { if (view.current) go(view.current, { replace: true }); });
   initBigText(render);
   onTileCols(render);

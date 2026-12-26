@@ -6,7 +6,7 @@
 // (js/settle.js) leitet daraus Symbol, Regen oder Schnee und Tageswerte ab. Dann das Radar, denn es misst; zuletzt
 // richtet sich der Himmel (Wolken, Sonne) nach den fertigen Symbolen.
 import { withRadar } from './rain-soon.js';
-import { withStation } from './station.js';
+import { withStation, withSight } from './station.js';
 import { withMosmix } from './mosmix.js';
 import { withPast } from './sunobs.js';
 import { blendForecast, blendRamp } from './spread.js';
@@ -44,7 +44,7 @@ export function viewData(data, rain, spread, extra = null, now = Date.now() / 10
   // ab heute: nach Mitternacht steht „gestern“ nicht mehr in der Vorschau, auch wenn noch nicht neu geladen ist
   const seen = withPast(fromToday(data, now), past);
   // heute und morgen: Temperatur aus MOSMIX, Messwert und am Abend von morgen dem Übergang zum Median (BLEND)
-  const parts = withRain(blendRamp(withStation(withMosmix(seen, mos, now), obs, now), spread), ens, hires, near);
+  const parts = withRain(blendRamp(withSight(withStation(withMosmix(seen, mos, now), obs, now), obs, now), spread), ens, hires, near);
   const radar = withRadar(settle(parts, data, near), rain, now);
   const today = { data: closeSky(radar.data, near), p: radar.p };
   // ab MEDIAN_FROM_DAY: Median-Temperatur

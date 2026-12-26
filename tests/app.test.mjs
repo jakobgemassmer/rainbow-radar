@@ -25,7 +25,8 @@ import { WET_CODES, SNOW_CODES, CLOUD_CODES, MOSTLY_CLOUDY, isCloudCode, wxText 
 import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM, GUST_ROUGH, STATION, MOSMIX } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
+import { parseStation, stationDelta, withStation, withSight, stationUrl } from '../js/station.js';
+import { widthFix } from '../js/viewport.js';
 import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
 import { distKm } from '../js/math.js';
 import { gpsPlace, placeKey, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
@@ -888,6 +889,14 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Station: Temperatur aus einer Ersatzquelle zählt mit deren Entfernung und Höhe, nicht aus der Vorhersage',
     tal?.station === 'Buchenbach' && tal.height === 445 && tal.km === 9.76 && withStation(oben, tal, tObs) === oben
     && parseStation({ ...berg, sources: berg.sources.map((s) => (s.id === 8 ? { ...s, observation_type: 'forecast' } : s)) }) === null);
+  // Sicht: fehlt sie in dieser Stunde, gilt die nächstgelegene; fehlt sie ganz, die gemessene
+  const sight = (f) => { const r = mock.forecast(52.52, 13.41, 'normal', t0); r.current.visibility = null; r.hourly.visibility = r.hourly.time.map((t, i) => f(i - k)); return normalizeForecast(r, t0 * 1000); };
+  const near = sight((n) => (n === 2 ? 9000 : n === -3 ? 5000 : null)), none = sight((n) => (Math.abs(n) > 3 ? 9000 : null)), seen = { ...obs, vis: 12000 };
+  check('Sicht ohne Wert: nächstgelegene Stunde, sonst die Messung der Station, nie eine alte', near.current.vis === 9000 && none.current.vis === null && withSight(none, seen, tObs).current.vis === 12000
+    && withSight(near, seen, tObs) === near && withSight(none, seen, tObs + 86400) === none && withSight(none, null, tObs) === none, JSON.stringify([near.current.vis, none.current.vis]));
+  // iPad 1024 × 1366: Seite in der Breite der alten Lage (js/viewport.js); geteilter Bildschirm und normale Lagen bleiben unberührt
+  const screen = { width: 1024, height: 1366 }, fix = (w, h, view, angle) => widthFix({ layout: { w, h }, view, screen, angle });
+  check('Seitenbreite: nur korrigiert, wenn sie nicht zur Lage passt', [fix(1024, 1366, 1024, 90), fix(1024, 1366, 1366, -90), fix(1366, 1024, 1366, 90), fix(678, 1024, 678, 90), fix(1024, 1366, 1024, 0), fix(1366, 1024, 1024, 0), fix(507, 1366, 507, 180), fix(1024, 1004, 1366, 90)].join() === '1366,1366,0,0,0,1024,0,1366');
   check('Station: URL mit Umkreis', /current_weather\?lat=52\.52.*max_dist=/.test(stationUrl(52.52, 13.41)));
   const dd = { ...d, elevation: d.elevation ?? 40 };
   const a = withStation(dd, obs, tObs + 600);

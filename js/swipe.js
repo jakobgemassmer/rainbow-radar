@@ -1,6 +1,6 @@
 // Wischen zwischen den Hauptansichten (Heute ⇄ Vorschau ⇄ Radar ⇄ Klima ⇄ Orte).
 // Nur transform/opacity, passive Listener. Bereiche, die selbst waagerecht reagieren
-// (Stundenleiste, Wetterkopf, Tagesdiagramm, Karte, Schieberegler, Diagramme), sind ausgenommen.
+// (Stundenleiste, Wetterkopf, Tagesdiagramm, Karte, Schieberegler, Diagramme) und die Knöpfe der Karte sind ausgenommen.
 import { reducedMotion } from './util.js';
 import { frozen } from './config/freeze.js';
 
@@ -20,7 +20,7 @@ const SWIPE = frozen({
 });
 const S = SWIPE;
 
-const IGNORE = '.hourly, .leaflet-container, input, textarea, .chart-svg, #chart24, .hero-now, .sheet, .no-swipe';
+const IGNORE = '.hourly, .leaflet-container, .map-side, input, textarea, .chart-svg, #chart24, .hero-now, .sheet, .no-swipe';
 const LOCK = S.lockPx, DIST = S.dist, FLICK = S.flick, DUR = S.ms;
 
 /**

@@ -32,6 +32,8 @@ export const TTL_MIN = frozen({
 });
 /** s – ältere (gespeicherte) „jetzt“-Werte von Open-Meteo verwerfen, dann gelten die Stundenwerte */
 export const LIVE_MAX_AGE_S = 3600;
+/** h – fehlt die Sicht in dieser Stunde, gilt die nächstgelegene, höchstens so weit entfernt */
+export const VIS_NEAR_H = 3;
 /** min – nach einem Ratenlimit ohne genaue Angabe so lange warten: minute bei einem Minutenlimit, sonst unknown */
 export const RATE_RETRY_MIN = frozen({ minute: 1, unknown: 5 });
 /** s – Radarbilder dürfen so weit „in der Zukunft“ liegen (Uhren von Gerät und Server weichen ab) */

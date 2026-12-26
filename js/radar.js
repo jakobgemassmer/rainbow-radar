@@ -232,9 +232,16 @@ export function setRadarTz(zone) {
   if (tl?.frames.length) tl.select(tl.idx);
 }
 
+/** Radar verlassen oder verkleinern: Der Film hält an und steht wieder auf jetzt */
+export function radarNow() {
+  if (!tl) return;
+  tl.stop();
+  if (tl.nowIdx >= 0 && tl.idx !== tl.nowIdx) tl.select(tl.nowIdx);
+}
+
 export function hideRadar() {
+  radarNow();
   st.visible = false;
-  tl?.stop();
   snow?.stop();
   places?.close();
 }

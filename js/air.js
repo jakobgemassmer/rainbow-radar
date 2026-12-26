@@ -56,7 +56,7 @@ export function peekAir(place) {
 
 
 /** Gebiet des europäischen Pollenmodells (CAMS Europa, etwa 30–72° N, 25° W–45° O) */
-const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null
+export const inPollenDomain = (lat, lon) => num(lat) != null && num(lon) != null
   && lat >= POLLEN_AREA.lat[0] && lat <= POLLEN_AREA.lat[1] && lon >= POLLEN_AREA.lon[0] && lon <= POLLEN_AREA.lon[1];
 
 /** Stufe 0…3 für einen Tagesmittelwert */

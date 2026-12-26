@@ -34,7 +34,7 @@ body {
   min-height: 100dvh;
 }
 button, input { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; }
 a { color: var(--accent); }
 h1, h2, h3, p { margin: 0; }
 svg { display: block; }
@@ -434,8 +434,7 @@ button.row:active { background: var(--fill); }
 .search-empty { padding: 16px; color: var(--label2); text-align: center; }
 
 /* Segmented Control */
-.seg-row { border: 0; flex-wrap: wrap; justify-content: space-between; min-height: 56px; }
-.seg-row legend { float: left; padding: 0; margin-right: auto; }
+.seg-row { flex-wrap: nowrap; justify-content: space-between; gap: 10px; min-height: 56px; }
 .seg {
   display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px;
   padding: 2px; border-radius: 9px; background: var(--fill); min-width: 150px;
@@ -449,10 +448,10 @@ button.row:active { background: var(--fill); }
 .seg-opt input:checked + span { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.15), 0 0 0 0.5px rgba(0,0,0,.05); font-weight: 600; }
 [data-theme="dark"] .seg-opt input:checked + span { background: #636366; }
 /* Einstellungen (Einheiten, Modus): alle Knöpfe gleich breit, rechtsbündig,
-   damit die Spalten untereinander fluchten und „Modus“ samt drei Knöpfen ab 360 px in eine Zeile passt.
+   damit die Spalten untereinander fluchten, immer in einer Zeile mit ihrem Namen – auf schmalen Handys kleiner.
    Breite in em, damit sie mit der Schriftgröße mitwächst; 1fr hält alle Knöpfe einer Zeile gleich,
    falls ein Wort doch breiter ist (andere Schriftart, große Schrift). */
-.seg-row .seg { font-size: 0.9375rem; grid-auto-columns: minmax(4.75em, 1fr); min-width: 0; }
+.seg-row .seg { flex: none; font-size: min(0.9375rem, 4vw); grid-auto-columns: minmax(min(4.75em, 17.5vw), 1fr); min-width: 0; }
 .seg-row .seg-opt span { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: 0 4px; font-size: inherit; }
 /* Platz für die fette Schrift der Auswahl immer reservieren, damit beim Umschalten nichts springt */
 .seg-row .seg-opt span::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
@@ -714,9 +713,9 @@ button.row:active { background: var(--fill); }
 
 .daylist-card { padding: 4px 0 0; overflow: hidden; }
 /* Was die drei Punkte heißen: einmal über der Liste, in den Zeilen stehen nur noch die Punkte */
-.conf-key { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 7px 14px 8px; border-bottom: 0.5px solid var(--sep); font-size: 0.75rem; color: var(--label2); }
+.conf-key { display: flex; align-items: center; gap: 2px min(8px, 1.9vw); padding: 7px 14px 8px; border-bottom: 0.5px solid var(--sep); white-space: nowrap; font-size: min(0.75rem, 3.15vw); color: var(--label2); }
 .conf-key .ck-t { margin-right: auto; }
-.conf-key .conf { margin-left: 0; font-weight: 400; }
+.conf-key .conf { margin-left: 0; font-size: inherit; font-weight: 400; }
 .daylist { list-style: none; margin: 0; padding: 0; }
 .daylist li + li { border-top: 0.5px solid var(--sep); }
 .day-row {
@@ -738,7 +737,8 @@ button.row:active { background: var(--fill); }
 .dr-temps span { min-width: 2em; text-align: right; }
 .dr-hi { font-weight: 700; }
 .dr-lo { font-weight: 500; }
-@media (max-width: 380px) { .day-row { grid-template-columns: 2.4em 28px minmax(0, 1fr) auto; gap: 7px; padding-inline: 12px; } .day-row > .pl-chev { display: none; } .dr-ic { width: 28px; height: 28px; } .dr-say { font-size: 0.875rem; } .dr-temps span { min-width: 2em; } .conf-key { justify-content: space-between; padding-inline: 12px; } .conf-key .ck-t { display: none; } }
+@media (max-width: 380px) { .day-row { grid-template-columns: 2.9em 28px minmax(0, 1fr) auto; gap: 7px; padding-inline: 12px; } .day-row > .pl-chev { display: none; } .dr-ic { width: 28px; height: 28px; } .dr-say { font-size: 0.875rem; } .dr-temps span { min-width: 2em; } .conf-key { gap: min(6px, 1.5vw); padding-inline: 12px; } .conf-key .conf { gap: 3px; } .conf-key .conf i { gap: 1px; } .conf-key .conf i b { width: 5px; height: 5px; } }
+.big-text .conf-key { flex-wrap: wrap; font-size: 0.75rem; white-space: normal; }
 .big-text .day-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 .big-text .day-row > .pl-chev { display: none; }
 .big-text .dr-text { grid-column: 1 / -1; grid-row: 2; }
@@ -896,9 +896,12 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   display: flex; flex-direction: column; gap: 8px;
 }
 .map-btn {
-  width: 44px; height: 44px; border: 0; border-radius: 12px; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; display: grid; place-items: center;
   background: var(--card); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.18);
 }
+/* Wer knapp danebentippt, trifft den Knopf und nicht die Karte */
+.map-side .map-btn, .map-info { position: relative; }
+.map-side .map-btn::after, .map-info::after { content: ''; position: absolute; inset: -4px -10px; }
 .map-btn .ui-ic { width: 20px; height: 20px; }
 .map-btn:active { opacity: .7; }
 .radar .leaflet-right .map-info { margin: 0 calc(10px + env(safe-area-inset-right)) 8px 0; }
@@ -956,7 +959,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .layer-note.warn { color: var(--notice); font-weight: 600; }
 .tl-row { display: flex; align-items: center; gap: 12px; }
 .play-btn {
-  flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center;
   background: var(--accent); color: var(--accent-contrast);
 }
 .play-btn .ui-ic { width: 18px; height: 18px; }
@@ -1008,6 +1011,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
    der Karte nur ein Streifen; der Infoknopf kommt beim Schließen wieder */
 @media (max-height: 500px) and (min-width: 540px) {
   .map-side { flex-direction: row; top: calc(env(safe-area-inset-top) + 10px); }
+  .map-side .map-btn::after { inset: -8px -4px; }
   html:not(.radar-card) .map-panel { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; align-items: center; }
   .map-panel > * { grid-column: 1 / -1; }
   .map-panel > .layer-row { grid-column: 1; margin: 0; }
@@ -1306,7 +1310,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .big-text .set-row { flex-wrap: wrap; }
 .big-text .set-row .pl-chev { display: none; }
 .big-text .set-val { flex-basis: 100%; text-align: left; white-space: normal; }
-.big-text .seg-row .seg { width: 100%; grid-auto-flow: row; }
+.big-text .seg-row { flex-wrap: wrap; }
+.big-text .seg-row .seg { width: 100%; font-size: 0.9375rem; grid-auto-flow: row; }
 
 /* ---------- Klima (js/ui-climate.js) ---------- */
 :root {
@@ -1666,6 +1671,7 @@ html.layer-open { overflow: hidden; }
 .te-ghost { position: fixed; left: 0; top: 0; z-index: 70; list-style: none; pointer-events: none; }
 .te-ghost .te-box { height: 100%; animation: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 .te-off { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 16px; padding: 6px 12px; border: 1.5px dashed var(--label2); border-radius: var(--radius); font-size: 0.9375rem; color: var(--label2); }
+.te-off span { flex: 0 0 100%; padding-top: 6px; }
 .te-off[hidden] { display: none; }
 .te-off button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-weight: 600; }
 .te-off svg { width: 16px; height: 16px; }
@@ -1694,7 +1700,6 @@ html.layer-open { overflow: hidden; }
 /* Der Streifen mit den Quellen reicht unter die runden Ecken des Blatts */
 .start-mode .radar .map-wrap .leaflet-control-attribution { margin-bottom: -22px; padding-bottom: 24px; }
 .start-out .leaflet-bottom { transform: none; }
-.start-mode .toast { bottom: auto; top: calc(env(safe-area-inset-top) + 70px); }
 .start { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
 .start > * { pointer-events: auto; }
 .start-brand {
@@ -1713,6 +1718,8 @@ html.layer-open { overflow: hidden; }
   position: absolute; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0;
   background: var(--card); box-shadow: 0 -6px 26px rgba(0, 0, 0, .28); transition: transform .55s cubic-bezier(.4, 0, .6, 1); animation: hint-in .5s cubic-bezier(.2, .8, .3, 1);
 }
+/* Tablet hochkant: Das Blatt reicht über die ganze Breite, sonst liefe die Quellenzeile daneben mitten durch die Karte */
+@media (min-width: 520px) { html:not(.wide) .start-sheet { max-width: none; padding-inline: max(20px, calc(50% - 240px)); } }
 .start.out .start-sheet { transform: translateY(105%); }
 /* Überschrift und Satz bleiben auf schmalen Handys einzeilig; bei großer Schrift dürfen sie umbrechen */
 .start-sheet h1 { margin: 0 0 6px; font-family: var(--font-display); font-size: min(1.6875rem, 6.6vw); line-height: 1.2; text-align: center; text-wrap: balance; }
@@ -1723,6 +1730,7 @@ html.layer-open { overflow: hidden; }
 .start-sheet .btn { display: flex; gap: 9px; width: 100%; min-height: 54px; border-radius: 14px; }
 .start-sheet .btn svg { flex: none; width: 19px; height: 19px; }
 .start-second { margin-top: 10px; background: var(--fill); color: var(--accent); }
+.start-note { margin: 16px 4px 0; padding: 11px 14px; border-radius: 12px; background: color-mix(in srgb, var(--notice) 14%, transparent); font-size: 0.9375rem; line-height: 1.4; }
 .start-priv { display: flex; gap: 9px; margin: 16px 4px 0; font-size: 0.875rem; line-height: 1.36; color: var(--label2); }
 .start-priv svg { flex: none; width: 17px; height: 17px; margin-top: 1px; }
 .start-priv button { padding: 12px 0; margin: -12px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; }
@@ -1740,6 +1748,11 @@ html.layer-open { overflow: hidden; }
   padding: calc(env(safe-area-inset-top) + 16px) 12px 14px; background: var(--card); border-right: 0.5px solid var(--sep);
 }
 .wide.start-mode .side { display: none; }
+/* Erster Start: Das Blatt lässt rechts und links Karte frei – die Quellen stehen rechts daneben, der Infoknopf darüber. Fliegt die Karte
+   zum Standort, wachsen sie zum gewohnten Streifen über die ganze Breite */
+.wide.start-mode .leaflet-bottom { transform: none; }
+.wide.start-mode .radar .map-wrap .leaflet-control-attribution { width: 236px; margin: 0 0 0 auto; padding-bottom: 2px; border-radius: 8px 0 0; transition: width .55s cubic-bezier(.3, .8, .3, 1); }
+.wide.start-out .radar .map-wrap .leaflet-control-attribution { width: 100%; border-radius: 0; }
 .side-brand { display: flex; align-items: center; gap: 10px; margin: 0 6px 14px; font-weight: 700; font-size: 1.0625rem; }
 .side a, .side-btn {
   flex: none; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border: 0; border-radius: 12px; background: none;
@@ -1769,7 +1782,7 @@ html.layer-open { overflow: hidden; }
 .wide .wide-cols > div:last-child > .tiles-today { margin-top: 12px; }
 .wide #hour-detail, .wide .h24-card { min-width: 0; }
 .wide .tiles-edit-btn { max-width: 380px; margin-left: auto; margin-right: auto; }
-.radar-slot { min-height: 420px; margin-top: 12px; }
+.radar-slot { min-height: 260px; margin-top: 12px; }
 .info-text .start-info { border: 0; padding: 0; }
 .over-head { padding: 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .over-head span { color: var(--label2); font-size: 0.8125rem; }
@@ -1792,6 +1805,13 @@ html.layer-open { overflow: hidden; }
 .wide #view-klima > :is(.large-title, .view-src, .status-msg) { grid-column: 1 / -1; }
 .wide #view-klima #clim-table { margin-top: 0; }
 
+/* Vorschau: Diagramm über die ganze Breite, darunter die Tage in zwei Spalten (erste und zweite Woche) */
+.wide .daylist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--half), auto); grid-auto-flow: column; }
+.wide .daylist li:nth-child(n) { border-right: 0.5px solid var(--sep); }
+.wide .daylist .half, .wide .daylist .half ~ li { border-right: 0; }
+.wide .daylist .half { border-top: 0; }
+.wide .conf-key { justify-content: flex-end; gap: 14px; }
+
 .wide #view-orte { max-width: 720px; }
 
 /* Blatt von unten: hier ein Fenster in der Mitte */
@@ -1800,6 +1820,7 @@ html.layer-open { overflow: hidden; }
 .wide:not(.start-mode) .sheet { left: var(--side); }
 .wide .sheet-grab { visibility: hidden; }
 .wide .toast { left: calc(50% + var(--side) / 2); bottom: 24px; }
+.start-mode .toast { left: 50%; bottom: auto; top: calc(env(safe-area-inset-top) + 70px); }
 .wide .tile-hint { left: calc(var(--side) + 16px); }
 .wide .tile-hint:not(.hint-radar) { bottom: 24px; } /* der Tipp auf der Karte hängt oben: mit beidem wäre er so hoch wie das Fenster */
 .wide .ptr { left: calc(50% + var(--side) / 2); }

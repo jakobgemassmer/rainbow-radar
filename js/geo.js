@@ -10,13 +10,14 @@ import { GEO_ERROR } from './config/sources.js';
 let app = null;
 let busy = false;
 
-/** a: { render(), showToday(), placesOpen() } – js/app.js */
+/** a: { render(), showToday(), placesOpen(), note(Text): beim ersten Start im Blatt zeigen, sonst false } – js/app.js */
 export function initGeo(a) { app = a; }
 /** Läuft gerade eine Standortbestimmung? */
 export const gpsBusy = () => busy;
 
 const GEO_MSG = {
-  blocked: 'Standortzugriff ist für diese Seite blockiert. Erlaube ihn in den Website-Einstellungen des Browsers (Schloss-Symbol neben der Adresse) oder suche einen Ort.',
+  blocked: 'Rainbow Radar darf deinen Standort nicht abfragen. Erlaube ihn im Browser in den Einstellungen dieser Seite (Symbol neben der Adresse) oder suche deinen Ort.',
+  blockedIos: 'Dein Gerät gibt den Standort nicht frei. So geht es: In den Einstellungen unter „Datenschutz & Sicherheit“ die Ortungsdienste einschalten, dort „Safari-Websites“ auf „Beim Verwenden der App“ stellen und Rainbow Radar neu öffnen. Oder suche einfach deinen Ort.',
   deviceOff: 'Der Standort ist am Gerät ausgeschaltet. Schalte Standort/GPS in den Schnelleinstellungen ein und tippe erneut auf „Aktueller Standort".',
   unavailable: 'Der Standort konnte nicht bestimmt werden. Ist Standort/GPS am Gerät eingeschaltet?',
   timeout: 'Die Standortbestimmung hat zu lange gedauert. Ist Standort/GPS am Gerät eingeschaltet? Bitte erneut versuchen.',
@@ -45,6 +46,7 @@ function getPosition() {
 /** Standort bestimmen und als Ort wählen */
 export function locate({ userInitiated = true } = {}) {
   setGpsMessage('');
+  app.note('');
   if (!('geolocation' in navigator) || !window.isSecureContext) {
     setGpsMessage('Dein Browser unterstützt keine Standortbestimmung (oder die Seite ist nicht per HTTPS geladen).');
     return;
@@ -77,16 +79,19 @@ export function locate({ userInitiated = true } = {}) {
       busy = false;
       renderGps();
       app.render();
-      let msg;
+      let msg, blocked = false;
       if (err.code === GEO_ERROR.denied) {
         // "verweigert" trotz erteilter Berechtigung => Ortungsdienst des Geräts ist aus
         const perm = await geoPermission();
-        msg = perm === 'granted' ? GEO_MSG.deviceOff : GEO_MSG.blocked;
+        blocked = perm !== 'granted';
+        msg = !blocked ? GEO_MSG.deviceOff : 'standalone' in navigator && navigator.maxTouchPoints > 0 ? GEO_MSG.blockedIos : GEO_MSG.blocked;
       } else {
         msg = err.code === GEO_ERROR.timeout ? GEO_MSG.timeout : GEO_MSG.unavailable;
       }
       setGpsMessage(msg);
-      if (!userInitiated || !app.placesOpen()) toast(msg, { duration: TOAST_MS.geoError });
+      if (app.note(msg)) return;
+      // die Anleitung braucht Zeit: bleibt stehen, bis sie jemand schließt
+      if (!userInitiated || !app.placesOpen()) toast(msg, blocked ? { action: 'OK', duration: 0 } : { duration: TOAST_MS.geoError });
     },
   );
 }

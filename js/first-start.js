@@ -23,6 +23,7 @@ export function firstStart(on, { onGps, onSearch } = {}) {
       <p class="start-sub">Wetter, Regenradar und Klima für deinen Ort</p>
       <button type="button" class="btn btn-primary" data-start="gps">${uiIcon('location-fill')}<span>Meinen Standort verwenden</span></button>
       <button type="button" class="btn start-second" data-start="search">${uiIcon('search')}<span>Ort suchen</span></button>
+      <p class="start-note" role="alert" hidden></p>
       <p class="start-priv">${uiIcon('shield')}<span>Kein Konto, kein Tracking. Dein Ort wird nur für die Wetterabfrage genutzt. <button type="button" data-start="privacy">Datenschutz</button></span></p>
     </section>`;
   document.body.append(el);
@@ -44,6 +45,15 @@ export function startBusy(on) {
   if (!b || b.disabled === on) return;
   b.disabled = on;
   b.lastElementChild.textContent = on ? 'Standort wird bestimmt …' : 'Meinen Standort verwenden';
+}
+
+/** Warum der Standort nicht ging, unter den Knöpfen ('' blendet aus). @returns gezeigt? (false: kein erster Start) */
+export function startNote(text) {
+  const p = el?.querySelector('.start-note');
+  if (!p) return false;
+  p.textContent = text;
+  p.hidden = !text;
+  return true;
 }
 
 /** Zeit des Bilds, das im Hintergrund läuft */

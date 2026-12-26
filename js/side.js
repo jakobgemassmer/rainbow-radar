@@ -7,7 +7,7 @@ import { morph } from './morph.js';
 import { getSelection } from './state.js';
 import { gpsBusy } from './geo.js';
 
-const NAV = [['uebersicht', 'overview', 'Übersicht'], ['heute', 'today', 'Heute'], ['radar', 'radar', 'Radar'], ['klima', 'climate', 'Klima']];
+const NAV = [['uebersicht', 'overview', 'Übersicht'], ['heute', 'today', 'Heute'], ['vorschau', 'forecast', 'Vorschau'], ['radar', 'radar', 'Radar'], ['klima', 'climate', 'Klima']];
 const navLink = ([view, icon, name]) => `<a href="#${view}" data-view="${view}">${uiIcon(icon)}<span>${name}</span></a>`;
 
 /** o: { onPick (Ort), onGps, onSearch, onEdit, onSettings } */

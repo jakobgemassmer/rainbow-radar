@@ -12,6 +12,8 @@ const mq = media(WIDE_FROM), mq3 = media(THREE_FROM);
 export const isWide = () => mq.matches;
 /** Spalten des Kachelrasters */
 export const tileCols = () => (mq3.matches && !mq.matches ? 3 : 2);
+/** Platz für breite Bilder in Kacheln (Tablet, Computer) */
+export const isRoomy = () => mq3.matches;
 export const onTileCols = (fn) => mq3.addEventListener('change', fn);
 /** fn(breit) bei jedem Wechsel; setzt die Klasse gleich */
 export function initWide(fn) {

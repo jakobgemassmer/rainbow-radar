@@ -1105,12 +1105,12 @@ async function shortTest(browser, base, errors) {
     const e2 = []; watch(p2, e2);
     await p2.goto(BASE);
     await p2.click('[data-start="gps"]');
-    await p2.waitForSelector('.toast.show');
-    check('Erster Start: Standort verweigert – Meldung, das Blatt bleibt', (await p2.textContent('.toast')).includes('blockiert') && await p2.isVisible('.start-sheet'));
+    await p2.waitForSelector('.start-note:not([hidden])');
+    check('Erster Start: Standort verweigert – Erklärung im Blatt statt darüber, das Blatt bleibt', /darf deinen Standort nicht abfragen/.test(await p2.textContent('.start-note')) && !(await p2.$('.toast.show')) && await p2.isVisible('.start-sheet'));
     await p2.click('[data-start="search"]');
     await p2.click('#gps-group .row');
     await p2.waitForSelector('#gps-msg:not([hidden])');
-    check('GPS verweigert: verständliche Meldung', (await p2.textContent('#gps-msg')).includes('blockiert'));
+    check('GPS verweigert: verständliche Meldung', (await p2.textContent('#gps-msg')).includes('darf deinen Standort nicht abfragen'));
     await p2.screenshot({ path: path.join(OUT, '21-gps-verweigert.png') });
     allErrors.push(...e2.map((e) => 'GPS verweigert: ' + e));
     await ctx2.close();
@@ -1781,7 +1781,10 @@ async function shortTest(browser, base, errors) {
     // Wischen auf der Karte verschiebt nur die Karte; auf dem Bedienfeld wechselt die Ansicht
     const mapY = await page.$eval('#map', (e) => e.getBoundingClientRect().top + 200);
     const pts0 = api.gridPoints, req0 = api.grid;
-    await swipe(page, 300, 60, mapY);
+    await swipe(page, 330, 90, mapY - 20); // auf den Knöpfen der Karte begonnen
+    await page.waitForTimeout(400);
+    check(`${label}: Wischen über die Kartenknöpfe wechselt die Ansicht nicht`, location(await page.url()) === 'radar');
+    await swipe(page, 280, 40, mapY);
     await page.waitForTimeout(500);
     check(`${label}: Wischen auf der Karte bleibt im Radar`, location(await page.url()) === 'radar');
     // Radar ohne Wolken braucht kein Modellraster: Verschieben fragt nichts ab. Dass sonst nur neue Punkte geladen werden, prüft
@@ -3637,6 +3640,140 @@ async function shortTest(browser, base, errors) {
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Umdrehen: ' + e));
     api.edit = null;
     await ctx.close();
+  }
+
+  // ---------- 17. iPad: Knöpfe wie auf iOS (eigener Innenabstand), Radar hält beim Verkleinern an, Vorschau, Startbild, Seitenbreite ----------
+  if (turn('17', 40)) {
+    // iOS gibt Knöpfen seitlich 1em Innenabstand mit
+    const iosButtons = () => { const add = () => { const e = document.createElement('style'); e.textContent = ':where(button){padding:1px 17px}'; document.head.prepend(e); }; if (document.head) add(); else new MutationObserver((m, o) => { if (document.head) { o.disconnect(); add(); } }).observe(document, { childList: true, subtree: true }); };
+    const open = async (o, seed = true) => {
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block', ...o });
+      await routeApis(ctx);
+      if (seed) await seedFavs(ctx);
+      await ctx.addInitScript(iosButtons);
+      const page = await ctx.newPage(), errors = []; watch(page, errors);
+      return { ctx, page, done: async () => { allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'iPad: ' + e)); await ctx.close(); } };
+    };
+    api.dwdRadar = true;
+    const { page, done } = await open({});
+    await page.goto(BASE + '#uebersicht');
+    await page.waitForFunction(() => document.querySelector('#over-chart svg') && +document.querySelector('.tl')?.max > 10, null, { timeout: 15000 }).catch(() => {});
+    await splashGone(page);
+    await page.waitForTimeout(500);
+    const now = () => page.evaluate(() => [document.querySelector('.tl').value, document.querySelector('.play-btn').getAttribute('aria-pressed')].join());
+    const film = async () => { await page.click('.play-btn'); await page.waitForFunction((v) => document.querySelector('.tl').value !== v, (await now()).split(',')[0], { timeout: 8000 }).catch(() => {}); };
+    const at0 = await now();
+    await page.click('.map-grow');
+    await page.waitForTimeout(700);
+    const off = await page.$$eval('#view-radar button', (l) => l.filter((b) => b.offsetWidth && !b.textContent.trim() && b.querySelector('svg')).map((b) => { const a = b.getBoundingClientRect(), c = b.querySelector('svg').getBoundingClientRect(); return [b.className, Math.abs(a.left + a.right - c.left - c.right) / 2, Math.abs(a.top + a.bottom - c.top - c.bottom) / 2]; }));
+    check('iPad: Symbole sitzen mitten in den Radarknöpfen', off.length >= 5 && off.every((x) => x[1] < 0.6 && x[2] < 0.6), JSON.stringify(off));
+    const plus = await page.locator('[data-map="in"]').boundingBox(), info = await page.locator('.map-info').boundingBox();
+    await page.touchscreen.tap(plus.x - 6, plus.y + 20);
+    await page.touchscreen.tap(plus.x + 22, plus.y + plus.height + 3);
+    await page.waitForTimeout(500);
+    const missed = await page.$('.rp-bubble');
+    await page.touchscreen.tap(info.x - 6, info.y + 20);
+    const sheet = !!(await page.waitForSelector('.sheet.show', { timeout: 3000 }).catch(() => null));
+    check('iPad: knapp neben einen Radarknopf getippt trifft den Knopf, nicht die Karte', !missed && sheet, JSON.stringify({ missed: !!missed, sheet }));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+    await film();
+    const run1 = await now();
+    await page.click('.map-shrink');
+    await page.waitForTimeout(700);
+    const at1 = await now();
+    await film();
+    const run2 = await now();
+    await page.click('.side a[data-view="heute"]');
+    await page.waitForTimeout(300);
+    const at2 = await now();
+    check('Radar verkleinert oder verlassen: Der Film hält an und steht wieder auf jetzt', /true$/.test(run1) && /true$/.test(run2) && run1 !== at0 && at1 === at0 && at2 === at0, JSON.stringify([at0, run1, at1, run2, at2]));
+
+    await page.click('.side a[data-view="vorschau"]');
+    await page.waitForSelector('#daychart svg');
+    await page.waitForTimeout(400);
+    const fc = await page.evaluate(() => { const b = (e) => e.getBoundingClientRect(), c = b(document.querySelector('#view-vorschau .daychart-card')), l = b(document.querySelector('.daylist-card')), r = [...document.querySelectorAll('.day-row')].map(b);
+      return { hash: location.hash, on: document.querySelector('.side [aria-current="page"]').textContent, full: c.width === l.width && c.width > 1000, below: l.top > c.bottom, days: r.length, cols: new Set(r.map((x) => Math.round(x.left))).size, rows: r[0].top === r[7].top && r[6].bottom === r[13].bottom, fits: l.bottom < innerHeight }; });
+    await page.screenshot({ path: path.join(OUT, '170-tablet-vorschau.png') });
+    check('iPad: „Vorschau“ in der Seitenleiste – Diagramm über die ganze Breite, darunter alle Tage in zwei Spalten', fc.hash === '#vorschau' && fc.on === 'Vorschau' && fc.full && fc.below && fc.days === 14 && fc.cols === 2 && fc.rows && fc.fits, JSON.stringify(fc));
+    await page.click('.day-row >> nth=2');
+    await page.waitForSelector('.sheet.show .day-tiles');
+    await page.waitForTimeout(400);
+    const high = await page.$$eval('.day-tiles > *', (l) => l.map((e) => Math.round(e.getBoundingClientRect().height)));
+    check('iPad: Bewölkung und Sichtweite im Tagesdetail nicht höher als die Kacheln darum', high.length === 10 && high[6] === high[7] && high[6] <= high[8] + 4, high.join());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+    await page.click('.side a[data-view="heute"]');
+    await page.click('[data-action="edit-tiles"]');
+    const te = await page.evaluate(() => { const o = document.querySelector('.te-off'), s = o.querySelector('span').getBoundingClientRect(); return [...o.querySelectorAll('button')].every((b) => b.getBoundingClientRect().top >= s.bottom); });
+    check('Heute anpassen: „Ausgeblendet …“ steht allein, die Kacheln darunter', te);
+    await done();
+
+    // Einstellungen: Name und Auswahl immer in einer Zeile; Legende der Vorschau vollständig in einer Zeile
+    for (const w of [1366, 375, 320]) {
+      const s = await open({ viewport: { width: w, height: 800 } });
+      await s.page.goto(BASE + (w > 1000 ? '#uebersicht' : '#vorschau'));
+      await splashGone(s.page);
+      if (w < 1000) {
+        await s.page.waitForSelector('.conf-key', { timeout: 15000 });
+        const key = await s.page.evaluate(() => { const k = document.querySelector('.conf-key'), r = [...k.children].map((e) => e.getBoundingClientRect()); return { text: k.innerText.replace(/\s+/g, ' ').trim(), line: r.every((x) => Math.abs(x.top + x.bottom - r[0].top - r[0].bottom) < 4), fits: r.at(-1).right <= k.getBoundingClientRect().right - 8 && k.scrollWidth <= k.clientWidth }; });
+        check(`Vorschau bei ${w} px: Legende ganz und in einer Zeile`, key.text === 'Vorhersage sicher recht sicher unsicher' && key.line && key.fits, JSON.stringify(key));
+        await s.page.click('.tabbar a[data-view="orte"]');
+        await s.page.click('#view-orte [aria-label="Einstellungen"]');
+      } else await s.page.click('.side [data-side="settings"]');
+      await s.page.waitForSelector('.sheet.show .seg-row');
+      await s.page.waitForTimeout(300);
+      const rows = await s.page.$$eval('.sheet .seg-row', (l) => l.map((e) => { const b = (q) => e.querySelector(q).getBoundingClientRect(), t = b('.row-title'), g = b('.seg'); return t.top < g.bottom && t.bottom > g.top && t.right <= g.left && g.right <= e.getBoundingClientRect().right - 8 && [...e.querySelectorAll('.seg-opt span')].every((x) => x.scrollWidth <= x.clientWidth) && e.offsetHeight < 64; }));
+      check(`Einstellungen bei ${w} px: Modus und Einheiten je in einer Zeile`, rows.length === 5 && rows.every(Boolean), rows.join());
+      await s.done();
+    }
+
+    // Kein Regenradar: Die linke Spalte ist niedriger, die Karte geht mit. Keine Sichtweite: Die Kachel bleibt
+    api.edit = (raw) => { for (const part of [raw.current, raw.hourly]) if (part?.visibility !== undefined) part.visibility = Array.isArray(part.visibility) ? part.visibility.map(() => null) : null; };
+    api.dwdRadar = false;
+    const v = await open({}, false);
+    await v.ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 9, name: 'Valparaíso', admin: 'Valparaíso', country: 'Chile', cc: 'CL', lat: -33.05, lon: -71.61, tz: 'America/Santiago' } })));
+    await v.page.goto(BASE + '#uebersicht');
+    await v.page.waitForSelector('#over-chart svg');
+    await splashGone(v.page);
+    await v.page.waitForTimeout(600);
+    const flush = await v.page.evaluate(() => ['.h24-card', '#radar-slot', '.radar'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().bottom)));
+    check('Übersicht ohne Regenradar: Stunden und Karte enden auf einer Höhe', flush.every((x) => Math.abs(x - flush[0]) <= 1), flush.join());
+    await v.page.click('.side a[data-view="heute"]');
+    const sight = await v.page.locator('#tb-vis').innerText().catch(() => '');
+    check('Sichtweite ohne Wert: Die Kachel bleibt und sagt es', /Sichtweite\s+–\s+Gerade keine Angabe/i.test(sight), JSON.stringify(sight));
+    api.edit = null;
+    await v.done();
+
+    // Erster Start: Quellen und Infoknopf rechts neben dem Blatt; die Karte fliegt, die Quellen wachsen zum Streifen
+    const st = await open({ permissions: ['geolocation'], geolocation: { latitude: 52.39, longitude: 13.06 } }, false);
+    await st.page.goto(BASE);
+    await st.page.waitForSelector('.start-sheet');
+    await st.page.waitForSelector('.leaflet-control-attribution a, .leaflet-control-attribution');
+    await splashGone(st.page);
+    await st.page.waitForTimeout(700);
+    const box = () => st.page.evaluate(() => Object.fromEntries([['sheet', '.start-sheet'], ['src', '.radar .leaflet-control-attribution'], ['info', '.radar .map-info']].map(([k, q]) => { const r = document.querySelector(q).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width }]; })));
+    const b0 = await box();
+    await st.page.screenshot({ path: path.join(OUT, '171-tablet-start.png') });
+    await st.page.evaluate(() => { const e = document.querySelector('#toast'); e.innerHTML = '<span>' + 'Ein langer Hinweis zum Standort. '.repeat(6) + '</span>'; e.classList.add('show'); });
+    const toastH = await st.page.evaluate(() => { const e = document.querySelector('#toast'), h = e.offsetHeight; e.classList.remove('show'); return h; });
+    check('Erster Start auf dem Tablet: Quellen unten rechts neben dem Blatt, Infoknopf darüber, Hinweise nur so hoch wie ihr Text', b0.src.l >= b0.sheet.r && b0.src.r === 1366 && b0.src.b === 1024 && b0.info.b <= b0.src.t && b0.info.t > b0.src.t - 70 && b0.info.r > 1340 && toastH < 160, JSON.stringify({ ...b0, toastH }));
+    await st.page.click('[data-start="gps"]');
+    const wide = await st.page.waitForFunction(() => document.documentElement.classList.contains('start-out') && document.querySelector('.radar .leaflet-control-attribution').getBoundingClientRect().width === innerWidth, null, { timeout: 8000, polling: 50 }).then(() => true, () => false);
+    check('Erster Start auf dem Tablet: Beim Flug zum Standort wächst die Quellenzeile zum gewohnten Streifen', wide);
+    await st.page.waitForFunction(() => location.hash === '#uebersicht', null, { timeout: 8000 });
+    await st.done();
+
+    // iPadOS hält manchmal an der Breite der alten Lage fest (Hochformatbreite im Querformat)
+    const vp = await open({ viewport: { width: 1024, height: 1366 }, isMobile: true });
+    await vp.ctx.addInitScript(() => { window.testAngle = 90; Object.defineProperty(window, 'orientation', { get: () => window.testAngle, configurable: true }); Object.defineProperty(navigator, 'standalone', { value: true }); Object.defineProperty(window, 'screen', { value: { width: 1024, height: 1366 } }); });
+    await vp.page.goto(BASE);
+    const width = (w) => vp.page.waitForFunction((x) => document.documentElement.clientWidth === x, w, { timeout: 5000 }).then(() => true, () => false);
+    const across = await width(1366);
+    await vp.page.evaluate(() => { window.testAngle = 0; window.dispatchEvent(new Event('orientationchange')); });
+    const upright = await width(1024);
+    check('iPad: Seite in Hochformatbreite auf dem Querformat – die App stellt die Breite richtig, nach dem Drehen gilt wieder die des Geräts', across && upright, JSON.stringify({ across, upright }));
+    await vp.done();
   }
 
   turn('Ende', 0);

@@ -18,10 +18,10 @@ const group = (title, html) => `${title ? `<h3 class="group-title">${title}</h3>
 /** Zeile, die eine Unterseite öffnet */
 const goRow = (id, title, value = '') => `<button type="button" class="row set-row" data-go="${id}">
     <span class="row-text"><span class="row-title">${title}</span></span>${value ? `<span class="set-val">${esc(value)}</span>` : ''}${chev}</button>`;
-const choice = (name, title, options, current) => `<fieldset class="row row-static seg-row">
-    <legend class="row-title">${title}</legend>
+const choice = (name, title, options, current) => `<div class="row row-static seg-row" role="radiogroup" aria-labelledby="seg-${name}">
+    <span class="row-title" id="seg-${name}">${title}</span>
     <div class="seg">${options.map(([v, l]) => `<label class="seg-opt"><input type="radio" name="${name}" value="${v}" ${current === v ? 'checked' : ''}><span data-label="${l}">${l}</span></label>`).join('')}</div>
-  </fieldset>`;
+  </div>`;
 const text = (title, html) => `<div class="set-text">${title ? `<h4>${title}</h4>` : ''}<p>${html}</p></div>`;
 /** Zeile zum Aufklappen */
 const fold = (title, sub, html) => `<details class="set-fold"><summary class="row set-row"><span class="row-text"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ''}</span>${chev}</summary>${text('', html)}</details>`;
