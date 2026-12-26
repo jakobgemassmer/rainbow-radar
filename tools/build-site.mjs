@@ -66,8 +66,8 @@ for (const f of walk(`${OUT}/js`)) {
 if (site.start.join() !== start.join()) missing.push('js/files.js: „start“ nicht ersetzt');
 if (missing.length) { console.error('Fehlt in der Seite:', missing.join(', ')); process.exit(1); }
 
-// Kennung des Inhalts am Ende von sw.js: Wird dieselbe Version neu ausgeliefert, ist sw.js damit eine andere Datei – der Browser
-// bemerkt das beim nächsten Öffnen und lädt alle Dateien neu (sonst fragt die App nur nach einer anderen Version, js/app-update.js)
+// Kennung des Inhalts am Ende von sw.js: Wird dieselbe Version neu ausgeliefert, ist sw.js damit eine andere Datei – die App
+// bemerkt das beim nächsten Öffnen und lädt alle Dateien neu (js/app-update.js)
 const hash = createHash('sha256');
 for (const f of [...all].sort()) hash.update(f).update(readFileSync(`${OUT}/${f}`));
 appendFileSync(`${OUT}/sw.js`, `// ${hash.digest('hex')}\n`);

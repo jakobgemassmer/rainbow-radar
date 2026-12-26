@@ -5,6 +5,8 @@
 // wird – gleich beim Start oder bei der Rückkehr nach längerer Zeit, solange noch nichts angetippt wurde, sonst beim
 // nächsten Wechsel aus der App heraus –
 // und die Seite lädt dann einmal neu. So laufen nie alte und neue Dateien gemischt.
+// Ist die Version gleich, fragt die App nach einer geänderten sw.js (tools/build-site.mjs: Kennung des Inhalts). Der Browser täte das
+// auch, aber erst Sekunden später oder wenn der Worker zur Ruhe kommt.
 
 import { APP_VERSION } from './config/sources.js';
 import { SW_ACTIVATE_RETRY_MS, SW_ACTIVATE_TRIES, TTL_MIN } from './config/timing.js';
@@ -14,6 +16,7 @@ let reg = null;
 let registered = null;  // Version, mit der sw.js zuletzt registriert wurde
 let used = false;       // seit dem Laden oder der Rückkehr (mit Versions-Abfrage) angetippt oder getippt: nicht mehr ungefragt neu laden
 let lastCheck = 0;
+let justLoaded = false; // sw.js kam gerade erst vom Server (register)
 let retry = 0;          // erneute Bitte um Übernahme (activate)
 let asked = null;       // Worker, der gebeten wird …
 let tries = 0;          // … und wie oft schon vergeblich (zählt weiter, wenn die App zwischendurch neu bittet)
@@ -74,6 +77,7 @@ async function register(version) {
   registered = version; // sofort merken: kein zweiter Aufruf, solange dieser läuft
   try {
     watch(await navigator.serviceWorker.register(swUrl(version), { updateViaCache: 'none' }));
+    justLoaded = true;
   } catch (e) {
     if (registered === version) registered = null; // fehlgeschlagen: beim nächsten check() erneut versuchen
     throw e;
@@ -92,7 +96,7 @@ async function start() {
   if (!r?.waiting && registered !== APP_VERSION) await register(APP_VERSION);
 }
 
-/** Neue Version auf dem Server? Dann im Hintergrund laden (register) */
+/** Neue Version oder dieselbe mit neuem Inhalt auf dem Server? Dann im Hintergrund laden */
 async function check() {
   lastCheck = Date.now();
   try {
@@ -102,6 +106,8 @@ async function check() {
     // Nichts, wenn die Version schon geladen wird oder wartet
     if (latest && latest !== APP_VERSION) await register(latest);
     else if (!registered) await register(APP_VERSION);
+    else if (!justLoaded) await reg?.update();
+    justLoaded = false;
   } catch {
     /* offline, Server nicht erreichbar oder Registrierung gescheitert: beim nächsten Mal */
   }
