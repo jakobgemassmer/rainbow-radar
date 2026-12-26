@@ -1,6 +1,6 @@
 // Startbild: der Regenbogen des Logos baut sich auf, während dahinter die App startet. Eigenes Modul neben js/app.js,
 // damit es sofort läuft und nie auf Daten wartet: Nach RAINBOW_S und HOLD_S ist es vorbei, ob geladen ist oder nicht. Antippen
-// beendet es gleich. Ob es überhaupt erscheint (nicht beim Neuladen, nicht bei „Bewegung reduzieren“), entscheidet
+// beendet es gleich. Ob es überhaupt erscheint (nur beim allerersten Öffnen, nicht bei „Bewegung reduzieren“), entscheidet
 // js/theme-boot.js vor dem ersten Zeichnen; dort steht auch die Sicherung, falls dieses Modul nicht läuft.
 import { rainbow, RAINBOW_S, RAINBOW_FROM_S, RAINBOW_THEME } from './rainbow.js';
 import { splashOn, paintStatusBar } from './stage.js';

@@ -2525,6 +2525,14 @@ async function shortTest(browser, base, errors) {
     // Neuladen (auch nach einem App-Update): kein Startbild, aber Aufbau wieder einmal
     await page.reload();
     check('Startbild: nicht beim Neuladen', await page.evaluate(() => !document.documentElement.classList.contains('splash-on')));
+    // App schließen und wieder öffnen: Das Startbild gab es schon, das Wetter steht gleich da
+    const next = await ctx.newPage();
+    await next.addInitScript(() => new MutationObserver(() => { if (document.documentElement?.classList.contains('splash-on')) window.__splash = true; }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] }));
+    await next.goto(BASE);
+    await next.waitForSelector('.hero-temp');
+    const twice = await next.evaluate(() => ({ on: !!window.__splash || document.documentElement.classList.contains('splash-on'), left: !!document.querySelector('#splash') }));
+    check('Startbild: nur beim allerersten Öffnen, danach nie wieder', !twice.on && !twice.left, JSON.stringify(twice));
+    await next.close();
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Bewegungen: ' + e));
     await ctx.close();
     // Antippen beendet das Startbild; ohne Netz geht es genauso weiter
@@ -3287,6 +3295,39 @@ async function shortTest(browser, base, errors) {
 
   // ---------- Auswertung ----------
   if (only) await shortTest(browser, BASE, allErrors);
+  // ---------- 13. Radar auf flachen und breiten Bildschirmen: nichts liegt übereinander ----------
+  if (turn('13', 12)) {
+    const place = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' };
+    for (const [w, h] of [[844, 390], [568, 320], [375, 553], [1440, 900], [1100, 420]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, reducedMotion: 'reduce', locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+      await routeApis(ctx, { hint: true });
+      await ctx.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), place);
+      const page = await ctx.newPage();
+      const errors = []; watch(page, errors);
+      await page.goto(BASE + '#radar');
+      await page.waitForSelector('.hint-radar button', { timeout: 15000 });
+      await page.evaluate(() => Promise.all(document.querySelector('.hint-radar').getAnimations().map((x) => x.finished))); // erst messen, wenn er liegt
+      const clash = () => page.evaluate(() => {
+        const boxes = ['.map-seg', '[data-map="in"]', '[data-map="out"]', '[data-map="center"]', '.map-info', '.map-shrink', '.hint-radar', '.map-panel', '.leaflet-control-attribution']
+          .map((q) => [q, document.querySelector(q)]).filter(([, e]) => e && getComputedStyle(e).visibility !== 'hidden').map(([q, e]) => [q, e.getBoundingClientRect()]).filter(([, r]) => r.width);
+        const out = boxes.filter(([, r]) => r.top < 0 || r.left < 0 || r.right > innerWidth).map(([q]) => `${q} außerhalb`);
+        boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, s]) => { if (r.left < s.right - 1 && r.right > s.left + 1 && r.top < s.bottom - 1 && r.bottom > s.top + 1) out.push(`${a} über ${b}`); }));
+        return out.join();
+      });
+      const hint = await page.evaluate(() => Math.round(document.querySelector('.hint-radar').getBoundingClientRect().height)), idle = await clash();
+      await page.screenshot({ path: path.join(OUT, `130-radar-${w}x${h}.png`) });
+      await page.click('.hint-radar button');
+      const m = await page.locator('#map').boundingBox();
+      await page.mouse.click(m.x + m.width * 0.3, m.y + Math.min(m.height * 0.6, m.height - 40));
+      await page.waitForSelector('.place-open');
+      await page.waitForTimeout(600);
+      const open = await clash();
+      check(`Radar ${w}×${h}: Knöpfe, Tipp und Leiste liegen nicht übereinander, auch mit offenem Ort`, !idle && !open && hint < 130, JSON.stringify({ hint, idle, open }));
+      allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => `Radar ${w}×${h}: ${e}`));
+      await ctx.close();
+    }
+  }
+
   turn('Ende', 0);
   check('Keine 404 (Pfade relativ zum Unterpfad)', notFound.length === 0, notFound.join(', '));
   check('Keine Konsolenfehler', allErrors.length === 0, allErrors.join(' | '));

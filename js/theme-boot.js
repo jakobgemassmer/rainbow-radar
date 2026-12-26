@@ -13,10 +13,16 @@ const SPLASH_MAX_MS = 4000; // so lange steht das Startbild höchstens (js/splas
   var root = document.documentElement;
   root.setAttribute('data-theme', dark ? 'dark' : 'light');
 
-  // Startbild (js/splash.js) nur beim Öffnen der App: nicht beim Neuladen (auch nach einem App-Update), nicht bei
-  // „Bewegung reduzieren“ und nicht in fremden Seiten. Läuft js/splash.js nicht, verschwindet es nach SPLASH_MAX_MS
+  // Startbild (js/splash.js) nur beim allerersten Öffnen der App auf diesem Gerät, danach nie wieder: Es soll begrüßen, nicht
+  // aufhalten. Nicht beim Neuladen, nicht bei „Bewegung reduzieren“ und nicht in fremden Seiten. Läuft js/splash.js nicht,
+  // verschwindet es nach SPLASH_MAX_MS
   var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
   if ((nav && nav.type !== 'navigate') || window.top !== window.self || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Schlüssel = STORAGE_NS + 'splash'. Ohne Speicher lässt es sich nicht merken: dann lieber gar nicht als jedes Mal
+  try {
+    if (localStorage.getItem('rr:v1:splash')) return;
+    localStorage.setItem('rr:v1:splash', '1');
+  } catch { return; }
   root.classList.add('splash-on');
   setTimeout(function () { root.classList.remove('splash-on'); }, SPLASH_MAX_MS);
 })();

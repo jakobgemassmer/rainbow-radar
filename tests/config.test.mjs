@@ -136,6 +136,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 {
   const boot = read('js/theme-boot.js');
   check('theme-boot.js liest STORAGE_NS + settings', boot.includes(`'${TUN.STORAGE_NS}settings'`));
+  check('theme-boot.js merkt sich das Startbild unter STORAGE_NS (App zurücksetzen löscht es mit)', boot.split(`'${TUN.STORAGE_NS}splash'`).length === 3);
   check('theme-boot.js: Voreinstellung = DEFAULT_SETTINGS.theme', boot.includes(`var pref = '${DSP.DEFAULT_SETTINGS.theme}'`) && boot.includes(`.theme || '${DSP.DEFAULT_SETTINGS.theme}'`));
 }
 

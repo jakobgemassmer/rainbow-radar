@@ -996,6 +996,22 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   pointer-events: none;
 }
 
+/* Flache Bildschirme: Der Infoknopf steht links, sonst schöbe er sich in die Zoomknöpfe (bei offenem Ort rückt er nach oben) */
+@media (max-height: 620px) {
+  html:not(.start-mode, .radar-card) .radar .leaflet-right .map-info { float: left; margin: 0 0 8px calc(10px + env(safe-area-inset-left)); }
+}
+/* Handy quer: Zoomknöpfe nebeneinander neben dem Umschalter, Ebenen und Zeit in einer Zeile. Ist ein Ort offen, bleibt von
+   der Karte nur ein Streifen; der Infoknopf kommt beim Schließen wieder */
+@media (max-height: 500px) and (min-width: 540px) {
+  .map-side { flex-direction: row; top: calc(env(safe-area-inset-top) + 10px); }
+  html:not(.radar-card) .map-panel { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; align-items: center; }
+  .map-panel > * { grid-column: 1 / -1; }
+  .map-panel > .layer-row { grid-column: 1; margin: 0; }
+  .map-panel > .tl-row { grid-column: 2; }
+  html:not(.radar-card) .place-open .map-info { visibility: hidden; }
+  html .hint-radar { left: auto; right: calc(10px + env(safe-area-inset-right)); max-width: 340px; }
+}
+
 /* Leaflet-Anpassungen */
 .radar .leaflet-container { font-family: var(--font); background: #f2efe9; }
 .base-tiles { filter: saturate(.35) contrast(.92) brightness(1.04); }
@@ -1615,7 +1631,6 @@ html.layer-open { overflow: hidden; }
 .tile-hint.off { display: none; }
 /* auf der Karte oben, neben den Knöpfen: unten liegen Zeitleiste und Quellen */
 .hint-radar { top: calc(env(safe-area-inset-top) + 62px); right: 66px; bottom: auto; margin-left: 0; animation-name: hint-down; }
-.wide .hint-radar { left: calc(var(--side) + 16px); }
 .tile-hint button { flex: none; min-width: 52px; min-height: 44px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--accent-contrast) 22%, transparent); color: inherit; font-weight: 600; }
 @keyframes hint-down { from { opacity: 0; transform: translateY(-24px); } }
 @keyframes hint-in { from { opacity: 0; transform: translateY(24px); } }
@@ -1736,6 +1751,7 @@ html.layer-open { overflow: hidden; }
 .wide:not(.start-mode) .sheet { left: var(--side); }
 .wide .sheet-grab { visibility: hidden; }
 .wide .toast { left: calc(50% + var(--side) / 2); bottom: 24px; }
-.wide .tile-hint { left: calc(var(--side) + 16px); bottom: 24px; }
+.wide .tile-hint { left: calc(var(--side) + 16px); }
+.wide .tile-hint:not(.hint-radar) { bottom: 24px; } /* der Tipp auf der Karte hängt oben: mit beidem wäre er so hoch wie das Fenster */
 .wide .ptr { left: calc(50% + var(--side) / 2); }
 .wide .te { max-width: 560px; }

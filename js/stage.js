@@ -1,6 +1,7 @@
 // Wann Bewegungen laufen dürfen: Startbild (Klasse „splash-on“ am <html>, gesetzt von js/theme-boot.js, beendet von
 // js/splash.js) und „nur beim ersten Mal je Ort“ (Diagramm der Vorschau, Himmel in der Favoritenliste).
-// Gemerkt wird im Arbeitsspeicher: Wer die App schließt und neu öffnet, sieht jede Bewegung wieder einmal.
+// Das Startbild gibt es nur beim allerersten Öffnen; die Bewegungen je Ort sind im Arbeitsspeicher gemerkt: Wer die App
+// schließt und neu öffnet, sieht sie wieder einmal.
 
 const root = () => document.documentElement;
 export const splashOn = () => root().classList.contains('splash-on');

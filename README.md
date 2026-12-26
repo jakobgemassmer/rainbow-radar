@@ -15,7 +15,7 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
 - **Orte:** Suche, Favoriten mit dem Himmel des jeweiligen Orts, GPS-Standort; oben rechts die Einstellungen (Modus, Einheiten, Pollen, Methodik, Quellen, Datenschutz)
 - **Tablet quer und Computer (ab 1000 px Breite):** Seitenleiste mit Favoriten, Übersicht mit Radarkarte und 14 Tagen auf einem Blick
 - **Allgemein:** Erscheinungsbild wählbar, bis zu drei Pollenarten für die Pollen-Kachel wählbar, Einheiten einstellbar, offline nutzbar
-- **Bewegung:** Startbild und Ziehen zum Aktualisieren mit dem Regenbogen des Logos (`js/rainbow.js`), Diagramm und Favoritenliste bauen sich je Ort und Sitzung einmal auf (`js/stage.js`); „Bewegung reduzieren“ schaltet das ab
+- **Bewegung:** Startbild (nur beim allerersten Öffnen) und Ziehen zum Aktualisieren mit dem Regenbogen des Logos (`js/rainbow.js`), Diagramm und Favoritenliste bauen sich je Ort und Sitzung einmal auf (`js/stage.js`); „Bewegung reduzieren“ schaltet das ab
 
 ## Methodik
 
