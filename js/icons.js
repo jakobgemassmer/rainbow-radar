@@ -77,7 +77,7 @@ const below = {
   rain2: drop(28, 50) + drop(40, 50),
   rain: drop(23, 49) + drop(33, 51) + drop(43, 49),
   heavy: drop(19, 48) + drop(27, 51) + drop(35, 48) + drop(43, 51) + drop(51, 48),
-  sleet: drop(22, 49) + flake(33, 55) + drop(44, 49),
+  sleet: drop(23.2, 49) + flake(33, 52.5) + drop(45.2, 49), // Flocke unter der Wolkenmitte, genau zwischen den schrägen Strichen
   snow2: flake(27, 54) + flake(39, 54),
   snow: flake(22, 53) + flake(33, 57) + flake(44, 53),
   snow4: flake(18, 52) + flake(28, 57) + flake(38, 52) + flake(48, 57),
@@ -160,7 +160,8 @@ const UI = {
   info: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><path d="M32 29v14" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><circle cx="32" cy="21" r="3" fill="currentColor"/>',
   offline: '<path d="M8 25a35 35 0 0 1 48 0M15 33a25 25 0 0 1 34 0M22 41a15 15 0 0 1 20 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="49" r="3.5" fill="currentColor"/><path d="M12 12l40 40" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   drop: '<path d="M32 8S16 28 16 39a16 16 0 0 0 32 0C48 28 32 8 32 8Z" fill="currentColor"/>',
-  flake: '<path d="M32 9v46M12.1 20.5l39.8 23M12.1 43.5l39.8-23M26 13l6 5 6-5M26 51l6-5 6 5" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  // so hoch wie der Tropfen und auf derselben Mitte
+  flake: '<path d="M32 11.25v40.5M14.5 21.4l35 20.2M14.5 41.6l35-20.2M26.7 14.8l5.3 4.4 5.3-4.4M26.7 48.2l5.3-4.4 5.3 4.4" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>',
   play: '<path d="M21 12.5v39a2 2 0 0 0 3 1.7l31-19.5a2 2 0 0 0 0-3.4L24 10.8a2 2 0 0 0-3 1.7Z" fill="currentColor"/>',
   pause: '<rect x="15" y="11" width="12" height="42" rx="3" fill="currentColor"/><rect x="37" y="11" width="12" height="42" rx="3" fill="currentColor"/>',
   clock: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="M32 19v14l9 6" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',

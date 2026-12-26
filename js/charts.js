@@ -50,7 +50,7 @@ const DAY_CHART = frozen({
   iconPx: 22,             // Wettersymbol je Tag (höchstens; bei schmalen Spalten kleiner)
   dropGap: { rain: 5.5, snow: 7 }, // waagerechter Abstand der Tropfen bzw. Flocken (unter dem Symbol)
   // Versatz der Texte und Symbole (px)
-  text: { day: 15, date: 29, max: 7, min: 14, icon: 52, drop: 22, flake: 18 },
+  text: { day: 15, date: 29, max: 7, min: 14, icon: 52, drop: 22, flake: 18.75 }, // Tropfen: Spitze, Flocke: Mitte (beide gleich hoch auf einer Linie)
 });
 /** px – Mindesthöhe eines Farbverlaufs (ein Verlauf der Höhe 0 wird nicht gezeichnet) */
 const GRADIENT_MIN_PX = 0.01;
@@ -416,7 +416,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
       const snowy = kind === 'snow' || (kind === 'mix' && k % 2 === 1);
       const dx = x - ((dc - 1) * gap) / 2 + k * gap;
       drops += snowy
-        ? `<path data-col="${i}" transform="translate(${dx.toFixed(1)} ${H - TX.flake})" d="M0-2.8v5.6M-2.4-1.4l4.8 2.8M-2.4 1.4l4.8-2.8" class="dc-flake"/>`
+        ? `<path data-col="${i}" transform="translate(${dx.toFixed(1)} ${H - TX.flake})" d="M0-2.5v5M-2.2-1.25l4.4 2.5M-2.2 1.25l4.4-2.5" class="dc-flake"/>`
         : `<path data-col="${i}" transform="translate(${dx.toFixed(1)} ${H - TX.drop}) scale(.72)" d="M0 0c0 0-3.2 3.8-3.2 5.8a3.2 3.2 0 0 0 6.4 0c0-2-3.2-5.8-3.2-5.8z" class="dc-drop"/>`;
     }
   }

@@ -225,8 +225,10 @@ main { outline: none; }
 .h24-card { padding-top: 7px; padding-bottom: 7px; }
 .h24-card .nc + .hourly { margin-top: 6px; }
 .drop-ic { width: 0.8em; height: 0.8em; flex: none; color: var(--rain-text); }
-.flake-ic { width: 0.95em; height: 0.95em; flex: none; color: var(--snow); }
-.pop-ics { display: inline-flex; gap: 1px; }
+.flake-ic { width: 0.8em; height: 0.8em; flex: none; color: var(--snow); }
+/* Tropfen und Flocke auf der Mitte der Ziffern daneben: ausgerichtet an der Grundlinie, denn die Mitte der Zeile liegt je nach Schrift woanders */
+.pop-ics { display: inline-flex; gap: 1px; position: relative; top: 0.05em; }
+.hd-k:has(.pop-ics) { align-items: baseline; }
 .sk-row { gap: 10px; padding-top: 4px; }
 
 /* ---------- Diagramm ---------- */
@@ -733,7 +735,7 @@ button.row:active { background: var(--fill); }
 .dr-say { font-size: 0.9375rem; line-height: 1.25; text-wrap: balance; }
 .dr-more { display: flex; align-items: center; gap: 8px; min-height: 1.35em; font-size: 0.8125rem; color: var(--label2); font-variant-numeric: tabular-nums; }
 .dr-more .conf { margin-left: 0; }
-.dr-pop { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--rain-text); white-space: nowrap; }
+.dr-pop { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 600; color: var(--rain-text); white-space: nowrap; }
 .dr-pop.is-snow { color: var(--snow-text); }
 .dr-temps { display: flex; gap: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dr-temps span { min-width: 2em; text-align: right; }
@@ -749,7 +751,7 @@ button.row:active { background: var(--fill); }
 .sc-icon { width: 32px; height: 32px; }
 .sc-temp { font-size: 1.0625rem; font-weight: 600; }
 .sc-rain.is-snow { color: var(--snow-text); }
-.sc-rain { display: inline-flex; align-items: center; gap: 2px; font-size: 0.75rem; font-weight: 600; color: var(--rain-text); min-height: 1.15em; }
+.sc-rain { display: inline-flex; align-items: baseline; gap: 2px; font-size: 0.75rem; font-weight: 600; color: var(--rain-text); min-height: 1.15em; }
 /* ohne Regenrisiko: leere Zeile so hoch wie eine Textzeile – die Zeilen darunter bleiben auf einer Höhe mit den Nachbarn */
 .sc-rain:empty::before { content: '\00a0'; }
 .sc-wind { display: inline-flex; align-items: center; gap: 2px; font-size: 0.75rem; color: var(--label2); white-space: nowrap; }

@@ -115,6 +115,11 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Schneeflocken: in jedem Symbol lila', flakes.length > 1 && flakes.every((c) => c === 'var(--snow)' || violet(c)), flakes.join(', '));
   check('Wolkig, stark bewölkt: ein Wolkenton für Kopf und Listen, hell und dunkel', (tokens + app).match(/--ic-cloud-mid:/g).length === 1);
   const icons = read('js/icons.js');
+  // Regen und Schnee: Die Flocke sitzt genau zwischen den schrägen Strichen (js/icons.js: drop läuft 2,4 nach links und 7 nach unten)
+  const [x1, y1, fx, fy, x2, y2] = /^ {2}sleet: drop\(([\d.]+), ([\d.]+)\) \+ flake\(([\d.]+), ([\d.]+)\) \+ drop\(([\d.]+), ([\d.]+)\)/m.exec(icons).slice(1).map(Number);
+  check('Regen und Schnee: Flocke mittig zwischen den Strichen', Math.abs(fx - ((x1 + x2) / 2 - 1.2)) < 0.05 && Math.abs(fy - ((y1 + y2) / 2 + 3.5)) < 0.05, `${fx}/${fy}`);
+  const sizes = ['drop', 'flake'].map((k) => new RegExp(`\\.${k}-ic \\{ width: ([\\d.]+em); height: ([\\d.]+em)`).exec(app)?.slice(1).join());
+  check('Tropfen und Flocke vor der Risiko-Angabe gleich groß', !!sizes[0] && sizes[0] === sizes[1], sizes.join(' | '));
   const noIcon = CODES.flatMap((c) => [wxIconKey(c, true), wxIconKey(c, false)]).filter((k) => !new RegExp(`^  '?${k}'?:`, 'm').test(icons));
   check('Jeder Code hat Text und Symbol', !noIcon.length && CODES.every((c) => wxText(c) !== 'Unbekannt'), noIcon.join());
 }
