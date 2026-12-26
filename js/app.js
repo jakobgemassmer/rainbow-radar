@@ -25,7 +25,7 @@ import { openFavMenu } from './fav-menu.js';
 import { initTilesEdit, startTilesEdit, stopTilesEdit } from './tiles-edit.js';
 import { hintOnce, hintView } from './hint.js';
 import { initViewport } from './viewport.js';
-import { isWide, initWide, initBigText, placeCard, radarCard, onTileCols } from './wide.js';
+import { isWide, initWide, initBigText, fillView, placeCard, radarCard, onTileCols } from './wide.js';
 import { initSide } from './side.js';
 import { firstStart, startBusy, startFrame, startLeave, startNote } from './first-start.js';
 import { initPullToRefresh } from './ptr.js';
@@ -78,6 +78,13 @@ const RENDERERS = { heute: renderToday, vorschau: renderForecast, klima: renderC
 const dirty = new Set(Object.keys(RENDERERS));
 let lastData = null;
 
+/** Gezeigte Ansicht an die Fensterhöhe anpassen, dann die Radarkarte auf ihren Platz legen */
+function fit() {
+  const root = document.querySelector('.view:not([hidden])');
+  if (root) fillView(root, view.current);
+  placeCard();
+}
+
 function paint(name) {
   if (!lastData || !dirty.has(name)) return;
   dirty.delete(name);
@@ -86,10 +93,8 @@ function paint(name) {
   // (lädt neu und zeichnet erneut), der Fehler selbst landet in der Konsole
   try {
     keepFocus(root, () => RENDERERS[name](root, lastData, view.current));
-    if (name === 'heute') {
-      daysChart(view.current === 'uebersicht' ? $('#over-chart') : null, lastData);
-      placeCard();
-    }
+    if (name === 'heute') daysChart(view.current === 'uebersicht' ? $('#over-chart') : null, lastData);
+    fit();
   } catch (e) {
     report(e);
     root.innerHTML = errorCard({ kind: 'render' });
@@ -307,7 +312,7 @@ function init() {
   initWide(() => { if (view.current) go(view.current, { replace: true }); });
   initBigText(render);
   onTileCols(render);
-  window.addEventListener('resize', placeCard);
+  window.addEventListener('resize', fit);
   // Klimadaten kommen asynchron: dann nur die Klima-Ansicht neu zeichnen (falls sichtbar, sonst beim Öffnen)
   setClimateRefresh(() => { dirty.add('klima'); if (touching) renderLater = true; else paint(sectionOf(view.current)); });
   wireGlobalActions();

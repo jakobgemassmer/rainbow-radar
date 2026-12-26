@@ -21,7 +21,7 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresho
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
-import { flipTile } from './ui-tiles.js';
+import { flipTile, resetFlips } from './ui-tiles.js';
 import { SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
@@ -176,6 +176,7 @@ function showDay(i, refresh = false) {
   const n = d.daily.time.length;
   i = Math.max(0, Math.min(n - 1, i));
   const wasDay = openDay != null && isSheetOpen();
+  if (!refresh) resetFlips('d-'); // jeder Tag beginnt mit den Vorderseiten
   openDay = i;
   const t = d.daily.time[i] + DAY_MID;
   const title = `${dayName(d, i)}, ${fmtDateLong(t, d.tz).replace(/^[^,]+, /, '')}`;

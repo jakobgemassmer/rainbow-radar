@@ -10,7 +10,7 @@ import { LEGEND_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE } from './config/thresholds
 import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
-import { cssPx } from './css-vars.js';
+import { cssPx, growOf } from './css-vars.js';
 import { sum } from './stats.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { smoothPath, bandPath, rgbToLch, lchToRgb, mixLch } from './math.js';
@@ -147,7 +147,7 @@ function tempGradient(id, yTop, yBot, tMaxC, tMinC, opacity = 1) {
 export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, band = null, now = null, at = null, marks = null }) {
   const C = HOUR_CHART, TX = C.text, LB = C.labels;
   const W = Math.max(C.width.min, Math.round(el.clientWidth || C.width.fallback));
-  const H = cssPx('--hour-chart-h'); // Höhe steht in css/tokens.css
+  const H = cssPx('--hour-chart-h') + growOf(el); // Höhe steht in css/tokens.css
   const pad = C.pad;
   const end = Math.min(hourly.time.length, start + count);
   const idx = [];
@@ -347,16 +347,18 @@ function dropOverlappingTicks(svg, { charPx, gap }) {
   all.forEach((t, i) => { if (!fits[i]) t.remove(); });
 }
 
-/** Zeichnet bei Größenänderung neu (gedrosselt per rAF + Breitenvergleich) */
+/** Zeichnet bei Größenänderung neu (gedrosselt per rAF): andere Breite oder andere Höhe durch fillView (js/wide.js) */
 export function autoResize(el, draw) {
-  let lastW = el.clientWidth;
+  let lastW = el.clientWidth, lastG = growOf(el);
   let raf = 0;
   const ro = new ResizeObserver(() => {
     const w = el.clientWidth;
     // ausgeblendet (Breite 0) bleibt alles stehen: Zurück in der Ansicht zeichnete es sich sonst neu, und ersetzte dabei das
     // Element unter dem Finger, dessen Ziehen dann nicht mehr ankäme
-    if (!w || Math.abs(w - lastW) < 2) return;
-    lastW = w;
+    if (!w) return;
+    const g = growOf(el);
+    if (Math.abs(w - lastW) < 2 && g === lastG) return;
+    [lastW, lastG] = [w, g];
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(draw);
   });
@@ -376,7 +378,7 @@ export function dayChart(el, { daily, tz, onPick, spread = null, days = FORECAST
   const C = DAY_CHART, TX = C.text;
   const W = Math.round(el.clientWidth || C.widthFallback);
   const padR = C.padR, colW = (W - padR) / n;
-  const H = cssPx('--day-chart-h'), top = C.top, bandBot = H - C.bandBottom;
+  const H = cssPx('--day-chart-h') + growOf(el), top = C.top, bandBot = H - C.bandBottom;
   const tmaxs = daily.tmax.slice(0, n), tmins = daily.tmin.slice(0, n);
   const sp = spread ? spread.slice(0, n) : null;
   const hasSpread = !!sp && sp.some(Boolean);

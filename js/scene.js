@@ -103,5 +103,5 @@ export function sceneSvg(kind, vis, wide = false) {
     const clear = Math.min(1, Math.max(SCENE.faint[k], vis / SCENE.clearM[k])).toFixed(2);
     return `<g style="opacity:${clear}">${list.map(shape).join('')}${wide ? `<g transform="matrix(-1 0 0 1 ${2 * WIDTH} 0)">${list.filter((x) => !x[2]).map(shape).join('')}</g>` : ''}</g>`;
   });
-  return `<svg class="scene scene-${kind}" viewBox="0 0 ${wide ? 2 * WIDTH : WIDTH} ${BASE}" aria-hidden="true">${layers.join('')}</svg>`;
+  return `<svg class="scene scene-${kind}" viewBox="0 0 ${wide ? 2 * WIDTH : WIDTH} ${BASE}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${layers.join('')}</svg>`;
 }

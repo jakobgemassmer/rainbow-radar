@@ -230,7 +230,7 @@ main { outline: none; }
 .sk-row { gap: 10px; padding-top: 4px; }
 
 /* ---------- Diagramm ---------- */
-.chart { position: relative; margin-top: 8px; min-height: var(--hour-chart-h); }
+.chart { position: relative; margin-top: 8px; min-height: calc(var(--hour-chart-h) + var(--grow, 0px)); }
 .chart-svg { touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; }
 .chart-svg .marks { transition: opacity .15s; }
 .chart-svg .cursor line { stroke: var(--label2); stroke-width: 1; }
@@ -247,7 +247,7 @@ main { outline: none; }
 .tip-rain { color: var(--rain-text); font-weight: 600; }
 .tip-snow { color: var(--snow-text); font-weight: 600; }
 .tip-temp { font-weight: 600; }
-.chart-svg { width: 100%; height: var(--hour-chart-h); overflow: visible; }
+.chart-svg { width: 100%; height: calc(var(--hour-chart-h) + var(--grow, 0px)); overflow: visible; }
 .chart-svg text { font-size: 11px; fill: var(--label2); font-family: var(--font); font-variant-numeric: tabular-nums; }
 .chart-svg .val { font-size: 12px; font-weight: 600; fill: var(--label); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .chart-svg .ygrid { stroke: var(--sep); stroke-width: 0.5; opacity: .55; }
@@ -697,6 +697,8 @@ button.row:active { background: var(--fill); }
 
 /* beim ersten Zeichnen ist die Ansicht noch ausgeblendet: bis das Diagramm seine Breite kennt, nicht aus der Seite ragen */
 #daychart { overflow: hidden; }
+.day-svg { height: calc(var(--day-chart-h) + var(--grow, 0px)); }
+.clim-svg { height: calc(var(--climate-chart-h) + var(--grow, 0px)); }
 .daychart-card { padding-left: 8px; padding-right: 8px; padding-bottom: 6px; }
 .day-svg { display: block; }
 .day-svg text { font-size: 11px; font-family: var(--font); text-anchor: middle; font-variant-numeric: tabular-nums; }
@@ -1342,7 +1344,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .clim-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .clim-line span { overflow: hidden; text-overflow: ellipsis; }
 
-.clim-chart { position: relative; margin-top: 8px; min-height: var(--climate-chart-h); }
+.clim-chart { position: relative; margin-top: 8px; min-height: calc(var(--climate-chart-h) + var(--grow, 0px)); }
 .clim-hit { fill: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .clim-sel { fill: var(--accent); opacity: .13; }
 .clim-svg .clim-ax-sel { fill: var(--accent); font-weight: 700; }
@@ -1431,7 +1433,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hero-now .fx-glow { left: 60px; }
 .hero > .hero-fx { position: static; }
 /* Durch den Tag wischen (js/hero.js): Der Finger liegt immer auf dem Kopf selbst, nie auf etwas, das sich gerade ändert */
-@media (any-pointer: coarse) { .hero-now { touch-action: pan-y; } .hero-now > * { pointer-events: none; } }
+.hero-now { touch-action: pan-y; cursor: grab; -webkit-user-select: none; user-select: none; }
+.hero-now:active { cursor: grabbing; }
+.hero-now > * { pointer-events: none; }
 /* Zeitleiste zum Durchwischen: Regenstunden farbig, der Griff steht auf der gezeigten Stunde. Schrift wie „Gefühlt …“ */
 .hero > .hero-way { position: absolute; left: 18px; right: 18px; bottom: 4px; height: calc(12px + 0.95rem); font-size: 0.75rem; line-height: 0.95rem; color: var(--label2); font-variant-numeric: tabular-nums; }
 .hero-way::before, .hw-wet { content: ''; position: absolute; left: 0; top: 5px; width: 100%; height: 3px; border-radius: 1.5px; background: color-mix(in srgb, var(--label) 22%, transparent); }
@@ -1444,12 +1448,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hw-r { transform: translateX(-100%); }
 .hw-now { display: none; }
 /* So hoch wie ohne Leiste; mit größerer Schrift wachsen Fazit und Uhrzeiten mit */
-@media (any-pointer: coarse) {
-  .hero-now { height: max(189px, calc(123px + 3.85rem)); padding-top: 10px; }
-  .hero-now .hero-main { height: 86px; }
-  .hero-now .hero-text { margin-top: 5px; padding-top: 5px; min-height: calc(5px + 2.77rem); }
-}
-@media (any-pointer: fine) and (not (any-pointer: coarse)) { .hero > .hero-way { display: none; } }
+.hero-now { height: max(189px, calc(123px + 3.85rem)); padding-top: 10px; }
+.hero-now .hero-main { height: 86px; }
+.hero-now .hero-text { margin-top: 5px; padding-top: 5px; min-height: calc(5px + 2.77rem); }
 @media (max-width: 380px) { .hero-now { padding-left: 14px; padding-right: 14px; } .hero > .hero-way { left: 14px; right: 14px; } .hero-now .hero-temp { font-size: 4.25rem; } .hero-now .wx-hero { width: 70px; height: 70px; } .hero-tight .hero-temp { font-size: 3.5rem; } .hero-tight .wx-hero { width: 56px; height: 56px; } .hero-now .hero-main { gap: 6px; } }
 
 /* Temperatur in ihrer Farbe als Schrift (js/charts.js: tempInk) */
@@ -1744,6 +1745,8 @@ html.layer-open { overflow: hidden; }
    ===================================================================== */
 .side, .map-grow, .map-shrink { display: none; }
 .wide { --side: 230px; --gap: 14px; }
+/* Sehr große Bildschirme (ab 27 Zoll): Schrift und alles, was an ihr hängt, eine Stufe größer */
+@media (min-width: 2200px) and (min-height: 1150px) { html.wide { font-size: 118.75%; } .wide { --side: 270px; } }
 .wide .tabbar { display: none; }
 .wide body { padding-left: var(--side); }
 .wide.start-mode body { padding-left: 0; }
@@ -1777,16 +1780,24 @@ html.layer-open { overflow: hidden; }
 .side-none { padding: 6px 12px; color: var(--label2); font-size: 0.9375rem; }
 .side-gap { flex: 1; min-height: 10px; }
 
-.wide .view { max-width: 1180px; padding: calc(env(safe-area-inset-top) + 10px) 20px 28px; }
+.wide .view { max-width: none; padding: calc(env(safe-area-inset-top) + 10px) 20px 28px; }
 .wide .view-radar { max-width: none; padding: 0; }
 .wide .loc-name h1, .wide .large-title h1 { font-size: 1.75rem; }
 .wide-cols { display: grid; grid-template-columns: minmax(0, 492fr) minmax(0, 404fr); gap: 0 var(--gap); align-items: start; }
 .wide-over { align-items: stretch; }
+/* Freie Höhe (js/wide.js: fillView): --grow-top oben, --grow im Diagramm */
+.wide-over .hero-now { height: calc(max(189px, 123px + 3.85rem) + var(--grow-top, 0px)); }
+.wide .tiles-rows .nc-bars { height: calc(38px + var(--grow-top, 0px)); }
 .wide .tiles:not(.tiles-today) { grid-template-columns: 1fr 1fr; }
 .tiles-rows { margin-top: 12px; }
 /* Reihen aus vier Spalten (js/tiles.js: tileRows): alles in einer Reihe ist gleich hoch, auch Wetterkopf und Sonne */
 .tr-hero { display: grid; min-width: 0; grid-column: span var(--s, 2); }
 .tr-hero > .hero { margin: 0; height: auto; min-height: 189px; }
+/* Sichtweite: die breite Landschaft, so niedrig wie die Kacheln daneben */
+.tiles-rows .tile.vis-card { padding-bottom: max(14px, 22% - 10px); }
+.tiles-rows .vis-card .scene { min-height: 82px; }
+.tiles-rows .pl-rows { gap: 4px; padding-top: 6px; }
+.tiles-rows .sun-arc { max-width: calc(300px + var(--grow, 0px)); }
 .tiles-rows .sun-card.card { display: flex; flex-direction: column; justify-content: space-between; }
 .wide #hour-detail, .wide .h24-card { min-width: 0; }
 .wide .tiles-edit-btn { max-width: 380px; margin-left: auto; margin-right: auto; }

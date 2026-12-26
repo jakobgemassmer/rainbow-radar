@@ -424,15 +424,15 @@ async function shortTest(browser, base, errors) {
       // Antippen: die äußerste ganz sichtbare Stunde (und jede angeschnittene) wandert in die Mitte, links wie rechts
       await page.waitForTimeout(200);
       const taps = await page.evaluate(() => {
-        const e = document.querySelector('.hourly'), x = e.scrollLeft, r = [];
+        const e = document.querySelector('.hourly'), x = e.scrollLeft, x0 = e.getBoundingClientRect().left - x, r = [];
         for (const li of e.children) {
-          const l = li.offsetLeft - x, right = l + li.offsetWidth;
+          const l = li.getBoundingClientRect().left - x0 - x, right = l + li.offsetWidth;
           if (right <= 0 || l >= e.clientWidth) continue;
           let to = null;
           e.scrollTo = (o) => { to = o.left; };
           li.firstElementChild.click();
           li.firstElementChild.click(); // wieder zu
-          r.push({ cut: l < 0 || right > e.clientWidth, to, mid: li.offsetLeft + li.offsetWidth / 2 - e.clientWidth / 2 });
+          r.push({ cut: l < 0 || right > e.clientWidth, to, mid: x + l + li.offsetWidth / 2 - e.clientWidth / 2 });
         }
         delete e.scrollTo;
         return r;
@@ -3793,6 +3793,64 @@ async function shortTest(browser, base, errors) {
     const upright = await width(1024);
     check('iPad: Seite in Hochformatbreite auf dem Querformat – die App stellt die Breite richtig, nach dem Drehen gilt wieder die des Geräts', across && upright, JSON.stringify({ across, upright }));
     await vp.done();
+  }
+
+  // ---------- 18. Computer mit Maus: Fenster ganz gefüllt, durch den Tag ziehen, Stundenleiste rückt nur am Rand, Tagesdetail beginnt vorn ----------
+  if (turn('18', 20)) {
+    api.dwdRadar = true;
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await seedFavs(ctx);
+    const page = await ctx.newPage(), errors = []; watch(page, errors);
+    await page.goto(BASE + '#uebersicht');
+    await page.waitForSelector('#over-chart svg');
+    await splashGone(page);
+    for (const view of ['uebersicht', 'heute']) {
+      await page.click(`.side a[data-view="${view}"]`);
+      await page.waitForTimeout(700);
+      const size = await page.evaluate(() => { const v = document.querySelector('.view:not([hidden])').getBoundingClientRect(), c = document.querySelector('.view:not([hidden]) .view-src').getBoundingClientRect(); return { left: v.left, right: v.right, credits: c.width, bottom: Math.round(v.bottom + window.scrollY), sideways: document.documentElement.scrollWidth }; });
+      check(`Computer ${view}: Inhalt so breit und mindestens so hoch wie das Fenster`, size.left === 230 && size.right === 1920 && size.credits > 1600 && size.bottom >= 1076 && size.sideways === 1920, JSON.stringify(size));
+      const text = () => page.evaluate(() => document.querySelector('.hero-text').innerText.split('\n')[0]), at = () => page.$eval('.hero-way', (e) => +e.style.getPropertyValue('--at'));
+      const hero = await page.locator('.hero-now').boundingBox(), way = await page.locator('.hero-way').boundingBox(), t0 = await text(), a0 = await at();
+      const back = () => page.waitForFunction((t) => document.querySelector('.hero-text').innerText.split('\n')[0] === t, t0, { timeout: 4000 }).then(() => true, () => false);
+      await page.mouse.move(hero.x + 300, hero.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(hero.x + 420, hero.y + 62, { steps: 8 });
+      const dragged = await text(), a1 = await at();
+      await page.mouse.up();
+      const home1 = await back();
+      await page.mouse.move(way.x + way.width * 0.8, way.y + 6);
+      await page.mouse.down();
+      const a2 = await at();
+      await page.mouse.up();
+      const home2 = await back();
+      await page.mouse.move(hero.x + 300, hero.y + 60);
+      await page.mouse.wheel(-120, 0);
+      await page.waitForTimeout(80);
+      const a3 = await at(), home3 = await back();
+      check(`Computer ${view}: Ziehen im Wetterkopf, Druck auf die Zeitleiste und Schieben auf dem Trackpad zeigen die Stunde, danach wieder jetzt`,
+        / Uhr$/.test(dragged) && a1 > a0 && Math.abs(a2 - 0.8) < 0.03 && a3 > a0 && home1 && home2 && home3, JSON.stringify({ dragged, a0, a1, a2, a3, home1, home2, home3 }));
+      const seen = () => page.evaluate(() => { const s = document.querySelector('.hourly').getBoundingClientRect(); return [...document.querySelectorAll('.hr')].flatMap((e, i) => { const r = e.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 ? [i] : []; }); });
+      const tap = async (i) => { await page.locator('.hr-btn').nth(i).click(); await page.waitForTimeout(700); return seen(); };
+      const s0 = await seen(), mid = await tap(s0[s0.length >> 1]), right = await tap(s0.at(-1)), left = await tap(right[0]);
+      check(`Computer ${view}: Stundenleiste bleibt in der Mitte stehen und rückt am Rand um höchstens vier Stunden`, mid[0] === s0[0] && right[0] > s0[0] && right[0] <= s0[0] + 4 && left[0] < right[0], JSON.stringify({ s0: [s0[0], s0.at(-1)], mid: mid[0], right: right[0], left: left[0] }));
+    }
+    const low = await page.evaluate(() => ['wind', 'pollen'].map((id) => document.querySelector('#tb-' + id).offsetHeight));
+    check('Computer: unterste Kachelreihe nicht höher als die darüber', low[1] <= low[0] + 2, low.join());
+    await page.screenshot({ path: path.join(OUT, '180-computer-heute.png') });
+    await page.click('.side a[data-view="vorschau"]');
+    await page.click('.day-row >> nth=2');
+    await page.waitForSelector('.sheet.show [data-flip="d-uv"]');
+    await page.waitForTimeout(400);
+    const turned = () => page.$$eval('.sheet .flip.on', (l) => l.length);
+    await page.click('.sheet [data-flip="d-uv"] .flip-btn');
+    const f0 = await turned();
+    await page.click('.sheet [data-nav="1"]');
+    const f1 = await turned();
+    await page.click('.sheet [data-nav="-1"]');
+    check('Tagesdetail: anderer Tag zeigt wieder die Vorderseiten', f0 === 1 && f1 === 0 && await turned() === 0, `${f0} ${f1}`);
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Computer: ' + e));
+    await ctx.close();
   }
 
   turn('Ende', 0);

@@ -19,7 +19,7 @@ import { $, $$, report } from './util.js';
 
 /** Übungen: Kennung, Überschrift, Satz davor und danach (touch: mit dem Finger, sonst mit der Maus) */
 const TASKS = [
-  { id: 'hour', title: 'Tippe auf eine Stunde', text: 'Oben steht dann das Wetter zu dieser Zeit.', done: 'Geht auch: oben über das Wetter wischen.', doneMouse: 'Noch einmal antippen führt zurück auf jetzt.' },
+  { id: 'hour', title: 'Tippe auf eine Stunde', text: 'Oben steht dann das Wetter zu dieser Zeit.', done: 'Geht auch: oben über das Wetter wischen.', doneMouse: 'Geht auch: oben über das Wetter ziehen.' },
   { id: 'flip', title: 'Tippe auf eine Kachel', text: 'Sie dreht sich um und zeigt den Verlauf.', done: 'Noch einmal antippen dreht sie zurück.' },
   { id: 'move', title: 'Halte eine Kachel gedrückt', text: 'Zieh sie dann auf die andere Seite.', done: 'In „Heute“ tippst du danach auf „Fertig“.' },
   { id: 'map', title: 'Tippe auf die Karte', text: 'Zum Beispiel neben deinen Ort.', done: 'Im Radar wechselst du mit dem Pfeil dorthin.' },

@@ -94,7 +94,9 @@ export function fitHero(root) {
 
 // ---------- Durch den Tag wischen ----------
 
-const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28 }); // ab hier zählt es als Wischen; Weg je Stunde; Zeit je Stunde, wenn er von selbst läuft
+// ab lockPx zählt es als Wischen; Weg je Stunde (mindestens hourPx, auf breiten Köpfen so weit wie auf der Zeitleiste); Zeit je Stunde,
+// wenn er von selbst läuft; Rand um die Zeitleiste, der noch zu ihr zählt (Maus); Pause, nach der Schieben auf dem Trackpad zu Ende ist
+const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28, wayPx: 8, wheelMs: 260 });
 
 /** Ein Wetterkopf mit eigenem Stand (in „Heute“ und zum Üben in js/howto.js): { html, hold, watch } */
 export function createHero() {
@@ -144,25 +146,36 @@ export function createHero() {
 
   /** get: () => { d, now } – die gezeigten Daten; done: gewischt und losgelassen */
   function watch(root, get, done = () => {}) {
-    let x0 = 0, y0 = 0, k0 = 0, state = '';
-    root.addEventListener('touchstart', (e) => {
-      state = '';
-      if (e.touches.length !== 1 || !e.target.closest('.hero-now') || !get().d) return;
+    let x0 = 0, y0 = 0, k0 = 0, state = '', step = SCRUB.hourPx;
+    const begin = (x, y, as = 'wait') => {
+      const [first, last] = reach(get().d), way = root.querySelector('.hero-way');
       cancelAnimationFrame(raf);
-      [x0, y0, k0, state] = [e.touches[0].clientX, e.touches[0].clientY, hour, 'wait'];
-    }, { passive: true });
-    root.addEventListener('touchmove', (e) => {
-      if (!state) return;
-      const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      step = Math.max(SCRUB.hourPx, (way?.offsetWidth || 0) / Math.max(1, last - first));
+      [x0, y0, k0, state] = [x, y, hour, as];
+    };
+    /** Kopf auf die Stunde stellen, die zur Lage x gehört */
+    const to = (x) => {
+      const { d, now } = get(), [first, last] = reach(d);
+      showHour(root, d, now, Math.max(first, Math.min(last, k0 + Math.round((x - x0) / step))));
+    };
+    /** @returns zieht er durch die Stunden? */
+    const move = (x, y) => {
+      const dx = x - x0, dy = y - y0;
       if (state === 'wait') {
-        if (Math.hypot(dx, dy) < SCRUB.lockPx) return;
-        if (Math.abs(dx) <= Math.abs(dy)) { state = ''; return; }
+        if (Math.hypot(dx, dy) < SCRUB.lockPx) return false;
+        if (Math.abs(dx) <= Math.abs(dy)) { state = ''; return false; }
         state = 'drag';
         x0 += Math.sign(dx) * SCRUB.lockPx;
       }
-      e.stopPropagation(); // Ziehen zum Aktualisieren (js/ptr.js) bleibt aus
-      const { d, now } = get(), [first, last] = reach(d);
-      showHour(root, d, now, Math.max(first, Math.min(last, k0 + Math.round((e.touches[0].clientX - x0) / SCRUB.hourPx))));
+      if (state) to(x);
+      return !!state;
+    };
+    root.addEventListener('touchstart', (e) => {
+      state = '';
+      if (e.touches.length === 1 && e.target.closest('.hero-now') && get().d) begin(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (state && move(e.touches[0].clientX, e.touches[0].clientY)) e.stopPropagation(); // Ziehen zum Aktualisieren (js/ptr.js) bleibt aus
     }, { passive: true });
     const end = () => {
       if (state === 'drag') done();
@@ -173,6 +186,35 @@ export function createHero() {
     };
     root.addEventListener('touchend', end);
     root.addEventListener('touchcancel', end);
+    // Maus: ziehen wie mit dem Finger; auf die Zeitleiste gedrückt springt der Griff gleich dorthin
+    root.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button || !e.target.closest('.hero-now') || !get().d) return;
+      begin(e.clientX, e.clientY);
+      const way = root.querySelector('.hero-way')?.getBoundingClientRect();
+      if (way?.width && e.clientY >= way.top - SCRUB.wayPx) {
+        [state, x0, k0] = ['drag', way.left, reach(get().d)[0]];
+        to(e.clientX);
+      }
+      const drag = (ev) => move(ev.clientX, ev.clientY);
+      const up = () => {
+        window.removeEventListener('pointermove', drag);
+        for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, up);
+        end();
+      };
+      window.addEventListener('pointermove', drag);
+      for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, up);
+    });
+    // Trackpad: mit zwei Fingern waagerecht schieben
+    let wheel = 0, x = 0;
+    root.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || !e.target.closest('.hero-now') || !get().d) return;
+      e.preventDefault(); // sonst blättert der Browser zurück
+      if (!wheel) { begin(0, 0, 'drag'); x = 0; }
+      x -= e.deltaX;
+      to(x);
+      clearTimeout(wheel);
+      wheel = setTimeout(() => { wheel = 0; end(); }, SCRUB.wheelMs);
+    }, { passive: false });
   }
 
   return { html, hold, watch };

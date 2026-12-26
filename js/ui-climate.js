@@ -13,7 +13,7 @@ import { mean } from './stats.js';
 import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
 import { SKELETON } from './config/display.js';
 import { frozen } from './config/freeze.js';
-import { cssPx } from './css-vars.js';
+import { cssPx, growOf } from './css-vars.js';
 import { CLIMATE_TEMP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import {
   getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
@@ -143,7 +143,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const el = root.querySelector('#clim-chart');
   const draw = () => {
     fitLine(root);
-    el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, sel: st.sel });
+    el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, grow: growOf(el), sel: st.sel });
     if (st.sel != null) placeTip(el, ms, st.sel, { sea, snowy });
   };
   root._drawChart = draw;
@@ -249,8 +249,8 @@ function legend(ms, sea, snowy) {
     </div>`;
 }
 
-function chart(ms, { cur, sea, snowy, w, sel = null }) {
-  const W = Math.max(CC.width.min, w || CC.width.fallback), H = cssPx('--climate-chart-h'); // Höhe steht in css/tokens.css
+function chart(ms, { cur, sea, snowy, w, grow = 0, sel = null }) {
+  const W = Math.max(CC.width.min, w || CC.width.fallback), H = cssPx('--climate-chart-h') + grow; // Höhe steht in css/tokens.css
   const { l: L, r: R, t: T, b: B } = CC.pad;
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);

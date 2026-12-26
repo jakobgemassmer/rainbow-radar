@@ -212,6 +212,8 @@ let lastData = null, lastPlace = null, lastNow = 0;
 let openHour = null;
 /** Beim nächsten Zeichnen wieder „jetzt“, keine Stunde offen (Ansicht gewechselt, App wieder geöffnet) */
 export function resetHour() { openHour = null; }
+/** Stunden, um die die Leiste höchstens weiterrückt, wenn man am Rand eine antippt */
+const STRIP_STEP = 4;
 let moreOpen = false; // „Weitere Werte“ aufgeklappt
 
 /** „Weitere Werte“: was keine Kachel hat (ids), zugeklappt eine Karte, offen je Wert eine Zeile. text: { id: Wert }; '' ohne Werte */
@@ -264,12 +266,13 @@ function showHourDetail(root, i, userAction) {
   if (userAction) {
     const strip = btn.closest('.hourly');
     const li = btn.parentElement;
-    // die äußerste ganz sichtbare Stunde (Nachbar angeschnitten oder draußen) in die Mitte holen, links wie rechts;
-    // eine angeschnittene erst recht
-    const target = li.offsetLeft - strip.clientWidth / 2 + li.offsetWidth / 2;
-    const cut = (el) => !!el && (el.offsetLeft < strip.scrollLeft || el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth);
+    // die äußerste ganz sichtbare Stunde (Nachbar angeschnitten oder draußen) Richtung Mitte holen, links wie rechts;
+    // eine angeschnittene erst recht. Eine breite Leiste rückt dabei nicht weiter als die auf dem Handy
+    const box = strip.getBoundingClientRect(), at = (el) => el.getBoundingClientRect();
+    const cut = (el) => !!el && (at(el).left < box.left - 1 || at(el).right > box.right + 1);
     if (cut(li) || cut(li.previousElementSibling) || cut(li.nextElementSibling)) {
-      strip.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+      const far = STRIP_STEP * li.offsetWidth, by = at(li).left + li.offsetWidth / 2 - box.left - strip.clientWidth / 2;
+      strip.scrollTo({ left: Math.max(0, strip.scrollLeft + Math.max(-far, Math.min(far, by))), behavior: 'smooth' });
     }
   }
 }

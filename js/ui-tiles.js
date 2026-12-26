@@ -13,6 +13,7 @@ import { precipKind } from './wx.js';
 import { pollenSelection, inPollenDomain, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
+import { isWide } from './wide.js';
 import { frozen } from './config/freeze.js';
 import { PRECIP_SUM_H } from './config/display.js';
 import { AQI_LEVELS, PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
@@ -27,7 +28,8 @@ const MIN_SPAN = frozen({ humidity: 20, wind: 20, vis: 10000 });
 const UV_SCALE = frozen({ ticks: [0, UV_LEVEL.high, UV_LEVEL.extreme], colors: [[0, 'var(--lv-low)'], [0.3, 'var(--lv-mod)'], [0.55, 'var(--lv-high)'], [0.78, 'var(--lv-vhigh)'], [1, 'var(--lv-ext)']].map(([x, c]) => [x * UV_LEVEL.extreme, c]) });
 const AQ_SCALE = frozen({ ticks: [0, 50, 100], colors: AQI_LEVELS.map(([x]) => [x, `var(--aq-${x})`]) });
 const flipped = new Set(); // umgedrehte Kacheln
-export const resetFlips = () => flipped.clear();
+/** Alle wieder mit der Vorderseite zeigen, deren Kennung mit start beginnt */
+export const resetFlips = (start = '') => { for (const id of flipped) if (id.startsWith(start)) flipped.delete(id); };
 
 /** Kachel umdrehen (el: ihr .flip) */
 export function flipTile(el) {
@@ -142,8 +144,8 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
   const precip = { name: 'Niederschlag', unit: U.precipUnit(), tid: 't-niederschlag', left: `<p class="tile-big">${U.precip(hourPrecip)}</p>`, foot: `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, fx: precipFx(U.precipShown(hourPrecip), kind),
     curve: mmP && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && (dry ? `Bleibt bei ${U.precip(0)}` : `Spitze ${when(mmP.hi.i)}`), zeroAll: dry };
 
-  // Sichtweite: schmal wie breit ein Bild, der Verlauf steht auf der Rückseite
-  const view = (big) => (c.vis == null ? empty('t-vis', 'Sichtweite') : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big }) }));
+  // Sichtweite: schmal wie breit ein Bild (im breiten Fenster immer die breite Landschaft), der Verlauf steht auf der Rückseite
+  const view = (big) => (c.vis == null ? empty('t-vis', 'Sichtweite') : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big: big || isWide() }) }));
 
   // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
   const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];

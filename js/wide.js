@@ -1,6 +1,7 @@
 // Breites Fenster (Tablet quer, Computer): Seitenleiste statt Tableiste, Übersicht und mehrspaltige Ansichten. Hier liegt nur, ob
 // das Fenster breit ist (css/app.css nutzt dieselbe Grenze über die Klasse „wide“ am <html>), und die Spaltenzahlen.
 import { reducedMotion } from './util.js';
+import { frozen } from './config/freeze.js';
 
 /** px – ab dieser Fensterbreite */
 const WIDE_FROM = 1000;
@@ -39,6 +40,27 @@ export function initBigText(fn) {
   set();
   new ResizeObserver(check).observe(probe); // Schriftgröße im System geändert
   window.addEventListener('resize', check);
+}
+
+// ---------- Freie Höhe füllen ----------
+/** Was unter dem Inhalt frei bliebe, bekommen Wetterkopf bzw. Regenbalken (Anteil top) und das Diagramm: höchstens so viele px */
+const GROW = frozen({ heute: { top: 0.3, maxTop: 60, max: 260 }, uebersicht: { top: 0.4, maxTop: 160, max: 320 }, vorschau: { top: 0, maxTop: 0, max: 320 }, klima: { top: 0, maxTop: 0, max: 320 } });
+/** Ansicht name (root) im breiten Fenster so hoch wie das Fenster machen, wenn sie niedriger ist: --grow-top und --grow (css/app.css) */
+export function fillView(root, name) {
+  const set = (top, chart) => { root.style.setProperty('--grow-top', `${top}px`); root.style.setProperty('--grow', `${chart}px`); };
+  const g = GROW[name], detail = root.querySelector('#hour-detail:not([hidden])'), y = window.scrollY;
+  if (!g || !mq.matches || root.hidden) { set(0, 0); return; }
+  // gemessen wird ohne die aufgeklappte Stunde: Sie verlängert die Seite, statt das Diagramm zu stauchen
+  if (detail) detail.hidden = true;
+  set(0, 0);
+  const room = () => Math.max(0, Math.floor(window.innerHeight - root.getBoundingClientRect().bottom - window.scrollY));
+  const free = room(), top = Math.min(g.maxTop, Math.round(free * g.top)), chart = Math.min(g.max, free - top);
+  set(top, chart);
+  // Klima: War die Tabelle daneben höher, hat das Diagramm erst zu ihr aufgeschlossen, und es bleibt noch etwas frei
+  const rest = room();
+  if (rest && chart < g.max) set(top, Math.min(g.max, chart + rest));
+  if (detail) detail.hidden = false;
+  if (window.scrollY !== y) window.scrollTo(0, y);
 }
 
 // ---------- Radarkarte in der Übersicht ----------
