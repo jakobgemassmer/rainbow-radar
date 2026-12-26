@@ -8,7 +8,8 @@ import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.j
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { fmtHMin } from '../js/time.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, dayLimit, placeArea } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -744,7 +745,20 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const h = new Date(retryAt({ scope: 'hour' }, now));
   check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
   check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
-  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
+  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && /Tageslimit\). Ab \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'day' })));
+  check('Tageslimit: Uhrzeit nur dort', /^\d\d:00$/.test(dayLimit({ kind: 'ratelimit', scope: 'day' })) && !dayLimit({ kind: 'ratelimit', scope: 'hour' }) && !dayLimit(null));
+  check('Dauer ausgeschrieben', [6360, 28800, 2700, 0, 45000].map(fmtHMin).join() === '1 Std. 46 Min.,8 Std.,45 Min.,0 Min.,12 Std. 30 Min.', [6360, 28800, 2700, 0, 45000].map(fmtHMin).join());
+}
+
+// ---------- Suche: gleiche Namen unterscheiden (echte Antworten der Ortssuche) ----------
+{
+  const r = (name, admin1, admin2, admin3, admin4) => ({ name, admin1, admin2, admin3, admin4 });
+  const list = [r('München', 'Bayern', 'Regierungsbezirk Oberbayern', 'Kreisfreie Stadt München', 'München'), r('München', 'Brandenburg', undefined, 'Landkreis Elbe-Elster', 'Uebigau-Wahrenbrück'),
+    r('München', 'Bayern', 'Regierungsbezirk Niederbayern', 'Landkreis Passau', 'Hutthurm, Markt'), r('Münchendorf', 'Niederösterreich', 'Politischer Bezirk Mödling', 'Münchendorf')];
+  const got = list.map((x) => placeArea(x, list));
+  check('Suche: Gemeinde und Kreis nur bei gleichen Namen, die Stadt selbst ohne', got.join('|') === '|Uebigau-Wahrenbrück, Landkreis Elbe-Elster|Hutthurm, Landkreis Passau|', got.join('|'));
+  const us = [r('Berlin', 'Land Berlin', undefined, 'Berlin, Stadt', 'Berlin'), r('Berlin', 'New Hampshire', 'Coös County', 'City of Berlin'), r('Berlin', 'Georgia', 'Colquitt County')];
+  check('Suche: außerhalb Deutschlands der Kreis', us.map((x) => placeArea(x, us)).join('|') === '|Coös County|Colquitt County', us.map((x) => placeArea(x, us)).join('|'));
 }
 
 // ---------- Vorladen: einzelnen Schritt nachholen (from) ----------

@@ -79,3 +79,8 @@ export const fmtHM = (sec) => {
   const m = Math.round(sec / 60);
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
+/** Dauer in Sekunden ausgeschrieben: „1 Std. 46 Min.“ (als „01:46“ sähe sie aus wie eine Uhrzeit) */
+export const fmtHMin = (sec) => {
+  const m = Math.round(sec / 60), h = Math.floor(m / 60);
+  return [h && `${h} Std.`, (m % 60 || !h) && `${m % 60} Min.`].filter(Boolean).join(' ');
+};

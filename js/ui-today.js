@@ -15,8 +15,8 @@ import { fmtHour, fmtTime, fmtAgo } from './time.js';
 import { hourChart, autoResize, precipLegend } from './charts.js';
 import { esc, placeSubtitle } from './util.js';
 import { morph } from './morph.js';
-import { moonTile, openMoon } from './ui-moon.js';
-import { readTiles, tileSpans, tileColumns, bigTiles, isDefaultOrder } from './tiles.js';
+import { moonTile, moonShort, openMoon } from './ui-moon.js';
+import { readTiles, tileOf, tileSpans, tileColumns, bigTiles, isDefaultOrder } from './tiles.js';
 import { editingTiles, watchHold } from './tiles-edit.js';
 import { isWide, tileCols } from './wide.js';
 import { errorCard, simpleNote } from './ui-parts.js';
@@ -139,6 +139,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const hero = heroHtml(d, nowSec);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
   const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
+  const more = moreCard(saved.order.filter((id) => saved.hidden.includes(id)), { ...tiles.short, moon: moonShort(tz) });
   let body;
   if (over) {
     body = `<div class="wide-cols wide-over"><div>${hero}${grid(['hours'])}</div><div class="radar-slot" id="radar-slot" data-own="radar"></div></div>
@@ -146,8 +147,8 @@ export function renderToday(root, ctx, layout = 'heute') {
   } else if (wide) {
     const rest = ids.filter((id) => id !== 'hours'), h = ids.includes('hours');
     const [l, r] = tileColumns(rest, !isDefaultOrder(saved), { first: WIDE_PX.top, big, height: (id) => (big.has(id) ? WIDE_PX.wide : WIDE_PX.small) });
-    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${adjust}${install}`;
-  } else body = `${hero}${grid(ids)}${adjust}${install}`;
+    body = `<div class="wide-cols"><div>${hero}${grid(h ? ['hours', ...l] : l)}</div><div>${grid(r)}</div></div>${more}${adjust}${install}`;
+  } else body = `${hero}${grid(ids)}${more}${adjust}${install}`;
 
   // Abgleichen statt ersetzen (js/morph.js): Heute wird jede Minute und bei jedem nachgeladenen Datensatz neu
   // gezeichnet – Fokus, Vorleseposition, Scrollstand der Leiste und laufende Animationen bleiben so erhalten
@@ -194,6 +195,7 @@ export function renderToday(root, ctx, layout = 'heute') {
       if (moon) { openMoon(moon, { tz: lastData.tz, lat: lastPlace?.lat ?? 0 }); return; }
       const flip = e.target.closest('.flip-btn');
       if (flip) { flipTile(flip.parentElement); return; }
+      if (e.target.closest('#more-btn')) { moreOpen = !moreOpen; root.querySelector('#more-btn').setAttribute('aria-expanded', String(moreOpen)); root.querySelector('#more-list').hidden = !moreOpen; return; }
       const b = e.target.closest('[data-hour]');
       if (!b) return;
       const i = +b.dataset.hour;
@@ -208,6 +210,17 @@ const WIDE_PX = frozen({ top: 430, wide: 180, small: 144 });
 
 let lastData = null, lastPlace = null, lastNow = 0;
 let openHour = null;
+let moreOpen = false; // „Weitere Werte“ aufgeklappt
+
+/** „Weitere Werte“: was keine Kachel hat (ids), zugeklappt eine Karte, offen je Wert eine Zeile. text: { id: Wert }; '' ohne Werte */
+function moreCard(ids, text) {
+  const rows = ids.filter((id) => text[id]);
+  if (!rows.length) return '';
+  return `<section class="card more-card" id="more">
+      <h2><button type="button" id="more-btn" aria-expanded="${moreOpen}" aria-controls="more-list"><span class="more-t">Weitere Werte<small>${rows.map((id) => esc(tileOf(id).name)).join(', ')}</small></span>${uiIcon('chevron', 'ui-ic more-chev')}</button></h2>
+      <dl id="more-list"${moreOpen ? '' : ' hidden'}>${rows.map((id) => `<div><dt>${esc(tileOf(id).name)}</dt><dd>${esc(text[id])}</dd></div>`).join('')}</dl>
+    </section>`;
+}
 
 function closeHourDetail(root) {
   openHour = null;

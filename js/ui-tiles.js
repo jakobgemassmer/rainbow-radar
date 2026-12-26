@@ -3,7 +3,7 @@
 // Das Tagesdetail der Vorschau (js/day-tiles.js) nutzt dieselben Bausteine.
 import * as U from './units.js';
 import { esc } from './util.js';
-import { fmtHourShort, fmtTime, fmtHM } from './time.js';
+import { fmtHourShort, fmtTime, fmtHM, fmtHMin } from './time.js';
 import { dayHours } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
 import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
@@ -108,7 +108,7 @@ export function windBack(t, h) {
 
 // ---------- Alle Kacheln ----------
 
-/** { id: (breit) => HTML }, '' ohne Daten. ti: heutiger Tag, now: Zeit (s) */
+/** { id: (breit) => HTML }, '' ohne Daten; short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
 export function tilesOf(d, ti, { air, scene }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
@@ -141,7 +141,8 @@ export function tilesOf(d, ti, { air, scene }, now) {
 
   // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
   const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];
-  const pressure = (big) => pressureTile({ tid: 't-luftdruck', hpa: c.pressure, diff: next != null && pr[0] != null ? next - pr[0] : null, from: PRESSURE_TREND.hpa, big });
+  const diff = next != null && pr[0] != null ? next - pr[0] : null;
+  const pressure = (big) => pressureTile({ tid: 't-luftdruck', hpa: c.pressure, diff, from: PRESSURE_TREND.hpa, big });
 
   // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
   const aqi = air?.aqi, aq = aqi ? of(h.time).map((t) => aqi.hours?.get(t) ?? null) : [], aqP = peaks(aq);
@@ -153,11 +154,22 @@ export function tilesOf(d, ti, { air, scene }, now) {
   const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h) };
 
   const make = (key, t) => (big) => (t ? curved(key, t, big) : '');
+  const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, sunS = d.daily.sunshine?.[day.i];
+  const short = {
+    sun: sunS != null ? `${fmtHMin(sunS)}${tomorrow ? ' morgen' : ''}` : '',
+    wind: c.wind != null ? words(U.wind(c.wind), c.gust != null && `Böen ${U.wind(c.gust, false)}`) : '',
+    precip: `${U.precip(sum24)} in ${PRECIP_SUM_H} Stunden`,
+    uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(Math.round(uvMax))}, ${uvLabel}` : '',
+    aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : '', vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis).toLowerCase()) : '',
+    pollen: plants ? pollenHead(plants) : '', humidity: c.rh != null ? U.percent(c.rh) : '',
+    pressure: c.pressure != null ? words(U.pressure(c.pressure), diff != null && pressureTrend(diff, PRESSURE_TREND.hpa)) : '',
+  };
   return {
+    short,
     sun: (big) => sunTile(d, day, now, big),
     wind: (big) => (big ? windWide(c) : curved('wind', wind, false)),
     humidity: make('humidity', humidity), uv: make('uv', uv), aqi: make('aqi', airTile), precip: make('precip', precip), vis: view, pressure,
-    pollen: () => pollenTile(tomorrow ? air?.pollenTomorrow : air?.pollen, day.label),
+    pollen: () => pollenTile(plants, day.label),
   };
 }
 
@@ -215,7 +227,7 @@ export function sunCard(d, i, { id, title, now, phase, big = false }) {
   const tz = d.tz, rise = d.daily.sunrise[i], set = d.daily.sunset[i], sh = d.daily.sunshine?.[i];
   // Bogen stückweise (Viertelstunden) aus Messung bzw. Vorhersage der Sonnenscheindauer
   const arc = rise && set && set > rise
-    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set), night: phase === 'night', text: big && sh != null ? `${fmtHM(sh)} Sonnenstunden` : '' })
+    ? sunArc({ rise, set, now, runs: sunRuns(d, rise, set), night: phase === 'night', text: big && sh != null ? `${fmtHMin(sh)} Sonne` : '' })
     : '';
   const mark = (up, t) => `<span class="sun-t">${sunMark(up)}<span class="sr-only">${up ? 'Aufgang' : 'Untergang'} </span><b class="${big ? 'tile-big' : ''}">${t ? fmtTime(t, tz) : '–'}</b></span>`;
   return `
@@ -256,12 +268,15 @@ export function pressureTile({ tid, hpa, diff, from, big = false }) {
 
 // Pollen: gewählte Arten (höchstens drei), je vier Stufen als drei Balkensegmente; ohne gewählte Art ein Hinweis (ausblenden
 // lässt sich die Kachel unter „Kacheln anpassen“)
-function pollenTile(pollen, label = 'Heute') {
-  const sel = pollenSelection(getSettings().pollen);
-  if (!pollen) return '';
-  const rows = sel.map((p) => ({ p, lv: pollen[p.id]?.level ?? null }));
+const pollenRows = (pollen) => pollenSelection(getSettings().pollen).map((p) => ({ p, lv: pollen[p.id]?.level ?? null }));
+/** Stärkste gewählte Art mit ihrer Stufe */
+function pollenHead(pollen, rows = pollenRows(pollen)) {
   const top = rows.reduce((a, r) => (r.lv != null && r.lv > (a?.lv ?? 0) ? r : a), null);
-  const head = top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : !sel.length ? 'Keine Art gewählt' : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
+  return top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : !rows.length ? 'Keine Art gewählt' : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
+}
+function pollenTile(pollen, label = 'Heute') {
+  if (!pollen) return '';
+  const rows = pollenRows(pollen), head = pollenHead(pollen, rows);
   return `<section class="tile" id="pollen-tile" aria-labelledby="t-pollen">
       <h3 class="tile-title" id="t-pollen">Pollen · ${label}</h3>
       <p class="pl-head">${esc(head)}</p>

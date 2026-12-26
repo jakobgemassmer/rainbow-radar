@@ -6,8 +6,10 @@ const PLACES = [
   { id: 1850147, name: 'Tokio', latitude: 35.6895, longitude: 139.69171, country: 'Japan', country_code: 'JP', admin1: 'Tokio', timezone: 'Asia/Tokyo' },
   { id: 5368361, name: 'Los Angeles', latitude: 34.05223, longitude: -118.24368, country: 'Vereinigte Staaten', country_code: 'US', admin1: 'Kalifornien', timezone: 'America/Los_Angeles' },
   { id: 2147714, name: 'Sydney', latitude: -33.86785, longitude: 151.20732, country: 'Australien', country_code: 'AU', admin1: 'New South Wales', timezone: 'Australia/Sydney' },
-  { id: 2867714, name: 'München', latitude: 48.13743, longitude: 11.57549, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', timezone: 'Europe/Berlin' },
+  { id: 2867714, name: 'München', latitude: 48.13743, longitude: 11.57549, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', admin3: 'Kreisfreie Stadt München', admin4: 'München', timezone: 'Europe/Berlin' },
 ];
+/** Zweites München: nur in der Suche */
+const NAMESAKE = { id: 2867713, name: 'München', latitude: 48.66, longitude: 13.47, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', admin3: 'Landkreis Passau', admin4: 'Hutthurm, Markt', timezone: 'Europe/Berlin' };
 
 function tzFor(lat, lon) {
   let best = null, bd = Infinity;
@@ -159,7 +161,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
 
 function geocode(name) {
   const q = name.toLowerCase();
-  const results = PLACES.filter((p) => p.name.toLowerCase().startsWith(q.slice(0, 3)));
+  const results = [...PLACES, NAMESAKE].filter((p) => p.name.toLowerCase().startsWith(q.slice(0, 3)));
   return results.length ? { results } : { generationtime_ms: 0.1 };
 }
 

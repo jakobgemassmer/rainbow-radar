@@ -103,10 +103,10 @@ function showResults(res) {
     const fav = S.isFavorite(p);
     return `<li class="row-wrap">
       <button type="button" class="row row-main" data-action="pick" data-i="${i}">
-        <span class="row-text"><span class="row-title">${esc(p.name)}</span><span class="row-sub">${esc(placeSubtitle(p))}</span></span>
+        <span class="row-text"><span class="row-title">${esc(p.name)}</span>${p.area ? `<span class="row-sub row-area">${esc(p.area)}</span>` : ''}<span class="row-sub">${esc(placeSubtitle(p))}</span></span>
       </button>
       <button type="button" class="icon-btn row-acc" data-action="fav-result" data-i="${i}" aria-pressed="${fav}"
-        aria-label="${esc(p.name)} ${fav ? 'aus Favoriten entfernen' : 'zu Favoriten hinzufügen'}">${uiIcon(fav ? 'star-fill' : 'star')}</button>
+        aria-label="${esc([p.name, p.area].filter(Boolean).join(', '))} ${fav ? 'aus Favoriten entfernen' : 'zu Favoriten hinzufügen'}">${uiIcon(fav ? 'star-fill' : 'star')}</button>
     </li>`;
   }).join('')}</ul>`;
 }

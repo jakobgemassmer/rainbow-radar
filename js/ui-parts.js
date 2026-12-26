@@ -1,11 +1,33 @@
 // Gemeinsame Bausteine der Ansichten: Fehlerkarte, „Wähle zuerst einen Ort“, Heute/Morgen/Wochentag.
-import { uiIcon } from './icons.js';
+import { uiIcon, wxIcon } from './icons.js';
 import { esc } from './util.js';
-import { errorText } from './api.js';
+import { errorText, dayLimit } from './api.js';
+import { savedFavs } from './ui-favs.js';
+import { wxIconKey, wxText } from './weathercodes.js';
+import * as U from './units.js';
 import { dayKey, fmtAgo, DAY_S } from './time.js';
 
-/** Fehlerkarte mit „Erneut versuchen“; attr ist das data-Attribut des Knopfs */
-export function errorCard(err, attr = 'data-action="refresh"') {
+/** Tageslimit: Neu versuchen hilft nicht. Stattdessen, wann es weitergeht und was bis dahin geht: Radar und gespeicherte Orte */
+function limitCard(at, what, places) {
+  return `
+    <section class="card error-card" role="alert">
+      ${uiIcon('clock', 'ui-ic ui-ic-xl')}
+      <h2>${what} wieder ab ${at}&nbsp;Uhr</h2>
+      <p>Das Tageslimit des Wetterdienstes ist erreicht. Die App lädt danach von selbst neu.</p>
+      <a class="btn btn-primary" href="#radar" data-view="radar">Regenradar ansehen</a>
+    </section>${!places.length ? '' : `
+    <h2 class="group-title">Diese Orte sind gespeichert</h2>
+    <ul class="group">${places.map(({ p, k, cur, at: ms }) => `<li><button type="button" class="row" data-action="pick-saved" data-k="${esc(k)}">
+      ${wxIcon(wxIconKey(cur.code, cur.isDay), 'wx wx-row', wxText(cur.code, cur.isDay))}
+      <span class="row-text"><span class="row-title">${esc(p.name)}</span><span class="row-sub">Stand: ${esc(fmtAgo(ms))}</span></span>
+      <span class="row-temp">${U.temp(cur.temp)}</span>
+    </button></li>`).join('')}</ul>`}`;
+}
+
+/** Fehlerkarte mit „Erneut versuchen“, beim Tageslimit limitCard; attr ist das data-Attribut des Knopfs, what: was fehlt, saved: gespeicherte Orte anbieten */
+export function errorCard(err, { attr = 'data-action="refresh"', what = 'Wetterdaten', saved = true } = {}) {
+  const at = dayLimit(err);
+  if (at) return limitCard(at, what, saved ? savedFavs() : []);
   return `
     <section class="card error-card" role="alert">
       ${uiIcon(err?.kind === 'offline' ? 'offline' : 'info', 'ui-ic ui-ic-xl')}

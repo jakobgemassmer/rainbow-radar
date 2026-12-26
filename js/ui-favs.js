@@ -68,6 +68,14 @@ export function favRows() {
     return { p, k, cur, active, time: cur?.tz ? fmtTime(Math.floor(Date.now() / 1000), cur.tz) : '' };
   });
 }
+/** Andere Favoriten, deren Vorhersage (höchstens FALLBACK.afterH Stunden alt) auf dem Gerät liegt: [{ p, k, cur, at: Zeit des Abrufs (ms) }] */
+export function savedFavs() {
+  const rain = S.storage.read('rain', {}), here = S.currentPlace();
+  return S.getFavorites().flatMap((p) => {
+    const k = S.placeKey(p), fc = here && S.placeKey(here) === k ? null : peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE_FAILED });
+    return fc ? [{ p, k, cur: like(favView(p, fc.data, validRain(rain[k]) ? rain[k] : null)), at: fc.fetchedAt }] : [];
+  });
+}
 const listeners = new Set();
 /** fn aufrufen, wenn die Liste neue Werte zeigt; liefert das Abmelden */
 export function onFavValues(fn) { listeners.add(fn); return () => listeners.delete(fn); }

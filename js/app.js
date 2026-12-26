@@ -2,7 +2,7 @@
 // Vorladen: js/prefetch.js, Standort: js/geo.js.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { peekForecast, atNow, isFresh, FORECAST_TTL } from './api.js';
+import { peekForecast, atNow, isFresh, retryAt, dayLimit, FORECAST_TTL } from './api.js';
 import { loadForecast } from './dwd-forecast.js';
 import { extrasFor, forceWarnings, initExtras, stampOf, startRain, rainDone } from './extras.js';
 import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
@@ -55,7 +55,7 @@ function fitView(name) {
   return name === 'uebersicht' ? 'heute' : name;
 }
 const view = { current: null, scroll: {} };
-const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [] };
+const st = { fc: null, fcKey: null, loading: false, error: null, warnings: [], again: Infinity }; // again: Tageslimit vorbei (ms)
 let loadCtrl = null;
 let stopPull = () => {}; // Ziehen zum Aktualisieren abbrechen (js/ptr.js)
 let lastTry = 0; // letzter Abruf der Vorhersage vom Netz (ms)
@@ -177,6 +177,7 @@ async function load({ force = false } = {}) {
   } catch (e) {
     if (e.kind === 'aborted') return;
     st.error = e;
+    st.again = dayLimit(e) ? retryAt(e) + CLOCK_MS : Infinity; // etwas Luft, falls die Uhr des Geräts vorgeht
   } finally {
     if (loadCtrl === ctrl) {
       st.loading = false;
@@ -258,6 +259,7 @@ function wireGlobalActions() {
       case 'fav-menu': openFavMenu(btn, { onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search }); break;
       case 'radar-grow': go('radar'); break;
       case 'radar-shrink': go('uebersicht'); break;
+      case 'pick-saved': { const p = S.getFavorites().find((f) => S.placeKey(f) === btn.dataset.k); if (p) pickPlace(p); break; }
       case 'edit-tiles': startTilesEdit(); break;
       case 'warnings': if (st.warnings?.length) openWarnings(st.warnings, st.fc?.data?.tz || 'UTC'); break;
       case 'toggle-fav': {
@@ -334,10 +336,12 @@ function init() {
   window.addEventListener('online', () => { if (st.error || st.fc?.stale) load({ force: true }); });
   window.addEventListener('offline', () => render());
   const expired = () => st.fc && !isFresh(st.fc);
+  // Tageslimit ohne gespeicherte Daten: von selbst neu laden, sobald es vorbei ist
+  const limitOver = () => !st.fc && st.error && Date.now() >= st.again;
   // neuer Tag (Ortszeit) seit dem letzten Abruf: einmal neu laden, ohne FORECAST_TTL abzuwarten
   const newDay = () => st.fc && todayIndex(st.fc.data) > 0 && dayKey(lastTry / 1000, st.fc.data.tz) !== dayKey(Date.now() / 1000, st.fc.data.tz);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && expired()) { load(); preloadAll(); }
+    if (document.visibilityState === 'visible' && (expired() || limitOver())) { load(); preloadAll(); }
     prepRadar();
   });
   setInterval(prepRadar, RADAR_REFRESH_MS.check);
@@ -346,7 +350,7 @@ function init() {
   // Stunde alles neu zeichnen
   setInterval(() => {
     if (document.visibilityState !== 'visible' || st.loading) return;
-    if (!isOffline() && ((expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
+    if (!isOffline() && (limitOver() || (expired() && Date.now() - lastTry > FORECAST_TTL) || newDay())) { load({ force: newDay() }); preloadAll(); return; }
     if (['heute', 'orte'].includes(sectionOf(view.current)) || (st.fc && atNow(st.fc.data) !== st.fc.data)) render();
   }, CLOCK_MS);
 

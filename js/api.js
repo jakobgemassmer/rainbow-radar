@@ -32,6 +32,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Uhrzeit auf dem Gerät: „01:00“ */
+const clockAt = (ms) => new Date(ms).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+/** Tageslimit des Wetterdiensts erreicht: ab wann (Uhrzeit) es wieder geht, sonst '' */
+export const dayLimit = (err) => (err?.kind === 'ratelimit' && err.scope === 'day' ? clockAt(retryAt(err)) : '');
+
 export function errorText(err) {
   switch (err?.kind) {
     case 'offline': return 'Keine Internetverbindung.';
@@ -39,9 +44,9 @@ export function errorText(err) {
       const base = 'Zu viele Anfragen an den Wetterdienst';
       const at = retryAt(err);
       if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
-      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
-      if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
-      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
+      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${clockAt(at)} Uhr wieder möglich.`;
+      if (err.scope === 'day') return `${base} (Tageslimit). Ab ${clockAt(at)} Uhr wieder möglich.`;
+      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${clockAt(at)} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
       if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
       return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
     }
@@ -542,6 +547,7 @@ export async function searchPlaces(query, { signal } = {}) {
     .map((r) => ({
       id: r.id,
       name: s(r.name),
+      area: s(placeArea(r, results)),
       admin: s(r.admin1),
       country: s(r.country),
       cc: s(r.country_code, LIMITS.country),
@@ -549,6 +555,21 @@ export async function searchPlaces(query, { signal } = {}) {
       lon: r.longitude,
       tz: r.timezone ? validTz(r.timezone) : '',
     }));
+}
+
+/** „Stadt München“, „City of Berlin“, „Hutthurm, Markt“ → nur der Name */
+const bare = (v) => (typeof v === 'string' ? v.replace(/,.*$/, '').trim() : '');
+const OFFICE = /^(kreisfreie stadt|stadt|gemeinde|gemeente|city of|town of|township of|borough of|village of)\s+/i;
+/**
+ * Heißen mehrere Treffer gleich: Gemeinde und Landkreis, in denen dieser liegt („Hutthurm, Landkreis Passau“), sonst ''. Was nur den Namen
+ * wiederholt, fällt weg: Bei der Stadt München bleibt nichts übrig. admin2 ist in Deutschland der Regierungsbezirk, wo es
+ * keine vierte Ebene gibt, der Kreis
+ */
+export function placeArea(r, all) {
+  const low = (v) => bare(v).toLowerCase(), name = low(r.name);
+  if (all.filter((x) => low(x.name) === name).length < 2) return '';
+  const parts = (bare(r.admin4) ? [r.admin4, r.admin3] : [r.admin3, r.admin2]).map(bare);
+  return [...new Set(parts)].filter((v) => v && v !== bare(r.admin1) && v.replace(OFFICE, '').toLowerCase() !== name).join(', ');
 }
 
 export function reverseUrl(lat, lon) {

@@ -10,24 +10,27 @@ export const TILES = [
   { id: 'chart', name: 'Temperatur & Niederschlag', icon: 'chart', always: true },
   { id: 'sun', name: 'Sonne', icon: 'sun', side: true },
   { id: 'wind', name: 'Wind', icon: 'wind', side: true },
-  { id: 'moon', name: 'Mond', side: true },
+  { id: 'precip', name: 'Niederschlag' },
   { id: 'uv', name: 'UV', side: true },
   { id: 'aqi', name: 'Luftqualität', side: true },
   { id: 'vis', name: 'Sichtweite', side: true },
-  { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
-  { id: 'precip', name: 'Niederschlag' },
-  { id: 'pressure', name: 'Luftdruck' },
   { id: 'pollen', name: 'Pollen', side: true },
+  { id: 'moon', name: 'Mond' },
+  { id: 'humidity', name: 'Luftfeuchtigkeit', side: true },
+  { id: 'pressure', name: 'Luftdruck' },
 ];
+/** Anfangs keine Kachel, nur eine Zeile unter „Weitere Werte“ – wie alles, was jemand ausblendet */
+const HIDDEN = ['humidity', 'pressure'];
 const IDS = TILES.map((t) => t.id);
-/** Grundordnung bis 1.10.6: Wer nie sortiert, aber etwas ausgeblendet hat, hat sie gespeichert und bekommt die neue */
-const OLD_ORDER = 'hours,chart,sun,wind,humidity,uv,aqi,moon,precip,pressure,vis,pollen';
+/** Frühere Grundordnungen: Wer nie sortiert, aber etwas ausgeblendet hat, hat eine davon gespeichert und bekommt die neue */
+const OLD_ORDERS = ['hours,chart,sun,wind,humidity,uv,aqi,moon,precip,pressure,vis,pollen', 'hours,chart,sun,wind,moon,uv,aqi,vis,humidity,precip,pressure,pollen'];
 export const tileOf = (id) => TILES.find((t) => t.id === id);
 
 /** Gespeicherte Ordnung prüfen: nur bekannte Kacheln, jede einmal; neue (nach einem Update) kommen an ihren Platz der Grundordnung */
 export function cleanTiles(saved) {
   const list = (v) => (Array.isArray(v) ? [...new Set(v)].filter((id) => IDS.includes(id)) : []);
-  const hidden = list(saved?.hidden), known = list(saved?.order), order = known.join() === OLD_ORDER ? [] : known;
+  const known = list(saved?.order), order = OLD_ORDERS.includes(known.join()) ? [] : known;
+  const hidden = [...new Set([...list(saved?.hidden), ...(order.length ? [] : HIDDEN)])]; // eigene Ordnung: eigene Auswahl
   for (const id of IDS) {
     if (order.includes(id)) continue;
     const before = IDS.slice(0, IDS.indexOf(id)).filter((x) => order.includes(x)).at(-1);

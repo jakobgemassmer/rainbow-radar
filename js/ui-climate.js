@@ -5,6 +5,7 @@ import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorCard, pickPlaceCard } from './ui-parts.js';
+import { retryAt } from './api.js';
 import { sourceLine } from './credits.js';
 import { tempColor, tempInk, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
@@ -52,13 +53,14 @@ export function setClimateRefresh(fn) { refresh = fn; }
 
 function load(place, { retry = false } = {}) {
   const key = placeKey(place);
+  if (st.error && Date.now() >= st.again) st.error = null; // Tageslimit vorbei
   if (st.key === key && !retry && (st.busy || st.error || st.data?.year)) return;
   if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; }
   if (!retry && climateComplete(place)) return; // schon vollständig (z. B. im Hintergrund vorgeladen)
   st.busy = true;
   getClimate(place)
     .then((data) => { if (st.key === key) { st.data = data; st.error = null; } })
-    .catch((err) => { if (st.key === key && err.kind !== 'aborted') st.error = err; })
+    .catch((err) => { if (st.key === key && err.kind !== 'aborted') { st.error = err; st.again = err.scope === 'day' ? retryAt(err) : Infinity; } })
     .finally(() => { if (st.key === key) { st.busy = false; refresh(); } });
 }
 
@@ -113,7 +115,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const d = st.data;
   if (!d?.normal) {
     root.innerHTML = head + (st.error && !st.busy
-      ? errorCard(st.error, 'data-climate="retry"')
+      ? errorCard(st.error, { attr: 'data-climate="retry"', what: 'Klimadaten', saved: false })
       : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
          <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;

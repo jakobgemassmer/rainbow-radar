@@ -118,7 +118,7 @@ function draw() {
   grid.innerHTML = tileSpans(visible(), COLS).map(itemHtml).join('');
   const hidden = edit.order.filter((id) => edit.hidden.includes(id));
   off.hidden = !hidden.length;
-  off.innerHTML = `<span>Ausgeblendet</span>${hidden.map((id) => `<button type="button" data-add="${id}" aria-label="${esc(tileOf(id).name)} wieder zeigen">${uiIcon('plus')}${esc(tileOf(id).name)}</button>`).join('')}`;
+  off.innerHTML = `<span>${hidden.some((id) => !tileOf(id).always) ? 'Ausgeblendet, zu finden unter „Weitere Werte“' : 'Ausgeblendet'}</span>${hidden.map((id) => `<button type="button" data-add="${id}" aria-label="${esc(tileOf(id).name)} wieder zeigen">${uiIcon('plus')}${esc(tileOf(id).name)}</button>`).join('')}`;
 }
 
 /** Änderung übernehmen: speichern, Kacheln gleiten an ihren Platz */

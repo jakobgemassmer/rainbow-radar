@@ -92,6 +92,7 @@ async function routeApis(ctx, o = {}) {
   if (!o.hint) await ctx.addInitScript(() => { try { for (const [k, v] of [['tileHint', 2], ['mapHint', 1]]) localStorage.getItem(`rr:v1:${k}`) || localStorage.setItem(`rr:v1:${k}`, JSON.stringify({ test: v, release: v })); } catch { /* fremder Rahmen ohne Speicher */ } });
   await ctx.route('https://api.open-meteo.com/**', async (route) => {
     if (api.fail === '429') return route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":true,"reason":"Minutely API request limit exceeded. Please try again in one minute."}' });
+    if (api.fail === 'tag') return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}' });
     if (api.fail === 'net') return route.abort('internetdisconnected');
     const u = new URL(route.request().url());
     const lats = u.searchParams.get('latitude').split(',').map(Number);
@@ -132,7 +133,7 @@ async function routeApis(ctx, o = {}) {
     const q = (k) => u.searchParams.get(k);
     const isArchive = u.hostname.startsWith('archive');
     if (isArchive) { api.climate++; api.climateLog.push({ lat: +q('latitude'), t: Date.now() }); }
-    if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}' });
+    if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: JSON.stringify({ error: true, reason: `${api.climateFail} API request limit exceeded.` }) });
     const body = (isArchive ? mock.archive : mock.marine)(+q('latitude'), +q('longitude'), q('start_date'), q('end_date'));
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
@@ -520,7 +521,7 @@ async function shortTest(browser, base, errors) {
       check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
       const uvT = await page.textContent('#t-uv');
       check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
-      check('Kacheln: Grundordnung der kleinen Kacheln', air.order.slice(-8).join() === 'moon-t,t-uv,aqi-tile,vis-tile,t-luftfeuchtigkeit,t-niederschlag,t-luftdruck,pollen-tile', air.order.join());
+      check('Kacheln: Grundordnung der kleinen Kacheln', air.order.slice(-6).join() === 't-niederschlag,t-uv,aqi-tile,vis-tile,pollen-tile,moon-t', air.order.join());
       check('Mond: Neumond und Vollmond als saubere Liste (nur Name und Datum)', await page.$$eval('.moon-next > div', (d) => d.length === 2 && d.every((e) => [...e.children].map((c) => c.tagName).join() === 'DT,DD')));
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
       check('Sichtweite: Wert und Wort', /(\d|,)+ km (Gering|Mäßig|Gut|Sehr gut)$/i.test(vis), vis);
@@ -2781,8 +2782,8 @@ async function shortTest(browser, base, errors) {
     allErrors.push(...e2.map((e) => 'Klima Sydney: ' + e));
     await c2.close();
 
-    // Fehler (Tageslimit des Archivs): Hinweis mit „Erneut versuchen“, danach klappt es
-    api.climateFail = true;
+    // Fehler (Stundenlimit des Archivs): Hinweis mit „Erneut versuchen“, danach klappt es
+    api.climateFail = 'Hourly';
     const c3 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
     await routeApis(c3);
     await c3.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), { ...berlin, id: 1, name: 'Potsdam', lat: 52.39886, lon: 13.06566 });
@@ -2792,7 +2793,7 @@ async function shortTest(browser, base, errors) {
     await p3.waitForSelector('#view-klima .error-card', { timeout: 15000 });
     check('Klima Fehler: Hinweis mit „Erneut versuchen“', await p3.isVisible('[data-climate="retry"]'));
     const clMsg = await p3.textContent('.error-card p');
-    check('Klima Fehler: nennt das Tageslimit', clMsg.includes('Tageslimit'), clMsg);
+    check('Klima Fehler: nennt das Stundenlimit', clMsg.includes('Stundenlimit'), clMsg);
     await p3.screenshot({ path: path.join(OUT, '63-klima-fehler.png') });
     const calls2 = api.climate;
     await p3.waitForTimeout(800);
@@ -2803,6 +2804,19 @@ async function shortTest(browser, base, errors) {
     check('Klima Fehler: „Erneut versuchen“ lädt die Daten', (await p3.$$('.clim-table tbody tr')).length === 12);
     allErrors.push(...e3.filter((e) => !/status of 429/.test(e)).map((e) => 'Klima Fehler: ' + e));
     await c3.close();
+
+    // Tageslimit: Neu versuchen hilft nicht, also Uhrzeit und Radar statt des Knopfs
+    api.climateFail = 'Daily';
+    const c4 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(c4);
+    await c4.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), { ...berlin, id: 1, name: 'Potsdam', lat: 52.39886, lon: 13.06566 });
+    const p4 = await c4.newPage();
+    await p4.goto(BASE + '#klima');
+    await p4.waitForSelector('#view-klima .error-card', { timeout: 15000 });
+    const day = await p4.textContent('#view-klima .error-card');
+    check('Klima Tageslimit: Uhrzeit und Radar, kein „Erneut versuchen“', /Klimadaten wieder ab \d\d:00\sUhr/.test(day) && /Regenradar ansehen/.test(day) && !/Erneut/.test(day), day.replace(/\s+/g, ' '));
+    api.climateFail = false;
+    await c4.close();
   }
 
   // ---------- 8. Handy: Hinweis, Kacheln sortieren, Favoritenmenü, Mond, Ort auf der Radarkarte antippen ----------
@@ -2846,7 +2860,7 @@ async function shortTest(browser, base, errors) {
     check('Hinweis zum Sortieren: neue Fassung genau einmal je Kanal', /Tippe eine kleine Kachel an.*Halte sie gedrückt/.test(hint) && !(await page.$('.tile-hint')) && Object.values(JSON.parse(seen || '{}')).sort().join() === '2,true', `${hint} | ${seen}`);
     // Kopf und Kacheln
     const h = await page.evaluate(() => ({ hero: document.querySelector('.hero').offsetHeight, text: document.querySelector('.hero-text').textContent.trim(), lines: Math.round(document.querySelector('.hero-text > span').offsetHeight / parseFloat(getComputedStyle(document.querySelector('.hero-text')).lineHeight)),
-      moon: document.querySelector('.moon-tile').offsetHeight, next: document.querySelector('#aqi-tile').offsetHeight }));
+      moon: document.querySelector('.moon-tile').offsetHeight, next: document.querySelector('#pollen-tile').offsetHeight }));
     check('Tagesfazit: höchstens zwei Zeilen, Kopf bleibt 189 px hoch; Mondkachel so hoch wie die Nachbarin', h.hero === 189 && h.lines <= 2 && h.text.length > 10 && h.moon === h.next, JSON.stringify(h));
     // Mond
     await page.locator('[data-moon]').scrollIntoViewIfNeeded();
@@ -2878,7 +2892,7 @@ async function shortTest(browser, base, errors) {
     // Kacheln: gedrückt halten, ziehen, ausblenden, Fertig
     const cdp = await ctx.newCDPSession(page);
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-    const p0 = await page.locator('#tb-pressure').boundingBox();
+    const p0 = await page.locator('#tb-pollen').boundingBox();
     await touch('touchStart', p0.x + 60, p0.y + 40);
     const edit = await page.waitForSelector('.te-grid', { timeout: 3000 }).then(() => true, () => false);
     await touch('touchEnd');
@@ -2898,7 +2912,7 @@ async function shortTest(browser, base, errors) {
     await page.reload();
     await page.waitForSelector('.tiles-today');
     const order = await page.$$eval('.tb', (e) => e.map((x) => x.dataset.tile));
-    check('Kacheln: gedrückt halten, ziehen, ausblenden – bleibt nach dem Neustart', edit && order.indexOf('wind') < order.indexOf('hours') && !order.includes('uv') && order.length === 11, order.join());
+    check('Kacheln: gedrückt halten, ziehen, ausblenden – bleibt nach dem Neustart', edit && order.indexOf('wind') < order.indexOf('hours') && !order.includes('uv') && order.length === 9, order.join());
     await page.click('[data-action="edit-tiles"]');
     await page.click('[data-add="uv"]');
     await page.click('.te-done');
@@ -3326,6 +3340,90 @@ async function shortTest(browser, base, errors) {
       allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => `Radar ${w}×${h}: ${e}`));
       await ctx.close();
     }
+  }
+
+  // ---------- 14. „Weitere Werte“, Tageslimit, gleiche Ortsnamen, Vorlesetext der Tage ----------
+  if (turn('14', 14)) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(ctx);
+    await seedFavs(ctx);
+    const page = await ctx.newPage();
+    const errors = []; watch(page, errors);
+    await page.goto(BASE);
+    await page.waitForSelector('#aqi-tile', { timeout: 15000 });
+    await splashGone(page);
+    const tiles = await page.$$eval('.tb', (e) => e.map((x) => x.dataset.tile).join());
+    const shut = await page.isHidden('#more-list');
+    await page.click('#more-btn');
+    const rows = await page.$$eval('#more-list > div', (e) => e.map((x) => [...x.children].map((c) => c.textContent).join(': ')));
+    await page.evaluate(() => window.dispatchEvent(new Event('offline'))); // zeichnet neu
+    check('Weitere Werte: Grundordnung, zugeklappt, Luftfeuchtigkeit und Luftdruck als Zeilen, bleibt beim Neuzeichnen offen',
+      tiles === 'hours,chart,sun,wind,precip,uv,aqi,vis,pollen,moon' && shut && rows.length === 2 && /^Luftfeuchtigkeit: \d+\s?%$/.test(rows[0]) && /^Luftdruck: \d+ hPa, (konstant|steigt|fällt)$/.test(rows[1]) && await page.isVisible('#more-list'), JSON.stringify({ tiles, shut, rows }));
+    const arc = await page.evaluate(() => { const t = document.querySelector('#tb-sun .sa-txt'); return { text: t?.textContent, w: t?.getBBox().width }; });
+    check('Sonnendauer ausgeschrieben und im Bogen', /^(\d+ Std\.)?( ?\d+ Min\.)? Sonne$/.test(arc.text) && arc.w < 128, JSON.stringify(arc));
+    await page.screenshot({ path: path.join(OUT, '140-heute.png'), fullPage: true });
+    // alles ausblenden, was sich ausblenden lässt: Jeder Wert steht als Zeile da
+    await page.evaluate(() => { const t = document.querySelectorAll('.tb'); localStorage.setItem('rr:v1:tiles', JSON.stringify({ order: [...t].map((x) => x.dataset.tile), hidden: ['chart', 'sun', 'wind', 'precip', 'uv', 'aqi', 'vis', 'pollen', 'moon', 'humidity', 'pressure'] })); });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('#more-list > div').length === 10, null, { timeout: 15000 }).catch(() => {});
+    await page.click('#more-btn');
+    const every = await page.$$eval('#more-list > div', (e) => e.map((x) => [...x.children].map((c) => c.textContent).join(': ')));
+    await page.screenshot({ path: path.join(OUT, '141-weitere-werte.png'), fullPage: true });
+    check('Weitere Werte: alles Ausgeblendete mit seinem Wert', every.length === 10 && every.every((t) => /: \S/.test(t) && !/NaN|undefined|null/.test(t)), JSON.stringify(every));
+    await page.evaluate(() => localStorage.removeItem('rr:v1:tiles'));
+    // Vorschau: Wochentag nur einmal vorgelesen
+    await page.click('.tabbar a[data-view="vorschau"]');
+    await page.waitForSelector('.day-row');
+    const said = await page.$$eval('.day-row', (e) => e.map((x) => x.getAttribute('aria-label').split(':')[0]));
+    check('Vorschau: Wochentag nur einmal, heute und morgen mit Datum', /^Heute, \S+tag|^Heute, Mittwoch/.test(said[0]) && /^Morgen, /.test(said[1]) && said.slice(2).every((t) => /^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag), \d+\. \S+$/.test(t)), said.slice(0, 4).join(' | '));
+    // Suche: zweimal München
+    await page.click('.tabbar a[data-view="orte"]');
+    await page.fill('#q', 'München');
+    await page.waitForFunction(() => document.querySelectorAll('#search-results .row-main').length === 2);
+    const found = await page.$$eval('#search-results .row-text', (e) => e.map((x) => [...x.children].map((c) => c.textContent).join(' | ')));
+    await page.screenshot({ path: path.join(OUT, '142-suche.png') });
+    check('Suche: Gleiche Namen mit Gemeinde und Landkreis', found.join(' / ') === 'München | Bayern, Deutschland / München | Hutthurm, Landkreis Passau | Bayern, Deutschland', found.join(' / '));
+    allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Weitere Werte: ' + e));
+    await ctx.close();
+
+    // Tageslimit an einem Ort ohne gespeicherte Daten (außerhalb Deutschlands, dort gibt es keinen Ersatz)
+    const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    await routeApis(c2);
+    await seedFavs(c2);
+    await c2.addInitScript(() => localStorage.setItem('rr:v1:splash', '1')); // die Uhr steht: Das Startbild bliebe liegen
+    const p2 = await c2.newPage(), e2 = []; watch(p2, e2);
+    const start = Date.UTC(2026, 11, 12, 23, 40);
+    let sim = start;
+    api.now = () => Math.floor(sim / 1000);
+    await p2.clock.install({ time: sim });
+    const pass = async (ms) => { sim += ms; await p2.clock.runFor(ms); };
+    await p2.goto(BASE);
+    for (let i = 0; i < 40 && !(await p2.$('#aqi-tile')); i++) { await pass(500); await new Promise((r) => setTimeout(r, 100)); }
+    api.fail = 'tag';
+    await p2.evaluate(async () => { const S = await import('./js/state.js'); S.selectPlace({ id: 1850147, name: 'Tokio', admin: 'Tokio', country: 'Japan', cc: 'JP', lat: 35.6895, lon: 139.69171, tz: 'Asia/Tokyo' }); });
+    for (let i = 0; i < 40 && !(await p2.$('#view-heute .error-card')); i++) { await pass(500); await new Promise((r) => setTimeout(r, 100)); }
+    const card = (await p2.textContent('#view-heute')).replace(/\s+/g, ' '), saved = await p2.$$eval('[data-action="pick-saved"]', (e) => e.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+    await p2.screenshot({ path: path.join(OUT, '143-tageslimit.png') });
+    check('Tageslimit: Uhrzeit (Gerätezeit), Radar und gespeicherte Orte, kein „Erneut versuchen“', /Wetterdaten wieder ab 01:00 Uhr/.test(card) && /Regenradar ansehen/.test(card) && !/Erneut/.test(card) && saved.length > 0 && saved.every((t) => /Stand: .*°/.test(t)), JSON.stringify({ card: card.slice(0, 260), saved }));
+    api.fail = null;
+    await pass(10 * 60000);
+    const early = !!(await p2.$('#view-heute .error-card'));
+    for (let i = 0; i < 30 && !(await p2.$('#view-heute .hero-temp')); i++) { await pass(60000); await new Promise((r) => setTimeout(r, 150)); }
+    check('Tageslimit: lädt nach Mitternacht (UTC) von selbst neu, nicht vorher', early && !!(await p2.$('#view-heute .hero-temp')) && sim >= Date.UTC(2026, 11, 13) && sim < Date.UTC(2026, 11, 13, 0, 8), new Date(sim).toISOString());
+    api.fail = 'tag';
+    await p2.evaluate(async () => { const S = await import('./js/state.js'); S.selectPlace({ id: 2147714, name: 'Sydney', admin: 'New South Wales', country: 'Australien', cc: 'AU', lat: -33.86785, lon: 151.20732, tz: 'Australia/Sydney' }); });
+    for (let i = 0; i < 40 && !(await p2.$('[data-action="pick-saved"]')); i++) { await pass(500); await new Promise((r) => setTimeout(r, 100)); }
+    const first = await p2.textContent('[data-action="pick-saved"] .row-title');
+    await p2.click('[data-action="pick-saved"]');
+    await pass(1000);
+    const picked = await p2.textContent('#today-title'), opened = !!(await p2.$('#view-heute .hero-temp'));
+    await p2.evaluate(async () => { const S = await import('./js/state.js'); S.selectPlace({ id: 2147714, name: 'Sydney', admin: 'New South Wales', country: 'Australien', cc: 'AU', lat: -33.86785, lon: 151.20732, tz: 'Australia/Sydney' }); });
+    for (let i = 0; i < 40 && !(await p2.$('.error-card a')); i++) { await pass(500); await new Promise((r) => setTimeout(r, 100)); }
+    await p2.click('.error-card a');
+    check('Tageslimit: Gespeicherter Ort öffnet sein Wetter, der Knopf das Radar', picked === first && opened && (await p2.evaluate(() => location.hash)) === '#radar', JSON.stringify({ first, picked, opened }));
+    api.fail = null; api.now = null;
+    allErrors.push(...e2.filter((e) => !/status of 429|Service Worker registration blocked/.test(e)).map((e) => 'Tageslimit: ' + e));
+    await c2.close();
   }
 
   turn('Ende', 0);

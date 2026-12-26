@@ -119,7 +119,8 @@ function dayRow(d, i, ds, pending) {
   const rest = !today || pop != null ? '' : dl.precip[i] >= MIN_PRECIP && mm < MIN_PRECIP ? 'Kein Regen mehr' : 'Trocken';
   const second = [pop != null ? `<span class="dr-pop${kind === 'snow' ? ' is-snow' : ''}">${popIcon(kind)}${pop} %</span>` : '',
     pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv ? confBadge(lv) : '', rest].filter(Boolean).join('');
-  const aria = `${name}, ${fmtDateLong(t, d.tz)}: ${say}, ${U.temp(dl.tmin[i], true)} bis ${U.temp(dl.tmax[i], true)}`
+  const date = fmtDateLong(t, d.tz); // beginnt mit dem Wochentag
+  const aria = `${date.startsWith(name) ? '' : `${name}, `}${date}: ${say}, ${U.temp(dl.tmin[i], true)} bis ${U.temp(dl.tmax[i], true)}`
     + (pop != null ? `, Niederschlagsrisiko ${pop} %` : '')
     + (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '')
     + (mm >= MIN_PRECIP ? `, ${today ? 'noch ' : ''}${U.precip(mm)} Niederschlag` : '') + '. Details öffnen';

@@ -25,6 +25,9 @@ function inner(ms, tz, lat, id) {
 export const moonTile = (tz, lat, ms = Date.now(), id = 'moon') =>
   `<button type="button" class="tile moon-tile" data-moon aria-label="Mond: ${moonAt(ms, tz).name}, ${moonAt(ms, tz).pct} % voll. Die nächsten vier Wochen ansehen">${inner(ms, tz, lat, id)}</button>`;
 
+/** Eine Zeile für „Weitere Werte“ */
+export const moonShort = (tz, m = moonAt(Date.now(), tz)) => `${m.name}, ${m.pct}\u00a0% voll`;
+
 /** Kachel vergrößern und den Film abspielen; from (ms): Tag, bei dem er beginnt und endet */
 export function openMoon(tile, { tz, lat, from: t0 = Date.now() }) {
   const from = tile.getBoundingClientRect(), still = reducedMotion();
