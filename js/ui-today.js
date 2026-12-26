@@ -1,7 +1,7 @@
 // Ansicht "Heute": aktueller Zustand, 24-Stunden-Leiste, Verlaufsdiagramm, Detailkacheln.
 import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
-import { heroHtml, fitHero, watchHero } from './hero.js';
+import { heroHtml, fitHero, watchHero, holdHour } from './hero.js';
 import { tilesOf, flipTile, resetFlips } from './ui-tiles.js';
 import { readValues, rollValues } from './roll.js';
 import { hintOnce } from './hint.js';
@@ -136,7 +136,10 @@ export function renderToday(root, ctx, layout = 'heute') {
   // Raster (js/tiles.js: tileSpans): Was mehr als eine Spalte füllt, zeigt seine breite Form
   const box = ({ id, span }) => `<div class="tb${span === cols ? ' tb-all' : ''}" id="tb-${id}" data-tile="${id}" style="--s:${span}">${html[id] ?? tiles[id](span > 1)}</div>`;
   const grid = (list) => `<div class="tiles tiles-today" style="--cols:${cols}">${tileSpans(list, cols, big).map(box).join('')}</div>`;
-  const hero = heroHtml(d, nowSec);
+  // Offene Stunde: Der Kopf zeigt sie weiter; ist sie vorbei, geht es zurück auf jetzt
+  const k = openHour == null ? 0 : openHour - d.hourIndex;
+  if (k < 0 || k >= HOUR_COUNT) openHour = null;
+  const hero = heroHtml(d, nowSec, openHour == null ? 0 : k);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
   const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
   const more = moreCard(saved.order.filter((id) => saved.hidden.includes(id)), { ...tiles.short, moon: moonShort(tz) });
@@ -201,6 +204,7 @@ export function renderToday(root, ctx, layout = 'heute') {
       const i = +b.dataset.hour;
       if (openHour === i) closeHourDetail(root);
       else showHourDetail(root, i, true);
+      holdHour(root, lastData, lastNow, openHour == null ? 0 : openHour - lastData.hourIndex); // der Wetterkopf geht mit
     });
   }
 }
@@ -210,6 +214,8 @@ const WIDE_PX = frozen({ top: 430, wide: 180, small: 144 });
 
 let lastData = null, lastPlace = null, lastNow = 0;
 let openHour = null;
+/** Beim nächsten Zeichnen wieder „jetzt“, keine Stunde offen (Ansicht gewechselt, App wieder geöffnet) */
+export function resetHour() { openHour = null; }
 let moreOpen = false; // „Weitere Werte“ aufgeklappt
 
 /** „Weitere Werte“: was keine Kachel hat (ids), zugeklappt eine Karte, offen je Wert eine Zeile. text: { id: Wert }; '' ohne Werte */

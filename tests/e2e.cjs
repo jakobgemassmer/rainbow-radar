@@ -3051,6 +3051,44 @@ async function shortTest(browser, base, errors) {
     const hr = (x) => +(x.text.match(/^Heute, (\d\d) Uhr\n/)?.[1] ?? NaN), hNow = await page.evaluate(() => +new Intl.DateTimeFormat('de-DE', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Berlin' }).format(Date.now()).replace(/\D/g, ''));
     check('Kopf: nach links wischen geht zurück bis zum Anfang des Tages – als Erstes und nach dem Wischen nach rechts', hNow < 1 || (hr(before) < hNow && hr(left) < hNow), JSON.stringify([hNow, before.text, left.text]));
     check('Kopf: Wischen nach rechts zeigt die Stunden wie in der Leiste, Loslassen läuft zurück auf jetzt; die Ansicht bleibt', /^(Heute|Morgen), \d\d Uhr\n/.test(h1.text) && h1.temp === strip[12] && h2.text === h0.text && h2.temp === h0.temp && h1.h === h0.h && h2.hash === '#heute', JSON.stringify([h0, h1, strip[12], h2]));
+    // Stunde antippen: Der Kopf geht mit, bleibt beim Neuzeichnen dort und läuft nach dem Wischen dorthin zurück
+    const hrAt = (t) => page.evaluate((x) => [...document.querySelectorAll('.hr')].findIndex((e) => e.querySelector('.hr-temp').textContent.trim() !== x), t);
+    const pick = Math.max(3, await hrAt(h0.temp)), hour = (n) => page.locator('.hr-btn').nth(n).evaluate((e) => e.click());
+    const label = await page.locator('.hr .hr-t').nth(pick).textContent();
+    await hour(pick);
+    await page.waitForTimeout(1000);
+    const p1 = await head();
+    await page.screenshot({ path: path.join(OUT, '102-stunde-angetippt.png') });
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await page.waitForTimeout(300);
+    const p2 = await head();
+    await touch('touchStart', 60);
+    for (let x = 65; x <= 129; x += 4) await touch('touchMove', x);
+    await page.waitForTimeout(150);
+    const p3 = await head();
+    await touch('touchEnd');
+    await page.waitForTimeout(1200);
+    const p4 = await head();
+    check('Stunde antippen: Wetterkopf zeigt sie, auch nach dem Neuzeichnen; Wischen läuft dorthin zurück', new RegExp(`^(Heute|Morgen), ${label}\n`).test(p1.text) && p1.temp === strip[pick] && p1.h === h0.h
+      && p2.text === p1.text && p3.text !== p1.text && p4.text === p1.text && p4.temp === p1.temp, JSON.stringify([label, strip[pick], p1, p2, p3, p4]));
+    // mitten im Lauf den Kopf nur berühren: Er bleibt nicht unterwegs stehen
+    await hour(20);
+    await page.waitForTimeout(150);
+    await touch('touchStart', 60);
+    await touch('touchEnd');
+    await page.waitForTimeout(1000);
+    const p5 = await head();
+    await hour(20);
+    await page.waitForTimeout(1000);
+    const p6 = await head();
+    check('Stunde antippen: Berühren hält den Kopf nicht an, erneutes Antippen führt zurück auf jetzt', p5.temp === strip[20] && p6.text === h0.text && p6.temp === h0.temp, JSON.stringify([strip[20], p5, p6]));
+    await hour(pick);
+    await page.evaluate(() => { location.hash = '#vorschau'; });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { location.hash = '#heute'; });
+    await page.waitForTimeout(600);
+    const p7 = await head();
+    check('Stunde antippen: Ansicht gewechselt, danach wieder jetzt', p7.text === h0.text && await page.isHidden('#hour-detail'), JSON.stringify(p7));
     // Zählwerk: alter Stand 18°, dann neu gezeichnet (Fenster breiter: drei Spalten)
     const real = h2.temp;
     await page.evaluate(() => { document.querySelector('.hero-temp').textContent = '18°'; });

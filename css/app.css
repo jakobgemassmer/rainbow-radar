@@ -1429,6 +1429,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .big-text .hero-now .hero-cond { font-size: 1.0625rem; line-height: 1.25; }
 .big-text .hero-now .hero-text { display: none; }
 .big-text .hero > .hero-way { position: relative; left: 0; right: 0; bottom: 0; margin-top: 12px; }
+.big-text .hero > .hero-way:has(.hw-now) { display: block; }
 /* … beim Durchwischen steht die gezeigte Stunde am Griff statt im Fazit */
 .big-text .hero-way:has(.hw-now) .hw-t { visibility: hidden; }
 .big-text .hero-way .hw-now { display: block; visibility: visible; color: var(--label); }

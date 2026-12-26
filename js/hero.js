@@ -1,8 +1,9 @@
 // Wetterkopf von „Heute“: links jetzt, rechts Lage und Spanne, darunter das Tagesfazit (js/day-text.js). Waagerecht darüber wischen
 // führt durch die Stunden, nach rechts bis 24 Stunden voraus, nach links zurück bis zum Anfang des Tages – Himmel, Zahl, Symbol und
-// Text gehen mit, beim Loslassen läuft er zurück auf jetzt. Die Zeitleiste am unteren Rand zeigt, dass das geht und wo man ist.
+// Text gehen mit, beim Loslassen läuft er zurück. Eine angetippte Stunde der Leiste darunter (js/ui-today.js) hält er fest.
+// Die Zeitleiste am unteren Rand zeigt, dass das geht und wo man ist.
 // Ab sehr großer Schrift (js/wide.js: big-text) steht alles untereinander, ohne Fazit.
-// (Für Tastatur und Bildschirmleser stehen dieselben Stunden in der Leiste darunter.)
+// (Tastatur und Bildschirmleser wählen die Stunden in der Leiste.)
 import { wxIcon } from './icons.js';
 import { wxText, wxIconKey, skyClass, SNOW_CODES } from './weathercodes.js';
 import { isRainHour } from './days.js';
@@ -51,14 +52,25 @@ function way(d, at, k) {
 }
 const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
+const fxKey = (x) => `${x.code}|${!!x.isDay}`;
 
-export function heroHtml(d, now) {
-  const c = d.current;
-  hour = 0;
+/** Werte und Inhalt für Stunde k ab jetzt (0: jetzt, mit Fazit) */
+function hourOf(d, now, k) {
+  if (!k) return { x: d.current, html: nowInner(d, now) };
+  const h = d.hourly, i = d.hourIndex + k, x = { temp: h.temp[i], feels: h.feels[i], code: h.code[i], isDay: h.isDay[i] === 1 };
+  const day = dayKey(h.time[i], d.tz) === dayKey(now, d.tz) ? 'Heute' : 'Morgen';
+  const text = `<b>${day}, ${fmtHour(h.time[i], d.tz)}</b><br>${[k < 0 ? h.precip[i] != null && `Niederschlag ${U.precip(h.precip[i])}` : h.pop[i] != null && `Niederschlag ${U.percent(h.pop[i])}`, h.wind[i] != null && `Wind ${U.wind(h.wind[i])}`].filter(Boolean).join(' · ')}`;
+  return { x, html: inner(d, now, x, text, k) };
+}
+
+/** k: festgehaltene Stunde ab jetzt */
+export function heroHtml(d, now, k = 0) {
+  const { x, html } = hourOf(d, now, k);
+  hour = held = k;
   cancelAnimationFrame(raf);
-  return `<section class="${skyOf(c)}" aria-labelledby="today-title">
-      <div class="hero-fx">${heroFx(c.code, c.isDay)}</div>
-      ${nowInner(d, now)}
+  return `<section class="${skyOf(x)}" data-fx="${fxKey(x)}" aria-labelledby="today-title">
+      <div class="hero-fx">${heroFx(x.code, x.isDay)}</div>
+      ${html}
     </section>`;
 }
 
@@ -93,23 +105,38 @@ export function fitHero(root) {
 
 // ---------- Durch den Tag wischen ----------
 
-const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28 }); // ab hier zählt es als Wischen; Weg je Stunde; Rücklauf je Stunde
-let hour = 0, raf = 0; // gezeigte Stunde ab jetzt (negativ: vorher)
+const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28 }); // ab hier zählt es als Wischen; Weg je Stunde; Zeit je Stunde, wenn er von selbst läuft
+let hour = 0, held = 0, raf = 0; // gezeigte und festgehaltene Stunde ab jetzt (negativ: vorher)
 
 /** Kopf auf Stunde k ab jetzt stellen (0: jetzt). Das berührte Element bleibt stehen, nur sein Inhalt ändert sich */
 function showHour(root, d, now, k) {
   const el = root.querySelector('.hero-now');
   if (!el || k === hour) return;
-  const h = d.hourly, i = d.hourIndex + k, was = el.dataset.fx ?? `${d.current.code}|${!!d.current.isDay}`;
-  const x = k ? { temp: h.temp[i], feels: h.feels[i], code: h.code[i], isDay: h.isDay[i] === 1 } : d.current, is = `${x.code}|${!!x.isDay}`;
+  const { x, html } = hourOf(d, now, k), is = fxKey(x);
   hour = k;
-  const day = dayKey(h.time[i], d.tz) === dayKey(now, d.tz) ? 'Heute' : 'Morgen';
-  const text = `<b>${day}, ${fmtHour(h.time[i], d.tz)}</b><br>${[k < 0 ? h.precip[i] != null && `Niederschlag ${U.precip(h.precip[i])}` : h.pop[i] != null && `Niederschlag ${U.percent(h.pop[i])}`, h.wind[i] != null && `Wind ${U.wind(h.wind[i])}`].filter(Boolean).join(' · ')}`;
-  const fx = el.querySelector('.hero-fx'), fxHtml = is === was ? fx.innerHTML : heroFx(x.code, x.isDay);
+  const fx = el.querySelector('.hero-fx'), fxHtml = is === el.dataset.fx ? fx.innerHTML : heroFx(x.code, x.isDay);
   el.dataset.fx = is;
   el.className = skyOf(x);
-  morph(el, `<div class="hero-fx">${fxHtml}</div>${(k ? inner(d, now, x, text, k) : nowInner(d, now))}`);
+  morph(el, `<div class="hero-fx">${fxHtml}</div>${html}`);
   fitHero(root);
+}
+
+/** Kopf Stunde für Stunde auf k laufen lassen */
+function runTo(root, d, now, k) {
+  cancelAnimationFrame(raf);
+  if (reducedMotion()) { showHour(root, d, now, k); return; }
+  const from = hour, dir = Math.sign(k - from), t0 = performance.now();
+  const step = (t) => {
+    const done = Math.min(Math.abs(k - from), Math.max(0, Math.floor((t - t0) / SCRUB.backMs)));
+    showHour(root, d, now, from + dir * done);
+    if (hour !== k) raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+/** Stunde k ab jetzt festhalten (0: wieder jetzt), bis eine andere kommt; auch nach dem Wischen läuft der Kopf dorthin zurück */
+export function holdHour(root, d, now, k) {
+  held = k;
+  runTo(root, d, now, k);
 }
 
 /** get: () => { d, now } – die gezeigten Daten */
@@ -135,16 +162,10 @@ export function watchHero(root, get) {
     showHour(root, d, now, Math.max(first, Math.min(last, k0 + Math.round((e.touches[0].clientX - x0) / SCRUB.hourPx))));
   }, { passive: true });
   const end = () => {
-    if (state !== 'drag') return;
     state = '';
-    const { d, now } = get(), from = hour, t0 = performance.now();
-    if (reducedMotion()) { showHour(root, d, now, 0); return; }
-    const step = (t) => {
-      const k = Math.sign(from) * Math.max(0, Math.abs(from) - Math.floor((t - t0) / SCRUB.backMs));
-      showHour(root, d, now, k);
-      if (k) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
+    if (hour === held) return;
+    const { d, now } = get();
+    runTo(root, d, now, held);
   };
   root.addEventListener('touchend', end);
   root.addEventListener('touchcancel', end);

@@ -8,7 +8,7 @@ import { extrasFor, forceWarnings, initExtras, stampOf, startRain, rainDone } fr
 import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
 import { selectionChanged } from './selected.js';
 import { initGeo, gpsBusy, locate, relocateOnStart } from './geo.js';
-import { renderToday } from './ui-today.js';
+import { renderToday, resetHour } from './ui-today.js';
 import { renderForecast, daysChart } from './ui-forecast.js';
 import { renderClimate, setClimateRefresh } from './ui-climate.js';
 import { initRadarView, showRadar, hideRadar, setRadarTz, refreshRadarPlace, radarModeNow } from './radar.js';
@@ -208,7 +208,7 @@ function show(name, { focusSearch = false, edit = false } = {}) {
   const last = view.current, section = sectionOf(name), over = name === 'uebersicht', map = section === 'radar';
   if (last) view.scroll[last] = window.scrollY;
   const changed = last !== name;
-  if (changed) { stopPull(); stopTilesEdit({ render: false }); dirty.add('heute'); }
+  if (changed) { stopPull(); stopTilesEdit({ render: false }); resetHour(); dirty.add('heute'); }
   view.current = name;
   for (const v of VIEWS) $('#view-' + v).hidden = v !== section && !(over && v === 'radar');
   document.documentElement.classList.toggle('map-mode', map);
@@ -340,7 +340,11 @@ function init() {
   const limitOver = () => !st.fc && st.error && Date.now() >= st.again;
   // neuer Tag (Ortszeit) seit dem letzten Abruf: einmal neu laden, ohne FORECAST_TTL abzuwarten
   const newDay = () => st.fc && todayIndex(st.fc.data) > 0 && dayKey(lastTry / 1000, st.fc.data.tz) !== dayKey(Date.now() / 1000, st.fc.data.tz);
+  let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
+    // Nach einer Pause steht der Wetterkopf wieder auf jetzt, nicht auf der zuletzt angetippten Stunde
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt >= CLOCK_MS) { resetHour(); render(); }
     if (document.visibilityState === 'visible' && (expired() || limitOver())) { load(); preloadAll(); }
     prepRadar();
   });
