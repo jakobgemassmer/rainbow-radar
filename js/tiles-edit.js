@@ -7,8 +7,8 @@ import { readTiles, saveTiles, tileOf, tileSpans } from './tiles.js';
 import { frozen } from './config/freeze.js';
 
 const HOLD = frozen({ ms: 480, slackPx: 9, vibrateMs: 12, clickMs: 900 }); // Gedrückthalten: Dauer, erlaubtes Zittern; danach zählt das Loslassen so lange nicht als Tippen
-export const DRAG = frozen({ grabMs: 140, slackPx: 8, moveMs: 200, edgePx: 70, scrollPx: 9, lift: 1.05 }); // Ziehen: kurz halten, sonst rollt die Seite; am Rand rollt sie mit
-export const MORPH_MS = 380; // Übergang zwischen „Heute“ und den kleinen Kacheln
+export const DRAG = frozen({ grabMs: 140, slackPx: 8, moveMs: 200, edgePx: 70, scrollPx: 9, lift: 1.05, takePx: 14 }); // Ziehen: kurz halten, sonst rollt die Seite; am Rand rollt sie mit; takePx: Weg, ab dem Gedrückthalten in Ziehen übergeht
+const MORPH_MS = 380; // Übergang zwischen „Heute“ und den kleinen Kacheln
 const COLS = 2;
 
 let app = null;  // { root(), render() }
@@ -20,15 +20,16 @@ export function initTilesEdit(a) { app = a; }
 
 // ---------- Gedrückthalten ----------
 
-/** start: was Gedrückthalten auslöst, bekommt die id der Kachel (js/howto.js: Übung) */
+/** start(id, x, y): was Gedrückthalten auslöst (js/howto.js: Übung). Gibt es { move(x, y), end() } zurück, zieht derselbe Finger gleich weiter */
 export function watchHold(root, start = startTilesEdit) {
-  let timer = 0, x0 = 0, y0 = 0, id = '';
+  let timer = 0, x0 = 0, y0 = 0, id = '', grip = null; // grip: was der noch gedrückte Finger zieht
   const stop = () => { clearTimeout(timer); timer = 0; };
+  const letGo = () => { const g = grip; grip = null; g?.end(); };
   root.addEventListener('pointerdown', (e) => {
     stop();
     const tb = e.target.closest('.tb');
     // im Diagramm heißt Gedrückthalten: Werte ablesen
-    if (!tb || edit || e.button || !e.isPrimary || e.target.closest('.chart')) return;
+    if (!tb || tb.matches('.te-item') || edit || e.button || !e.isPrimary || e.target.closest('.chart')) return;
     const { target } = e;
     x0 = e.clientX; y0 = e.clientY; id = tb.dataset.tile;
     timer = setTimeout(() => {
@@ -39,9 +40,24 @@ export function watchHold(root, start = startTilesEdit) {
       setTimeout(() => window.removeEventListener('click', eat, { capture: true }), HOLD.clickMs);
       // die gedrückte Kachel verschwindet mit dem Neuzeichnen: Ihr Loslassen kommt dann nur noch bei ihr selbst an
       for (const n of ['touchend', 'touchcancel']) target.addEventListener(n, () => app.released(), { once: true });
-      start(id);
+      grip = start(id, x0, y0) || null;
+      if (e.pointerType === 'touch') return;
+      const mv = (ev) => { ev.preventDefault(); grip?.move(ev.clientX, ev.clientY); };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); letGo(); };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
     }, HOLD.ms);
   });
+  // Der Finger bleibt an dem Element, das er zuerst berührt hat, auch wenn es beim Neuzeichnen verschwindet. Das Mithören beginnt mit der
+  // Berührung: Kommt es erst nach dem Halten dazu, lässt sich das Rollen der Seite nicht mehr überall anhalten
+  root.addEventListener('touchstart', (e) => {
+    if (edit || e.touches.length !== 1 || !e.target.closest('.tb:not(.te-item)')) return;
+    const { target } = e;
+    const onMove = (ev) => { if (grip) { ev.preventDefault(); ev.stopPropagation(); grip.move(ev.touches[0].clientX, ev.touches[0].clientY); } };
+    const onEnd = () => { letGo(); for (const [n, f] of L) target.removeEventListener(n, f); };
+    const L = [['touchmove', onMove], ['touchend', onEnd], ['touchcancel', onEnd]];
+    for (const [n, f] of L) target.addEventListener(n, f, { passive: false });
+  }, { passive: true });
   root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > HOLD.slackPx) stop(); });
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) root.addEventListener(t, stop);
   window.addEventListener('scroll', stop, { passive: true });
@@ -64,13 +80,14 @@ export function glide(root, sel, from, ms, skip = null) {
 }
 
 /** Kacheln, die „Heute“ gerade zeigt, mit ihrem Wert (steht klein in der Kachel) */
-export function valuesOf(root) {
+function valuesOf(root) {
   return new Map([...root.querySelectorAll('.tb')].map((e) => [e.dataset.tile, (e.querySelector('.tile-big, .ws-n b, .sun-t b, .pl-head, .moon-now b')?.textContent || '').trim()]));
 }
 
-export function startTilesEdit(focusId = '') {
+/** Gibt zurück, was der noch gedrückte Finger zieht: die Kachel focusId, sobald er sich von (x, y) wegbewegt */
+export function startTilesEdit(focusId = '', x = 0, y = 0) {
   const root = app?.root();
-  if (edit || !root?.querySelector('.tb')) return;
+  if (edit || !root?.querySelector('.tb')) return null;
   hideHint('tileHint');
   const from = rects(root, '.tb'), t = readTiles();
   edit = { ...t, root, scroll: window.scrollY, values: valuesOf(root) };
@@ -86,12 +103,14 @@ export function startTilesEdit(focusId = '') {
   glide(root, '.te-item', from, MORPH_MS);
   root.querySelector('.te').addEventListener('click', onClick);
   root.querySelector('.te-grid').addEventListener('keydown', onKey);
-  wireDrag(root.querySelector('.te-grid'), {
+  const take = wireDrag(root.querySelector('.te-grid'), {
     host: root.querySelector('.te'), spans: () => tileSpans(visible(), COLS), move, done: () => saveTiles(edit),
     scroll: (by) => window.scrollBy(0, by), still: () => document.documentElement.scrollHeight <= window.innerHeight + 1,
   });
-  (root.querySelector(`.te-item[data-tile="${focusId}"]`) || root.querySelector('#te-t')).focus({ preventScroll: true });
+  const li = root.querySelector(`.te-item[data-tile="${focusId}"]`);
+  (li || root.querySelector('#te-t')).focus({ preventScroll: true });
   app.announce('Kacheln anpassen. Mit den Pfeiltasten verschieben.');
+  return li && take(li, x, y);
 }
 
 /** Bearbeiten beenden und „Heute“ in der neuen Ordnung zeigen */
@@ -109,18 +128,17 @@ export function stopTilesEdit({ render = true } = {}) {
 
 const visible = () => edit.order.filter((id) => !edit.hidden.includes(id));
 
-/** value: Wert in der Kachel, del: mit Knopf zum Ausblenden */
-export function itemHtml({ id, span }, value, del = true) {
-  const t = tileOf(id), name = esc(t.name);
+function itemHtml({ id, span }) {
+  const t = tileOf(id), name = esc(t.name), v = edit.values.get(id);
   return `<li class="te-item${span > 1 ? ' te-wide' : ''} te-${id}" data-tile="${id}" tabindex="0" style="grid-column:span ${span}" aria-label="${name}. Pfeiltasten verschieben">
-      <div class="te-box"><span class="te-name">${name}</span>${t.always ? '' : `<b>${esc(value || '')}</b>`}${t.icon ? uiIcon(t.icon) : ''}</div>
-      ${del ? `<button type="button" class="te-del" data-del="${id}" aria-label="${name} ausblenden">${uiIcon('minus')}</button>` : ''}
+      <div class="te-box"><span class="te-name">${name}</span>${t.always ? '' : `<b>${esc(v || '')}</b>`}${t.icon ? uiIcon(t.icon) : ''}</div>
+      <button type="button" class="te-del" data-del="${id}" aria-label="${name} ausblenden">${uiIcon('minus')}</button>
     </li>`;
 }
 
 function draw() {
   const grid = edit.root.querySelector('.te-grid'), off = edit.root.querySelector('.te-off');
-  grid.innerHTML = tileSpans(visible(), COLS).map((x) => itemHtml(x, edit.values.get(x.id))).join('');
+  grid.innerHTML = tileSpans(visible(), COLS).map(itemHtml).join('');
   const hidden = edit.order.filter((id) => edit.hidden.includes(id));
   off.hidden = !hidden.length;
   off.innerHTML = `<span>${hidden.some((id) => !tileOf(id).always) ? 'Ausgeblendet, zu finden unter „Weitere Werte“' : 'Ausgeblendet'}</span>${hidden.map((id) => `<button type="button" data-add="${id}" aria-label="${esc(tileOf(id).name)} wieder zeigen">${uiIcon('plus')}${esc(tileOf(id).name)}</button>`).join('')}`;
@@ -162,18 +180,20 @@ function onKey(e) {
 
 // ---------- Ziehen (Finger und Maus) ----------
 
-/** o: { host: Element für die gezogene Kachel, spans: () => [{ id, span }] in Reihenfolge, move(id, Ziel-id), done(): losgelassen,
- *       scroll(px): am Rand mitrollen, still(): nichts zu rollen, der Finger zieht sofort } */
+/** Kacheln (.te-item) in grid ziehen. o: { host: nimmt die gezogene Kachel auf (append), spans: () => [{ id, span }] in Reihenfolge, move(id, Ziel-id), done(): losgelassen,
+ *       scroll(px): am Rand mitrollen, still(): nichts zu rollen, der Finger zieht sofort }
+ *  Ergebnis: take(li, x, y, lift) für einen Finger, der schon liegt (watchHold); lift: Kachel sofort anheben, wo sie steht */
 export function wireDrag(grid, o) {
   let d = null; // { li, ghost, dx, dy, x, y, at: Zeit der letzten Umordnung }
-  const begin = (li, x, y) => {
-    const r = li.getBoundingClientRect(), ghost = li.cloneNode(true);
+  /** mid: Die Kachel liegt woanders als der Finger, er fasst sie in der Mitte */
+  const begin = (li, x, y, mid = false) => {
+    const r = li.getBoundingClientRect(), w = mid ? li.offsetWidth : r.width, h = mid ? li.offsetHeight : r.height, ghost = li.cloneNode(true);
     ghost.classList.add('te-ghost');
-    ghost.style.setProperty('--card', getComputedStyle(li).getPropertyValue('--card')); // im Blatt ist sie dunkel heller
-    Object.assign(ghost.style, { width: `${r.width}px`, height: `${r.height}px` });
+    Object.assign(ghost.style, { width: `${w}px`, height: `${h}px` });
     o.host.append(ghost);
     li.classList.add('te-gap');
-    d = { li, id: li.dataset.tile, ghost, dx: x - r.left, dy: y - r.top, x, y, at: 0, raf: 0 };
+    const at0 = ghost.getBoundingClientRect(); // „fixed“ zählt in einem Blatt ab dessen Ecke
+    d = { li, id: li.dataset.tile, ghost, dx: at0.left + (mid ? w / 2 : x - r.left), dy: at0.top + (mid ? h / 2 : y - r.top), x, y, at: 0, raf: 0 };
     d.raf = requestAnimationFrame(roll);
     paint();
   };
@@ -248,6 +268,15 @@ export function wireDrag(grid, o) {
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
   });
+
+  return (li, x, y, lift = false) => {
+    if (lift) begin(li, x, y);
+    return { end, move: (px, py) => {
+      if (!d && Math.hypot(px - x, py - y) < DRAG.takePx) return;
+      if (!d) begin(li, px, py, true);
+      drag(px, py);
+    } };
+  };
 }
 /** Reihenfolge im Raster herstellen, ohne keep (die gezogene Kachel) selbst umzuhängen */
 function orderAround(grid, keep, list) {

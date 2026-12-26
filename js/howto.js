@@ -4,7 +4,8 @@
 import { createHero, fitHero } from './hero.js';
 import { hourlyItems } from './ui-today.js';
 import { tilesOf, setFlip } from './ui-tiles.js';
-import { watchHold, wireDrag, itemHtml, valuesOf, rects, glide, DRAG, MORPH_MS } from './tiles-edit.js';
+import { watchHold, wireDrag, rects, glide, DRAG } from './tiles-edit.js';
+import { tileOf } from './tiles.js';
 import { createRadarPlace } from './radar-place.js';
 import { loadLeaflet } from './radar.js';
 import { fitTiles } from './fit.js';
@@ -20,7 +21,7 @@ import { $, $$, report } from './util.js';
 const TASKS = [
   { id: 'hour', title: 'Tippe auf eine Stunde', text: 'Oben steht dann das Wetter zu dieser Zeit.', done: 'Geht auch: oben über das Wetter wischen.', doneMouse: 'Noch einmal antippen führt zurück auf jetzt.' },
   { id: 'flip', title: 'Tippe auf eine Kachel', text: 'Sie dreht sich um und zeigt den Verlauf.', done: 'Noch einmal antippen dreht sie zurück.' },
-  { id: 'move', title: 'Halte eine Kachel gedrückt', text: 'Dann kannst du sie verschieben.', done: 'In „Heute“ tippst du danach auf „Fertig“.' },
+  { id: 'move', title: 'Halte eine Kachel gedrückt', text: 'Zieh sie dann auf die andere Seite.', done: 'In „Heute“ tippst du danach auf „Fertig“.' },
   { id: 'map', title: 'Tippe auf die Karte', text: 'Zum Beispiel neben deinen Ort.', done: 'Im Radar wechselst du mit dem Pfeil dorthin.' },
 ];
 const MOVE_NOW = 'Zieh sie jetzt auf die andere Seite.';
@@ -103,36 +104,42 @@ function wireHour(el, d, now, ok) {
   });
 }
 
-/** Gedrückt halten: Die Kacheln stehen klein da und wackeln wie in „Heute anpassen“, dann lassen sie sich ziehen */
+/** Gedrückt halten: Die Kachel hebt sich ab und folgt gleich demselben Finger, die andere rückt nach */
 function wireMove(el, ok) {
-  const box = $('.ue-move', el), order = $$('.tb', box).map((e) => e.dataset.tile), first = order.join();
+  const box = $('.ue-move', el), grid = $('.tiles', box), items = $$('.tb', box), order = items.map((e) => e.dataset.tile), first = order.join();
   for (const b of $$('.flip-btn', box)) b.remove();
   const move = (id, target) => { const at = order.indexOf(target); order.splice(order.indexOf(id), 1); order.splice(at, 0, id); };
   const placed = () => { if (order.join() !== first) { box.classList.add('ue-calm'); ok(); } };
-  const start = (focus) => {
-    if ($('.te-grid', box)) return;
-    const from = rects(box, '.tb'), values = valuesOf(box);
-    box.style.setProperty('--h', `${box.offsetHeight}px`);
-    box.innerHTML = `<ul class="te-grid" aria-label="Kacheln">${order.map((id) => itemHtml({ id, span: 1 }, values.get(id), false)).join('')}</ul>`;
-    glide(box, '.te-item', from, MORPH_MS);
+  // Die gezogene Kachel schwebt über dem Blatt (im Inhalt würde sein Rand sie abschneiden), mit den Schriftgrößen dieser Seite
+  const over = el.closest('.ue').cloneNode(false), float = Object.assign(document.createElement('div'), { className: 'tiles tiles-today ue-float' });
+  over.setAttribute('aria-hidden', 'true');
+  over.append(float);
+  const host = { append: (ghost) => { over.style.cssText = el.closest('.ue').style.cssText; float.replaceChildren(ghost); el.closest('.sheet').append(over); } };
+  let take = null;
+  const start = () => {
+    if (take) return;
     $('.ue-txt span', el).textContent = MOVE_NOW;
     box.removeAttribute('tabindex');
-    const grid = $('.te-grid', box);
-    wireDrag(grid, { host: document.body, spans: () => order.map((id) => ({ id, span: 1 })), move, done: placed, scroll: () => {}, still: () => false });
-    grid.addEventListener('keydown', (e) => {
-      const id = e.target.closest('.te-item')?.dataset.tile, dir = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key], target = order[order.indexOf(id) + dir];
-      if (!dir || !target) return;
-      e.preventDefault();
-      const was = rects(grid, '.te-item');
-      move(id, target);
-      for (const x of order) if (x !== id) $(`[data-tile="${id}"]`, grid)[order.indexOf(x) < order.indexOf(id) ? 'before' : 'after']($(`[data-tile="${x}"]`, grid));
-      glide(grid, '.te-item', was, DRAG.moveMs);
-      placed();
-    });
-    $(`[data-tile="${focus || order[0]}"]`, grid).focus({ preventScroll: true });
+    for (const e of items) {
+      e.classList.add('te-item');
+      e.tabIndex = 0;
+      e.setAttribute('role', 'group');
+      e.setAttribute('aria-label', `${tileOf(e.dataset.tile).name}. Pfeiltasten verschieben`);
+    }
+    take = wireDrag(grid, { host, spans: () => order.map((id) => ({ id, span: 1 })), move, done: () => { over.remove(); placed(); }, scroll: () => {}, still: () => false });
   };
-  watchHold(box, start);
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === box) { e.preventDefault(); start(''); } });
+  watchHold(box, (id, x, y) => { start(); return take($(`[data-tile="${id}"]`, grid), x, y, true); });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target === box) { e.preventDefault(); start(); items[0].focus({ preventScroll: true }); return; }
+    const li = e.target.closest('.te-item'), id = li?.dataset.tile, dir = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key], target = order[order.indexOf(id) + dir];
+    if (!dir || !target) return;
+    e.preventDefault();
+    const was = rects(grid, '.te-item'), other = $(`[data-tile="${target}"]`, grid);
+    move(id, target);
+    if (dir > 0) li.before(other); else li.after(other);
+    glide(grid, '.te-item', was, DRAG.moveMs);
+    placed();
+  });
 }
 
 /** Kleine Karte wie im Radar: Der gewählte Ort steht schon darauf, Tippen öffnet die Blase mit dem Wetter dort */

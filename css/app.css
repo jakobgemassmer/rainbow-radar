@@ -679,7 +679,7 @@ button.row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .sk { animation: none; }
-  .tap-ring, .rp-halo, .rp-bubble, .te-box, .ue-ck { animation: none !important; }
+  .tap-ring, .rp-halo, .rp-bubble, .te-box, .ue-move .te-item > *, .ue-ck { animation: none !important; }
   .fx, .compass .c-streaks { display: none; }
   .compass .c-sway, .sun-arc .sa-rays, .sun-arc .sa-stars circle, .moon-stars circle, .wx-hero { animation: none !important; }
 }
@@ -1285,10 +1285,13 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .ue-task:not(.ok) .ue-txt span:last-child, .ok .ue-txt span:first-child { visibility: hidden; }
 .ue .hero-now { margin: 0 0 12px; }
 .ue .card, .ue .tiles { margin: 0; }
-.ue-move { border-radius: var(--radius); }
-.ue-move .te-grid { padding: 0; min-height: var(--h); }
-.ue-move .te-item, .ue-move .te-box { height: 100%; }
-.ue-calm .te-box { animation: none; }
+.ue-move { border-radius: var(--radius); -webkit-user-select: none; user-select: none; }
+.ue-move .te-item > * { animation: jiggle .34s ease-in-out infinite alternate; --j: .5deg; }
+.ue-move .te-item:last-child > * { animation-delay: -.17s; }
+.ue-calm .te-item > * { animation: none; }
+/* die gezogene Kachel, mit Bild und allem */
+.ue-float { position: absolute; }
+.ue-float .tile { min-height: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
 .ue-map { position: relative; height: max(264px, 16.5rem); border-radius: var(--radius); overflow: hidden; }
 .ue-canvas { position: absolute; inset: 0; z-index: 0; background: #f2efe9; font-family: var(--font); }
 .ue-canvas > p { padding: 16px; color: var(--label2); }

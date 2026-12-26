@@ -2918,6 +2918,24 @@ async function shortTest(browser, base, errors) {
     await page.click('.te-done');
     const back = !!(await page.waitForSelector('#tb-uv', { timeout: 3000 }).catch(() => null));
     check('Kacheln: Ausgeblendetes kommt mit Plus zurück', back, back ? '' : await page.evaluate(() => [document.documentElement.className, location.hash, localStorage.getItem('rr:v1:tiles'), document.querySelector('#view-heute').innerHTML.replace(/\s+/g, ' ').slice(0, 400)].join(' | ')) + errors.join(' | '));
+    // in einem Zug: halten und mit demselben Finger ziehen
+    await page.locator('#tb-pollen').scrollIntoViewIfNeeded();
+    const q0 = await page.locator('#tb-pollen').boundingBox(), y1 = q0.y + 30;
+    await touch('touchStart', q0.x + 60, y1);
+    await page.waitForSelector('.te-grid', { timeout: 3000 });
+    await page.waitForTimeout(450);
+    const soon = await page.locator('.te-ghost').count(), z = await page.locator('.te-item').nth(1).boundingBox();
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', q0.x + 60, y1 + ((z.y + z.height / 2 - y1) * i) / 10); await page.waitForTimeout(30); }
+    await page.waitForTimeout(250);
+    await touch('touchMove', q0.x + 60, z.y + z.height / 2 + 1);
+    const lifted = await page.locator('.te-ghost').count();
+    await page.screenshot({ path: path.join(OUT, '82b-kachel-in-einem-zug.png') });
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+    const one = await page.$$eval('.te-item', (e) => e.map((x) => x.dataset.tile)), kept = await page.evaluate(() => localStorage.getItem('rr:v1:tiles'));
+    check('Kacheln: Halten und Ziehen in einem Zug', !soon && lifted === 1 && one.indexOf('pollen') === 1 && kept.includes('pollen') && await page.locator('.te-ghost').count() === 0, JSON.stringify([soon, lifted, one, kept]));
+    await page.click('.te-done');
+    await page.waitForSelector('.tiles-today');
     // Favoritenmenü
     await page.click('.loc-name');
     await page.waitForSelector('.fav-menu .fm-row >> nth=1');
@@ -3501,20 +3519,20 @@ async function shortTest(browser, base, errors) {
     const box = async (sel) => page.locator(sel).first().boundingBox();
     const order = () => page.$$eval('.ue-move [data-tile]', (e) => e.map((x) => x.dataset.tile).join());
     const o0 = await order(), b0 = await box('.ue-move .tb'), high = (await box('.ue-move')).height;
+    const look = (sel) => page.evaluate((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return { html: e.querySelector('.tile').innerHTML, at: [r.left, r.top, r.width, r.height].map(Math.round), font: getComputedStyle(e.querySelector('.tile-title')).fontSize, shown: e.querySelector('.tile').checkVisibility() }; }, sel);
+    const l0 = await look('.ue-move .tb');
     await touch('touchStart', b0.x + 50, b0.y + 50);
-    await page.waitForSelector('.ue-move .te-item', { timeout: 3000 });
-    await touch('touchEnd');
-    await page.waitForTimeout(500);
-    const hint = await page.textContent('[data-task="move"] .ue-txt span'), s3a = await state(), b1 = await box('.ue-move .te-item');
-    await touch('touchStart', b1.x + 50, b1.y + 40);
+    await page.waitForSelector('.te-ghost', { timeout: 3000 });
+    const l1 = await look('.te-ghost'), hint = await page.textContent('[data-task="move"] .ue-txt span'), s3a = await state();
+    check('Ausprobieren: Gedrückthalten hebt die Kachel an Ort und Stelle ab, mit Bild und allem', l1.shown && l1.html === l0.html && l1.font === l0.font && l1.at.every((v, k) => Math.abs(v - l0.at[k]) < 10) && hint.startsWith('Zieh sie jetzt') && !s3a.ok.includes('move'), JSON.stringify([l0.at, l1.at, l0.font, l1.font, l1.html === l0.html, hint, s3a]));
+    for (let k = 1; k <= 12; k++) { await touch('touchMove', b0.x + 50 + k * 15, b0.y + 50); await page.waitForTimeout(16); }
     await page.waitForTimeout(250);
-    for (let k = 0; k <= 12; k++) { await touch('touchMove', b1.x + 50 + k * 15, b1.y + 40); await page.waitForTimeout(16); }
     await page.screenshot({ path: path.join(OUT, '151-kachel-ziehen.png') });
     await touch('touchEnd');
     await page.waitForTimeout(400);
-    const o1 = await order(), s3 = await state();
-    check('Ausprobieren: Gedrückthalten lässt die Kacheln wackeln, Ziehen tauscht sie, die Höhe bleibt', hint.startsWith('Zieh sie') && !s3a.ok.includes('move') && o1 === o0.split(',').reverse().join() && s3.ok.includes('move') && Math.abs((await box('.ue-move')).height - high) < 2
-      && await page.locator('.te-ghost').count() === 0, JSON.stringify([hint, o0, o1, s3a, s3, high]));
+    const o1 = await order(), s3 = await state(), l2 = await look(`.ue-move [data-tile="${o0.split(',')[0]}"]`);
+    check('Ausprobieren: derselbe Finger zieht sie gleich auf die andere Seite, die Höhe bleibt', o1 === o0.split(',').reverse().join() && s3.ok.includes('move') && l2.html === l0.html && Math.abs((await box('.ue-move')).height - high) < 2
+      && await page.locator('.te-ghost').count() === 0, JSON.stringify([o0, o1, s3, high]));
     // 4: Karte
     await page.evaluate(() => document.querySelector('.ue-map').scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(200);
