@@ -3034,6 +3034,25 @@ async function shortTest(browser, base, errors) {
       return { hero: document.querySelector('.hero-temp').textContent.trim(), measured: p && peekStation ? peekStation(p.lat, p.lon)?.temp : 30 };
     }));
     check('Radar: Blase und „Heute“ zeigen dieselbe Temperatur, samt Messwert der Station', adj.measured === 30 && spot.now.split(' · ')[0] === adj.hero, `${spot.now} / ${JSON.stringify(adj)}`);
+    // Gewählter Ort selbst (Standort mit vielen Nachkommastellen): Der Wert von „Heute“ steht sofort in der Blase, ohne Abruf
+    await page.evaluate(() => { const k = 'rr:v1:selection', s = JSON.parse(localStorage.getItem(k)); Object.assign(s.place, { lat: 52.39848, lon: 13.06548 }); localStorage.setItem(k, JSON.stringify(s)); location.hash = 'radar'; });
+    await page.reload();
+    await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const asked = [], ask = (r) => { if (/api\.open-meteo\.com.*(&|\?)current=|current_weather|mosmix/i.test(r.url())) asked.push(r.url()); };
+    page.on('request', ask);
+    const at = await page.evaluate(() => {
+      window.firstNow = null;
+      new MutationObserver((_, o) => { const e = document.querySelector('.rp-now'); if (e) { window.firstNow = e.textContent; o.disconnect(); } }).observe(document.querySelector('#map'), { subtree: true, childList: true });
+      const r = document.querySelector('.loc-dot').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, temp: document.querySelector('.loc-pill').textContent.match(/[-−]?\d+°/)[0] };
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    await page.waitForSelector('.rp-spot', { timeout: 5000 });
+    await page.waitForTimeout(1200);
+    page.off('request', ask);
+    const own = await page.evaluate(() => ({ first: window.firstNow, later: document.querySelector('.rp-now').textContent }));
+    check('Radar: Blase am gewählten Ort zeigt sofort den Wert von „Heute“, ohne ihn abzurufen', own.first?.startsWith(at.temp) && own.later.startsWith(at.temp) && asked.length === 0, JSON.stringify({ ...at, ...own, asked }));
     api.station = null;
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
     await ctx.close();

@@ -65,6 +65,9 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
   let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text (Punkte ab jetzt; null: kein Radar), run }
   let run = 0, timer = 0, openedAt = 0, barsFor = null;
 
+  /** „Heute“-Wert, wenn die Blase am gewählten Ort steht: schon berechnet, also sofort und ohne Abruf; sonst null */
+  const ownNow = () => { const p = place(); return p && placeKey(p) === placeKey(cur.place) ? now() : null; };
+
   // ---------- Schild des gewählten Orts ----------
   let pillHtml = '';
   function drawPill() {
@@ -114,13 +117,13 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
       });
       city = nearest(near, here, km);
     }
-    open({ ...(city || here), name: '' }, r);
+    const { lat, lon } = city || here;
+    open({ lat: +lat.toFixed(TAP.digits), lon: +wrapLon(lon).toFixed(TAP.digits), name: '' }, r);
   }
 
   /** Ort öffnen: Punkt und Blase sofort, Name, Wetter und Regenverlauf, sobald sie da sind */
   async function open(p, r = ++run) {
-    p = { ...p, lat: +p.lat.toFixed(TAP.digits), lon: +wrapLon(p.lon).toFixed(TAP.digits) };
-    cur = { place: p, w: null, series: null, text: undefined, named: !!p.name };
+    cur = { place: (p = { ...p }), w: null, series: null, text: undefined, named: !!p.name };
     openedAt = performance.now();
     spot?.remove();
     spot = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, zIndexOffset: TAP.zIndex,
@@ -146,7 +149,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
     };
     const weather = async () => {
       // dieselbe Temperatur wie „Heute“, wohin der Pfeil führt: samt Messwert und Stationsvorhersage
-      let w = loaded(p), late = null;
+      let w = loaded(p) || ownNow(), late = null;
       if (!w) {
         w = (await getCurrentMany([p], { keep: false }).catch(() => null))?.[placeKey(p)] || null;
         const near = w && nearTemp(w.d, p).catch(() => w.temp);
@@ -202,7 +205,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
   /** Blase, Kopf der Leiste und Balken nach dem Stand der Daten und dem gewählten Bild */
   function draw() {
     if (!cur) return;
-    const p = place(), own = p && cur.w && placeKey(p) === placeKey(cur.place) && now(); // der gewählte Ort: immer der Stand von „Heute“
+    const own = ownNow(); // der gewählte Ort: immer der Stand von „Heute“
     const w = own ? { ...cur.w, temp: own.temp, code: own.code, isDay: own.isDay } : cur.w, { text } = cur, name = cur.place.name || 'Ort wird gesucht …', f = tl.current, x = f && at(f), el = spot.getElement();
     const dry = w && !isPrecipCode(w.code) ? w.code : WMO.overcast, isDay = w ? w.isDay : true;
     const code = x?.wet ? codeForRate(x.rate, x.snow) : cur.series ? dry : w?.code;
