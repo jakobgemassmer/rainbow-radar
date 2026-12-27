@@ -255,10 +255,10 @@ function showHourDetail(root, i, userAction) {
     <div class="hd-grid">
       ${cell(`${popIcon(precipKind(h.precip[i], h.snow[i], code, h.temp[i]))} Risiko`, h.pop[i] != null ? Math.round(h.pop[i]) + ' %' : '–')}
       ${cell('Menge', U.precip(h.precip[i] || 0))}
-      ${snow > 0 ? cell('Neuschnee', U.fmtNum(snow, 1) + ' cm') : cell('Bewölkung', U.percent(h.cloud[i]))}
+      ${snow > 0 ? cell('Neuschnee', U.snowDepth(snow)) : cell('Bewölkung', U.percent(h.cloud[i]))}
       ${cell('Temperatur', `${U.temp(h.temp[i])} <span class="muted">(gef. ${U.temp(h.feels[i])})</span>`)}
       ${cell('Wind/Böen', `${U.wind(h.wind[i], false)}/${U.wind(h.gust[i], false)} <span class="muted">${U.windUnit()}</span>`)}
-      ${cell('Luftfeuchte', U.percent(h.rh[i]))}
+      ${cell('Luftfeuchtigkeit', U.percent(h.rh[i]))}
     </div>`;
   // Angetippt: neu vorlesen lassen; beim Neuzeichnen nur Geändertes anpassen (sonst liest der Bildschirmleser
   // den Bereich jede Minute erneut vor)

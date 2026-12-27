@@ -1,6 +1,6 @@
 // Leichte SVG-Diagramme ohne Bibliothek. Werden nur bei Datenwechsel bzw.
 // Größenänderung (gedrosselt) neu gezeichnet.
-import { cmToIn, tempValue, precipUnit, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
+import { snowValue, snowUnit, tempValue, temp as fmtTemp, precip as fmtPrecip, fmtNumShort } from './units.js';
 import { fmtHour, fmtHourShort, fmtWeekdayShort, dayKey, HOUR_S } from './time.js';
 import { wxIconKey } from './weathercodes.js';
 import { dayDrops, DAY_MID } from './days.js';
@@ -186,7 +186,6 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, band = nu
   const y = (v) => pad.t + (axTop - v) * pxPerDeg;
 
   // Niederschlagsachse: Wörter statt Zahlen, jede Stufe zwischen zwei Linien; auch an trockenen Tagen, passend zur Legende
-  const inch = precipUnit() === 'in';
   const pAxis = LEVELS.map((word, i) =>
     `<text x="${W - pad.r + TX.pAxis}" y="${(baseY - ((i + 0.5) / LEVELS.length) * plotH + TX.baseline).toFixed(1)}">${word}</text>`).join('');
   const bw = Math.max(C.bar.minPx, (plotW / idx.length) * C.bar.share);
@@ -312,8 +311,8 @@ export function hourChart(el, { hourly, tz, start, count = HOUR_COUNT, band = nu
     // immer gleich: Menge in mm blau, bei Schnee dahinter die Schneehöhe lila
     const sn = snowCm[k];
     // Schneehöhe immer nennen, wenn der Balken einen Schneeanteil zeigt – auch kleine Mengen („< 0,1 cm“)
-    const sv = Math.round((inch ? cmToIn(sn) : sn) * 10) / 10; // eine Nachkommastelle
-    const cm = `${sv < MIN_PRECIP ? `< ${fmtNumShort(MIN_PRECIP)}` : '≈ ' + fmtNumShort(sv)} ${inch ? 'in' : 'cm'}`;
+    const sv = Math.round(snowValue(sn) * 10) / 10; // eine Nachkommastelle
+    const cm = `${sv < MIN_PRECIP ? `< ${fmtNumShort(MIN_PRECIP)}` : '≈ ' + fmtNumShort(sv)} ${snowUnit()}`;
     tip.innerHTML = `<b>${t}</b> · <span class="tip-temp" style="${tempInk(tempsC[k])}">${fmtTemp(tempsC[k])}</span>` +
       (precsMm[k] > 0 ? ` · <span class="tip-rain">${fmtPrecip(precsMm[k])}</span>` : '') +
       (snowShare[k] > 0 ? ` <span class="tip-snow">(${cm} Schnee)</span>` : '');

@@ -3,12 +3,12 @@
 // Das Tagesdetail der Vorschau (js/day-tiles.js) nutzt dieselben Bausteine.
 import * as U from './units.js';
 import { esc } from './util.js';
-import { fmtHourShort, fmtTime, fmtHM, fmtHMin } from './time.js';
+import { fmtHourShort, fmtTime, fmtHMin } from './time.js';
 import { dayHours, SEGMENTS } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
 import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
 import { sceneSvg } from './scene.js';
-import { skyClass } from './weathercodes.js';
+import { skyClass, isFog } from './weathercodes.js';
 import { precipKind } from './wx.js';
 import { pollenSelection, inPollenDomain, POLLEN_LEVELS } from './air.js';
 import { sunDay, sunRuns } from './sun.js';
@@ -143,7 +143,7 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
   // Animation nur, wenn der angezeigte Wert über 0 liegt (nicht bei "0 mm" oder gerundet "0,0"); Regen, Schnee oder beides wie
   // der angezeigte Wert: die laufende Stunde (nicht die nächsten 24 h)
   const kind = precipKind(hourPrecip, h.snow?.[s], c.code), mm = today.idx.map((k) => h.precip[k]), mmP = peaks(mm), dry = !!mmP && !(U.precipShown(mmP.hi.x) > 0);
-  const precip = { name: 'Niederschlag', unit: U.precipUnit(), tid: 't-niederschlag', left: `<p class="tile-big">${U.precip(hourPrecip)}</p>`, foot: `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, fx: precipFx(U.precipShown(hourPrecip), kind),
+  const precip = { name: 'Niederschlag', unit: U.precipUnit(), tid: 't-niederschlag', left: `<p class="tile-big">${U.precip(hourPrecip)} <span class="tile-sub">in dieser Stunde</span></p>`, foot: `Nächste ${PRECIP_SUM_H}h: ${U.precip(sum24)}`, fx: precipFx(U.precipShown(hourPrecip), kind),
     curve: mmP && chart(mm.map((x) => U.precipShown(x)), { bars: today.idx.map((k, i) => (precipKind(mm[i] || 0, h.snow?.[k], h.code[k]) === 'snow' ? 'cv-snow' : 'cv-rain')), zero: true, minSpan: U.precipShown(1) }), back: mmP && (dry ? `Bleibt bei ${U.precip(0)}` : `Spitze ${when(mmP.hi.i)}`), zeroAll: dry };
 
   // Sichtweite: schmal wie breit ein Bild (im breiten Fenster immer die breite Landschaft), der Verlauf steht auf der Rückseite
@@ -169,7 +169,7 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
     wind: c.wind != null ? words(U.wind(c.wind), c.gust != null && `Böen ${U.wind(c.gust, false)}`) : '',
     precip: `${U.precip(sum24)} in ${PRECIP_SUM_H} Stunden`,
     uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(U.uvIndex(uvMax))}, ${uvLabel}` : '',
-    aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : NO_VALUE, vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis).toLowerCase()) : NO_VALUE,
+    aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : NO_VALUE, vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis, isFog(c.code)).replace(/^[^N]/, (x) => x.toLowerCase())) : NO_VALUE,
     pollen: plants ? pollenHead(plants) : pollenHere ? NO_VALUE : '', humidity: c.rh != null ? U.percent(c.rh) : '',
     pressure: c.pressure != null ? words(U.pressure(c.pressure), trend) : '',
   };
@@ -225,8 +225,8 @@ export function skyPhase(now, rise, set, isDay) {
   return 'day';
 }
 
-/** Sonnenstunden der schmalen Kachel: „4:18 h“, dot: mit kleiner Sonne davor */
-const sunHours = (sec, dot) => `<p class="sun-h">${dot ? sunDot : ''}<span>${fmtHM(sec).replace(/^0(?=\d)/, '')} h</span><span class="sr-only"> Sonne</span></p>`;
+/** Sonnenstunden der schmalen Kachel: „4 Std. 18 Min.“, dot: mit kleiner Sonne davor */
+const sunHours = (sec, dot) => `<p class="sun-h">${dot ? sunDot : ''}<span>${fmtHMin(sec)}</span><span class="sr-only"> Sonne</span></p>`;
 
 /**
  * Sonnenkachel für Tag i: Bogen, darin die Sonnenstunden (breit ausgeschrieben, schmal mit kleiner Sonne, solange keine auf dem Bogen steht), Auf- und Untergang als
@@ -254,7 +254,7 @@ const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `S
  * Sichtweite: die ganze Kachel ein Bild – Himmel nach dem Wetter (wie der Kopf), unten die Landschaft des Orts, die bei schlechter
  * Sicht verschwindet. vis: Sicht (m), word: was daneben steht, code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
  */
-export const visTile = ({ id, tid, vis, word = U.visWord(vis), code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
+export const visTile = ({ id, tid, vis, code, word = U.visWord(vis, isFog(code)), isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
       <h3 class="tile-title" id="${tid}">Sichtweite</h3>
       <div class="vis-line"><p class="tile-big">${U.visibility(vis).replace(/\s(\S+)$/, ' <span>$1</span>')}</p><b>${word}</b></div>
       ${scene ? sceneSvg(scene, vis, big) : ''}

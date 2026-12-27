@@ -2,7 +2,7 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode, cloudCode, codeForRate, isSnowy, snowShare, kindOf, kindCode, codeKind, codeSort, lightCode, precipKind } from './wx.js';
+import { isPrecipCode, dryCode, cloudCode, codeForRate, isHeavy, atLeastModerate, isSnowy, snowShare, kindOf, kindCode, codeKind, codeSort, lightCode, precipKind } from './wx.js';
 import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES, LONG_RAIN, SHOWER_SUN, DAY_LIGHT_H } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
@@ -93,19 +93,24 @@ const withSun = (code, sun) => (sun == null ? code : (sun ? TO_SHOWERS : TO_STEA
 /**
  * Symbol für mehrere nasse Stunden idx: Regen, Schnee oder beides nach dem Schneeanteil ihrer ganzen Menge (js/wx.js: kindOf);
  * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. sun: siehe withSun.
- * „Nieselregen“ oder „Leichter Regen“ sagt die mittlere Menge ihrer nassen Stunden (js/wx.js: lightCode).
+ * „Nieselregen“ oder „Leichter Regen“ sagt die mittlere Menge ihrer nassen Stunden (js/wx.js: lightCode), eine starke Stunde macht
+ * daraus mindestens „Regen“: Sonst stünde ein Tropfen neben „zeitweise stark“.
  */
 function wetCode(d, all, codes, sun) {
   const idx = all.filter((i) => isRainHour(d, i)), share = shareIn(d.hourly, idx), kind = kindOf(share), { mm, hours } = rainOf(d.hourly, idx);
   const code = withSun(isFreezing(codes[0]) ? codes[0] : kind === 'mix' ? DAY.mixed : codes.find((c) => codeKind(c) === kind) ?? kindCode(codes[0], share), sun);
+  if (!isFreezing(code) && idx.some((i) => isHeavyHour(d.hourly, i))) return atLeastModerate(code);
   return hours && (LIGHT_CODES.has(code) || isFreezing(code)) ? lightCode(mm / hours, isFreezing(code)) : code;
 }
+
+/** Stunde i mit starkem Regen oder Schneefall */
+export const isHeavyHour = (h, i) => isHeavy(h.precip[i] || 0, isSnowy(h.precip[i], h.snow?.[i]));
 
 /** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde
  *  erwartet */
 export const isRainHour = (d, i) => isPrecipCode(d.hourly.code[i]) || (i === d.hourIndex && d.hourly.pop?.[i] >= RAIN_FROM);
 
-// Repräsentativer Wettercode einer Stundengruppe: Gewitter vor Niederschlag (häufigster nasser Code) vor „Vereinzelt …“
+// Repräsentativer Wettercode einer Stundengruppe: Gewitter vor gefrierendem Regen vor Niederschlag (häufigster nasser Code) vor „Vereinzelt …“
 // (nur jetzt, aus dem Radarabgleich: ein paar Tropfen) vor trockenem Mittel. Eine nasse Stunde genügt – sonst stünde ihr
 // Regen über einem trockenen Abschnitt. sun: Sonne im Regensymbol (sunny).
 function repCode(d, idx, sun = null) {
@@ -119,7 +124,7 @@ function repCode(d, idx, sun = null) {
   if (wet.length) {
     const cnt = new Map();
     wet.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1));
-    return wetCode(d, idx, [...cnt.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([c]) => c), sun);
+    return wetCode(d, idx, [...cnt.entries()].sort((a, b) => isFreezing(b[0]) - isFreezing(a[0]) || b[1] - a[1] || b[0] - a[0]).map(([c]) => c), sun);
   }
   const few = codes.filter((c) => FEW_CODES.has(c));
   return few.length ? Math.max(...few) : dryRep(d, idx);

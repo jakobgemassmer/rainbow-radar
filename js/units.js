@@ -29,9 +29,8 @@ const COMPASS_POINTS = 16;
 const cToF = (c) => c * F_PER_C + F_OFFSET;
 export const fToC = (f) => (f - F_OFFSET) / F_PER_C;
 export const cToFDiff = (d) => d * F_PER_C;
-/** mm → in, cm → in */
+/** mm → in */
 export const mmToIn = (mm) => mm / MM_PER_INCH;
-export const cmToIn = (cm) => cm / CM_PER_INCH;
 
 const nf = new Map();
 const num = (v, d = 0) => {
@@ -58,6 +57,8 @@ export function temp(c, withUnit = false) {
   if (!valid(c)) return '–';
   return num(Math.round(tempValue(c))) + (withUnit ? (getSettings().temp === 'f' ? ' °F' : ' °C') : '°');
 }
+/** Liegt c unter der Grenze (beide °C), so wie beide dastehen? −0,3° steht als 0° da und ist kein Frost */
+export const tempBelow = (c, limit) => Math.round(tempValue(c)) < Math.round(tempValue(limit));
 /** Bereich "12 bis 15 °C" (gleiche Werte: "12 °C") */
 export function tempRange(lo, hi) {
   if (!valid(lo) || !valid(hi)) return '–';
@@ -104,8 +105,8 @@ export function visibility(m) {
   if (!miles && m < 1000 - VIS_STEP_M / 2) return `${num(Math.max(VIS_STEP_M, Math.round(m / VIS_STEP_M) * VIS_STEP_M))} m`;
   return v > VIS_TOP ? `über ${VIS_TOP} ${unit}` : `${num(v, v < 10 ? 1 : 0)} ${unit}`;
 }
-/** Wort zur Sichtweite */
-export const visWord = (m) => (m < VIS_LEVEL.low ? 'Sehr gering' : m < VIS_LEVEL.fair ? 'Gering' : m < VIS_LEVEL.good ? 'Mäßig' : m < VIS_LEVEL.veryGood ? 'Gut' : 'Sehr gut');
+/** Wort zur Sichtweite; fog: Das Wetter meldet Nebel – dann lobt es die Sicht nicht */
+export const visWord = (m, fog = false) => (fog && m >= VIS_LEVEL.good ? 'Nebel in der Nähe' : m < VIS_LEVEL.low ? 'Sehr gering' : m < VIS_LEVEL.fair ? 'Gering' : m < VIS_LEVEL.good ? 'Mäßig' : m < VIS_LEVEL.veryGood ? 'Gut' : 'Sehr gut');
 
 export const precipUnit = () => (getSettings().precip === 'in' ? 'in' : 'mm');
 /** Niederschlag in der eingestellten Einheit mit den angezeigten Nachkommastellen */
@@ -119,6 +120,11 @@ export function precip(mm, withUnit = true) {
   const { v, d, inch } = precipParts(mm);
   return num(v, d) + (withUnit ? (inch ? ' in' : ' mm') : '');
 }
+/** Schneehöhe als Zahl und Einheit, wie eingestellt */
+export const snowValue = (cm) => (precipUnit() === 'in' ? cm / CM_PER_INCH : cm);
+export const snowUnit = () => (precipUnit() === 'in' ? 'in' : 'cm');
+/** Schneehöhe in der eingestellten Einheit: „2,1 cm“, „0,8 in“; digits: Nachkommastellen in cm (Zoll immer eine) */
+export const snowDepth = (cm, digits = 1) => `${num(snowValue(cm), precipUnit() === 'in' ? 1 : digits)} ${snowUnit()}`;
 /** Zahlenwert, wie precip ihn zeigt (gerundet, eingestellte Einheit): z. B. „zeigt die Anzeige mehr als 0?“ */
 export function precipShown(mm) {
   if (!valid(mm)) return 0;

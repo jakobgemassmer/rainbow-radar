@@ -42,7 +42,7 @@
   --ic-moon: #8793b3;       /* Mond */
   --ic-cloud: #c3cad5;      /* Wolke mit Niederschlag oder Nebel */
   --ic-cloud-dark: #8d97a6; /* … bei starkem Niederschlag und Gewitter */
-  --ic-cloud-white: #ffffff; /* überwiegend sonnig: zwei weiße Wolken … */
+  --ic-cloud-white: #ffffff; /* heiter: zwei weiße Wolken … */
   --ic-cloud-line: #a3afc0;  /* … mit dünnem Rand auf hellem Grund (auch --ic-cloud-mid) */
   --ic-cloud-mid: #e4e8ee;   /* wolkig, stark bewölkt: Wolke vorn; nur hier, damit Kopf und Listen hell wie dunkel gleich sind */
   --ic-cloud-mid-back: #808b9b;  /* stark bewölkt: Wolke dahinter */
@@ -59,7 +59,7 @@
   /* Himmel im Wetterkopf je Wetterlage (js/weathercodes.js: skyClass), am Tag und in der Nacht. Er richtet sich
      nur nach der Tageszeit und ist im hellen und dunklen Modus gleich; Schrift- und Symbolfarben dazu stehen in
      css/app.css (.on-day, .on-night). --sky-sunny auch für die Sonnenkachel am Tag */
-  --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%); /* sonnig, überwiegend sonnig */
+  --sky-sunny: linear-gradient(180deg, #8fc8ff 0%, #c4e2ff 55%, #e4f1ff 100%); /* sonnig, heiter */
   --sky-partly: linear-gradient(180deg, #9fbddd 0%, #c3d6ea 55%, #e2ebf5 100%); /* wolkig */
   --sky-cloudy: linear-gradient(180deg, #a3adba 0%, #c3cad4 100%);   /* stark bewölkt, vereinzelt Niesel/Regen */
   --sky-overcast: linear-gradient(180deg, #7c8898 0%, #a3adba 100%); /* bedeckt */

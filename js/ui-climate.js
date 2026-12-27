@@ -79,7 +79,7 @@ const f1 = (v) => U.fmtNum(v, 1);
 const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const inch = () => getSettings().precip === 'in';
 const mmPerDay = (mm) => (inch() ? `${U.fmtNum(U.mmToIn(mm), 2)} in/Tag` : `${f1(mm)} mm/Tag`);
-const cmPerDay = (cm) => (inch() ? `${U.fmtNum(U.cmToIn(cm), 1)} in/Tag` : `${f1(cm)} cm/Tag`);
+const cmPerDay = (cm) => `${U.snowDepth(cm)}/Tag`;
 const precipSum = (mm) => (inch() ? U.fmtNum(U.mmToIn(mm), 1) : String(Math.round(mm)));
 /** Temperaturdifferenz in der eingestellten Einheit */
 const diffValue = (d) => (getSettings().temp === 'f' ? U.cToFDiff(d) : d);
@@ -213,7 +213,7 @@ function hero(ms, d, { oneYear, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const tiles = [];
   tiles.push(tile('Regen', IC.drop(CC.icon.tile), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
   if (snowy) tiles.push(tile('Schnee', IC.flake(CC.icon.tile), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
-  tiles.push(tile('Sonne', IC.sun(CC.icon.tile), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
+  tiles.push(tile('Sonne', IC.sun(CC.icon.tile), c.sun != null ? `${f1(c.sun)} Std.` : '–', 'pro Tag'));
   if (sea) tiles.push(tile('Wasser', IC.wave(CC.icon.tile), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
   const cols = tiles.length === 4 ? 2 : tiles.length;
 
@@ -316,7 +316,7 @@ function placeTip(el, ms, i, { sea, snowy }) {
   const m = ms[i];
   const rd = Math.round(m.rainDays || 0), sd = snowy ? Math.round(m.snowDays || 0) : 0;
   const wetTxt = [rd || !sd ? `${IC.drop(CC.icon.tip)}${rd}` : '', sd ? `${IC.flake(CC.icon.tip)}${sd}` : ''].filter(Boolean).join('<span class="clim-tip-s"> · </span>');
-  const more = [m.sun != null ? `${IC.sun(CC.icon.tip)}${f1(m.sun)} h/Tag` : '', sea?.[i] != null ? `${IC.wave(CC.icon.tip)}${deg(sea[i])}` : '']
+  const more = [m.sun != null ? `${IC.sun(CC.icon.tip)}${f1(m.sun)} Std./Tag` : '', sea?.[i] != null ? `${IC.wave(CC.icon.tip)}${deg(sea[i])}` : '']
     .filter(Boolean).join('<span class="clim-tip-s"> · </span>');
   const tip = document.createElement('div');
   tip.className = 'clim-tip';
@@ -351,7 +351,8 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
   // Einheit je Wert: Bei sehr großer Schrift steht jeder Monat in zwei Zeilen ohne Spaltenköpfe (css/app.css: .big-text .clim-table)
   const pu = U.precipUnit(), wetUnit = 'Tage';
   const unit = (cell, u) => cell.replace('<td', `<td data-u="${u}"`);
-  const wet = (m) => Math.round((m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0));
+  // die gerundeten Tage, wie sie in Kachel und Blase stehen: 12 Regen- und 4 Schneetage sind 16
+  const wet = (m) => Math.round(m.rainDays || 0) + (snowy ? Math.round(m.snowDays || 0) : 0);
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
   const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
   const td = (v, cls = '', style = '') => `<td${cls ? ` class="${cls}"` : ''}${style ? ` style="${style}"` : ''}>${v}</td>`;
@@ -363,12 +364,12 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
   };
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
       <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? unit(tcell(sea[i]), 'Meer') : ''}
-      ${unit(td(m.precip != null ? precipSum(m.precip) : '–'), pu)}${unit(dayCell(m), wetUnit)}${unit(td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`), 'h')}</tr>`).join('');
+      ${unit(td(m.precip != null ? precipSum(m.precip) : '–'), pu)}${unit(dayCell(m), wetUnit)}${unit(td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`), 'Std.')}</tr>`).join('');
   const avg = (arr) => mean(arr.filter((x) => x != null));
   const yt = (k) => avg(ms.map((m) => m[k]));
   const seaAvg = sea ? avg(sea) : null;
   const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? unit(td(seaAvg != null ? deg(seaAvg) : '–'), 'Meer') : ''}
-      ${unit(td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0))), pu)}${unit(td(ms.reduce((a, m) => a + wet(m), 0)), wetUnit)}${unit(td(f1(yt('sun') || 0)), 'h')}</tr>`;
+      ${unit(td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0))), pu)}${unit(td(ms.reduce((a, m) => a + wet(m), 0)), wetUnit)}${unit(td(f1(yt('sun') || 0)), 'Std.')}</tr>`;
   const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
   const src = oneYear
     ? `Jahr ${yr}`
@@ -378,7 +379,7 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
       <div class="clim-tw"><table class="clim-table">
         <thead>
           <tr><td></td>${g('Temperatur', tempCols, IC.thermo(CC.icon.tile))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(CC.icon.tile))}${g('Sonne', 1, IC.sun(CC.icon.tile))}</tr>
-          <tr><td></td>${h('Tag', IC.sun(CC.icon.sub), 'Höchstwert am Tag')}${h('Nacht', IC.moon(CC.icon.sub), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(CC.icon.sub), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('h/Tag', '', 'Sonnenstunden pro Tag')}</tr>
+          <tr><td></td>${h('Tag', IC.sun(CC.icon.sub), 'Höchstwert am Tag')}${h('Nacht', IC.moon(CC.icon.sub), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(CC.icon.sub), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('Std./Tag', '', 'Sonnenstunden pro Tag')}</tr>
         </thead>
         <tbody>${rows}</tbody>
         <tfoot><tr class="clim-gap"><td colspan="${1 + tempCols + 2 + 1}"></td></tr>${foot}</tfoot>

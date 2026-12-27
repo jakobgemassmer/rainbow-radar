@@ -2231,7 +2231,7 @@ async function shortTest(browser, base, errors) {
     const bad = days.filter((d) => {
       const wet = wetWord.test(d.cond), night = /^Nur nachts/.test(d.foot), pop = parseInt((/(\d+)\s%/.exec(d.foot) || [])[1], 10);
       if (/%/.test(d.line + d.big) || !(pop >= 0) || wet !== pop >= 50 || !/^0 mm/.test(d.big) !== (wet || night) || wet !== /Niederschlag/.test(d.line)) return true;
-      if (!/^(0 mm|[\d,]+ mm \/ ~\d+ Std\.)$/.test(d.big) || (d.open && !/wahrscheinlich, Uhrzeit noch offen$/.test(d.open))) return true; // Dauer ab morgen immer ungefähr
+      if (!/^(0 mm|[\d,]+ mm \/ ~\d+ Std\.)$/.test(d.big) || (d.open && !/wahrscheinlich, Uhrzeit unsicher$/.test(d.open))) return true; // Dauer ab morgen immer ungefähr
       return d.segs.length !== 4 || Math.max(...d.segs.slice(1)) > pop; // Tag nie unter seinen Abschnitten (ohne Nacht)
     });
     check('Ensemble: ab Tag 3 Symbol, Menge und Spanne der Menge ab 50 % Risiko, darunter 0 mm; eine Prozentzahl, nie kleiner als die der Abschnitte',
@@ -2737,7 +2737,7 @@ async function shortTest(browser, base, errors) {
     const tip = await page.evaluate(() => { const t = document.querySelector('.clim-tip'), c = document.querySelector('#clim-chart').getBoundingClientRect(), r = t.getBoundingClientRect();
       return { txt: t.textContent.replace(/\s+/g, ' ').trim(), icons: t.querySelectorAll('.clim-ic').length, dots: document.querySelectorAll('.clim-dot').length,
         sel: document.querySelector('.clim-ax-sel')?.textContent, inside: r.left >= c.left - 1 && r.right <= c.right + 1 }; });
-    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne, Blase im Diagramm', /^Februar .*° \/ .*° Tage: .*h\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F' && tip.inside, JSON.stringify(tip));
+    check('Klima Diagramm: Antippen zeigt Februar mit Temperaturen, Tagen und Sonne, Blase im Diagramm', /^Februar .*° \/ .*° Tage: .* Std\.\/Tag$/.test(tip.txt) && tip.icons >= 3 && tip.dots === 2 && tip.sel === 'F' && tip.inside, JSON.stringify(tip));
     await page.tap('.clim-hit[data-m="6"]');
     const tip2 = await page.textContent('.clim-tip').catch((e) => 'FEHLT ' + e.message.slice(0, 80));
     check('Klima Diagramm: anderer Monat wechselt die Blase', /^\s*Juli\s/.test(tip2), tip2);
@@ -3305,8 +3305,8 @@ async function shortTest(browser, base, errors) {
     check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten, zweite Zeile bündig mit der Zahl', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
       && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot) && [d0, d1, d2].every((x) => x.flush), JSON.stringify([d0, d1, d2]));
     check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
-    check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden „x:xx h“ im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
-      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^\d+:\d\d h$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis,d-rh' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
+    check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden („4 Std. 18 Min.“) im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^(\d+ Std\.)?( ?\d+ Min\.)?$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis,d-rh' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
     const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
     const seen = [];
     for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {

@@ -7,6 +7,7 @@
 import { wxIcon } from './icons.js';
 import { wxText, wxIconKey, skyClass, SNOW_CODES } from './weathercodes.js';
 import { isRainHour } from './days.js';
+import { precipKind } from './wx.js';
 import * as U from './units.js';
 import { heroFx } from './fx.js';
 import { fmtHour, dayKey } from './time.js';
@@ -54,12 +55,15 @@ const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) =>
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
 const fxKey = (x) => `${x.code}|${!!x.isDay}`;
 
+/** Nach vorn das Risiko, zurück die Menge: beides „Niederschlag“ zu nennen, hieße zwei Dinge gleich */
+const RISK = frozen({ rain: 'Regenrisiko', mix: 'Niederschlagsrisiko', snow: 'Schneerisiko' });
+
 /** Werte und Inhalt für Stunde k ab jetzt (0: jetzt, mit Fazit) */
 function hourOf(d, now, k) {
   if (!k) return { x: d.current, html: nowInner(d, now) };
   const h = d.hourly, i = d.hourIndex + k, x = { temp: h.temp[i], feels: h.feels[i], code: h.code[i], isDay: h.isDay[i] === 1 };
   const day = dayKey(h.time[i], d.tz) === dayKey(now, d.tz) ? 'Heute' : 'Morgen';
-  const text = `<b>${day}, ${fmtHour(h.time[i], d.tz)}</b><br>${[k < 0 ? h.precip[i] != null && `Niederschlag ${U.precip(h.precip[i])}` : h.pop[i] != null && `Niederschlag ${U.percent(h.pop[i])}`, h.wind[i] != null && `Wind ${U.wind(h.wind[i])}`].filter(Boolean).join(' · ')}`;
+  const text = `<b>${day}, ${fmtHour(h.time[i], d.tz)}</b><br>${[k < 0 ? h.precip[i] != null && `Niederschlag ${U.precip(h.precip[i])}` : h.pop[i] != null && `${RISK[precipKind(h.precip[i], h.snow[i], h.code[i], h.temp[i])]} ${U.percent(h.pop[i])}`, h.wind[i] != null && `Wind ${U.wind(h.wind[i])}`].filter(Boolean).join(' · ')}`;
   return { x, html: inner(d, now, x, text, k) };
 }
 

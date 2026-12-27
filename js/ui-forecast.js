@@ -6,12 +6,13 @@ import * as U from './units.js';
 import { fmtWeekday, fmtWeekdayShort, fmtDateLong, fmtDay } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend, tempInk } from './charts.js';
 import { dayPhrase } from './day-phrase.js';
+import { dayStory, rainWord } from './day-story.js';
 import { buildDayChart } from './day-build.js';
 import { placeKey } from './state.js';
-import { daySegments, dayHours, aggregate, maybeStorm, fromNow, dayRain, DAY_MID } from './days.js';
+import { daySegments, dayHours, aggregate, dayRain, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
-import { esc, placeSubtitle } from './util.js';
-import { precipKind } from './wx.js';
+import { cap, esc, placeSubtitle } from './util.js';
+import { precipKind, isHeavyCode } from './wx.js';
 import { morph } from './morph.js';
 import { errorCard, pickPlaceCard, relDay, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
@@ -109,10 +110,11 @@ const confKey = () => `<p class="conf-key" aria-hidden="true"><span class="ck-t"
 /** Eine Zeile der Tagesliste: Tag, Symbol, was der Tag bringt, Regenrisiko mit Sicherheit, Höchst- und Tiefstwert in der Farbe
  *  ihrer Temperatur. pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
 export function dayRow(d, i, ds, pending) {
-  const dl = d.daily, t = dl.time[i] + DAY_MID, today = isToday(i), code = dl.code[i], segs = daySegments(d, i);
-  const lv = today ? null : ds?.level, name = dayName(d, i), say = dayPhrase(segs, code);
+  const dl = d.daily, t = dl.time[i] + DAY_MID, today = isToday(i), code = dl.code[i];
+  const lv = today ? null : ds?.level, name = dayName(d, i), say = dayPhrase(d, i);
   const { kind, shown: risk } = dayRain(d, i), pop = risk != null && Math.round(risk) >= SHOW_POP ? Math.round(risk) : null, mm = dl.left[i].mm;
-  const rest = !today || pop != null ? '' : dl.precip[i] >= MIN_PRECIP && mm < MIN_PRECIP ? 'Kein Regen mehr' : 'Trocken';
+  const gone = precipKind(dl.precip[i] - mm, dl.snow[i] - dl.left[i].cm);
+  const rest = !today || pop != null ? '' : dl.precip[i] >= MIN_PRECIP && mm < MIN_PRECIP ? `Kein ${gone === 'mix' ? 'Niederschlag' : RAIN_WORDS[gone]} mehr` : 'Trocken';
   const second = [pop != null ? `<span class="dr-pop${kind === 'snow' ? ' is-snow' : ''}">${popIcon(kind)}${pop} %</span>` : '',
     pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv ? confBadge(lv) : '', rest].filter(Boolean).join('');
   const date = fmtDateLong(t, d.tz); // beginnt mit dem Wochentag
@@ -224,8 +226,8 @@ function segRange(d, sp, ds, seg) {
 /** Satz unter dem Verlauf, wenn der Regen des Tages wahrscheinlich ist, aber keine seiner Stunden für sich (daily.timeOpen) */
 function openNote(d, i) {
   if (!d.daily.timeOpen[i]) return '';
-  const { kind, night } = dayRain(d, i);
-  return `<p class="chart-note">${night ? 'Nachts ' : ''}${RAIN_WORDS[kind]} wahrscheinlich, Uhrzeit noch offen</p>`;
+  const { rain, night } = dayStory(d, i), what = rain && rainWord({ ...rain.all, heavy: false });
+  return what ? `<p class="chart-note">${night ? 'Nachts ' : ''}${night ? what : cap(what)} wahrscheinlich, Uhrzeit unsicher</p>` : '';
 }
 
 /** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen darunter die Menge – immer samt dem angezeigten Wert */
@@ -241,7 +243,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const day = dayHours(d)[i];
   const idx = day.hours.map((x) => x.i);
   const agg = aggregate(d, idx) || {};
-  const segs = daySegments(d, i);
+  const segs = daySegments(d, i), story = dayStory(d, i);
   const code = dl.code[i];
   const waiting = current.pending && i >= MEDIAN_FROM_DAY;
   const spreadNote = waiting ? `<p class="unc-note"><span class="conf conf-wait">Vorhersage ${PENDING}</span></p>` : ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
@@ -251,7 +253,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${wxIcon(wxIconKey(code, true), 'wx wx-day', wxText(code))}
       <div>
         <p class="dh-temps"><span>${U.temp(dl.tmax[i])}</span><span class="dh-slash">/</span><span>${U.temp(dl.tmin[i])}</span></p>
-        <p class="dh-cond">${esc(wxText(code))}${maybeStorm(d.hourly, fromNow(d, idx), code) ? ' · Gewitter möglich' : ''}</p>
+        <p class="dh-cond">${esc(wxText(code))}${story.strong && !isHeavyCode(code) ? ` · ${RAIN_WORDS.heavy}` : ''}${story.maybe ? ' · Gewitter möglich' : ''}</p>
       </div>
     </div>
     ${spreadNote}

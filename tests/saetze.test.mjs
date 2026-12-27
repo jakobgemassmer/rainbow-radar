@@ -2,7 +2,9 @@
 // Aufruf: node tests/saetze.test.mjs
 import { rainAnswer } from '../js/rain-answer.js';
 import { dayPhrase } from '../js/day-phrase.js';
-import { DAY } from '../js/weathercodes.js';
+import { dayStory, dryWord } from '../js/day-story.js';
+import { dayCode, rainLeft } from '../js/days.js';
+import { SNOW_CODES } from '../js/weathercodes.js';
 import { timeline, STEP } from '../js/rain-soon.js';
 import { reach, wayMarks, fitMarks } from '../js/way.js';
 import { levelHeight } from '../js/charts.js';
@@ -42,19 +44,39 @@ check('Ohne Regen in Sicht: Zahl der Stunden', /^none\|.*\|Laut Vorhersage \d+ S
 check('Wird berechnet', say(day(null), null, 'busy').startsWith('busy|Regen wird berechnet'));
 
 // ---------- Satz je Tag ----------
-const segs = (n, v, m, a) => [n, v, m, a].map((code) => ({ agg: code == null ? null : { code }, past: code == null }));
-const DRY = 2;
-for (const [name, s, code, want] of [
-  ['ganzer Tag', [61, 61, 61, 61], 61, 'Ganztags Regen'], ['bis zum Abend', [DRY, 61, 61, DRY], 61, 'Tagsüber Regen'],
-  ['ab Mittag', [DRY, DRY, 61, 61], 61, 'Ab mittags Regen'], ['mit Pause', [DRY, 61, DRY, 61], 61, 'Regen, mittags Pause'],
-  ['nur ein Abschnitt', [DRY, DRY, 61, DRY], 61, 'Nachmittags Regen'], ['Abend', [DRY, DRY, DRY, 95], 95, 'Abends Gewitter'],
-  ['nur nachts', [61, DRY, DRY, DRY], DRY, 'Nur nachts Regen'], ['Schnee', [DRY, 73, DRY, DRY], 73, 'Vormittags Schnee'],
-  ['Schnee und Regen: Der Satz folgt dem Symbol', [DRY, 73, 61, DRY], 61, 'Tagsüber Regen'], ['… Symbol mit beidem', [DRY, 73, 61, DRY], DAY.mixed, 'Tagsüber Schneeregen'],
-  ['ein Abschnitt Schneeregen am Regentag', [DRY, 61, 61, DAY.mixed], 61, 'Ganztags Regen'], ['stark', [DRY, DRY, 65, DRY], 65, 'Nachmittags starker Regen'],
-  ['Niesel', [DRY, 51, DRY, DRY], 51, 'Vormittags Nieselregen'], ['Uhrzeit offen', [DRY, DRY, DRY, DRY], 61, 'Regen, Uhrzeit offen'],
-  ['trocken, wolkig', [DRY, DRY, DRY, DRY], DRY, 'Sonne und Wolken'], ['bedeckt', [3, 3, 3, 3], 3, 'Bedeckt'],
-  ['Vergangenes zählt nicht', [null, null, DRY, 61], 61, 'Abends Regen'],
-]) { const got = dayPhrase(segs(...s), code); check(`Tag: ${name}`, got === want, got); }
+// Ein Tag aus Stunden: { von-bis: [Code, mm, cm] }, alles andere trocken und wolkig. Zeile, Fazit und Hinweis lesen dieselbe Aussage
+{
+  const day = (spans, { open = false, sun = 0, pop = 5, hourIndex = -24, storm = [] } = {}) => {
+    const from = Date.UTC(2026, 5, 2, -2) / 1000, time = Array.from({ length: 24 }, (_, i) => from + i * 3600);
+    const at = time.map((_, h) => Object.entries(spans).find(([k]) => { const [a, b] = k.split('-').map(Number); return h >= a && h < b; })?.[1] ?? [2, 0, 0]);
+    const d = { tz: 'Europe/Berlin', hourIndex, hourly: { time, code: at.map(([c]) => c), precip: at.map(([, mm = 1]) => mm), snow: at.map(([, mm = 1, cm]) => cm ?? (SNOW_CODES.has(at[0]) ? mm : 0)), pop: at.map(([, mm = 1]) => (mm ? 80 : pop)),
+      cloud: at.map(() => 45), temp: at.map(() => 8), isDay: time.map((_, h) => +(h >= 5 && h < 21)), sunshine: at.map(() => sun * 3600), storm: time.map((_, h) => +storm.includes(h)) },
+      daily: { time: [from], sunrise: [from + 5 * 3600], sunset: [from + 21 * 3600], popMax: [at.some(([, mm]) => mm !== 0) ? 80 : pop], timeOpen: [open], segPop: [null], tmean: [8], left: [null], precip: [0], snow: [0] } };
+    d.daily.left[0] = rainLeft(d, { precip: [0], snow: [0] }, 0);
+    d.daily.code = [dayCode(d, 0)];
+    return d;
+  };
+  const R = [61, 1], L = [61, 0.6], S = [73, 1, 0.7], G = [95, 1], E = [66, 1], N = [51, 0.1], X = [65, 9];
+  for (const [name, spans, want, o] of [
+    ['ganzer Tag', { '0-24': R }, 'Ganztags Regen'], ['bis zum Nachmittag', { '6-17': R }, 'Bis in den Nachmittag Regen'], ['den Tag über', { '8-17': R }, 'Tagsüber Regen'],
+    ['ab Mittag', { '12-24': R }, 'Ab mittags Regen'], ['Beginn am Nachmittag', { '17-24': R }, 'Ab dem Nachmittag Regen'], ['Beginn am Vormittag', { '11-24': R }, 'Ab dem Vormittag Regen'],
+    ['zweimal', { '7-9': R, '19-21': R }, 'Morgens und abends Regen'], ['kurz', { '15-17': R }, 'Nachmittags Regen'], ['Abend', { '19-20': G }, 'Abends Gewitter'], ['nur nachts', { '1-4': R }, 'Nur nachts Regen'],
+    ['eine Stunde Gewitter am Regentag', { '0-15': R, '15-16': G, '16-24': R }, 'Ganztags Regen, nachmittags Gewitter'], ['Gewitter mit Regen davor und danach', { '14-15': R, '15-16': G, '16-17': R }, 'Nachmittags Gewitter'],
+    ['eine Stunde gefrierender Regen', { '0-7': R, '7-8': E, '8-24': R }, 'Ganztags Regen, morgens gefrierender Regen'], ['Gewitter und gefrierender Regen', { '0-7': R, '7-8': E, '8-15': R, '15-16': G, '16-24': R }, 'Ganztags Regen, morgens gefrierender Regen, nachmittags Gewitter'],
+    ['ganz gefrierend', { '6-24': E }, 'Ganztags gefrierender Regen'],
+    ['Regen, dann Schnee', { '0-18': R, '18-24': S }, 'Regen, ab dem Abend Schnee'], ['mittags Regen, abends Schnee', { '13-15': R, '19-21': S }, 'Mittags Regen, abends Schnee'], ['durcheinander', { '6-9': R, '9-14': S, '14-18': R, '18-24': S }, 'Ganztags Regen und Schnee'],
+    ['eine starke Stunde', { '13-15': R, '15-16': X, '16-17': R }, 'Nachmittags zeitweise starker Regen'], ['Niesel', { '9-11': N }, 'Vormittags Nieselregen'],
+    ['Schauer', { '12-24': L }, 'Ab mittags Schauer', { sun: 1 }], ['Schauer den ganzen Tag', { '6-20': L }, 'Immer wieder Schauer', { sun: 1 }], ['Schneeschauer', { '15-17': S }, 'Nachmittags Schneeschauer', { sun: 1 }],
+    ['Uhrzeit unsicher', { '13-24': G }, 'Eher ab mittags Gewitter', { open: true }], ['… mitten am Tag', { '12-14': R }, 'Eher mittags Regen', { open: true }], ['… den ganzen Tag', { '6-24': R }, 'Ganztags Regen', { open: true }],
+    ['trocken', {}, 'Wolkig'], ['trocken trotz Risiko', {}, 'Wolkig', { pop: 45 }], ['Vergangenes zählt nicht', { '6-24': R }, 'Weiterhin Regen', { hourIndex: 19 }],
+  ]) { const got = dayPhrase(day(spans, o), 0); check(`Tag: ${name}`, got === want, got); }
+  const icon = (spans, o) => day(spans, o).daily.code[0];
+  check('Symbol: eine starke Stunde macht aus leichtem Regen „Regen“, eine Stunde Glatteis genügt', icon({ '13-15': R, '15-16': X, '16-19': R }) === 63 && icon({ '13-15': S, '15-16': [75, 5, 3.5], '16-19': S }) === 73 && icon({ '7-8': E, '8-24': R }) === 66
+    && icon({ '12-14': S, '14-15': [86, 5, 3.5] }, { sun: 1 }) === 86, [icon({ '13-15': R, '15-16': X, '16-19': R }), icon({ '7-8': E, '8-24': R })].join());
+  const st = (spans, o) => dayStory(day(spans, o), 0);
+  check('Tagesdetail: „zeitweise stark“ gilt dem, was das Symbol zeigt', st({ '13-15': R, '15-16': X }).strong && !st({ '13-15': R }).strong && !st({ '6-18': R, '18-19': X, '20-21': G }).strong);
+  check('Trocken, aber mit Risiko: ab 20 % „meist trocken“, ab 40 % „Schauer möglich“', [19, 20, 39, 40].map((p) => dryWord(p, 'rain')).join() === ',meist trocken,meist trocken,Schauer möglich' && dryWord(50, 'snow') === 'Schneeschauer möglich');
+}
 
 // ---------- Zeitraum von „Heute“ (Zeitleiste im Kopf und Diagramm) ----------
 {

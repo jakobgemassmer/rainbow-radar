@@ -68,7 +68,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
 {
   // Uhrzeit offen: alle Regenstunden nur angehoben; ist eine für sich wahrscheinlich, steht sie fest
   const d = forecast(() => {}), day = (i) => (i === 4 ? { segs: [0, 0, 0.7, 0], p: 0.75 } : {}), at = (p) => viewData(d, null, ensemble(d, (k) => (inside(k, [4 * 24 + 12, 4 * 24 + 18]) ? { p, mean: 0.3 } : {}), day), null, T0).shown.daily;
-  check('„Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
+  check('„Uhrzeit unsicher“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
   // Dauerregen: viele Stunden, viel Menge – jede Stunde für sich ist „Leichter Regen“
   const long = (hours, mean, t = 8, from = 6) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + from, 24 + from + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
   const text = (x) => wxText(x.daily.code[1]), { mm, hours, darkMm } = LONG_RAIN;
@@ -216,7 +216,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
   const real = Date.now;
   Date.now = () => now * 1000;
   const only = at3(), dl = only.daily;
-  check('Regen nur noch in der laufenden Nacht: Symbol, Risiko und Satz von heute nennen ihn, der nächste Tag bleibt trocken', dl.code[0] === 61 && dl.popMax[0] >= RAIN_FROM && dayPhrase(daySegments(only, 0), dl.code[0]) === 'Nur nachts Regen' && !isPrecipCode(dl.code[1]), show([dl.code.slice(0, 2), dl.popMax.slice(0, 2), dayPhrase(daySegments(only, 0), dl.code[0])]));
+  check('Regen nur noch in der laufenden Nacht: Symbol, Risiko und Satz von heute nennen ihn, der nächste Tag bleibt trocken', dl.code[0] === 61 && dl.popMax[0] >= RAIN_FROM && dayPhrase(only, 0) === 'Nur nachts Regen' && !isPrecipCode(dl.code[1]), show([dl.code.slice(0, 2), dl.popMax.slice(0, 2), dayPhrase(only, 0)]));
   const snow = at3((H, k, h) => { if (h > 13 && h <= 17) { H.precipitation[k] = 1; H.snowfall[k] = 0.7; H.weather_code[k] = 73; H.precipitation_probability[k] = 90; } if (h > 12 && h <= 18) { H.temperature_2m[k] = -2; H.dew_point_2m[k] = -3; } });
   check('Fällt am Tag selbst etwas, bestimmt es das Symbol, nicht der Regen der Nacht', SNOW_CODES.has(snow.daily.code[0]) && snow.daily.popMax[0] >= 90, show([snow.daily.code[0], snow.daily.popMax[0]]));
   Date.now = real;

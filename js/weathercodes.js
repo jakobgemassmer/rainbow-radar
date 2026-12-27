@@ -99,6 +99,9 @@ export function wxText(code, isDay = true) {
   return !isDay && t[1] ? t[1] : t[0];
 }
 
+/** Himmel als Satzteil: dasselbe Wort wie das Symbol, „stark bewölkt“ */
+export const skyWord = (code, isDay = true) => wxText(code, isDay).toLowerCase();
+
 export function wxIconKey(code, isDay = true) {
   const dn = isDay ? 'day' : 'night';
   switch (code) {
@@ -114,14 +117,15 @@ export function wxIconKey(code, isDay = true) {
     case 68: case 168: return 'sleet';
     case 61: return 'rain-light';
     case 63: case 163: return 'rain';
-    case 65: case 82: case 165: return 'heavy-rain';
+    case 65: case 165: return 'heavy-rain';
     case 71: case 77: return 'snow-light';
     case 73: case 173: return 'snow';
     case 75: case 175: return 'heavy-snow';
     case 80: return `showers-light-${dn}`;
     case 81: return `showers-${dn}`;
+    case 82: return `heavy-showers-${dn}`;
     case 85: return `snow-showers-${dn}`;
-    case 86: return 'heavy-snow-showers';
+    case 86: return `heavy-snow-showers-${dn}`;
     case 95: return 'thunder';
     case 96: return 'thunder-hail';
     case 99: return 'thunder-hail-heavy';

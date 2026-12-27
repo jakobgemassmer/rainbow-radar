@@ -74,11 +74,6 @@ export function fmtAgo(ms0) {
     : d.toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/** Dauer in Sekunden als "hh:mm" (z. B. Sonnenstunden) */
-export const fmtHM = (sec) => {
-  const m = Math.round(sec / 60);
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-};
 /** Dauer in Sekunden ausgeschrieben: „1 Std. 46 Min.“ (als „01:46“ sähe sie aus wie eine Uhrzeit) */
 export const fmtHMin = (sec) => {
   const m = Math.round(sec / 60), h = Math.floor(m / 60);

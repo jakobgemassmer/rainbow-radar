@@ -207,7 +207,7 @@ export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 1
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
  *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
 export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
-/** km/h – ab hier „Sturmböen“ im Hinweis und „Stürmisch“ im Tagesfazit (DWD: Warnung vor Sturmböen ab 65) */
+/** km/h – ab hier „Sturmböen“ im Hinweis, und das Tagesfazit nennt die Böen vor allem Übrigen (DWD: Warnung vor Sturmböen ab 65) */
 export const STORM_GUST_KMH = 65;
 /** h – so viel Tageslicht muss ein Tag (heute: der Rest) noch haben, damit nur die hellen Stunden seinen Himmel bestimmen */
 export const DAY_LIGHT_H = 2;
@@ -220,19 +220,20 @@ export const DAY_TEXT = frozen({
   soonH: 2,        // h – Regen von jetzt, der bis dahin aufhört, steht nur als „Noch …, danach …“ da …
   soonMm: 5,       // mm – … außer er bringt mindestens so viel
   wetShare: 0.6,   // Anteil nasser Stunden, ab dem der ganze Tag als nass gilt
+  showerPop: 40,   // % – ohne Regensymbol: ab hier „Schauer möglich“, ab SHOW_POP „meist trocken“
   dropsMm: 0.3, someMm: 1.5, // mm – bis dahin „ein paar Tropfen“ bzw. „etwas Regen“
   trendH: 6, trendSteps: 2, // h / Stufen der Bewölkung – ab so viel Tageslicht und Unterschied „erst …, später …“
   fogH: 2,         // h – ab so viel Nebel nennt ihn das Fazit
   sumMm: 5, muchMm: 8, // mm – darunter „leichter Regen“ an einem ganz nassen Tag; ab muchMm morgen „viel Regen“
   snowCm: 1, muchSnowCm: 5, // cm – darunter „etwas Schnee“, ab muchSnowCm „viel Schnee“
-  gustKmh: 50, stormKmh: STORM_GUST_KMH, gustStep: 5, // km/h – windig (DWD: Windböen ab 50), stürmisch, gerundet auf gustStep
+  gustKmh: 50, stormKmh: STORM_GUST_KMH, gustStep: 5, // km/h – ab hier nennt das Fazit Böen (DWD: Windböen ab 50), ab stormKmh weiter vorn, gerundet auf gustStep
   hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
   // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
-  parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'am Morgen', from: 'ab dem Morgen' },
-    { to: 12, at: 'am Vormittag', from: 'ab dem Vormittag' }, { to: 14, at: 'mittags', from: 'ab Mittag' }, { to: 18, at: 'am Nachmittag', from: 'ab dem Nachmittag' },
-    { to: 21, at: 'am Abend', from: 'ab dem Abend' }, { to: 24, at: 'am späten Abend', from: 'ab dem späten Abend' }],
+  parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'morgens', from: 'ab dem Morgen' },
+    { to: 12, at: 'vormittags', from: 'ab dem Vormittag' }, { to: 14, at: 'mittags', from: 'ab mittags' }, { to: 18, at: 'nachmittags', from: 'ab dem Nachmittag' },
+    { to: 21, at: 'abends', from: 'ab dem Abend' }, { to: 24, at: 'spätabends', from: 'ab dem späten Abend' }],
   // Regen von Anfang an, bis zu dieser Uhrzeit
-  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'am Morgen' }, { to: 12, name: 'am Vormittag' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis in den Nachmittag' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
+  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'morgens' }, { to: 12, name: 'vormittags' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis in den Nachmittag' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
 });
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });

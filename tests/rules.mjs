@@ -123,9 +123,9 @@ export function rules(v, data, { radar = false, spread = null, past = null } = {
       const share = (cm / SNOW_CM_PER_MM) / mm, near = Object.values(KIND_SHARE).some((x) => Math.abs(share - x) < 0.01); // genau an der Grenze ist beides richtig
       if ((long !== LONG.includes(dl.code[di]) && !(long && near)) || (LONG.includes(dl.code[di]) && [DAY.rain[1], DAY.snow[1]].includes(dl.code[di]) !== mm >= LONG_RAIN.darkMm)) bad('„Dauerregen“ passt nicht zu Menge und Dauer', `${day}, tagsüber ${mm.toFixed(1)} mm, ${(share * 100).toFixed(1)} % Schnee`);
     }
-    // „Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist
+    // „Uhrzeit unsicher“ nur, wenn keine Stunde für sich wahrscheinlich ist
     const rainy = rest.filter((k) => isPrecipCode(h.code[k]));
-    if (dl.timeOpen[di] ? !rainy.length || rainy.some((k) => h.pop[k] !== RAIN_FROM || measured(k)) : rainy.length && rainy.every((k) => h.pop[k] === RAIN_FROM && lot(k).pop < RAIN_FROM && !measured(k)) && di >= MEDIAN_FROM_DAY) bad('„Uhrzeit noch offen“ passt nicht zu den Stunden', `${day}, ${rainy.map((k) => h.pop[k])}`);
+    if (dl.timeOpen[di] ? !rainy.length || rainy.some((k) => h.pop[k] !== RAIN_FROM || measured(k)) : rainy.length && rainy.every((k) => h.pop[k] === RAIN_FROM && lot(k).pop < RAIN_FROM && !measured(k)) && di >= MEDIAN_FROM_DAY) bad('„Uhrzeit unsicher“ passt nicht zu den Stunden', `${day}, ${rainy.map((k) => h.pop[k])}`);
     // Der Tag soll mit mind. RAIN_FROM Risiko Regen bringen: dann zeigt er ihn auch, selbst wenn kein Abschnitt allein so weit kommt
     if (dl.wetShare?.[di]?.day >= RAIN_FROM && !hours.some((x) => measured(x.i)) && !wetDay) bad(`Tag mit wahrscheinlich ${ENSEMBLE.wetMm} mm ohne Regen`, day);
     segs.forEach((s) => {

@@ -8,8 +8,9 @@ const { dayText, dayRange } = await import('../js/day-text.js');
 const { nearest, loadCities } = await import('../js/towns.js');
 const { CITY_COUNT, CITY_DATA, CITY_SCALE } = await import('../js/cities.js');
 const { normalizeForecast } = await import('../js/api.js');
-const { visibility, visWord } = await import('../js/units.js');
+const { visibility, visWord, snowDepth, tempBelow } = await import('../js/units.js');
 const { viewData } = await import('../js/view-data.js');
+const { setSetting } = await import('../js/state.js');
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
 let fail = 0;
@@ -73,19 +74,19 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const dry = { p: 0, c: 98, code: 3 }, wet = { p: 1.2, c: 100, code: 61 };
   const say = (hour, f) => { const { d, now } = make(hour, f); return dayText(d, now).join(' ').replaceAll('\u00a0', ' '); };
   const rain = say(8, () => wet), later = say(8, (h) => (h >= 13 && h < 30 ? wet : dry)), sun = say(9, () => ({ p: 0, c: 3, code: 0 }));
-  check('Fazit: Dauerregen, Regen ab Mittag, Sonne', rain === 'Heute Dauerregen.' && /^Heute bedeckt, ab Mittag Regen\./.test(later) && /^Heute sonnig und trocken\./.test(sun), [rain, later, sun].join(' | '));
+  check('Fazit: Dauerregen, Regen ab Mittag, Sonne', rain === 'Heute Dauerregen.' && /^Heute bedeckt, ab mittags Regen\./.test(later) && /^Heute sonnig und trocken\./.test(sun), [rain, later, sun].join(' | '));
   // Regen von jetzt, der gleich aufhört oder noch zur Nacht gehört, steht vorn; danach das Fazit für den Rest des Tages.
   // „trocken“ sagt es dann nicht: Es stünde neben dem Regensymbol von jetzt
   const drip = { p: 0.2, c: 100, code: 61 }, early = say(3, (h) => (h === 3 || h === 4 ? drip : dry)), noon = say(12, (h) => (h === 12 || h === 13 ? drip : dry));
   const again = say(3, (h) => (h < 5 ? wet : h >= 13 && h < 17 ? wet : dry)), night = say(22, (h) => (h < 24 ? drip : dry)), gone = say(12, (h) => (h === 11 ? wet : dry)), next = say(12, (h) => (h === 14 ? drip : dry));
-  check('Fazit bei Regen jetzt: erst er, dann der Rest', [early, noon].every((t) => t.startsWith('Noch Nieselregen, danach überwiegend bedeckt.')) && /^Noch (etwas )?Regen, danach bedeckt, mittags Regen\./.test(again) && /^Noch Nieselregen, danach bedeckt\./.test(night), [early, noon, again, night].join(' | '));
-  check('Fazit ohne Regen jetzt: Kommt noch welcher, steht er da, auch wenn er bald wieder aufhört', /^Heute noch überwiegend bedeckt, aber trocken\./.test(gone) && /^Heute noch bedeckt, mittags ein paar Tropfen\./.test(next), `${gone} | ${next}`);
+  check('Fazit bei Regen jetzt: erst er, dann der Rest', [early, noon].every((t) => t.startsWith('Noch Nieselregen, danach bedeckt.')) && /^Noch (etwas )?Regen, danach bedeckt, mittags Regen\./.test(again) && /^Noch Nieselregen, danach bedeckt\./.test(night), [early, noon, again, night].join(' | '));
+  check('Fazit ohne Regen jetzt: Kommt noch welcher, steht er da, auch wenn er bald wieder aufhört', /^Heute noch bedeckt, aber trocken\./.test(gone) && /^Heute noch bedeckt, mittags ein paar Tropfen\./.test(next), `${gone} | ${next}`);
   // Der Himmel ist der der hellen, trockenen Stunden: weder die Nacht noch der Regen macht aus Sonne „bedeckt“, Regen am Abend steht trotzdem da
   const clear = { p: 0, c: 3, code: 0 }, short = say(8, (h) => (h === 10 ? wet : clear)), dark = say(8, (h) => (h >= 19 && h < 21 ? wet : h >= 18 ? dry : clear));
-  check('Fazit: Himmel nur aus hellen, trockenen Stunden, Regen aus allen', /^Heute .*sonnig.*, am Vormittag (etwas Regen|Schauer)\./.test(short) && !/bedeckt|viele/.test(short) && /^Heute sonnig, am Abend Schauer\./.test(dark), `${short} | ${dark}`);
+  check('Fazit: Himmel nur aus hellen, trockenen Stunden, Regen aus allen', /^Heute (sonnig|heiter), vormittags (etwas Regen|Schauer)\./.test(short) && /^Heute sonnig, abends Schauer\./.test(dark), `${short} | ${dark}`);
   // Wechselt der Regen von jetzt noch, nennt das Fazit erst, was fällt (wie der Kopf), dann, was kommt
   const storm = { p: 3, c: 100, code: 95 }, turns = [3, 4].map((from) => say(1, (h) => (h < from ? wet : h < 6 ? storm : dry))), same = say(1, (h) => (h < 5 ? storm : dry));
-  check('Fazit: „Noch Regen, gleich Gewitter“', /^Noch Regen, gleich (kräftige )?Gewitter, danach /.test(turns[0]) && /^Noch Regen, später (kräftige )?Gewitter, danach /.test(turns[1]) && /^Noch (kräftige )?Gewitter, danach /.test(same), [...turns, same].join(' | '));
+  check('Fazit: „Noch Regen, gleich Gewitter“', /^Noch Regen, gleich (starke )?Gewitter, danach /.test(turns[0]) && /^Noch Regen, später (starke )?Gewitter, danach /.test(turns[1]) && /^Noch (starke )?Gewitter, danach /.test(same), [...turns, same].join(' | '));
   const eve = say(22, (h) => (h < 30 ? wet : { p: 0, c: 3, code: 0 }));
   check('Fazit am Abend: Nacht, dann kurz der nächste Tag', /^Nachts regnerisch\. Morgen eher sonnig, bis \S+°\.$/.test(eve), eve);
   // Morgen: erst ab Sonnenuntergang (Dezember, Berlin: kurz vor 16 Uhr), spätestens ab 20 Uhr (Sommer, Sonne geht erst später unter)
@@ -97,6 +98,18 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const texts = [1, 7, 11, 15, 18, 21, 23].flatMap((h) => [() => wet, () => dry, (x) => (x % 5 < 2 ? wet : dry)].map((f) => { const { d, now } = make(h, f); return dayText(d, now); }));
   check('Fazit zu jeder Stunde: Hauptsatz höchstens 75 Zeichen, ohne Uhrzeit und „undefined“', texts.every((t) => t.length && t[0].length <= 75 && !/ Uhr| mm/.test(t.join()) && (t[1] || '').length <= 45 && !/undefined|NaN|null/.test(t.join())), texts.map((t) => t[0].length).join());
   check('Sichtweite: Einheit, Rundung, Wort', [340, 990, 4480, 12340, 80000].map((m) => `${visibility(m)} ${visWord(m)}`).join() === '350 m Sehr gering,1,0 km Sehr gering,4,5 km Mäßig,12 km Gut,über 50 km Sehr gut', [340, 990, 4480, 12340, 80000].map((m) => visibility(m)).join());
+  // Zahl und Wort zählen gerundet, Böen ohne eigenes Wort, Glatteis wie der Hinweis, „Gewitter möglich“ ohne „trocken“
+  const with_ = (edit, more = () => {}) => { const real = Date.now, { d, now } = make(8, () => dry); Date.now = () => now * 1000; edit(d); more(d); const t = dayText(d, now).join(' ').replaceAll('\u00a0', ' '); Date.now = real; return t; };
+  const hi = (v) => with_((d) => { d.daily.tmax = d.daily.tmax.map(() => v); }), gust = (v) => with_((d) => { d.hourly.gust = d.hourly.gust.map(() => v); });
+  check('Fazit: Dauerfrost und Hitze gelten für die gerundete Zahl', !/Dauerfrost/.test(hi(-0.3)) && /Dauerfrost/.test(hi(-0.6)) && /Heiß, bis 30°/.test(hi(29.6)) && !/Heiß/.test(hi(29.4)) && tempBelow(-0.6, 0) && !tempBelow(-0.4, 0), [hi(-0.3), hi(-0.6), hi(29.6)].join(' | '));
+  check('Fazit: Böen nur als Zahl, ab Sturmböen vor allem Übrigen', /Böen um 55 km\/h\./.test(gust(56)) && !/Windig|Stürmisch/.test(gust(56) + gust(80)) && !/Böen/.test(gust(48)), gust(80));
+  const storm0 = with_((d) => { d.hourly.storm = d.hourly.storm.map(() => 1); }), ice = with_((d) => { const k = d.hourIndex + 1; d.hourly.code[k] = 66; d.hourly.precip[k] = 0.5; d.hourly.pop[k] = 90; d.daily.code[0] = 66; });
+  check('Fazit: „Gewitter möglich.“ statt „trocken“, „Glatteis.“ wie der Hinweis', storm0.startsWith('Heute bedeckt. Gewitter möglich.') && /gefrierender Regen\. Glatteis\./.test(ice), `${storm0} | ${ice}`);
+  check('Sichtweite: bei Nebel kein Lob', visWord(12000, true) === 'Nebel in der Nähe' && visWord(12000) === 'Gut' && visWord(500, true) === 'Sehr gering');
+  setSetting('precip', 'in');
+  const inch = snowDepth(5.08);
+  setSetting('precip', 'mm');
+  check('Schneehöhe folgt der Einheit', snowDepth(5.08) === '5,1 cm' && inch === '2,0 in', `${snowDepth(5.08)} / ${inch}`);
   const { d, now } = make(9, () => dry), r = dayRange(d, now);
   check('Spanne: Höchst- über Tiefstwert, mit der Temperatur jetzt', r.hi >= r.lo && r.hi >= Math.round(d.current.temp) - 0.5 && now < day0 + DAY, JSON.stringify(r));
 }

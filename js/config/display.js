@@ -26,20 +26,10 @@ export const DAY_SEGMENTS = frozen([
   { key: 'afternoon', label: 'Nachmittag', at: 'am Nachmittag', from: 12, to: 18 },
   { key: 'evening', label: 'Abend', at: 'am Abend', from: 18, to: 24 },
 ]);
-/**
- * Himmel eines Tages in Worten, eine Zeile je Stufe der Bewölkung (js/weathercodes.js: CLOUD_CODES, sonnig bis bedeckt). Tageszeile,
- * Fazit und Blick auf morgen lesen dieselbe Stufe (js/days.js: daySky), nur die Form unterscheidet sich.
- * row: Tageszeile, day: Fazit, short: „erst …, später …“, wet: neben Regen, next: „Morgen eher …“, night: Fazit nachts
- */
-export const SKY_WORDS = frozen([
-  { row: 'Sonnig', day: 'sonnig', short: 'sonnig', wet: 'sonnig', next: 'sonnig', night: 'klar' },
-  { row: 'Heiter', day: 'überwiegend sonnig', short: 'sonnig', wet: 'meist sonnig', next: 'heiter', night: 'meist klar' },
-  { row: 'Sonne und Wolken', day: 'Sonne und Wolken', short: 'Sonne und Wolken', wet: 'Sonne und Wolken', next: 'wolkig', night: 'teils bewölkt' },
-  { row: 'Viele Wolken', day: 'viele Wolken', short: 'viele Wolken', wet: 'viele Wolken', next: 'bewölkt', night: 'bewölkt' },
-  { row: 'Bedeckt', day: 'überwiegend bedeckt', short: 'bedeckt', wet: 'bedeckt', next: 'bedeckt', night: 'bedeckt' },
-]);
-/** Was fällt, in Worten (js/wx.js: codeSort): Tageszeile, Fazit und Hinweis zur offenen Uhrzeit */
-export const RAIN_WORDS = frozen({ storm: 'Gewitter', ice: 'gefrierender Regen', mix: 'Schneeregen', snow: 'Schnee', rain: 'Regen', drizzle: 'Nieselregen' });
+/** Was fällt, in Worten (js/wx.js: codeSort; js/day-story.js: rainWord): Tageszeile, Fazit und Hinweis zur unsicheren Uhrzeit.
+ *  sleet: nur, was jetzt fällt – der Kopf nennt es so. Der Himmel heißt überall wie das Symbol (js/weathercodes.js: skyWord) */
+export const RAIN_WORDS = frozen({ storm: 'Gewitter', heavyStorm: 'starke Gewitter', ice: 'gefrierender Regen', iceDrizzle: 'gefrierender Nieselregen', mix: 'Regen und Schnee', sleet: 'Schneeregen',
+  snow: 'Schnee', snowfall: 'Schneefall', snowShowers: 'Schneeschauer', rain: 'Regen', drizzle: 'Nieselregen', showers: 'Schauer', heavy: 'zeitweise stark' });
 /** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
 export const DAY_MID_H = 3;
 /** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */

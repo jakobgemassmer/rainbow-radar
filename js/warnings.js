@@ -3,7 +3,7 @@
 import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_SNOW_SUM_H, WARN_DWD_COVERS } from './config/thresholds.js';
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
-import { snowShare, precipKind } from './wx.js';
+import { snowShare, precipKind, isBlackIce } from './wx.js';
 import { DRIZZLE_CODES, isFreezing } from './weathercodes.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -52,7 +52,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
       const c = cfg.ice;
       const t = val(h.temp, i), p = val(h.precip, i) || 0, code = val(h.code, i);
       if (isFreezing(code)) {
-        const hard = c.blackIce.includes(code) && p >= c.precipMin;
+        const hard = isBlackIce(code, p);
         return { level: hard ? c.blackIceLevel : c.level, title: hard ? 'Glatteis' : 'Glätte', peak: { type: 'temp', value: t, ...(hard ? {} : { cause: `Durch gefrierenden ${DRIZZLE_CODES.has(code) ? 'Niesel' : 'Regen'}` }) } };
       }
       if (t == null || p < c.precipMin) return null;
