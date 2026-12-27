@@ -38,7 +38,7 @@ import { createClouds } from './radar-clouds.js';
 import { storage } from './state.js';
 import { onThemeChange } from './theme.js';
 import { OSM_URL, OSM_MAX_ZOOM, LEAFLET_DIR as LEAFLET } from './config/sources.js';
-import { RADAR_REFRESH_MS } from './config/timing.js';
+import { RADAR_REFRESH_MS, NOWCAST_STEP_MIN } from './config/timing.js';
 import { MODEL_GRID, STORE } from './config/tuning.js';
 import { RADAR_MAP as RM } from './config/display.js';
 
@@ -51,7 +51,7 @@ const saved = storage.read('mapLayers', {});
 Object.assign(st.layers, { rain: saved?.rain !== false, cloud: saved?.cloud === true });
 const { layers } = st;
 let L = null, map = null, places = null; // places: Schild des Orts und angetippter Ort (js/radar-place.js)
-let app = {};            // { now, onPick, onFrame } (js/app.js)
+let app = {};            // { now, onPick, onFrame } (js/app.js: placeWeather, …)
 let demo = false;        // erster Start: Die Karte läuft als Hintergrund, ohne Bedienung
 let root = null, els = {};
 let stat = null;         // Hinweise über der Karte (js/radar-status.js)
@@ -88,7 +88,7 @@ export function loadLeaflet() {
 
 // ---------------- Öffentliche API ----------------
 
-/** o: { now: () => Wetter jetzt am gewählten Ort, onPick: (Ort) => void, onFrame: ({ time, kind }) => void } */
+/** o: { now: (t, past) => Wetter am gewählten Ort (js/radar-place.js), onPick: (Ort) => void, onFrame: ({ time, kind }) => void } */
 export function initRadarView(el, o) {
   root = el;
   app = o;
@@ -219,7 +219,7 @@ export function radarFlyTo(p) {
   }).then(() => { st.centered = null; });
 }
 /** Neue Wetterdaten: Schild am Ort nachführen */
-export function refreshRadarPlace() { if (st.visible) places?.draw(); }
+export function refreshRadarPlace() { if (st.visible && places) { places.draw(); tl.relabel(); } }
 /** Übersicht im breiten Fenster: Dort fehlt der Umschalter „Morgen“ */
 export function radarModeNow() {
   const r = root.querySelector('[name="map-mode"][value="radar"]');
@@ -304,7 +304,7 @@ function createMap() {
   });
   updateNote();
   places = createRadarPlace({
-    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), known: (p) => app.known(p), tz: () => st.tz,
+    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: (t, past) => app.now(t, past), known: (p) => app.known(p), tz: () => st.tz,
     onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: placeChanged,
   });
   // Karte wächst oder schrumpft (breites Fenster): Mitte behalten
@@ -510,7 +510,11 @@ function frameLabel(f, newest) {
   const tz = shownTz(), clock = (z) => `${dayKey(f.t, z) === dayKey(now, z) ? '' : fmtWeekdayShort(f.t, z) + ' '}${fmtTime(f.t, z)}`;
   const time = clock(tz);
   // Ort in einer anderen Zeitzone als der gewählte oder das Gerät: Ortsname neben der Uhrzeit
-  const where = places?.zone && (time !== clock(st.tz) || time !== clock()) ? (places.name ? `in ${places.name}` : 'Ortszeit') : '';
+  const zone = places?.zone && (time !== clock(st.tz) || time !== clock()) ? places.name || 'Ortszeit' : '';
+  // Modus „Radar“: wie weit das Bild von jetzt entfernt ist (beim neuesten steht es darunter; „Morgen“ nennt den Tag)
+  const min = newest || st.mode !== 'radar' ? 0 : Math.round((f.t - now) / 60 / NOWCAST_STEP_MIN) * NOWCAST_STEP_MIN;
+  const gap = min ? `${min < 0 ? 'vor' : 'in'} ${Math.abs(min)} min` : '';
+  const where = gap && zone ? `${gap} · ${zone}` : gap || (places?.name && zone ? `in ${zone}` : zone);
   // ohne Regen: woher die Wolken kommen (wie der Hinweis neben den Ebenen-Schaltern)
   const cs = clouds?.source;
   if (!layers.rain) return { time, where, kind: layers.cloud ? `Wolken · ${cs === 'sat' || cs === 'mix' ? 'Satellit' : cs === 'loading' ? 'lädt …' : 'Modell'}` : '', model: true };

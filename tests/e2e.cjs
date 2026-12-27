@@ -26,7 +26,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 // In der gebündelten Seite stecken die Module in js/app.js; die, in die ein Test hineinsieht, gibt es dort als Export
 // (tools/build-site.mjs: TEST_MODULES). Der Testserver liefert unter dem alten Pfad eine Weiterleitung auf dieselben Objekte.
-const BRIDGE = { 'js/state.js': 'state', 'js/sheet.js': 'sheet', 'js/charts.js': 'charts', 'js/rain-soon.js': 'rainSoon' };
+const BRIDGE = { 'js/state.js': 'state', 'js/sheet.js': 'sheet', 'js/charts.js': 'charts', 'js/rain-soon.js': 'rainSoon', 'js/station.js': 'station', 'js/hero.js': 'hero' };
 function bridge(file) {
   const names = [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/^export (?:const|let|(?:async )?function) (\w+)/gm)].map((m) => m[1]);
   return `import { ${BRIDGE[file]} as m } from './app.js';\nexport const { ${names.join(', ')} } = m;`;
@@ -2581,7 +2581,7 @@ async function shortTest(browser, base, errors) {
     await page.waitForSelector('#view-heute [data-action="install"]');
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
     check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
-      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,App installieren');
+      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,Einstellungen,App installieren');
     await openSettings(page);
     check('Android: Installieren auch in den Einstellungen', await page.isVisible('.sheet [data-action="install"]'));
     await closeSettings(page);
@@ -2708,8 +2708,13 @@ async function shortTest(browser, base, errors) {
     const tabs = await page.$$eval('.tabbar a', (as) => as.map((a) => a.dataset.view).join());
     check('Klima: Tab zwischen Radar und Orte', tabs === 'heute,vorschau,radar,klima,orte', tabs);
     const calls0 = api.climate;
+    let climGo; const climHeld = new Promise((ok) => { climGo = ok; });
+    await page.route(/archive-api|marine-api/, async (route) => { await climHeld; await route.fallback(); });
     await page.click('.tabbar a[data-view="klima"]');
+    const wait = await page.waitForSelector('#view-klima .sk-note[role="status"]', { timeout: 5000 }).then((e) => e.innerText(), () => '');
+    climGo();
     await page.waitForSelector('.clim-table tbody tr', { timeout: 15000 });
+    check('Klima: beim Laden steht da, worauf man wartet, danach nicht mehr', /^30 Jahre Wetterdaten werden geladen\s+Beim ersten Mal/.test(wait) && !(await page.$('.sk-note')), wait);
     const b = await page.evaluate(climState);
     check('Klima Berlin: Kopf mit Ort und Zeitraum-Schalter', b.title === 'Klima' && (await page.textContent('#view-klima .lt-sub')).includes('Berlin') &&
       (await page.textContent('.clim-seg')).includes('1991–2020') && (await page.textContent('.clim-seg')).includes(year), JSON.stringify(b));
@@ -2896,6 +2901,39 @@ async function shortTest(browser, base, errors) {
     const h = await page.evaluate(() => ({ hero: document.querySelector('.hero').offsetHeight, text: document.querySelector('.hero-text').textContent.trim(), lines: Math.round(document.querySelector('.hero-text > span').offsetHeight / parseFloat(getComputedStyle(document.querySelector('.hero-text')).lineHeight)),
       moon: document.querySelector('.moon-tile').offsetHeight, next: document.querySelector('#pollen-tile').offsetHeight }));
     check('Tagesfazit: höchstens zwei Zeilen, Kopf bleibt 189 px hoch; Mondkachel so hoch wie die Nachbarin', h.hero === 189 && h.lines <= 2 && h.text.length > 10 && h.moon === h.next, JSON.stringify(h));
+    // Lange Wetterwörter: Umbruch nur zwischen den Wörtern, nichts ragt aus dem Kopf (auch 320 px mit zweistelligen Minusgraden)
+    {
+      const size = page.viewportSize(), bad = [];
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: size.height });
+        for (const word of ['Leichter Schneefall', 'Gefrierender Nieselregen', 'Vereinzelt Schneefall']) {
+          bad.push(...await page.evaluate(async ([word, width]) => {
+            const { fitHero } = await import('./js/hero.js'), root = document.querySelector('#view-heute'), q = (s) => root.querySelector(s);
+            q('.hero-cond').textContent = word; q('.hero-temp').textContent = '−12°';
+            q('.hero-range').innerHTML = '<span>↑ −8°</span> <span>↓ −14°</span>';
+            fitHero(root);
+            const c = q('.hero-cond'), r = document.createRange(), out = [], n = c.firstChild;
+            for (const m of word.matchAll(/\S+/g)) { r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); if (r.getClientRects().length !== 1) out.push(`${m[0]} getrennt`); }
+            const side = q('.hero-side').getBoundingClientRect(), row = q('.hero-main').getBoundingClientRect();
+            if (c.scrollWidth > c.clientWidth) out.push('zu breit');
+            if (side.top < row.top - 1 || side.bottom > row.bottom + 1) out.push(`ragt hinaus (${Math.round(side.height)} > ${Math.round(row.height)})`);
+            return out.map((x) => `${width} ${word}: ${x}`);
+          }, [word, width]));
+        }
+      }
+      check('Wetterkopf: lange Wetterwörter ungetrennt und ganz im Kopf (320 bis 390 px)', !bad.length, bad.join(' | '));
+      await page.setViewportSize(size);
+      await page.reload();
+      await page.waitForSelector('[data-action="edit-tiles"]');
+      await page.waitForFunction(() => !document.documentElement.classList.contains('splash-on'));
+    }
+    // Einstellungen ganz unten in „Heute“
+    await page.click('#view-heute [data-action="settings"]');
+    await page.waitForSelector('.sheet.show .set');
+    const setTitle = await page.textContent('.sheet-title');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+    check('Heute: Einstellungen am Ende der Ansicht, Schließen führt zurück; eigenes Symbol, nicht das der Kacheln', setTitle === 'Einstellungen' && (await page.evaluate(() => { const i = (q) => document.querySelector(q).innerHTML; return location.hash !== '#orte' && i('#view-heute [data-action="settings"] svg') === i('#settings-btn svg') && i('#settings-btn svg') !== i('[data-action="edit-tiles"] svg'); })), setTitle);
     // Mond
     await page.locator('[data-moon]').scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 160));
@@ -3030,8 +3068,8 @@ async function shortTest(browser, base, errors) {
     const to = await page.waitForFunction(() => location.hash === '#heute' && document.querySelector('#today-title')?.textContent === 'Potsdam', null, { timeout: 5000 }).then(() => true, () => false);
     check('Radar: X senkt die Leiste, der Pfeil wechselt zum Ort in „Heute“', low < spot.panel - 60 && to, `${spot.panel} → ${low}, ${to}`);
     const adj = await page.waitForFunction(() => /\d/.test(document.querySelector('.hero-temp')?.textContent || ''), null, { timeout: 8000 }).then(() => page.waitForTimeout(800)).then(() => page.evaluate(async () => {
-      const { peekStation } = await import(new URL('js/station.js', document.baseURI)).catch(() => ({})), S = await import(new URL('js/state.js', document.baseURI)).catch(() => null), p = S?.currentPlace();
-      return { hero: document.querySelector('.hero-temp').textContent.trim(), measured: p && peekStation ? peekStation(p.lat, p.lon)?.temp : 30 };
+      const { peekStation } = await import('./js/station.js'), p = (await import('./js/state.js')).currentPlace();
+      return { hero: document.querySelector('.hero-temp').textContent.trim(), measured: peekStation(p.lat, p.lon)?.temp };
     }));
     check('Radar: Blase und „Heute“ zeigen dieselbe Temperatur, samt Messwert der Station', adj.measured === 30 && spot.now.split(' · ')[0] === adj.hero, `${spot.now} / ${JSON.stringify(adj)}`);
     // Gewählter Ort selbst (Standort mit vielen Nachkommastellen): Der Wert von „Heute“ steht sofort in der Blase, ohne Abruf
@@ -3052,6 +3090,18 @@ async function shortTest(browser, base, errors) {
     await page.waitForTimeout(1200);
     page.off('request', ask);
     const own = await page.evaluate(() => ({ first: window.firstNow, later: document.querySelector('.rp-now').textContent }));
+    // Regler verschieben: Beschriftung nennt den Abstand, Schild und Blase gehen gemeinsam mit; am neuesten Bild wieder der Wert von jetzt
+    const slide = async (v) => {
+      await page.evaluate((x) => { const r = document.querySelector('.tl'); r.value = x; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+      await page.waitForTimeout(v ? 300 : 2000); // ganz links lädt das Schild erst die Messungen am Ort
+      return page.evaluate(() => ({ in: document.querySelector('.tl-in').textContent, said: document.querySelector('.tl').getAttribute('aria-valuetext'), bubble: document.querySelector('.rp-now').textContent,
+        pill: document.querySelector('.loc-pill').textContent.match(/[-−]?\d+°/)?.[0], wet: /rain|drizzle|snow|sleet|few|thunder/.test(document.querySelector('.loc-pill use')?.getAttribute('href') || '') }));
+    };
+    const mid = await page.evaluate(() => { const t = document.querySelector('.tl'); return +t.value; }), slid = [];
+    for (const v of [0, 8, mid + 7, mid + 18, mid]) slid.push(await slide(v));
+    const [s0, s1, s2, s3, sNow] = slid;
+    check('Radar: Regler nennt den Abstand zu jetzt („in 35 min“), auch für Bildschirmleser', /^vor \d+ min$/.test(s0.in) && /^vor \d+ min$/.test(s1.in) && /^in (25|30|35) min$/.test(s2.in) && /^in (80|85|90) min$/.test(s3.in) && sNow.in === '' && s2.said.includes(s2.in), JSON.stringify(slid.map((x) => x.in)));
+    check('Radar: Ortsschild geht mit dem Regler mit und sagt dasselbe wie die Blase', slid.every((x) => x.bubble.startsWith(`${x.pill} · `) && (x === sNow || x.wet === /Regen|Schnee/.test(x.bubble))) && sNow.pill === at.temp && new Set(slid.map((x) => x.pill)).size > 1, JSON.stringify(slid));
     check('Radar: Blase am gewählten Ort zeigt sofort den Wert von „Heute“, ohne ihn abzurufen', own.first?.startsWith(at.temp) && own.later.startsWith(at.temp) && asked.length === 0, JSON.stringify({ ...at, ...own, asked }));
     api.station = null;
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
@@ -3416,13 +3466,15 @@ async function shortTest(browser, base, errors) {
           .filter((e) => e.checkVisibility() && !e.closest('.sr-only, .fx, svg') && (e.getBoundingClientRect().right > innerWidth + 1 || (getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1))).map((e) => `${x}: ${e.className || e.localName}`), v));
         if (v === 'heute') bad.push(...await page.evaluate(() => {
           const r = (q) => document.querySelector(q).getBoundingClientRect(), out = [];
-          if (document.querySelector('.hero-text').checkVisibility()) out.push('Fazit noch da');
+          const says = document.querySelector('.hero-text');
+          if (!says.checkVisibility() || says.textContent.trim().length < 10) out.push('Fazit fehlt');
+          if (r('.hero-text').top < r('.hero-side').bottom || r('.hero-text').bottom > r('.hero-way').top) out.push('Fazit liegt nicht zwischen Werten und Zeitleiste');
           if (r('.hero-side').top < r('.hero-temp').bottom - 8) out.push('Angaben neben der Temperatur');
           if (r('.hero-way').bottom > r('.hero-now').bottom) out.push('Zeitleiste ragt hinaus');
           return out;
         }));
       }
-      check(`Schrift ${pct} %: Kopf untereinander ohne Fazit, nichts abgeschnitten`, !bad.length, [...new Set(bad)].join(', '));
+      check(`Schrift ${pct} %: Kopf untereinander mit Fazit, nichts abgeschnitten`, !bad.length, [...new Set(bad)].join(', '));
     }
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Große Schrift: ' + e));
     await ctx.close();

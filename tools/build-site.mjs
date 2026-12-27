@@ -24,7 +24,7 @@ const APART = ['js/config/sources.js', 'js/dwd-coverage.js', 'js/cities.js'];
 const SPLASH = 'js/splash.js';
 const WORKERS = ['js/nowcast-worker.js', 'js/tile-worker.js'];
 /** Module, in die die E2E-Tests hineinsehen (tests/e2e.cjs): Export von js/app.js unter diesem Namen */
-const TEST_MODULES = { state: 'state', sheet: 'sheet', charts: 'charts', 'rain-soon': 'rainSoon' };
+const TEST_MODULES = { state: 'state', sheet: 'sheet', charts: 'charts', 'rain-soon': 'rainSoon', station: 'station', hero: 'hero' };
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);

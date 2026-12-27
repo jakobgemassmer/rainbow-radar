@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen. Bei gleicher Version erkennt die App neue Dateien nur an der Kennung in sw.js (tools/build-site.mjs). */
-export const APP_VERSION = '1.10.11';
+export const APP_VERSION = '1.10.12';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -48,8 +48,10 @@ export const M15_S = 900;
 /** Tage für Kurzabfragen (Favoritenliste, Luft/Pollen): heute und morgen – die laufende Stunde steht bei Open-Meteo
  *  (vorhergehende Stunde, s. api.js toHourStart) erst beim nächsten Zeitpunkt */
 export const SHORT_DAYS = 2;
-/** Treffer der Ortssuche */
+/** Ortssuche: So viele Treffer zeigt die App; so viele fragt sie ab, um selbst zu ordnen (Höchstzahl von Open-Meteo). Unter den ersten
+ *  zehn fehlt sonst mancher größere Ort ganz („Neustadt“ ohne Neustadt an der Weinstraße) */
 export const GEO_RESULTS = 10;
+export const GEO_FETCH = 100;
 /** Sprache der Ortsnamen */
 export const LANG = 'de';
 

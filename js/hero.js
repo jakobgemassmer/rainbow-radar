@@ -2,7 +2,7 @@
 // führt durch die Stunden, nach rechts bis 24 Stunden voraus, nach links zurück bis zum Anfang des Tages – Himmel, Zahl, Symbol und
 // Text gehen mit, beim Loslassen läuft er zurück. Eine angetippte Stunde der Leiste darunter (js/ui-today.js) hält er fest.
 // Die Zeitleiste am unteren Rand zeigt, dass das geht und wo man ist.
-// Ab sehr großer Schrift (js/wide.js: big-text) steht alles untereinander, ohne Fazit.
+// Ab sehr großer Schrift (js/wide.js: big-text) steht alles untereinander, das Fazit unter den Werten.
 // (Tastatur und Bildschirmleser wählen die Stunden in der Leiste.)
 import { wxIcon } from './icons.js';
 import { wxText, wxIconKey, skyClass, SNOW_CODES } from './weathercodes.js';
@@ -29,11 +29,11 @@ function inner(d, now, x, text, k = 0) {
         </div>
       </div>
       <p class="hero-text"><span>${text}</span></p>
-      ${way(d, at, k)}`;
+      ${way(d, at)}`;
 }
 /** Zeitleiste am unteren Rand: Regen- und Schneestunden farbig, der Griff steht auf der gezeigten Stunde. Die Beschriftungen stehen
- *  nach Wichtigkeit: Was einer früheren zu nah kommt, blendet fitHero aus. now: gezeigte Uhrzeit, nur bei sehr großer Schrift */
-function way(d, at, k) {
+ *  nach Wichtigkeit: Was einer früheren zu nah kommt, blendet fitHero aus */
+function way(d, at) {
   const h = d.hourly, i0 = d.hourIndex, [first, last] = reach(d), pct = (x) => ((x - first) / Math.max(1, last - first)) * 100;
   let rain = '';
   for (let a = first; a < last; a++) {
@@ -44,11 +44,11 @@ function way(d, at, k) {
     rain += `<i class="hw-wet${snow ? ' snow' : ''}" style="left:${pct(a).toFixed(1)}%;width:${(pct(b) - pct(a)).toFixed(1)}%"></i>`;
     a = b - 1;
   }
-  const mark = ({ x, text }, cls = '') => {
+  const mark = ({ x, text }) => {
     const p = pct(x), edge = WAY.edge * 100, side = p < edge ? ' hw-l' : p > 100 - edge ? ' hw-r' : '';
-    return `<span class="hw-t${cls}${side}" style="left:${p.toFixed(1)}%">${text}</span>`;
+    return `<span class="hw-t${side}" style="left:${p.toFixed(1)}%">${text}</span>`;
   };
-  return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${wayMarks(d).map((m) => mark(m)).join('')}${k ? mark({ x: k, text: fmtHour(h.time[i0 + k], d.tz) }, ' hw-now') : ''}</div>`;
+  return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${wayMarks(d).map(mark).join('')}</div>`;
 }
 const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
@@ -67,15 +67,16 @@ function hourOf(d, now, k) {
 function fitWay(root) {
   const el = root.querySelector('.hero-way');
   if (!el?.offsetParent) return;
-  const marks = [...el.querySelectorAll('.hw-t:not(.hw-now)')];
+  const marks = [...el.querySelectorAll('.hw-t')];
   for (const m of marks) m.hidden = false;
   const fits = fitMarks(marks.map((m) => m.getBoundingClientRect()));
   marks.forEach((m, i) => { m.hidden = !fits[i]; });
 }
 
-/** Wetterkopf: höchstens zwei Zeilen Fazit (sonst fallen die unwichtigeren Sätze weg, zuletzt wird die Schrift kleiner), und
- *  lange Wetterwörter neben großen Zahlen („Gefrierender Nieselregen“) rücken Zahl und Symbol zusammen */
-const HERO_FIT = frozen({ lines: 2, minPx: 13 });
+/** Wetterkopf: höchstens zwei Zeilen Fazit, bei sehr großer Schrift bigLines (sonst fallen die unwichtigeren Sätze weg, zuletzt wird
+ *  die Schrift kleiner), und lange Wetterwörter neben großen Zahlen („Gefrierender Nieselregen“) rücken Zahl und Symbol zusammen.
+ *  Umbrochen wird die Wetterlage nur zwischen den Wörtern: Passt eins nicht, wird ihre Schrift kleiner (bis condPx) */
+const HERO_FIT = frozen({ lines: 2, bigLines: 5, minPx: 13, condPx: 11 });
 export function fitHero(root) {
   fitWay(root);
   const el = root.querySelector('.hero-text'), side = root.querySelector('.hero-side');
@@ -84,12 +85,15 @@ export function fitHero(root) {
   el.style.fontSize = '';
   for (const p of parts) p.hidden = false;
   const lines = () => span.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
-  const max = HERO_FIT.lines + 0.5;
+  const max = (document.documentElement.classList.contains('big-text') ? HERO_FIT.bigLines : HERO_FIT.lines) + 0.5;
   for (let k = parts.length - 1; k > 0 && lines() > max; k--) parts[k].hidden = true;
   for (let px = parseFloat(getComputedStyle(el).fontSize) - 1; px >= HERO_FIT.minPx && lines() > max; px--) el.style.fontSize = `${px}px`;
-  const hero = side.closest('.hero'), row = side.parentElement;
-  hero.classList.remove('hero-tight');
-  if (side.scrollWidth > side.clientWidth || side.offsetHeight > row.querySelector('.wx-hero').getBoundingClientRect().height + 4) hero.classList.add('hero-tight');
+  const hero = side.closest('.hero'), row = side.parentElement, cond = side.querySelector('.hero-cond');
+  hero.classList.remove('hero-tight', 'hero-tighter');
+  cond.style.fontSize = '';
+  const full = row.querySelector('.wx-hero').getBoundingClientRect().height + 4;
+  for (const cls of ['hero-tight', 'hero-tighter']) if (side.scrollWidth > side.clientWidth || side.offsetHeight > (cls === 'hero-tight' ? full : row.offsetHeight)) hero.classList.add(cls);
+  for (let px = parseFloat(getComputedStyle(cond).fontSize) - 1; px >= HERO_FIT.condPx && cond.scrollWidth > cond.clientWidth; px--) cond.style.fontSize = `${px}px`;
 }
 
 // ---------- Durch den Tag wischen ----------
@@ -117,12 +121,15 @@ export function createHero() {
   function showHour(root, d, now, k) {
     const el = root.querySelector('.hero-now');
     if (!el || k === hour) return;
+    // Bei sehr großer Schrift ist der Kopf so hoch wie sein Text: beim Wischen nicht schrumpfen, sonst springt alles darunter
+    if (!hour) el.style.minHeight = `${el.offsetHeight}px`;
     const { x, html: next } = hourOf(d, now, k), is = fxKey(x);
     hour = k;
     const fx = el.querySelector('.hero-fx'), fxHtml = is === el.dataset.fx ? fx.innerHTML : heroFx(x.code, x.isDay);
     el.dataset.fx = is;
     el.className = skyOf(x);
     morph(el, `<div class="hero-fx">${fxHtml}</div>${next}`);
+    if (!k) el.style.minHeight = '';
     fitHero(root);
   }
 

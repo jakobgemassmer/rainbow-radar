@@ -9,12 +9,12 @@ import { copyDayTemps, widenDay } from './temps.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
-  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, GEO_FETCH, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, VIS_NEAR_H, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
-import { needsVariants, typoVariants, rankTypos } from './typo.js';
+import { needsVariants, typoVariants, rankTypos, rankPlaces } from './typo.js';
 
 /** ° – gültige geografische Breite (±) */
 const MAX_LAT = 90;
@@ -526,9 +526,15 @@ export async function getCurrentMany(places, { signal, keep = true } = {}) {
 
 // ---------- Ortssuche ----------
 
-export function geoUrl(q) {
-  const p = new URLSearchParams({ name: q, count: String(GEO_RESULTS), language: LANG, format: 'json' });
+export function geoUrl(q, count = GEO_FETCH) {
+  const p = new URLSearchParams({ name: q, count: String(count), language: LANG, format: 'json' });
   return `${GEO_URL}?${p}`;
+}
+
+/** Eigenes Land für die Reihenfolge der Treffer: Region der Browsersprache, wenn sie Deutsch ist (de-AT, de-CH), sonst Deutschland */
+function homeCountry() {
+  const [lang, region] = String(globalThis.navigator?.language || '').split('-');
+  return lang === LANG && /^[A-Z]{2}$/.test(region || '') ? region : 'DE';
 }
 
 export async function searchPlaces(query, { signal } = {}) {
@@ -537,20 +543,21 @@ export async function searchPlaces(query, { signal } = {}) {
   const s = (v, max = LIMITS.name) => clampText(v, max);
   const valid = (r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
     && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180;
-  const find = async (name, timeout = TIMEOUT_MS.search) => {
-    const res = await fetchJSON(geoUrl(name), { signal, timeout });
+  const find = async (name, timeout = TIMEOUT_MS.search, count = GEO_FETCH) => {
+    const res = await fetchJSON(geoUrl(name, count), { signal, timeout });
     return (Array.isArray(res?.results) ? res.results : []).filter(valid);
   };
-  let results = await find(q);
+  let results = rankPlaces(q, await find(q), homeCountry());
   // Tippfehler (js/typo.js): einige Varianten nachfragen (scheitert eine, zählen die übrigen) und die
-  // naheliegendsten Orte nach vorn; sonst bleibt alles wie von der Ortssuche geliefert
+  // naheliegendsten Orte nach vorn
   if (needsVariants(q, results)) {
-    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
+    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant, GEO_RESULTS).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
     const key = (r) => r.id ?? `${r.latitude},${r.longitude}`;
     const seen = new Set(results.map(key));
     const extra = more.flat().filter((r) => !seen.has(key(r)) && seen.add(key(r)));
-    results = rankTypos(q, results, extra).slice(0, GEO_RESULTS);
+    results = rankTypos(q, results, extra);
   }
+  results = results.slice(0, GEO_RESULTS);
   return results
     .map((r) => ({
       id: r.id,

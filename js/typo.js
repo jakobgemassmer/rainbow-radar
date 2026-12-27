@@ -2,7 +2,7 @@
 // vertauschten, fehlenden oder falschen Buchstaben („Berlni“ findet nichts). Dann fragt die App einige Varianten der
 // Eingabe nach (kürzere Wortanfänge, vertauschte Nachbarbuchstaben) und ordnet alle Treffer nach Ähnlichkeit und
 // Größe des Ortes: Die naheliegendsten stehen oben, ohne Hinweis „Meintest du …“. Reine Funktionen (ohne Netz).
-import { SEARCH_TYPO as T } from './config/display.js';
+import { SEARCH_TYPO as T, SEARCH_RANK as R } from './config/display.js';
 
 const chars = (s) => [...String(s).trim().toLowerCase()];
 const base = (c) => c.normalize('NFD').replace(/\p{M}/gu, '');
@@ -37,6 +37,20 @@ function typoScore(q, name) {
 const sameName = (q, name) => chars(q).join('') === chars(name).join('');
 /** Beginnt der Name mit der Eingabe? */
 const startsWithQuery = (q, name) => chars(name).join('').startsWith(chars(q).join(''));
+
+/**
+ * Treffer der Eingabe selbst ordnen: Orte im eigenen Land zuerst, dann nach Größe; Weltstädte bleiben oben (SEARCH_RANK).
+ * found: Treffer in der Reihenfolge der Ortssuche ({ name, population?, country_code, feature_code }), own: Land („DE“)
+ */
+export function rankPlaces(q, found, own) {
+  const fold = (s) => chars(s).map(base).join(''), x = fold(q);
+  const weight = (p, k) => {
+    const n = fold(p.name), word = n.startsWith(x) && !/^\p{L}/u.test(n.slice(x.length));
+    return Math.max(R.unknown, p.population || 0) * (p.country_code === own ? R.own : 1) * (word ? R.word : 1) * (word && k === 0 ? R.first : 1)
+      * (/^(PPLX|ADM)/.test(p.feature_code || '') ? R.part : 1);
+  };
+  return found.map((p, k) => ({ p, k, w: weight(p, k) })).sort((a, b) => b.w - a.w || a.k - b.k).map((o) => o.p);
+}
 
 /**
  * Varianten nachfragen? Nur ab T.minLength Zeichen, wenn kein Ort genau so heißt und keiner mit mindestens

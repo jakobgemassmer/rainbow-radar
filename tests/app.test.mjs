@@ -29,6 +29,8 @@ import { parseStation, stationDelta, withStation, withSight, stationUrl } from '
 import { widthFix } from '../js/viewport.js';
 import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
 import { distKm } from '../js/math.js';
+import { rankPlaces } from '../js/typo.js';
+import { weatherAt } from '../js/at-time.js';
 import { gpsPlace, placeKey, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
@@ -760,6 +762,39 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Suche: Gemeinde und Kreis nur bei gleichen Namen, die Stadt selbst ohne', got.join('|') === '|Uebigau-Wahrenbrück, Landkreis Elbe-Elster|Hutthurm, Landkreis Passau|', got.join('|'));
   const us = [r('Berlin', 'Land Berlin', undefined, 'Berlin, Stadt', 'Berlin'), r('Berlin', 'New Hampshire', 'Coös County', 'City of Berlin'), r('Berlin', 'Georgia', 'Colquitt County')];
   check('Suche: außerhalb Deutschlands der Kreis', us.map((x) => placeArea(x, us)).join('|') === '|Coös County|Colquitt County', us.map((x) => placeArea(x, us)).join('|'));
+}
+
+// ---------- Suche: Reihenfolge (Auszug echter Antworten der Ortssuche, in deren Reihenfolge) ----------
+{
+  const L = (...rows) => rows.map(([name, country_code, population, feature_code = 'PPL']) => ({ name, country_code, population, feature_code }));
+  const cases = [
+    ['Neustadt', L(['Wejherowo', 'PL', 47000], ['Neustadt', 'CA', 568], ['Bad Neustadt an der Saale', 'DE', 15000], ['Neustadt', 'DE'], ['Neustadt/Süd', 'DE', 38000, 'PPLX'], ['Neustadt an der Weinstraße', 'DE', 54000], ['Neustadt am Rübenberge', 'DE', 45000]), 'Neustadt an der Weinstraße,Neustadt am Rübenberge'],
+    ['Bern', L(['Bern', 'CH', 122000], ['Bernau', 'DE', 35000], ['Bern', 'US', 200]), 'Bern,Bernau'],
+    ['Rom', L(['Rom', 'IT', 2319000], ['Rumänien', 'RO', 19020000, 'PCLI'], ['Rome', 'US', 36000], ['Rom', 'DE', 1200]), 'Rom,Rumänien'],
+    ['Venedig', L(['Venedig', 'IT', 51000], ['Venedig', 'DE']), 'Venedig,Venedig'],
+    ['Valencia', L(['Valencia', 'ES', 824000], ['Valencia', 'VE', 1619000]), 'Valencia,Valencia'],
+    ['Paris', L(['Paris', 'FR', 2139000], ['Paris 15 Vaugirard', 'FR', 230000, 'PPLX'], ['Paris', 'US', 25000]), 'Paris,Paris'],
+    ['Berl', L(['Berlin', 'DE', 3426000], ['Berl', 'IN'], ['Berl', 'DE']), 'Berlin,Berl'],
+    ['Ham', L(['Hama', 'SY', 461000], ['Hamburg', 'DE', 1974000], ['Hamm', 'DE', 179000]), 'Hamburg,Hamm'],
+  ];
+  const bad = cases.map(([q, list, want]) => [q, rankPlaces(q, list, 'DE').slice(0, 2).map((p) => p.name).join(), want]).filter(([, got, want]) => got !== want);
+  check('Suche: der gemeinte Ort steht oben – eigenes Land, dann Größe, Weltstädte und ganze Namen vorn', !bad.length, JSON.stringify(bad));
+  const cc = (q) => rankPlaces(q, cases.find((c) => c[0] === q)[1], 'DE').map((p) => p.country_code).join();
+  check('Suche: Venedig in Italien vor dem Weiler, Valencia in Spanien vor Venezuela, Paris (USA) vor Pariser Bezirken', cc('Venedig') === 'IT,DE' && cc('Valencia') === 'ES,VE' && cc('Paris') === 'FR,US,FR', [cc('Venedig'), cc('Valencia'), cc('Paris')].join(' '));
+  check('Suche: eigenes Land zählt (Österreich)', rankPlaces('Neustadt', L(['Neustadt', 'DE', 900], ['Neustadt', 'AT', 800]), 'AT')[0].country_code === 'AT');
+}
+
+// ---------- Ortsschild auf der Radarkarte: Wetter zur gezeigten Uhrzeit ----------
+{
+  const H = 3600, T = 500000 * H, now = T + 2.5 * H;
+  // „Heute“ trägt in der laufenden Stunde (2) den Wert von jetzt
+  const d = { hourIndex: 2, current: { temp: 12, code: 2, isDay: true }, hourly: { time: [0, 1, 2, 3, 4].map((k) => T + k * H), temp: [8, 10, 12, 14, 10], code: [0, 61, 2, 3, 71], cloud: [0, 90, 50, 100, 100], isDay: [1, 1, 1, 1, 0] } };
+  const at = (h, pts = []) => weatherAt(d, pts, T + h * H, now), pt = (h, wet, rate = 1, snow = false) => ({ t: T + h * H, wet, rate, snow });
+  const temps = [1, 1.75, 2.25, 2.5, 2.75, 3, 3.5, 4].map((h) => +at(h).temp.toFixed(2));
+  check('Ortsschild: Temperatur läuft gerade zwischen den Stunden und über den Wert von jetzt', temps.join() === '10,11,11.67,12,13,14,12,10', temps.join());
+  check('Ortsschild: Radar entscheidet über Regen oder trocken, sonst die Stunde', at(3.2).code === 3 && at(3.2, [pt(3.2, true)]).code === codeForRate(1, false) && at(3.2, [pt(3.2, true, 1, true)]).code === codeForRate(1, true)
+    && at(1.5).code === 61 && at(1.5, [pt(1.5, false)]).code === cloudCode(90) && at(3.2, [pt(3.4, true)]).code === 3, JSON.stringify([at(3.2, [pt(3.2, true)]), at(1.5, [pt(1.5, false)])]));
+  check('Ortsschild: Tag und Nacht nach der Stunde, außerhalb der Vorhersage nichts', at(3.9).isDay && !at(4.1).isDay && at(-1) === null && at(9) === null);
 }
 
 // ---------- Vorladen: einzelnen Schritt nachholen (from) ----------

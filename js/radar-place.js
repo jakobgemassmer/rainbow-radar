@@ -1,4 +1,4 @@
-// Orte auf der Radarkarte: der gewählte Ort als kleines Schild (Name, Symbol, Temperatur jetzt) und der angetippte als Blase mit
+// Orte auf der Radarkarte: der gewählte Ort als kleines Schild (Name, dazu Symbol und Temperatur zur gezeigten Uhrzeit) und der angetippte als Blase mit
 // Knopf „zum Ort wechseln“; dazu in der Leiste sein Regenverlauf, genau über der Zeitachse des Reglers.
 // Einfach oder doppelt getippt: Nach dem ersten Tippen erscheint sofort ein Ring, der Ort öffnet erst, wenn TAP.waitMs lang kein
 // zweites folgt – das zweite zoomt wie gewohnt. Der Ring zeigt zugleich, wie genau man treffen muss: Liegt der gewählte Ort, ein
@@ -18,6 +18,7 @@ import { getFavorites, placeKey } from './state.js';
 import { fmtTime } from './time.js';
 import { cssPx } from './css-vars.js';
 import { hideHint } from './hint.js';
+import { nearPoint } from './at-time.js';
 import { esc, lru, reducedMotion } from './util.js';
 import * as U from './units.js';
 import { WET_DBZ } from './config/thresholds.js';
@@ -54,7 +55,8 @@ async function measured(list, { lat, lon }, times) {
  * @param o.root         Element um die Karte (ohne Leiste)
  * @param o.pad          so weit bleibt der Punkt vom Kartenrand
  * @param o.place        () => gewählter Ort oder null
- * @param o.now          () => { temp, code, isDay } des gewählten Orts oder null
+ * @param o.now          (t, past) => { temp, code, isDay } des gewählten Orts oder null: jetzt (ohne t) oder zum Zeitpunkt t der
+ *                       Zeitleiste; past: Radarmessungen am Ort [{ t, wet, rate, snow }], soweit schon geladen
  * @param o.known        (Ort) => { temp, code, isDay, tz } aus seiner schon geladenen Vorhersage oder null (dann fragt die Blase selbst)
  * @param o.tz           () => Zeitzone der Karte
  * @param o.onPick       (Ort) => void – zum Ort wechseln; fehlt er, ist der Pfeil nur ein Bild
@@ -65,15 +67,30 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
   let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text (Punkte ab jetzt; null: kein Radar), run }
   let run = 0, timer = 0, openedAt = 0, barsFor = null;
 
-  /** „Heute“-Wert, wenn die Blase am gewählten Ort steht: schon berechnet, also sofort und ohne Abruf; sonst null */
-  const ownNow = () => { const p = place(); return p && placeKey(p) === placeKey(cur.place) ? now() : null; };
+  // ---------- Wetter am gewählten Ort zur gezeigten Uhrzeit ----------
+  let back = { key: '', pts: [] }; // Radarmessungen dort: erst geladen, wenn die Zeitleiste zurückgeht
+  function measuredBack(p) {
+    const first = tl.frames[0].t, newest = tl.frames[tl.nowIdx].t, key = `${placeKey(p)}|${newest}`;
+    if (back.key === key) return back.pts;
+    const mine = back = { key, pts: [] };
+    radarList(p).then((list) => (list ? measured(list, p, [first, newest]) : [])).then((pts) => { mine.pts = pts; if (back === mine) redraw(); }, () => {});
+    return mine.pts;
+  }
+  /** Schon berechnet wie in „Heute“, also sofort und ohne Abruf; am neuesten Radarbild der Wert von jetzt */
+  function placeNow(p) {
+    if (!tl.current || tl.idx === tl.nowIdx) return now();
+    return now(tl.current.t, tl.idx < tl.nowIdx ? measuredBack(p) : []);
+  }
+  /** … wenn die Blase am gewählten Ort steht; sonst null */
+  const ownNow = () => { const p = place(); return p && placeKey(p) === placeKey(cur.place) ? placeNow(p) : null; };
+  const redraw = () => (cur ? draw() : drawPill());
 
   // ---------- Schild des gewählten Orts ----------
   let pillHtml = '';
   function drawPill() {
     const p = place();
     if (!p) { pill?.remove(); pill = null; pillHtml = ''; return; }
-    const w = now();
+    const w = placeNow(p);
     const html = `<span class="loc-dot"></span><b class="loc-pill">${p.name ? `<i>${esc(twoLines(p.name))}</i>` : ''}${w ? `${wxIcon(wxIconKey(w.code, w.isDay), 'wx')}${U.temp(w.temp)}` : ''}</b>`;
     const icon = () => L.divIcon({ className: 'loc-pin', html: (pillHtml = html), iconSize: [TAP.dotPx, TAP.dotPx] });
     if (!pill) pill = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: icon() }).addTo(map);
@@ -196,16 +213,12 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
 
   const zone = () => cur?.w?.tz || cur?.place.tz || tz();
   /** Wert zum Bild f: derselbe Zeitpunkt, bei Zwischenbildern der nächste */
-  const at = (f) => {
-    let best = null;
-    for (const x of cur.series || []) if (Math.abs(x.t - f.t) <= TAP.nearS && (!best || Math.abs(x.t - f.t) < Math.abs(best.t - f.t))) best = x;
-    return best;
-  };
+  const at = (f) => nearPoint(cur.series, f.t);
 
   /** Blase, Kopf der Leiste und Balken nach dem Stand der Daten und dem gewählten Bild */
   function draw() {
     if (!cur) return;
-    const own = ownNow(); // der gewählte Ort: immer der Stand von „Heute“
+    const own = ownNow(); // der gewählte Ort: wie auf seinem Schild
     const w = own ? { ...cur.w, temp: own.temp, code: own.code, isDay: own.isDay } : cur.w, { text } = cur, name = cur.place.name || 'Ort wird gesucht …', f = tl.current, x = f && at(f), el = spot.getElement();
     const dry = w && !isPrecipCode(w.code) ? w.code : WMO.overcast, isDay = w ? w.isDay : true;
     const code = x?.wet ? codeForRate(x.rate, x.snow) : cur.series ? dry : w?.code;
@@ -261,7 +274,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
   box?.querySelector('.rp-x').addEventListener('click', close);
   if (box) document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur && !e.defaultPrevented) close(); });
 
-  return { draw() { if (cur) draw(); else drawPill(); changed(); }, close, get open() { return !!cur; },
+  return { draw() { redraw(); changed(); }, close, get open() { return !!cur; },
     /** Zeitzone des angetippten Orts ('' ohne Ort oder solange sie unbekannt ist) und sein Name (nur ein echter) */
     get zone() { return cur?.w?.tz || cur?.place.tz || ''; }, get name() { return cur?.named ? cur.place.name : ''; },
     /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.w; } };

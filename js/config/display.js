@@ -118,6 +118,10 @@ export const SEARCH_TYPO = frozen({
   minLength: 4, minPrefix: 3, shortPrefix: 4, cuts: 2, swaps: 4, maxVariants: 6, bigTown: 50000,
   accent: 0.5, prefixCost: 0.5, maxShare: 0.2, slack: 0.5, popWeight: 0.2,
 });
+/** Reihenfolge der Ortssuche (js/typo.js: rankPlaces): Einwohner mal Gewicht. unknown: Einwohner ohne Angabe; own: im eigenen Land;
+ *  word: Die Eingabe ist ein ganzes Wort am Anfang des Namens („Bern“ vor Bernau); first: … und Open-Meteo nennt ihn zuerst
+ *  (Valencia in Spanien vor dem größeren in Venezuela); part: Stadtteil oder Bezirk */
+export const SEARCH_RANK = frozen({ unknown: 50, own: 100, word: 100, first: 5, part: 0.02 });
 /** Sprache und Region für Datum, Uhrzeit und Zahlen */
 export const LOCALE = 'de-DE';
 /** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */

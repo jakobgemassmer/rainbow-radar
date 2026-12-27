@@ -22,7 +22,7 @@ export function initSide({ onPick, onGps, onSearch, onEdit, onSettings }) {
     <button type="button" class="side-btn" data-side="gps">${uiIcon('location')}<span>Mein Standort</span></button>
     <button type="button" class="side-btn" data-side="search">${uiIcon('search')}<span>Ort suchen</span></button>
     <span class="side-gap"></span>
-    <button type="button" class="side-btn" data-side="settings" aria-haspopup="dialog">${uiIcon('sliders')}<span>Einstellungen</span></button>`;
+    <button type="button" class="side-btn" data-side="settings" aria-haspopup="dialog">${uiIcon('gear')}<span>Einstellungen</span></button>`;
   document.querySelector('main').before(side);
   const box = side.querySelector('.side-favs'), gps = side.querySelector('[data-side="gps"]');
   let rows = [];

@@ -109,6 +109,16 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     if (stops.some((c) => contrast(c, text) < 4.5) || contrast(stops.at(-1), sub) < 4.5) bad.push(`${code} ${time}: Kontrast ${contrast(stops.at(-1), sub).toFixed(1)}`);
   }
   check('Wetterkopf: jede Wetterlage hat einen Himmel (Tag, Nacht), Schrift mit Kontrast ab 4,5', !bad.length, bad.join(' | '));
+  // Aktiver Menüpunkt der Seitenleiste (Fläche aus 15 % Akzent auf der Karte) und „OK“ im Tipp, hell und dunkel
+  const themes = Object.fromEntries(['hell', 'dunkel'].map((k, i) => [k, tokens.split(':root[data-theme="dark"] {')[i]])), low = [];
+  const mix = (a, b, share) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+  const share = +/\.side \[aria-current="page"\][^{]*\{ background: color-mix\(in srgb, var\(--accent\) (\d+)%, transparent\); color: var\(--accent-on-fill\)/.exec(app)?.[1] / 100;
+  for (const [name, css] of Object.entries(themes)) {
+    const v = (k) => { const x = new RegExp(`--${k}: ([^;]+);`).exec(css)[1]; return x.startsWith('var(') ? v(x.slice(6, -1)) : x; };
+    const menu = contrast(v('accent-on-fill'), mix(v('accent'), v('card'), share)), ok = contrast(v('accent'), v('accent-contrast'));
+    if (!(menu >= 4.5) || !(ok >= 4.5)) low.push(`${name}: Menü ${menu.toFixed(2)}, OK ${ok.toFixed(2)}`);
+  }
+  check('Aktiver Menüpunkt und „OK“ im Tipp: Kontrast ab 4,5, hell und dunkel', !low.length && /\.tile-hint button \{[^}]*background: var\(--accent-contrast\); color: var\(--accent\)/.test(app), low.join(' | '));
   // Schneeflocken sind überall lila wie Balken und Risiko (nur der Ton wechselt mit dem Himmel), Regen überall blau
   const violet = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return b > r && r > g + 20; };
   const flakes = [...(tokens + app).matchAll(/--ic-snow: ([^;]+);/g)].map((m) => m[1]);

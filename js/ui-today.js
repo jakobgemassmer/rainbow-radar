@@ -142,7 +142,8 @@ export function renderToday(root, ctx, layout = 'heute') {
   if (k < 0 || k >= HOUR_COUNT) openHour = null;
   const hero = head.html(d, nowSec, openHour == null ? 0 : k);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
-  const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
+  // im breiten Fenster stehen die Einstellungen in der Seitenleiste (js/side.js)
+  const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen') + (wide ? '' : pageBtn('settings', 'gear', 'Einstellungen')), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
   const more = moreCard(saved.order.filter((id) => saved.hidden.includes(id)), { ...tiles.short, moon: moonShort(tz) });
   let body;
   if (over) {

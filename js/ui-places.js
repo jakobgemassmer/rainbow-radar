@@ -18,7 +18,7 @@ export function initPlaces(el, h) {
   root.innerHTML = `
     <header class="large-title">
       <h1 id="places-title">Orte</h1>
-      <button type="button" class="icon-btn" id="settings-btn" data-action="settings" aria-label="Einstellungen" aria-haspopup="dialog">${uiIcon('sliders')}</button>
+      <button type="button" class="icon-btn" id="settings-btn" data-action="settings" aria-label="Einstellungen" aria-haspopup="dialog">${uiIcon('gear')}</button>
     </header>
     <form class="search" role="search" id="search-form" autocomplete="off">
       <label for="q" class="sr-only">Ort suchen</label>

@@ -124,7 +124,8 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   if (!d?.normal) {
     root.innerHTML = head + (st.error && !st.busy
       ? errorCard(st.error, { attr: 'data-climate="retry"', what: 'Klimadaten', saved: false })
-      : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
+      : `<section class="card sk-note" role="status"><i class="dot-spin" aria-hidden="true"></i><div><b>${NORMAL_TO - NORMAL_FROM + 1} Jahre Wetterdaten werden geladen</b><p>Beim ersten Mal kann das einige Sekunden dauern.</p></div></section>
+         <section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
          <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;
   }

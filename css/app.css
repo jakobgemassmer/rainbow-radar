@@ -372,6 +372,11 @@ main { outline: none; }
 .sk-temp { width: 110px; height: 76px; }
 .sk-hour { flex: none; width: 3rem; height: 80px; }
 .sk-chart { display: block; height: var(--hour-chart-h); }
+/* Was gerade lädt, in Worten über den grauen Flächen */
+.sk-note { display: flex; align-items: center; gap: 12px; padding: 14px 16px; line-height: 1.35; }
+.sk-note b { display: block; font-weight: 600; }
+.sk-note p { margin: 0; font-size: 0.9375rem; color: var(--label2); }
+.sk-note .dot-spin { width: 24px; height: 24px; border-width: 3px; }
 .sk-day-chart { height: var(--day-chart-h); }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
@@ -1427,7 +1432,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hero-now .hero-temp { flex: none; font-size: 4.875rem; }
 .hero-now .wx-hero { width: 80px; height: 80px; margin-left: -6px; }
 .hero-side { flex: 1; min-width: 0; text-align: right; font-size: 0.9375rem; line-height: 21px; color: var(--label2); font-variant-numeric: tabular-nums; }
-.hero-now .hero-cond { margin: 0; min-height: 0; font-size: 1.0625rem; line-height: 20px; font-weight: 600; color: var(--label); -webkit-hyphens: auto; hyphens: auto; text-wrap: balance; }
+.hero-now .hero-cond { margin: 0; min-height: 0; font-size: 1.0625rem; line-height: 20px; font-weight: 600; color: var(--label); text-wrap: balance; }
 .hero-now .hero-sub { display: block; margin: 0; min-height: 0; }
 .hero-range span + span { margin-left: 6px; }
 .hero-text {
@@ -1453,30 +1458,28 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .hw-t { position: absolute; top: 13px; transform: translateX(-50%); white-space: nowrap; }
 .hw-l { transform: none; }
 .hw-r { transform: translateX(-100%); }
-.hw-now { display: none; }
 /* So hoch wie ohne Leiste; mit größerer Schrift wachsen Fazit und Uhrzeiten mit */
 .hero-now { height: max(189px, calc(123px + 3.85rem)); padding-top: 10px; }
 .hero-now .hero-main { height: 86px; }
 .hero-now .hero-text { margin-top: 5px; padding-top: 5px; min-height: calc(5px + 2.77rem); }
 @media (max-width: 380px) { .hero-now { padding-left: 14px; padding-right: 14px; } .hero > .hero-way { left: 14px; right: 14px; } .hero-now .hero-temp { font-size: 4.25rem; } .hero-now .wx-hero { width: 70px; height: 70px; } .hero-tight .hero-temp { font-size: 3.5rem; } .hero-tight .wx-hero { width: 56px; height: 56px; } .hero-now .hero-main { gap: 6px; } }
+/* … und auf den schmalsten Handys („−12°“ bei 320 px) noch enger, sonst ragt die rechte Spalte aus dem Kopf */
+.hero-tight.hero-tighter .hero-temp { font-size: 2.75rem; }
+.hero-tight.hero-tighter .wx-hero { width: 46px; height: 46px; }
 
 /* Temperatur in ihrer Farbe als Schrift (js/charts.js: tempInk) */
 [style*="--ink-l"] { color: var(--ink-l) !important; }
 [data-theme="dark"] [style*="--ink-l"] { color: var(--ink-d) !important; }
 
-/* Sehr große Schrift (ab 150 %, js/wide.js): alles untereinander, nichts gekürzt, im Kopf ohne Fazit */
+/* Sehr große Schrift (ab 150 %, js/wide.js): alles untereinander, nichts gekürzt */
 .big-text .hero-now { height: auto; padding: 14px 16px; }
 .big-text .hero-now .hero-main { flex-wrap: wrap; height: auto; gap: 4px 12px; }
 .big-text .hero-now .hero-temp { font-size: min(4rem, 26vw); }
 .big-text .hero-now .wx-hero { width: min(4rem, 26vw); height: min(4rem, 26vw); margin: 0; }
 .big-text .hero-side { flex: 1 0 100%; text-align: left; line-height: 1.35; }
 .big-text .hero-now .hero-cond { font-size: 1.0625rem; line-height: 1.25; }
-.big-text .hero-now .hero-text { display: none; }
+.big-text .hero-now .hero-text { min-height: 0; margin-top: 10px; padding-top: 10px; font-size: 1rem; color: var(--label); }
 .big-text .hero > .hero-way { position: relative; left: 0; right: 0; bottom: 0; margin-top: 12px; }
-.big-text .hero > .hero-way:has(.hw-now) { display: block; }
-/* … beim Durchwischen steht die gezeigte Stunde am Griff statt im Fazit */
-.big-text .hero-way:has(.hw-now) .hw-t { visibility: hidden; }
-.big-text .hero-way .hw-now { display: block; visibility: visible; color: var(--label); }
 .big-text .loc-name h1 { font-size: 1.5rem; -webkit-line-clamp: none; }
 .big-text .loc-sub { flex-wrap: wrap; }
 .big-text :is(.loc-sub, .loc-sub-t) { white-space: normal; }
@@ -1696,7 +1699,7 @@ html.layer-open { overflow: hidden; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .35); font-size: 1rem; line-height: 1.3; animation: hint-in .45s cubic-bezier(.2, .8, .3, 1) .5s backwards;
 }
 .tile-hint.off { display: none; }
-.tile-hint button { flex: none; min-width: 52px; min-height: 44px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--accent-contrast) 22%, transparent); color: inherit; font-weight: 600; }
+.tile-hint button { flex: none; min-width: 52px; min-height: 44px; border: 0; border-radius: 12px; background: var(--accent-contrast); color: var(--accent); font-weight: 600; }
 @keyframes hint-in { from { opacity: 0; transform: translateY(24px); } }
 /* Tipp auf der Karte: Blase, deren Spitze auf einen Kreis zeigt, auf freier Karte unter dem Schild des Orts. Tippen geht hindurch */
 .spot-hint {
@@ -1791,8 +1794,8 @@ html.layer-open { overflow: hidden; }
   color: var(--label); font-weight: 500; text-align: left; text-decoration: none;
 }
 .side a svg, .side-btn svg { flex: none; width: 23px; height: 23px; color: var(--label2); }
-.side [aria-current="page"], .side-btn[aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
-.side [aria-current="page"] svg, .side-btn[aria-current] svg { color: var(--accent); }
+.side [aria-current="page"], .side-btn[aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-on-fill); font-weight: 600; }
+.side [aria-current="page"] svg, .side-btn[aria-current] svg { color: var(--accent-on-fill); }
 .side-btn[aria-busy] { opacity: .6; }
 .side-head { display: flex; align-items: center; justify-content: space-between; margin: 8px 8px 0 12px; }
 .side-head h2 { font-size: 0.8125rem; font-weight: 600; color: var(--label2); }

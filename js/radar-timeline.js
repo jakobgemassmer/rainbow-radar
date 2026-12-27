@@ -12,7 +12,7 @@ const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STE
  * @param els  { tl (input range), now (Markierung), ends (Uhrzeit des ersten und des letzten Bildes), play (Knopf), time, where, kind (Beschriftung) }
  * @param o.show   (frame) => Promise|void – Bild auf der Karte zeigen; erfüllt, sobald es steht (beim Abspielen geht es erst
  *                 dann weiter, höchstens nach TIMELINE.waitMs, damit ein noch ladendes Bild nicht übersprungen wird)
- * @param o.label  (frame, newest) => { time, where, kind, model } – Beschriftung; where: Ort, wenn dort eine andere Uhrzeit gilt
+ * @param o.label  (frame, newest) => { time, where, kind, model } – Beschriftung; where: Abstand zu jetzt („in 45 min“) und Ort, wenn dort eine andere Uhrzeit gilt
  * @param o.onPlay () => void – vor dem Abspielen (z. B. Daten vorladen)
  */
 export function createTimeline(els, { show, label, onPlay }) {

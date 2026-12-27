@@ -19,6 +19,8 @@ import { dayKey } from './time.js';
 import { openWarnings } from './ui-warnings.js';
 import { initPlaces, onShowPlaces, refreshFavs } from './ui-places.js';
 import { openSettings, refreshSettings } from './ui-settings.js';
+import { weatherAt } from './at-time.js';
+import { timeline } from './rain-soon.js';
 import { initHowto } from './howto.js';
 import { loadFavCurrent, savedNow } from './ui-favs.js';
 import { openFavMenu } from './fav-menu.js';
@@ -267,6 +269,7 @@ function wireGlobalActions() {
       case 'radar-shrink': go('uebersicht'); break;
       case 'pick-saved': { const p = S.getFavorites().find((f) => S.placeKey(f) === btn.dataset.k); if (p) pickPlace(p); break; }
       case 'edit-tiles': startTilesEdit(); break;
+      case 'settings': openSettings(); break;
       case 'warnings': if (st.warnings?.length) openWarnings(st.warnings, st.fc?.data?.tz || 'UTC'); break;
       case 'toggle-fav': {
         const p = S.currentPlace();
@@ -293,6 +296,14 @@ function wireGlobalActions() {
   });
 }
 
+/** Wetter am gewählten Ort für die Radarkarte: jetzt wie in „Heute“, oder zum Zeitpunkt t (s) ihrer Zeitleiste; past: Radarmessungen am Ort.
+ *  Dort zählt die Hochrechnung so, wie Karte und Blase sie zeigen (ohne den Abgleich mit dem Modell) */
+function placeWeather(t = null, past = []) {
+  const today = lastData?.today;
+  if (!today) return null;
+  return t == null ? today.data.current : weatherAt(today.data, [...past, ...((lastData.rain && timeline(lastData.rain)) || [])], t);
+}
+
 function init() {
   initTheme();
   injectSprite();
@@ -305,7 +316,7 @@ function init() {
     gpsState: () => ({ busy: gpsBusy() }),
     shownNow: (place) => (lastData?.today && S.placeKey(lastData.place) === S.placeKey(place) ? lastData.today.data : null),
   });
-  initRadarView($('#view-radar'), { now: () => lastData?.today?.data.current ?? null, known: savedNow, onPick: (p) => pickPlace(p), onFrame: startFrame });
+  initRadarView($('#view-radar'), { now: placeWeather, known: savedNow, onPick: (p) => pickPlace(p), onFrame: startFrame });
   initSide({ onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search, onEdit: () => go('orte', { edit: true }), onSettings: openSettings });
   initHowto(() => lastData);
   initViewport();
