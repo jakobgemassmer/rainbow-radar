@@ -58,25 +58,26 @@ check('Wird berechnet', say(day(null), null, 'busy').startsWith('busy|Regen wird
   };
   const R = [61, 1], L = [61, 0.6], S = [73, 1, 0.7], G = [95, 1], E = [66, 1], N = [51, 0.1], X = [65, 9];
   for (const [name, spans, want, o] of [
-    ['ganzer Tag', { '0-24': R }, 'Ganztags Regen'], ['bis zum Nachmittag', { '6-17': R }, 'Bis in den Nachmittag Regen'], ['den Tag über', { '8-17': R }, 'Tagsüber Regen'],
-    ['ab Mittag', { '12-24': R }, 'Ab mittags Regen'], ['Beginn am Nachmittag', { '17-24': R }, 'Ab dem Nachmittag Regen'], ['Beginn am Vormittag', { '11-24': R }, 'Ab dem Vormittag Regen'],
+    ['ganzer Tag', { '0-24': R }, 'Ganztags Regen'], ['bis zum Nachmittag', { '6-17': R }, 'Bis nachmittags Regen'], ['den Tag über', { '8-17': R }, 'Tagsüber Regen'],
+    ['ab Mittag', { '12-24': R }, 'Ab mittags Regen'], ['Beginn am Nachmittag', { '17-24': R }, 'Ab nachmittags Regen'], ['Beginn am Vormittag', { '11-24': R }, 'Ab vormittags Regen'],
     ['zweimal', { '7-9': R, '19-21': R }, 'Morgens und abends Regen'], ['kurz', { '15-17': R }, 'Nachmittags Regen'], ['Abend', { '19-20': G }, 'Abends Gewitter'], ['nur nachts', { '1-4': R }, 'Nur nachts Regen'],
     ['eine Stunde Gewitter am Regentag', { '0-15': R, '15-16': G, '16-24': R }, 'Ganztags Regen, nachmittags Gewitter'], ['Gewitter mit Regen davor und danach', { '14-15': R, '15-16': G, '16-17': R }, 'Nachmittags Gewitter'],
-    ['eine Stunde gefrierender Regen', { '0-7': R, '7-8': E, '8-24': R }, 'Ganztags Regen, morgens gefrierender Regen'], ['Gewitter und gefrierender Regen', { '0-7': R, '7-8': E, '8-15': R, '15-16': G, '16-24': R }, 'Ganztags Regen, morgens gefrierender Regen, nachmittags Gewitter'],
-    ['ganz gefrierend', { '6-24': E }, 'Ganztags gefrierender Regen'],
+    ['eine Stunde gefrierender Regen', { '0-7': R, '7-8': E, '8-24': R }, 'Ganztags Regen, morgens Glatteis'], ['Gewitter und gefrierender Regen', { '0-7': R, '7-8': E, '8-15': R, '15-16': G, '16-24': R }, 'Ganztags Regen, morgens Glatteis, nachmittags Gewitter'],
+    ['wenig gefrierender Niesel', { '7-9': [56, 0.1] }, 'Morgens Glätte'],
+    ['ganz gefrierend', { '6-24': E }, 'Ganztags Glatteis'],
     ['Regen, dann Schnee', { '0-18': R, '18-24': S }, 'Regen, ab dem Abend Schnee'], ['mittags Regen, abends Schnee', { '13-15': R, '19-21': S }, 'Mittags Regen, abends Schnee'], ['durcheinander', { '6-9': R, '9-14': S, '14-18': R, '18-24': S }, 'Ganztags Regen und Schnee'],
-    ['eine starke Stunde', { '13-15': R, '15-16': X, '16-17': R }, 'Nachmittags zeitweise starker Regen'], ['Niesel', { '9-11': N }, 'Vormittags Nieselregen'],
+    ['eine starke Stunde', { '13-15': R, '15-16': X, '16-17': R }, 'Nachmittags teils starker Regen'], ['Niesel', { '9-11': N }, 'Vormittags Nieselregen'],
     ['Schauer', { '12-24': L }, 'Ab mittags Schauer', { sun: 1 }], ['Schauer den ganzen Tag', { '6-20': L }, 'Immer wieder Schauer', { sun: 1 }], ['Schneeschauer', { '15-17': S }, 'Nachmittags Schneeschauer', { sun: 1 }],
     ['Uhrzeit unsicher', { '13-24': G }, 'Eher ab mittags Gewitter', { open: true }], ['… mitten am Tag', { '12-14': R }, 'Eher mittags Regen', { open: true }], ['… den ganzen Tag', { '6-24': R }, 'Ganztags Regen', { open: true }],
     ['über zwölf Uhr, das meiste danach', { '10-12': [61, 0.3], '12-14': [63, 3] }, 'Mittags Regen'], ['… das meiste davor', { '10-12': [63, 3], '12-14': [61, 0.3] }, 'Vormittags Regen'],
-    ['ein paar Tropfen vor dem Gewitter', { '8-9': [FEW.rain, 0.1], '16-18': G }, 'Nachmittags Gewitter'], ['jetzt laut Radar stark, Rest der Stunde wenig', { '15-16': [75, 0.8, 0.6], '16-18': S }, 'Bis in den Nachmittag zeitweise starker Schneefall', { hourIndex: 15 }],
+    ['ein paar Tropfen vor dem Gewitter', { '8-9': [FEW.rain, 0.1], '16-18': G }, 'Nachmittags Gewitter'], ['jetzt laut Radar stark, Rest der Stunde wenig', { '15-16': [75, 0.8, 0.6], '16-18': S }, 'Bis nachmittags teils starker Schneefall', { hourIndex: 15 }],
     ['trocken', {}, 'Wolkig'], ['trocken trotz Risiko', {}, 'Wolkig', { pop: 45 }], ['Vergangenes zählt nicht', { '6-24': R }, 'Weiterhin Regen', { hourIndex: 19 }],
   ]) { const got = dayPhrase(day(spans, o), 0); check(`Tag: ${name}`, got === want, got); }
   const icon = (spans, o) => day(spans, o).daily.code[0];
   check('Symbol: eine starke Stunde macht aus leichtem Regen „Regen“, eine Stunde Glatteis genügt', icon({ '13-15': R, '15-16': X, '16-19': R }) === 63 && icon({ '13-15': S, '15-16': [75, 5, 3.5], '16-19': S }) === 73 && icon({ '7-8': E, '8-24': R }) === 66
     && icon({ '12-14': S, '14-15': [86, 5, 3.5] }, { sun: 1 }) === 86, [icon({ '13-15': R, '15-16': X, '16-19': R }), icon({ '7-8': E, '8-24': R })].join());
   const st = (spans, o) => dayStory(day(spans, o), 0);
-  check('Tagesdetail: „zeitweise stark“ gilt dem, was das Symbol zeigt', st({ '13-15': R, '15-16': X }).strong && !st({ '13-15': R }).strong && !st({ '6-18': R, '18-19': X, '20-21': G }).strong);
+  check('Tagesdetail: „teils stark“ gilt dem, was das Symbol zeigt', st({ '13-15': R, '15-16': X }).strong && !st({ '13-15': R }).strong && !st({ '6-18': R, '18-19': X, '20-21': G }).strong);
   check('Trocken, aber mit Risiko: ab 20 % „meist trocken“, ab 40 % „Schauer möglich“', [19, 20, 39, 40].map((p) => dryWord(p, 'rain')).join() === ',meist trocken,meist trocken,Schauer möglich' && dryWord(50, 'snow') === 'Schneeschauer möglich');
 }
 

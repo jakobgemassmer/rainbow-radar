@@ -92,11 +92,11 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
   const { tilesOf } = await import('../js/ui-tiles.js');
   const { uvLevel } = await import('../js/units.js');
   const plain = (html) => html.replace(/<svg.*?<\/svg>/gs, ' ').replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ').trim();
-  const KINDS = [['Gewitter', /gewitter/i], ['Eis', /gefrierend|eisregen/i], ['beides', /schneeregen|(regen|schauer|tropfen).*schnee(?!schauer möglich)|schnee.*(regen|tropfen)/i], ['Schnee', /schnee/i], ['Regen', /regen|regn|niesel|schauer|tropfen/i]];
+  const KINDS = [['Gewitter', /gewitter/i], ['Eis', /gefrierend|glatteis|glätte/i], ['beides', /schneeregen|(regen|schauer|tropfen).*schnee(?!schauer möglich)|schnee.*(regen|tropfen)/i], ['Schnee', /schnee/i], ['Regen', /regen|regn|niesel|schauer|tropfen/i]];
   // „Schauer möglich“ steht an Tagen ohne Regensymbol
   const kindIn = (s) => KINDS.find(([, re]) => re.test(s.replace(/\S+ möglich/, '')))?.[0] ?? 'trocken';
-  const WHEN = /\b(?:eher )?(ganztags|tagsüber|immer wieder|weiterhin|bis (?:in den|zum) \w+|(?:ab dem|ab) (?:späten )?\w+|(?:morgens|vormittags|mittags|nachmittags|abends|spätabends)(?: und \w+)?)/gi;
-  const whenIn = (s) => [...s.matchAll(WHEN)].map((m) => m[1].toLowerCase()).join(), strong = (s) => /zeitweise stark|starke Gewitter/i.test(s);
+  const WHEN = /\b(?:eher )?(ganztags|tagsüber|immer wieder|weiterhin|bis (?:(?:in den|zum) )?\w+|(?:ab dem|ab) (?:späten )?\w+|(?:morgens|vormittags|mittags|nachmittags|abends|spätabends)(?: und \w+)?)/gi;
+  const whenIn = (s) => [...s.matchAll(WHEN)].map((m) => m[1].toLowerCase()).join(), strong = (s) => /teils stark|starke Gewitter/i.test(s);
   const SKY = /^(sonnig|heiter|wolkig|stark bewölkt|bedeckt)$/i;
   const N = Math.round((+process.argv[2] || 600) / 2), broken = new Map(), seen = { risiko: 0, nachts: 0, art: 0, boeen: 0, grob: 0, uv: 0, himmel: 0, regen: 0, noch: 0, sturm: 0, gleich: 0, schauer: 0, schnee: 0, morgen: 0, morgenHimmel: 0, ganztags: 0, stark: 0, schauerZeile: 0, offen: 0, zeit: 0, risikoWort: 0, moeglich: 0, wolken: 0, uebergang: 0 };
   for (const { n, nowTs, d, rain, spread, hires, mos, obs, seenHours } of lagen(N, (+process.argv[3] || 20261227) + 1)) {
@@ -114,17 +114,17 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
       const st = dayStory(shown, i), hl = shown.hourly, wetH = st.idx.filter((k) => isRainHour(shown, k)), say = says[i], hot = (k) => isHeavyHour(hl, k);
       if (isPrecipCode(daily.code[i]) && !FEW_CODES.has(daily.code[i]) && !st.night) {
         const all = say.match(/^(?:Ganztags|Weiterhin|Immer wieder|Tagsüber) (.+?)(,|$)/)?.[1], sort = codeSort(daily.code[i]), is = sort === 'storm' ? isThunder : sort === 'ice' ? isFreezing : null;
-        if (/^Ganztags/.test(say)) test('„Ganztags“ steht nur vor dem, was die meisten Stunden bringen', 'ganztags', [[/gewitter/i, isThunder], [/gefrierend/i, isFreezing]].every(([re, on]) => !re.test(all) || wetH.filter((k) => on(hl.code[k])).length >= DAY_TEXT.wetShare * st.idx.length), `${at} / ${wxText(daily.code[i])}`);
+        if (/^Ganztags/.test(say)) test('„Ganztags“ steht nur vor dem, was die meisten Stunden bringen', 'ganztags', [[/gewitter/i, isThunder], [/glatteis|glätte/i, isFreezing]].every(([re, on]) => !re.test(all) || wetH.filter((k) => on(hl.code[k])).length >= DAY_TEXT.wetShare * st.idx.length), `${at} / ${wxText(daily.code[i])}`);
         if (is) test('Gewitter und gefrierender Regen im Symbol stehen auch in der Zeile, eine Stunde genügt', 'ganztags', wetH.some((k) => is(hl.code[k])) && kindIn(say) === (is === isThunder ? 'Gewitter' : 'Eis'), at);
         else {
-          test('„zeitweise stark“ genau bei einer starken Stunde', 'stark', strong(say) === wetH.some(hot), at);
-          test('Symbol für starken Regen oder Schnee: Die Zeile sagt „zeitweise stark“', 'stark', !isHeavyCode(daily.code[i]) || strong(say), `${at} / ${wxText(daily.code[i])}`);
+          test('„teils stark“ genau bei einer starken Stunde', 'stark', strong(say) === wetH.some(hot), at);
+          test('Symbol für starken Regen oder Schnee: Die Zeile sagt „teils stark“', 'stark', !isHeavyCode(daily.code[i]) || strong(say), `${at} / ${wxText(daily.code[i])}`);
           if (strong(say)) test('… und das Symbol zeigt dann mindestens „Regen“', 'stark', !/light|drizzle|^snow-showers/.test(wxIconKey(daily.code[i])), `${at} / ${wxIconKey(daily.code[i])}`);
           test('„Schauer“ genau neben dem Schauersymbol', 'schauerZeile', /schauer/i.test(say) === daily.code[i] in TO_STEADY, `${at} / ${wxText(daily.code[i])}`);
           if (sort === 'mix' && !/regen und schnee/i.test(say)) test('„Regen, abends Schnee“ nur bei einem Übergang', 'uebergang', /^(\S.*?)?(regen|schnee).*, .*(regen|schnee)/i.test(say), at);
         }
-        test('„Eher …“ genau, wenn die Uhrzeit unsicher ist', 'offen', daily.timeOpen[i] ? /^(Eher|Ganztags|Immer wieder|Regen|Schnee|Zeitweise)/.test(say) : !/^Eher/.test(say), at);
-        const from = say.match(/^Ab (?:dem )?(mittags|Vormittag|Nachmittag|Abend|späten Abend|Morgen)/)?.[1], hour0 = localParts(hl.time[wetH[0]], shown.tz).h, start = { Morgen: [6, 9], Vormittag: [9, 12], mittags: [12, 14], Nachmittag: [14, 18], Abend: [18, 21], 'späten Abend': [21, 24] }[from];
+        test('„Eher …“ genau, wenn die Uhrzeit unsicher ist', 'offen', daily.timeOpen[i] ? /^(Eher|Ganztags|Immer wieder|Regen|Schnee|Teils)/.test(say) : !/^Eher/.test(say), at);
+        const from = say.match(/^Ab (?:dem )?(mittags|vormittags|nachmittags|Abend|späten Abend|Morgen)/)?.[1], hour0 = localParts(hl.time[wetH[0]], shown.tz).h, start = { Morgen: [6, 9], vormittags: [9, 12], mittags: [12, 14], nachmittags: [14, 18], Abend: [18, 21], 'späten Abend': [21, 24] }[from];
         if (start) test('„Ab …“ nennt die Tageszeit der ersten nassen Stunde', 'zeit', hour0 >= start[0] && hour0 < start[1], `${at}, ab ${hour0} Uhr`);
       }
       const cover = tiles.match(/Bewölkung (\d+) %/)?.[1], ahead = st.idx.filter((k) => !isRainHour(shown, k) && !isFog(hl.code[k]));
@@ -150,9 +150,9 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
     if (hour >= DRY_DAY_FROM && /^Heute/.test(first) && wet) {
       test('Fazit und Tageszeile: dieselbe Art Niederschlag', 'gleich', kind === kindIn(row), both);
       // Nennt das Fazit einen Regen von jetzt nicht mit („Noch …“), reden beide vom selben
-      if (!FEW_CODES.has(daily.code[0]) && !/^(Heute|Heute noch) (nasskalt|grau|trüb|regnerisch|Dauerregen|winterlich|gefrierender|immer wieder (starke )?Gewitter)/.test(first)) test('Fazit und Tageszeile: dieselbe Tageszeit', 'zeit', whenIn(first.replace(/, \S+( \S+)? Nebel/, '')) === whenIn(row), both);
+      if (!FEW_CODES.has(daily.code[0]) && !/^(Heute|Heute noch) (nasskalt|grau|trüb|regnerisch|Dauerregen|winterlich|Glatteis|Glätte|immer wieder (starke )?Gewitter)/.test(first)) test('Fazit und Tageszeile: dieselbe Tageszeit', 'zeit', whenIn(first.replace(/, \S+( \S+)? Nebel/, '')) === whenIn(row), both);
       test('Fazit und Tageszeile: gleich stark', 'stark', strong(first) === strong(row), both);
-      if (/schauer/i.test(first)) test('Fazit „Schauer“ nur neben dem Schauersymbol', 'schauer', daily.code[0] in TO_STEADY || /gewitter|gefrierend/i.test(first), `${both} / ${wxText(daily.code[0])}`);
+      if (/schauer/i.test(first)) test('Fazit „Schauer“ nur neben dem Schauersymbol', 'schauer', daily.code[0] in TO_STEADY || /gewitter|glatteis|glätte/i.test(first), `${both} / ${wxText(daily.code[0])}`);
       test('Fazit „Dauerregen“ nur neben dem Symbol „Dauerregen“', 'gleich', !/Dauerregen/.test(first) || wxText(daily.code[0]) === 'Dauerregen', both);
     }
     const snow = text.join(' ').match(/Rund (\d+) cm/)?.[1];

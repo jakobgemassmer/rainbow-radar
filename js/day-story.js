@@ -40,11 +40,12 @@ export function describe(d, wet, { code = null, sun = false } = {}) {
 
 /** Nieselregen, auch vereinzelt */
 export const isDrizzle = (code) => DRIZZLE_CODES.has(code) || code === FEW.drizzle;
-/** Was describe sagt, in Worten. „Schauer“ heißt es genau dann, wenn das Symbol sie zeigt, „zeitweise stark“ ab einer starken Stunde */
-export function rainWord({ code, sort, heavy }) {
+/** Was describe sagt, in Worten. Gefrierender Regen heißt wie der Hinweis „Glatteis“ oder „Glätte“, „Schauer“ heißt es genau dann, wenn das Symbol sie zeigt, „teils stark“ ab einer starken Stunde */
+export function rainWord({ code, sort, heavy, black = !isDrizzle(code) }) {
   const showers = code in TO_STEADY, snow = sort === 'snow';
   if (sort === 'storm') return heavy ? W.heavyStorm : W.storm;
-  if (sort === 'ice' || sort === 'mix') return `${sort === 'ice' && isDrizzle(code) ? W.iceDrizzle : W[sort]}${heavy ? `, ${W.heavy}` : ''}`;
+  if (sort === 'ice') return black ? W.blackIce : W.slippery;
+  if (sort === 'mix') return `${W.mix}${heavy ? `, ${W.heavy}` : ''}`;
   if (heavy) return `${W.heavy}${showers ? `e ${snow ? W.snowShowers : W.showers}` : `er ${snow ? W.snowfall : W.rain}`}`;
   return showers ? (snow ? W.snowShowers : W.showers) : snow ? W.snow : isDrizzle(code) ? W.drizzle : W.rain;
 }
@@ -121,7 +122,7 @@ export const tellParts = (parts, word = rainWord) => parts.map((p) => [p.when, w
 /**
  * Aussage zu Tag i, heute ab jetzt: { code: Symbol, risk (%), kind: Art des Risikos, open: Uhrzeit unsicher, maybe: „Gewitter möglich“,
  * sun: Schauer statt Regen, idx: Stunden, für die sie gilt, rain: rainStory oder null, night: Es fällt nur in der Nacht vor dem Tag,
- * strong: Was das Symbol zeigt, ist zeitweise stark }
+ * strong: Was das Symbol zeigt, ist teils stark }
  */
 export function dayStory(d, i) {
   const code = d.daily.code[i], { hours } = dayHours(d)[i], left = fromNow(d, hours.map((x) => x.i)), { risk, kind } = dayRain(d, i);

@@ -68,7 +68,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   only('ganzzahliger UV-Index (js/units.js: uvIndex)', /Math\.round\([^()]*\buv/i);
   only('Beginn des Tages (js/days.js: byDay)', /DRY_DAY_FROM|\.h >= \d/);
   only('Wohin der Luftdruck geht (js/ui-tiles.js: pressureTrend)', /'steigt'|'fällt'/, ['ui-tiles']);
-  only('Wörter für Himmel (js/weathercodes.js: skyWord) und Niederschlag (js/config/display.js: RAIN_WORDS)', /['\s](sonnig|heiter|wolkig|(stark )?bewölkt|viele Wolken|Sonne und Wolken|bedeckt|Nieselregen|Schneeregen|Schauer|gefrierender Regen|Eisregen|(zeitweise|kräftig)\S* \S+)['\s,.]/i);
+  only('Wörter für Himmel (js/weathercodes.js: skyWord) und Niederschlag (js/config/display.js: RAIN_WORDS)', /['\s](sonnig|heiter|wolkig|(stark )?bewölkt|viele Wolken|Sonne und Wolken|bedeckt|Nieselregen|Schneeregen|Schauer|gefrierender Regen|Eisregen|(zeitweise|teils stark|kräftig)\S* \S+)['\s,.]/i);
   only('Art, Stärke und Dauer eines Tages (js/day-story.js)', /\b(isHeavy|isHeavyHour|rainCode)\(/);
   only('Schneehöhe in der eingestellten Einheit (js/units.js: snowDepth)', /[\s}]cm(`|'|\$\{NB\})/);
   only('Frost und Hitze gerundet wie die Zahl daneben (js/units.js: tempBelow)', /\b(lo|hi) [<>]=? /);

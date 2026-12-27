@@ -216,7 +216,7 @@ export const DAY_TEXT = frozen({
   halfFrom: 12, nightFrom: 21, // Uhr – ab hier „Heute noch …“ bzw. nur noch „Nacht“
   tomorrowFrom: 20, // Uhr – spätestens ab hier ein Satz zu morgen, sonst ab Sonnenuntergang
   gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
-  longH: 4,        // h – länger: „ab dem Nachmittag“ statt „am Nachmittag“
+  longH: 4,        // h – länger: „ab nachmittags“ statt „nachmittags“
   soonH: 2,        // h – Regen von jetzt, der bis dahin aufhört, steht nur als „Noch …, danach …“ da …
   soonMm: 5,       // mm – … außer er bringt mindestens so viel
   wetShare: 0.6,   // Anteil nasser Stunden, ab dem der ganze Tag als nass gilt
@@ -230,10 +230,10 @@ export const DAY_TEXT = frozen({
   hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
   // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
   parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'morgens', from: 'ab dem Morgen' },
-    { to: 12, at: 'vormittags', from: 'ab dem Vormittag' }, { to: 14, at: 'mittags', from: 'ab mittags' }, { to: 18, at: 'nachmittags', from: 'ab dem Nachmittag' },
+    { to: 12, at: 'vormittags', from: 'ab vormittags' }, { to: 14, at: 'mittags', from: 'ab mittags' }, { to: 18, at: 'nachmittags', from: 'ab nachmittags' },
     { to: 21, at: 'abends', from: 'ab dem Abend' }, { to: 24, at: 'spätabends', from: 'ab dem späten Abend' }],
   // Regen von Anfang an, bis zu dieser Uhrzeit
-  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'morgens' }, { to: 12, name: 'vormittags' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis in den Nachmittag' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
+  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'morgens' }, { to: 12, name: 'vormittags' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis nachmittags' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
 });
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });

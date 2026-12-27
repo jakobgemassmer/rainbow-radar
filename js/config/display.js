@@ -28,8 +28,8 @@ export const DAY_SEGMENTS = frozen([
 ]);
 /** Was fällt, in Worten (js/wx.js: codeSort; js/day-story.js: rainWord): Tageszeile, Fazit und Hinweis zur unsicheren Uhrzeit.
  *  sleet: nur, was jetzt fällt – der Kopf nennt es so. Der Himmel heißt überall wie das Symbol (js/weathercodes.js: skyWord) */
-export const RAIN_WORDS = frozen({ storm: 'Gewitter', heavyStorm: 'starke Gewitter', ice: 'gefrierender Regen', iceDrizzle: 'gefrierender Nieselregen', mix: 'Regen und Schnee', sleet: 'Schneeregen',
-  snow: 'Schnee', snowfall: 'Schneefall', snowShowers: 'Schneeschauer', rain: 'Regen', drizzle: 'Nieselregen', showers: 'Schauer', heavy: 'zeitweise stark' });
+export const RAIN_WORDS = frozen({ storm: 'Gewitter', heavyStorm: 'starke Gewitter', ice: 'gefrierender Regen', iceDrizzle: 'gefrierender Nieselregen', blackIce: 'Glatteis', slippery: 'Glätte', mix: 'Regen und Schnee', sleet: 'Schneeregen',
+  snow: 'Schnee', snowfall: 'Schneefall', snowShowers: 'Schneeschauer', rain: 'Regen', drizzle: 'Nieselregen', showers: 'Schauer', heavy: 'teils stark' });
 /** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
 export const DAY_MID_H = 3;
 /** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */

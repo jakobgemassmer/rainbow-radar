@@ -94,7 +94,7 @@ const withSun = (code, sun) => (sun == null ? code : (sun ? TO_SHOWERS : TO_STEA
  * Symbol für mehrere nasse Stunden idx: Regen, Schnee oder beides nach dem Schneeanteil ihrer ganzen Menge (js/wx.js: kindOf);
  * codes: ihre Codes, der wichtigste zuerst. Steht vorn gefrierender Regen, bleibt er – Glatteis geht vor. sun: siehe withSun.
  * „Nieselregen“ oder „Leichter Regen“ sagt die mittlere Menge ihrer nassen Stunden (js/wx.js: lightCode), eine starke Stunde macht
- * daraus mindestens „Regen“: Sonst stünde ein Tropfen neben „zeitweise stark“.
+ * daraus mindestens „Regen“: Sonst stünde ein Tropfen neben „teils stark“.
  */
 function wetCode(d, all, codes, sun) {
   const idx = all.filter((i) => isRainHour(d, i)), share = shareIn(d.hourly, idx), kind = kindOf(share), { mm, hours } = rainOf(d.hourly, idx);

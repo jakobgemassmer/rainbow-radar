@@ -54,11 +54,14 @@ function word(x) {
   return mm <= T.dropsMm ? WORD_DROPS : x.code in TO_STEADY || isDrizzle(x.code) || mm >= T.someMm ? rainWord(x) : 'etwas Regen';
 }
 
+/** Fällt es schon, heißt auch gefrierender Regen, was er ist: „Noch Glatteis, danach …“ verspräche, dass es dann weg ist */
+const fallWord = (x) => (x.sort === 'ice' ? (isDrizzle(x.code) ? RAIN_WORDS.iceDrizzle : RAIN_WORDS.ice) : word(x));
+
 /** Der ganze Zeitraum ist nass: Das sagt schon alles, der Himmel dahinter fällt weg. long: „Dauerregen“ wie im Symbol */
 function wetDay(x, night, long) {
   const strong = x.heavy ? `, ${RAIN_WORDS.heavy}` : '';
   if (x.sort === 'storm') return night ? 'mit Gewittern' : `immer wieder ${rainWord(x)}`;
-  if (x.sort === 'ice') return `${night ? 'mit gefrierendem Regen' : RAIN_WORDS.ice}${strong}`;
+  if (x.sort === 'ice') return `${night ? 'mit ' : ''}${rainWord(x)}`;
   if (x.sort === 'mix') return `nasskalt mit Regen und Schnee${strong}`;
   if (x.sort === 'snow') return `${night ? '' : 'winterlich '}mit ${x.cm >= T.muchSnowCm ? 'viel ' : x.cm < T.snowCm ? 'etwas ' : ''}Schnee${strong}`;
   if (long) return `Dauerregen${strong}`;
@@ -96,7 +99,7 @@ function verdict(d, idx, { day = null, soon = -1 } = {}) {
 function turning(d, idx) {
   const { code } = d.hourly, now = codeSort(code[idx[0]]), at = idx.findIndex((i) => isPrecipCode(code[i]) && codeSort(code[i]) !== now);
   if (now === 'storm' || at < 0) return null;
-  const [a, b] = [idx.slice(0, at), idx.slice(at)].map((part, k) => word(describe(d, part, { code: k ? null : code[idx[0]] })).replace('etwas ', ''));
+  const [a, b] = [idx.slice(0, at), idx.slice(at)].map((part, k) => (k ? word : fallWord)(describe(d, part, { code: k ? null : code[idx[0]] })).replace('etwas ', ''));
   const first = a === WORD_DROPS && !FEW_CODES.has(code[idx[0]]) ? 'Regen' : a;
   return first === b ? null : `${first}, ${at === 1 ? 'gleich' : 'später'} ${b}`;
 }
@@ -110,7 +113,7 @@ function still(d, v, from, end, night) {
   if (night && v.full) return null;
   const wet = h.time.map((_, i) => i).filter((i) => i >= s && i <= end && isRainHour(d, i)), e = events(wet)[0];
   if (!e || (now ? e.a !== s : e.a >= from) || v.list.some((x) => x.a < e.b)) return null;
-  const idx = wet.filter((i) => i < e.b), x = describe(d, idx, { code: now ? h.code[s] : null }), said = x.sort === 'mix' && now ? RAIN_WORDS.sleet : word(x);
+  const idx = wet.filter((i) => i < e.b), x = describe(d, idx, { code: now ? h.code[s] : null }), said = x.sort === 'mix' && now ? RAIN_WORDS.sleet : (now ? fallWord : word)(x);
   // „ein paar Tropfen“ passt zu „Vereinzelt …“, nicht zu „Leichter Regen“
   const what = (now && turning(d, idx)) || (said === WORD_DROPS && !FEW_CODES.has(h.code[e.a]) ? (isDrizzle(x.code) ? RAIN_WORDS.drizzle : 'etwas Regen') : said);
   const then = v.rain ? v.text : v.sky;
@@ -121,14 +124,15 @@ function still(d, v, from, end, night) {
 
 /** Was am Zeitraum idx sonst auffällt, das Wichtigste zuerst. rain: was von jetzt an fällt (describe), Böen zählen ebenso ab jetzt:
  *  Der Hinweis „Sturmböen“ darüber wartet auch nicht auf den Morgen. ti: der Tag, für den das Fazit gilt; null: die Nacht.
+ *  said: der erste Satz; Glatteis oder Glätte, die er schon nennt, stehen hier nicht noch einmal.
  *  Frost und Hitze zählen gerundet, wie die Zahl daneben: „Dauerfrost“ nicht neben 0°. Ergebnis: [{ text, urgent }] */
-function extras(d, idx, rain, ti, maybe) {
+function extras(d, idx, rain, ti, maybe, said) {
   const h = d.hourly, out = [], gust = max(h.gust.slice(d.hourIndex, idx.at(-1) + 1).filter((v) => v != null)) || 0, lo = min(pick(h.temp, idx)), night = ti == null, hi = night ? null : d.daily.tmax?.[ti];
   // am Tag dieselbe Schneehöhe wie in der Kachel „Niederschlag“ des Tagesdetails
   const cm = night ? rain.reduce((s, x) => s + x.cm, 0) : d.daily.left[ti].cm, deep = cm >= T.snowCm;
-  const say = (text, urgent = false) => out.push({ text, urgent }), slip = rain.some((x) => x.black) ? 'Glatteis' : 'Glätte';
-  if (deep) say(`Rund ${U.snowDepth(cm, 0)} Neuschnee, ${slip}.`, true);
-  else if (rain.some((x) => x.icy)) say(slip === 'Glatteis' ? 'Glatteis.' : 'Glätte möglich.', true);
+  const say = (text, urgent = false) => out.push({ text, urgent }), slip = rain.some((x) => x.black) ? RAIN_WORDS.blackIce : RAIN_WORDS.slippery, again = said.includes(slip);
+  if (deep) say(`Rund ${U.snowDepth(cm, 0)} Neuschnee${again ? '' : `, ${slip}`}.`, true);
+  else if (!again && rain.some((x) => x.icy)) say(slip === RAIN_WORDS.blackIce ? `${slip}.` : `${slip} möglich.`, true);
   if (maybe && !rain.some((x) => x.storm)) say('Gewitter möglich.', true);
   if (gust >= T.gustKmh) say(`Böen um ${U.wind(Math.round(gust / T.gustStep) * T.gustStep)}.`, gust >= T.stormKmh);
   if (night) {
@@ -186,8 +190,8 @@ export function dayText(d, now = Date.now() / 1000) {
   const run = events(h.time.map((_, i) => i).filter((i) => i >= s && i <= idx.at(-1) && isRainHour(d, i)))[0], wetNow = isPrecipCode(h.code[s]) && run?.a === s;
   const v = verdict(d, idx, { day: day ? dayStory(d, ti) : null, soon: wetNow ? Math.min(s + T.soonH, run.b) : -1 }), now0 = still(d, v, idx[0], idx.at(-1), !day);
   const lead = day ? (hour < T.halfFrom ? 'Heute' : 'Heute noch') : hour >= T.nightFrom ? 'Nachts' : 'Abends';
-  const more = extras(d, idx, [now0?.rain, v.rain].filter(Boolean), day ? ti : null, v.maybe), of = (urgent) => more.filter((x) => x.urgent === urgent).map((x) => x.text);
   const first = now0 ? now0.text : v.own ? v.text[0].toUpperCase() + v.text.slice(1) : `${lead} ${v.text}`;
+  const more = extras(d, idx, [now0?.rain, v.rain].filter(Boolean), day ? ti : null, v.maybe, first), of = (urgent) => more.filter((x) => x.urgent === urgent).map((x) => x.text);
   return [`${first}.`, ...of(true), showTomorrow(d, ti, now, hour) && tomorrow(d, ti), ...of(false)].filter(Boolean).map(glue);
 }
 
