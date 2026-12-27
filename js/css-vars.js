@@ -25,6 +25,9 @@ export function cssPx(name) {
   return n;
 }
 
+/** px, um die ein Diagramm in el höher ist als seine Grundhöhe (js/wide.js: fillView) */
+export const growOf = (el) => parseFloat(getComputedStyle(el).getPropertyValue('--grow')) || 0;
+
 /** Wert einer CSS-Variable in ms (aus „…ms“ oder „…s“), z. B. cssMs('--sheet-ms') */
 export function cssMs(name) {
   const { n, unit } = read(name);

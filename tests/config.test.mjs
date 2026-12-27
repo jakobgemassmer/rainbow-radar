@@ -12,7 +12,7 @@ import * as PAL from '../js/config/palette.js';
 import * as TUN from '../js/config/tuning.js';
 import { FX } from '../js/fx.js';
 import { SNOWFALL } from '../js/snowfall.js';
-import { skyClass, wxIconKey, wxText } from '../js/weathercodes.js';
+import { CLOUD_CODES, skyClass, skyWord, wxIconKey, wxText } from '../js/weathercodes.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -56,6 +56,28 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     FX.sway.dur, SNOWFALL.speed, SNOWFALL.sway].every(([a, b]) => a < b));
 }
 
+// ---------- Eine Quelle für gleiche Aussagen ----------
+// Tagessymbol, Tageszeile, Tagesdetail und Fazit sollen sich nicht widersprechen können: Was fällt, wie der Himmel ist, welches
+// Risiko gilt, rechnet nur js/days.js aus, die Wörter stehen nur in js/config/display.js. Die Ansichten fragen dort nach
+{
+  const views = ['day-text', 'day-phrase', 'day-tiles', 'day-build', 'ui-forecast', 'ui-tiles', 'ui-today', 'hero'].map((m) => [m, read(`js/${m}.js`).replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '')]);
+  const only = (name, re, skip = []) => { const own = views.filter(([m, src]) => !skip.includes(m) && re.test(src)).map(([m]) => m); check(`Eine Quelle: ${name}`, !own.length, own.join(', ')); };
+  only('Art des Niederschlags eines Tages (js/days.js: rainCode, dayRain)', /\b(kindOf|snowShare|isSnowy|codeKind|kindCode)\(/);
+  only('Regenrisiko eines Tages (js/days.js: dayRain)', /\b(popMax|segPop)\b/);
+  only('Schauer und Dauerregen nur nach dem Symbol (js/days.js: dayCode)', /\b(sunny\(|LONG_RAIN|SHOWER_SUN)/);
+  only('ganzzahliger UV-Index (js/units.js: uvIndex)', /Math\.round\([^()]*\buv/i);
+  only('Beginn des Tages (js/days.js: byDay)', /DRY_DAY_FROM|\.h >= \d/);
+  only('Wohin der Luftdruck geht (js/ui-tiles.js: pressureTrend)', /'steigt'|'fällt'/, ['ui-tiles']);
+  only('Wörter für Himmel (js/weathercodes.js: skyWord) und Niederschlag (js/config/display.js: RAIN_WORDS)', /['\s](sonnig|heiter|wolkig|(stark )?bewölkt|viele Wolken|Sonne und Wolken|bedeckt|Nieselregen|Schneeregen|Schauer|gefrierender Regen|Eisregen|(zeitweise|teils stark|kräftig)\S* \S+)['\s,.]/i);
+  only('Art, Stärke und Dauer eines Tages (js/day-story.js)', /\b(isHeavy|isHeavyHour|rainCode)\(/);
+  only('Schneehöhe in der eingestellten Einheit (js/units.js: snowDepth)', /[\s}]cm(`|'|\$\{NB\})/);
+  only('Frost und Hitze gerundet wie die Zahl daneben (js/units.js: tempBelow)', /\b(lo|hi) [<>]=? /);
+  const days = read('js/days.js');
+  check('Eine Quelle: Tageswerte für Wind, Böen und UV sind der Höchstwert ihrer Stunden, wie die Kurve dahinter', ['windMax', 'gustMax', 'uvMax'].every((k) => new RegExp(`\\['${k}', '\\w+', \\(v\\) => Math\\.max`).test(days)));
+  check('Eine Quelle: Das Fazit stellt die Böen vor, sobald der Hinweis „Sturmböen“ kommt', TH.DAY_TEXT.stormKmh === TH.STORM_GUST_KMH && TH.WARN_CONFIG.gust[0].min === TH.STORM_GUST_KMH);
+  check('Himmel in Worten: fünf Stufen, fünf Wörter, dieselben wie am Symbol', CLOUD_CODES.map((c) => skyWord(c)).join() === 'sonnig,heiter,wolkig,stark bewölkt,bedeckt' && CLOUD_CODES.every((c) => skyWord(c, false) === wxText(c, false).toLowerCase()));
+}
+
 // ---------- Adressen ↔ CSP (index.html) ----------
 {
   const html = read('index.html');
@@ -86,7 +108,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('index.html theme-color = --bg (hell, dunkel)', !!bg.light && meta('light') === bg.light && meta('dark') === bg.dark,
     `${meta('light')} / ${meta('dark')} ↔ ${bg.light} / ${bg.dark}`);
   const man = JSON.parse(read('manifest.webmanifest'));
-  check('Manifest: Farben = --bg', [man.theme_color, man.background_color].every((c) => Object.values(bg).includes(c)));
+  check('Manifest: Leiste = --bg, Hintergrund = Startbild (--splash-bg)', Object.values(bg).includes(man.theme_color)
+    && man.background_color === /--splash-bg:\s*(#[0-9a-f]+)/.exec(css)?.[1], `${man.theme_color} / ${man.background_color}`);
 }
 
 // ---------- Wetterkopf: Farben für jede Wetterlage, Schrift lesbar ----------
@@ -108,12 +131,27 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     if (stops.some((c) => contrast(c, text) < 4.5) || contrast(stops.at(-1), sub) < 4.5) bad.push(`${code} ${time}: Kontrast ${contrast(stops.at(-1), sub).toFixed(1)}`);
   }
   check('Wetterkopf: jede Wetterlage hat einen Himmel (Tag, Nacht), Schrift mit Kontrast ab 4,5', !bad.length, bad.join(' | '));
+  // Aktiver Menüpunkt der Seitenleiste (Fläche aus 15 % Akzent auf der Karte) und „OK“ im Tipp, hell und dunkel
+  const themes = Object.fromEntries(['hell', 'dunkel'].map((k, i) => [k, tokens.split(':root[data-theme="dark"] {')[i]])), low = [];
+  const mix = (a, b, share) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+  const share = +/\.side \[aria-current="page"\][^{]*\{ background: color-mix\(in srgb, var\(--accent\) (\d+)%, transparent\); color: var\(--accent-on-fill\)/.exec(app)?.[1] / 100;
+  for (const [name, css] of Object.entries(themes)) {
+    const v = (k) => { const x = new RegExp(`--${k}: ([^;]+);`).exec(css)[1]; return x.startsWith('var(') ? v(x.slice(6, -1)) : x; };
+    const menu = contrast(v('accent-on-fill'), mix(v('accent'), v('card'), share)), ok = contrast(v('accent'), v('accent-contrast'));
+    if (!(menu >= 4.5) || !(ok >= 4.5)) low.push(`${name}: Menü ${menu.toFixed(2)}, OK ${ok.toFixed(2)}`);
+  }
+  check('Aktiver Menüpunkt und „OK“ im Tipp: Kontrast ab 4,5, hell und dunkel', !low.length && /\.tile-hint button \{[^}]*background: var\(--accent-contrast\); color: var\(--accent\)/.test(app), low.join(' | '));
   // Schneeflocken sind überall lila wie Balken und Risiko (nur der Ton wechselt mit dem Himmel), Regen überall blau
   const violet = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return b > r && r > g + 20; };
   const flakes = [...(tokens + app).matchAll(/--ic-snow: ([^;]+);/g)].map((m) => m[1]);
   check('Schneeflocken: in jedem Symbol lila', flakes.length > 1 && flakes.every((c) => c === 'var(--snow)' || violet(c)), flakes.join(', '));
   check('Wolkig, stark bewölkt: ein Wolkenton für Kopf und Listen, hell und dunkel', (tokens + app).match(/--ic-cloud-mid:/g).length === 1);
   const icons = read('js/icons.js');
+  // Regen und Schnee: Die Flocke sitzt genau zwischen den schrägen Strichen (js/icons.js: drop läuft 2,4 nach links und 7 nach unten)
+  const [x1, y1, fx, fy, x2, y2] = /^ {2}sleet: drop\(([\d.]+), ([\d.]+)\) \+ flake\(([\d.]+), ([\d.]+)\) \+ drop\(([\d.]+), ([\d.]+)\)/m.exec(icons).slice(1).map(Number);
+  check('Regen und Schnee: Flocke mittig zwischen den Strichen', Math.abs(fx - ((x1 + x2) / 2 - 1.2)) < 0.05 && Math.abs(fy - ((y1 + y2) / 2 + 3.5)) < 0.05, `${fx}/${fy}`);
+  const sizes = ['drop', 'flake'].map((k) => new RegExp(`\\.${k}-ic \\{ width: ([\\d.]+em); height: ([\\d.]+em)`).exec(app)?.slice(1).join());
+  check('Tropfen und Flocke vor der Risiko-Angabe gleich groß', !!sizes[0] && sizes[0] === sizes[1], sizes.join(' | '));
   const noIcon = CODES.flatMap((c) => [wxIconKey(c, true), wxIconKey(c, false)]).filter((k) => !new RegExp(`^  '?${k}'?:`, 'm').test(icons));
   check('Jeder Code hat Text und Symbol', !noIcon.length && CODES.every((c) => wxText(c) !== 'Unbekannt'), noIcon.join());
 }
@@ -135,6 +173,7 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 {
   const boot = read('js/theme-boot.js');
   check('theme-boot.js liest STORAGE_NS + settings', boot.includes(`'${TUN.STORAGE_NS}settings'`));
+  check('theme-boot.js merkt sich das Startbild unter STORAGE_NS (App zurücksetzen löscht es mit)', boot.split(`'${TUN.STORAGE_NS}splash'`).length === 3);
   check('theme-boot.js: Voreinstellung = DEFAULT_SETTINGS.theme', boot.includes(`var pref = '${DSP.DEFAULT_SETTINGS.theme}'`) && boot.includes(`.theme || '${DSP.DEFAULT_SETTINGS.theme}'`));
 }
 
@@ -148,10 +187,12 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 {
   const ALLOWED = new Set(['0', '1', '2', '3', '4', '0.5', '10', '100', '1000', '60', '24', '3600', '86400', '12', '31', '365', '180', '360', '255']);
   const EXEMPT = new Set([
-    'icons.js', 'logo-mark.js', 'dials.js', // Zeichnungen (SVG/Canvas-Geometrie)
+    'icons.js', 'logo-mark.js', 'dials.js', 'rainbow.js', // Zeichnungen (SVG/Canvas-Geometrie)
+    'moon.js',                              // Mondphasen (astronomische Formel) und Mondbild
     'weathercodes.js',                      // WMO-Tabelle und Code-Gruppen
     'math.js',                              // Formeln (Mercator, OKLCH, Interpolation)
     'rv-palette.js',                        // Farbtabelle von RainViewer (Daten der Quelle)
+    'cities.js',                            // erzeugte Städteliste (tools/build-cities.py)
     'dwd-coverage.js',                      // erzeugte Abdeckungskarte des DWD (tools/dwd-coverage.py)
   ]);
   const found = [];
@@ -191,6 +232,10 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const raw = views.filter((f) => /\bfc\??\.data\??\.(?!tz\b)/.test(plain(`js/${f}`)) || imports(`js/${f}`).some((m) => m === 'settle.js')
     || /\b(?:normalizeForecast|withRadar|withRain|withPast|closeSky|withStation|withMosmix|blendForecast|blendRamp)\b/.test(plain(`js/${f}`)));
   check('Keine Ansicht liest Rohdaten der Vorhersage', views.length > 5 && !raw.length, raw.join(', '));
+  // Wetter an einem Ort zu einer Zeit: nur aus js/place-weather.js und js/rain-answer.js. Radarkarte, Favoriten und Übung zeichnen bloß
+  const own = ['radar-place.js', 'radar.js', 'howto.js', 'ui-favs.js', 'ui-today.js', 'side.js', 'fav-menu.js', 'app.js']
+    .flatMap((f) => (plain(`js/${f}`).match(/\b(?:timeline|rainText|codeForRate|nowCode|weatherAt|judgePast|rainSoon)\(/g) || []).map((x) => `${f}: ${x}`));
+  check('Radarkarte und Listen rechnen kein eigenes Wetter', !own.length, own.join(', '));
 }
 
 // ---------- Jeder Konfigurationswert wird benutzt ----------

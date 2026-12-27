@@ -28,10 +28,13 @@ export const TTL_MIN = frozen({
   model: 60,          // Modell-Raster der Radarkarte (Modelle rechnen stündlich neu; schont das Kontingent)
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage
   climateYear: 24 * 60, // Klima: unvollständiges Vorjahr (ERA5 kommt einige Tage verzögert) höchstens so oft nachladen
+  climateYearFail: 5,  // Klima: Vorjahr nicht erreichbar – so lange nicht erneut fragen (die Mittelwerte stehen schon da)
   appUpdate: 60,      // neue App-Version: beim Zurückkehren in die App höchstens so oft nachfragen (beim Start immer)
 });
 /** s – ältere (gespeicherte) „jetzt“-Werte von Open-Meteo verwerfen, dann gelten die Stundenwerte */
 export const LIVE_MAX_AGE_S = 3600;
+/** h – fehlt die Sicht in dieser Stunde, gilt die nächstgelegene, höchstens so weit entfernt */
+export const VIS_NEAR_H = 3;
 /** min – nach einem Ratenlimit ohne genaue Angabe so lange warten: minute bei einem Minutenlimit, sonst unknown */
 export const RATE_RETRY_MIN = frozen({ minute: 1, unknown: 5 });
 /** s – Radarbilder dürfen so weit „in der Zukunft“ liegen (Uhren von Gerät und Server weichen ab) */
@@ -43,7 +46,7 @@ export const DATEN_MAX_AGE_H = frozen({ mosmix: 6, sat: 5 });
 
 /** h – Zusatzdaten (js/place-cache.js) ohne neuen Abruf höchstens so lange zeigen, z. B. offline nach einem Neustart: Messwerte
  *  vergangener Stunden, aktuelle Temperatur, Stationsvorhersage, amtliche Warnungen (dazu nur, solange sie gelten) */
-export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6 });
+export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6, scene: 8760 }); // scene: Die Landschaft ändert sich nicht
 
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
@@ -62,6 +65,7 @@ export const TIMEOUT_MS = frozen({
   warnings: 10000,     // amtliche Warnungen
   satellite: 20000,    // Satellitenbild der Wolken (ein Ausschnitt)
   wind: 6000,          // Höhenwind der Satellitenwolken (ohne ihn kommt das Bild ungezogen, statt zu warten)
+  scene: 8000,         // Höhen rund um den Ort (Bild der Sichtweite-Kachel)
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
@@ -121,3 +125,6 @@ export const SW_ACTIVATE_RETRY_MS = 1000;
 export const SW_ACTIVATE_TRIES = 3;
 /** ms – Blob-URLs von Bildern so lange behalten */
 export const BLOB_KEEP_MS = 15000;
+
+/** So lange muss ein einmaliger Tipp zu sehen sein, bis er als gesehen gilt (js/hint.js) */
+export const HINT_SEEN_MS = 2000;

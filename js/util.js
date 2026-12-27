@@ -7,6 +7,8 @@ export const coord = (v) => (+v).toFixed(COORD_DECIMALS);
 /** Schlüssel eines Ortes für Zwischenspeicher: „lat,lon“ mit decimals Nachkommastellen (KEY_DECIMALS) */
 export const coordKey = (lat, lon, decimals) => `${(+lat).toFixed(decimals)},${(+lon).toFixed(decimals)}`;
 
+/** Erster Buchstabe groß */
+export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Zahl aus fremden Daten: nur endliche Zahlen, sonst null */
 export const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 /** Text aus fremden Daten: nur Strings, höchstens max Zeichen, sonst '' */

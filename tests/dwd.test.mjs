@@ -180,6 +180,52 @@ const full = (v) => new Uint8Array(G.w * G.h).fill(v);
   check('Quelle: ohne Vorhersage für +15 min -> null', (await ext(15, { z: Z, px0: t.px0, py0: t.py0, W: 4, H: 4 })) === null);
 }
 
+// ---------- „Regen in X Minuten“: ein Abruf, Ergebnis wie mit Zugrichtung ----------
+{
+  const { pointNowcast } = await import('../js/nowcast.js');
+  const { dwdFrames } = await import('../js/dwd-radar.js');
+  const { lon2px, lat2px } = await import('../js/math.js');
+  const now = Date.now(), realFetch = globalThis.fetch, urls = [];
+  globalThis.fetch = async (u) => {
+    if (!String(u).includes('brightsky')) return new Response('{}', { status: 404 });
+    const q = new URL(u).searchParams, [top, left, bottom, right] = q.get('bbox').split(',').map(Number);
+    urls.push(q);
+    const n = (bottom - top + 1) * (right - left + 1), from = Date.parse(q.get('date')) / 1000, to = Date.parse(q.get('last_date')) / 1000;
+    const measured = Math.floor(now / 300e3) * 300, iso = (t) => new Date(t * 1000).toISOString().replace('.000', '');
+    const radar = [];
+    // Stärke wechselt mit der Zeit: jede Vorlaufzeit hat ihren eigenen Wert
+    for (let t = from; t <= to; t += 300) radar.push({ timestamp: iso(t), source: `RADOLAN::RV::${iso(Math.min(t, measured))}`,
+      precipitation_5: deflateSync(Buffer.from(new Uint16Array(n).fill(5 + ((t / 300) % 7) * 6).buffer)).toString('base64') });
+    return new Response(JSON.stringify({ radar }));
+  };
+  const lat = 50.1, lon = 8.7, leads = [0, 5, 15, 30, 60, 90];
+  const list = await dwdFrames({ lat, lon, now }), ext = dwdSource.ext(list);
+  // sceneOf: RainViewer-artiges neuestes Bild; ältere sind verschoben (Zug nach Osten, 6 px je Bild)
+  const run = async (paint, withAlone) => {
+    const seen = new Set();
+    const e = withAlone ? ext : (lead, r) => ext(lead, r);
+    const loadTile = async (path, z, tx, ty) => {
+      seen.add(path);
+      const k = list.past.length - 1 - list.past.findIndex((p) => p.path === path), v = new Uint8Array(TILE * TILE);
+      for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) v[y * TILE + x] = paint(tx * TILE + x + k * 6 - lon2px(lon, z), ty * TILE + y - lat2px(lat, z));
+      return v;
+    };
+    const res = await pointNowcast({ loadTile, past: list.past, lat, lon, leads, ext: e });
+    return { res: JSON.stringify(res), images: seen.size };
+  };
+  const block = (code, x0, x1) => (dx) => (dx > x0 && dx < x1 ? code : 0);
+  const scenes = { 'Regen am Ort': block(enc(25), -90, 60), 'Schnee am Ort': block(enc(25, true), -90, 60), 'trocken': () => 0, 'Schnee zieht von weit heran': block(enc(30, true), -240, -170) };
+  for (const [name, paint] of Object.entries(scenes)) {
+    const [quick, full] = [await run(paint, true), await run(paint, false)];
+    const far = name.includes('weit');
+    check(`Regen in X Minuten: ${name} – gleiches Ergebnis ${far ? 'mit' : 'ohne'} ältere${far ? 'n' : ''} Bilder${far ? 'n' : ''}`, quick.res === full.res && full.images > 1 && (far ? quick.images > 1 : quick.images === 1),
+      `${quick.images} statt ${full.images} Bilder`);
+  }
+  globalThis.fetch = realFetch;
+  const span = urls.length ? (Date.parse(urls[0].get('last_date')) - Date.parse(urls[0].get('date'))) / 60e3 : 0;
+  check('Regen in X Minuten: Messung und Vorhersage in einem einzigen DWD-Abruf', urls.length === 1 && span === D.pointPastMin + D.fcMin, `${urls.length} Abruf(e), ${span} min`);
+}
+
 // ---------- Karte: herausgezoomt beim schon geladenen DWD-Ausschnitt bleiben ----------
 {
   const { radarList, radarListFits } = await import('../js/radar-source.js');

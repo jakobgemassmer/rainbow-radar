@@ -19,13 +19,17 @@ import { frozen } from './freeze.js';
 
 /** Stunden ab jetzt in Stundenleiste, Diagramm und Legende von „Heute“ (jetzt + 24 Stunden) */
 export const HOUR_COUNT = 25;
-/** Tagesabschnitte (Stunden von–bis, Ortszeit) – Vorschau-Details und Tagessymbol (js/days.js) */
+/** Tagesabschnitte (Stunden von–bis, Ortszeit; at: im Satz) – Vorschau-Details und Tagessymbol (js/days.js) */
 export const DAY_SEGMENTS = frozen([
-  { key: 'night', label: 'Nacht', from: 0, to: 6 },
-  { key: 'morning', label: 'Vormittag', from: 6, to: 12 },
-  { key: 'afternoon', label: 'Nachmittag', from: 12, to: 18 },
-  { key: 'evening', label: 'Abend', from: 18, to: 24 },
+  { key: 'night', label: 'Nacht', at: 'nachts', from: 0, to: 6 },
+  { key: 'morning', label: 'Vormittag', at: 'am Vormittag', from: 6, to: 12 },
+  { key: 'afternoon', label: 'Nachmittag', at: 'am Nachmittag', from: 12, to: 18 },
+  { key: 'evening', label: 'Abend', at: 'am Abend', from: 18, to: 24 },
 ]);
+/** Was fällt, in Worten (js/wx.js: codeSort; js/day-story.js: rainWord): Tageszeile, Fazit und Hinweis zur unsicheren Uhrzeit.
+ *  sleet: nur, was jetzt fällt – der Kopf nennt es so. Der Himmel heißt überall wie das Symbol (js/weathercodes.js: skyWord) */
+export const RAIN_WORDS = frozen({ storm: 'Gewitter', heavyStorm: 'starke Gewitter', ice: 'gefrierender Regen', iceDrizzle: 'gefrierender Nieselregen', blackIce: 'Glatteis', slippery: 'Glätte', mix: 'Regen und Schnee', sleet: 'Schneeregen',
+  snow: 'Schnee', snowfall: 'Schneefall', snowShowers: 'Schneeschauer', rain: 'Regen', drizzle: 'Nieselregen', showers: 'Schauer', heavy: 'teils stark' });
 /** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
 export const DAY_MID_H = 3;
 /** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
@@ -33,7 +37,7 @@ export const RADAR_TOMORROW_MAX_H = 48;
 
 /** Platzhalter beim ersten Laden: Stunden in der Stundenleiste, Textbreiten im Wetterkopf, Zeilen der Vorschau,
  *  Höhen der Klima-Platzhalter (px). Die Diagramm-Platzhalter haben die Höhe der Diagramme (css/tokens.css) */
-export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 84, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
+export const SKELETON = frozen({ hours: 7, heroEm: [8, 12], dayRows: 4, dayRowPx: 48, dayRowGapPx: 8, climateHeroPx: 150, climateChartPx: 230 });
 
 // ---------------- „Regen in X Minuten“ ----------------
 
@@ -52,10 +56,11 @@ export const RADAR_MAP = frozen({
   opacity: 0.8,             // Deckkraft von Radar, Hochrechnung und Modellbild
   zoom: 7,                  // Zoom beim Öffnen und beim Zentrieren (mindestens)
   minZoom: 3, maxZoom: 11,  // weiter heraus bzw. hinein lässt die Karte nicht zoomen
-  center: [51, 10],         // ohne Ort: Mitte Deutschlands
+  center: [51, 10],         // Ausgangslage der Karte
+  germany: [[47.3, 5.9], [55, 15]], // ohne Ort: Deutschland
+  placeZoom: 9, flyS: 1.5,  // erster Start: So nah fliegt die Karte an den Standort heran, in so vielen Sekunden
   wheelPx: 120,             // Mausrad: Pixel je Zoomstufe
   tapTolerance: 15,         // px
-  pinPx: 22,                // Standortmarke
   pane: { clouds: 340, radar: 350, snow: 450 }, // Ebenen übereinander (z-index; Leaflet: Kacheln 200, Overlays 400)
   errors: { base: 4, radar: 3 }, // so viele Kachelfehler, bis ein Hinweis erscheint
   moveDebounceMs: 700,      // nach dem Verschieben so lange warten, bis nachgeladen wird
@@ -63,6 +68,21 @@ export const RADAR_MAP = frozen({
   loadingDelayMs: 350,      // „Lädt …“ erst, wenn das Sichtbare länger lädt (Bilder aus dem Speicher: kein Aufblitzen)
   modelPad: 0.35,           // Modell-Raster: Rand um den Ausschnitt (Anteil je Seite)
   chromePx: 190,            // Vorladen vor dem ersten Öffnen: Karte so viel niedriger als das Fenster (Zeitleiste, Tableiste)
+});
+/** Ort auf der Radarkarte antippen (js/radar-place.js) */
+export const RADAR_TAP = frozen({
+  waitMs: 270,          // so lange auf ein zweites Tippen (Zoom) warten, bevor der Ort öffnet
+  slowMs: 900,          // langsamer Doppelklick der Maus: ein eben geöffneter Ort schließt wieder
+  radiusPx: 30,         // Umkreis des Fingers: Darin rastet eine Stadt ein
+  cityZoom: [7, 8, 9], cityUntil: 10, // Einrasten: immer Städte ab 200.000 Einwohnern, ab diesen Zoomstufen auch ab 100.000, 50.000, 20.000 (js/cities.js); ab cityUntil gar nicht mehr
+  ringMs: 650, outMs: 220, // Ring unter dem Finger; Ausblenden der Blase
+  dotPx: 22, zIndex: 1000,
+  nearMs: 2500,         // so lange wartet die Temperatur der Blase auf Messwert und Stationsvorhersage, dann erscheint erst die des Modells
+  edgePx: 10,           // Abstand der Blase vom Kartenrand
+  pad: { side: 26, top: 190, bottom: 130 }, // so weit bleibt der Punkt vom Rand der Karte (oben die Blase, unten die Leiste)
+  nameLine: 22,         // Ortsnamen auf der Karte: längere stehen in zwei Zeilen (Zeichen)
+  nearS: 200,           // s – Balken zu einem Zwischenbild: nächster Wert höchstens so weit entfernt
+  digits: 4, nameDigits: 3, names: 40, // Nachkommastellen der Koordinaten; Ortsnamen: gerundet gemerkt, höchstens so viele
 });
 /** Zeitleiste der Radarkarte */
 export const TIMELINE = frozen({
@@ -102,9 +122,15 @@ export const SEARCH_TYPO = frozen({
   minLength: 4, minPrefix: 3, shortPrefix: 4, cuts: 2, swaps: 4, maxVariants: 6, bigTown: 50000,
   accent: 0.5, prefixCost: 0.5, maxShare: 0.2, slack: 0.5, popWeight: 0.2,
 });
+/** Reihenfolge der Ortssuche (js/typo.js: rankPlaces): Einwohner mal Gewicht. unknown: Einwohner ohne Angabe; own: im eigenen Land;
+ *  word: Die Eingabe ist ein ganzes Wort am Anfang des Namens („Bern“ vor Bernau); first: … und Open-Meteo nennt ihn zuerst
+ *  (Valencia in Spanien vor dem größeren in Venezuela); part: Stadtteil oder Bezirk */
+export const SEARCH_RANK = frozen({ unknown: 50, own: 100, word: 100, first: 5, part: 0.02 });
 /** Sprache und Region für Datum, Uhrzeit und Zahlen */
 export const LOCALE = 'de-DE';
 /** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */
 export const PRECIP_SUM_H = 24;
 /** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
+/** Falsche Seitenbreite auf dem iPad (js/viewport.js): tolerance px, quarter Grad (Querformat), zoomed Abweichung vom Maßstab 1, tries je Drehung, checkMs nach Start, Drehen und Rückkehr */
+export const VIEWPORT = frozen({ tolerance: 40, quarter: 90, zoomed: 0.02, tries: 3, checkMs: [60, 400, 1200] });
 export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });

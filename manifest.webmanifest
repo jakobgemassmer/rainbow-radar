@@ -9,7 +9,7 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#000000",
+  "background_color": "#0f1d3f",
   "theme_color": "#000000",
   "categories": ["weather", "utilities"],
   "icons": [

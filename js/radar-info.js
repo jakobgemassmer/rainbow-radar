@@ -1,6 +1,7 @@
 // „Was zeigt die Karte?“ (Infoknopf unten rechts in der Radarkarte): Farben der Karte mit ihren Wörtern und Mengen,
 // genau wie „Regen in X Minuten“ sie nennt. Alle Grenzen kommen aus der Konfiguration (Schwellen der Regenzeile, Farbskala der Karte) – so passen Sheet, Karte und Banner zusammen.
 import { openSheet } from './sheet.js';
+import { mapSources } from './credits.js';
 import { dbzColor, dbzToRate, rateToDbz } from './radar-tiles.js';
 import { fmtNumShort } from './units.js';
 import { WET_DBZ, RAIN_RATE, SNOW_RATE, SNOW_CM_PER_MM } from './config/thresholds.js';
@@ -53,7 +54,8 @@ const head = (title, unit) => `<div class="ri-head"><h3 class="tile-title">${tit
 export function radarInfoHtml() {
   const { rain, snow } = rows();
   return `${head('Regen', 'mm pro Stunde')}${list(rain, false)}
-    ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}`;
+    ${head('Schnee', 'cm Neuschnee pro Stunde')}${list(snow, true)}
+    <p class="ri-src">${mapSources()}</p>`;
 }
 
 /** Bricht der Text des Elements um? (verschiedene Unterkanten seiner Textstücke) */

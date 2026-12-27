@@ -1,5 +1,6 @@
-// Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für „Info“ (js/ui-info.js).
+// Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für die Einstellungen (js/ui-info.js).
 import { inGermany } from './math.js';
+import { isWide } from './wide.js';
 import { dwdCovers } from './dwd-radar.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
 import { CLIMATE_ANOMALY, MOSMIX } from './config/thresholds.js';
@@ -19,17 +20,22 @@ export const C3S = link('https://climate.copernicus.eu/', 'Copernicus C3S');
 const FORECAST = `Daten: ${OPEN_METEO} (${CC_BY}, aufbereitet)`;
 const MODELS = `Modelle u.${NB}a. von ${MODEL_PROVIDERS.join(', ')}`; // u. a.: Open-Meteo wählt je Region weitere
 const MOS = MOSMIX.on ? ' und Stationsvorhersage' : ''; // js/mosmix.js
-// Radarbilder und Hochrechnung vom DWD: Die GeoNutzV verlangt diesen Vermerk
+// Radarbilder und Hochrechnung vom DWD (CC BY 4.0): Wortlaut aus seinen Vorlagen für Quellenvermerke bei veränderten Daten
 const DWD_RASTER = `Datenbasis: ${DWD}, Rasterdaten bildlich wiedergegeben`;
 
-/** Vermerk der Radarquelle auf der Karte (id der Quelle, js/radar-source.js) */
-export const RADAR_CREDIT = {
-  rainviewer: `Radar: ${RAINVIEWER}`,
-  dwd: `Radar: ${DWD_RASTER} (${BRIGHTSKY}), ${RAINVIEWER}`,
-};
-export const MAP_MODEL = link(OM_URL, 'Open-Meteo');
-/** Satellitenbild: Vermerk des DWD („Deutscher Wetterdienst, EUMETSAT“), kurz; ausgeschrieben unter Orte → Info */
-export const MAP_SAT = `${link(DWD_HOME, 'DWD')}/EUMETSAT`;
+const OSM = link('https://www.openstreetmap.org/copyright', 'OpenStreetMap');
+export const SAT = () => `${link('https://www.eumetsat.int/', 'EUMETSAT')}${NB}${new Date().getFullYear()}`;
+/** Vermerk auf der Karte: jeder Name ausgeschrieben und mit Link (OpenStreetMap, DWD und RainViewer verlangen ihn sichtbar an
+ *  der Karte), Lizenzen und Änderungen unter „Was zeigt die Karte?“ (mapSources) und in den Einstellungen (CC BY 4.0 lässt das zu).
+ *  id: Radarquelle (js/radar-source.js), model: Werte von Open-Meteo zu sehen (Modell, Temperatur am Ort), sat: Satellitenbild zu sehen */
+export const MAP_BASE = `© ${OSM}`;
+const OM_MAP = link(OM_URL, 'Open-Meteo'); // kurz, damit der Streifen in eine Zeile passt
+export const mapCredit = (id, { model, sat } = {}) => [
+  (id === 'dwd' || sat) && DWD, sat && SAT(), RAINVIEWER, model && OM_MAP,
+].filter(Boolean).join(', ');
+/** Alle Quellen der Karte ausgeschrieben */
+export const mapSources = () => `<strong>Quellen:</strong> Karte © ${OSM}-Mitwirkende (${link('https://opendatacommons.org/licenses/odbl/', 'ODbL')}) · Radar: ${DWD_RASTER} (${CC_BY}, über ${BRIGHTSKY}); Wetterdaten von ${RAINVIEWER}
+  · Satellit: ${DWD} (${CC_BY}), enthält veränderte Meteosat-Daten von ${SAT()} · Modell: ${OPEN_METEO} (${CC_BY}, aufbereitet) · Städte: ${link('https://www.geonames.org/', 'GeoNames')} (${CC_BY}) · Kartentechnik: ${link('https://leafletjs.com/', 'Leaflet')}`;
 
 /**
  * Quellenzeile am Ende von Heute, Vorschau und Klima: alle Quellen der Ansicht, mit Link (Open-Meteo verlangt ihn
@@ -45,5 +51,5 @@ export function sourceLine(view, place) {
     vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
     klima: [`${FORECAST} – Klima aus der ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
-  return `<p class="view-src">${parts.filter(Boolean).join(' · ')}<br>Details unter Orte${NB}→${NB}Info</p>`;
+  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details unter ${isWide() ? 'Einstellungen' : `Orte${NB}→${NB}Einstellungen`}</span></p>`;
 }

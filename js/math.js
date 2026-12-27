@@ -101,6 +101,8 @@ export function smoothPath(pts) {
   }
   return d;
 }
+/** Fläche zwischen Ober- und Unterkante (beide von links nach rechts) */
+export const bandPath = (up, dn) => `${smoothPath(up)}L${smoothPath([...dn].reverse()).slice(1)}Z`;
 
 // ---------------- Farbe: sRGB ↔ OKLCH ----------------
 

@@ -144,3 +144,8 @@ export function swayStyle(wind, gust) {
 }
 
 export { phase as fxPhase };
+
+/** s – Funkeln der Sterne in Sonnen- und Mondkachel (css/app.css: fx-twinkle) */
+const STAR_TWINKLE_S = 3.6;
+/** Verzögerung eines Sterns; off (0…1): eigene Phase */
+export const starDelay = (off) => phase(STAR_TWINKLE_S, off);

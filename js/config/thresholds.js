@@ -169,7 +169,7 @@ export const MODEL_MAP_MIN_MM = 0.05;
  *  Wie die effektive Bewölkung des DWD (MOSMIX „Neff“), siehe effectiveCloud in js/wx.js. */
 export const HIGH_CLOUD_WEIGHT = 0.5;
 
-/** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Überwiegend sonnig“, ab partly „Wolkig“,
+/** % effektive Bewölkung -> Symbol ohne Niederschlag: ab mostlyClear „Heiter“, ab partly „Wolkig“,
  *  ab mostlyCloudy „Stark bewölkt“, ab overcast „Bedeckt“, darunter „Sonnig“. */
 export const CLOUD_CODE = frozen({ mostlyClear: 12, partly: 30, mostlyCloudy: 60, overcast: 85 });
 
@@ -190,7 +190,7 @@ export const SUN_LIMIT = frozen([[CLOUD_CODE.mostlyCloudy, 1], [75, 0.75], [CLOU
  *  sunny). Unter minH Stunden Tageslicht entscheidet in den Abschnitten der Wettercode. DWD: – (eigene Wahl). */
 export const SHOWER_SUN = frozen({ share: 1 / 3, minH: 1 });
 
-/** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
+/** Uhr – der Tag beginnt hier, für Symbol, Tageszeile, Risiko und Fazit: Regen davor gehört zur Nacht (js/days.js: byDay). */
 export const DRY_DAY_FROM = 6;
 
 /** Sonnenkachel: Anteil Sonne je Zeitschritt, ab dem er „sonnig“ bzw. „teils sonnig“ gezeichnet wird. */
@@ -205,8 +205,36 @@ export const SKY_GLOW_MIN = 90;
 /** km/h – Untergrenzen der Beaufort-Stufen 1 bis 12 (Leiser Zug … Orkan). */
 export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]);
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
- *  wächst von 6 km/h am nächsten Tag auf 16 km/h (errKmh) nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
-export const GUST_ROUGH = frozen({ fromDay: 5, errKmh: 16, step: { kmh: 10, mph: 5, ms: 2 } });
+ *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
+export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
+/** km/h – ab hier „Sturmböen“ im Hinweis, und das Tagesfazit nennt die Böen vor allem Übrigen (DWD: Warnung vor Sturmböen ab 65) */
+export const STORM_GUST_KMH = 65;
+/** h – so viel Tageslicht muss ein Tag (heute: der Rest) noch haben, damit nur die hellen Stunden seinen Himmel bestimmen */
+export const DAY_LIGHT_H = 2;
+/** Tagesfazit im Wetterkopf (js/day-text.js) */
+export const DAY_TEXT = frozen({
+  halfFrom: 12, nightFrom: 21, // Uhr – ab hier „Heute noch …“ bzw. nur noch „Nacht“
+  tomorrowFrom: 20, // Uhr – spätestens ab hier ein Satz zu morgen, sonst ab Sonnenuntergang
+  gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
+  longH: 4,        // h – länger: „ab nachmittags“ statt „nachmittags“
+  soonH: 2,        // h – Regen von jetzt, der bis dahin aufhört, steht nur als „Noch …, danach …“ da …
+  soonMm: 5,       // mm – … außer er bringt mindestens so viel
+  wetShare: 0.6,   // Anteil nasser Stunden, ab dem der ganze Tag als nass gilt
+  showerPop: 40,   // % – ohne Regensymbol: ab hier „Schauer möglich“, ab SHOW_POP „meist trocken“
+  dropsMm: 0.3, someMm: 1.5, // mm – bis dahin „ein paar Tropfen“ bzw. „etwas Regen“
+  trendH: 6, trendSteps: 2, // h / Stufen der Bewölkung – ab so viel Tageslicht und Unterschied „erst …, später …“
+  fogH: 2,         // h – ab so viel Nebel nennt ihn das Fazit
+  sumMm: 5, muchMm: 8, // mm – darunter „leichter Regen“ an einem ganz nassen Tag; ab muchMm morgen „viel Regen“
+  snowCm: 1, muchSnowCm: 5, // cm – darunter „etwas Schnee“, ab muchSnowCm „viel Schnee“
+  gustKmh: 50, stormKmh: STORM_GUST_KMH, gustStep: 5, // km/h – ab hier nennt das Fazit Böen (DWD: Windböen ab 50), ab stormKmh weiter vorn, gerundet auf gustStep
+  hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
+  // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
+  parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'morgens', from: 'ab dem Morgen' },
+    { to: 12, at: 'vormittags', from: 'ab vormittags' }, { to: 14, at: 'mittags', from: 'ab mittags' }, { to: 18, at: 'nachmittags', from: 'ab nachmittags' },
+    { to: 21, at: 'abends', from: 'ab dem Abend' }, { to: 24, at: 'spätabends', from: 'ab dem späten Abend' }],
+  // Regen von Anfang an, bis zu dieser Uhrzeit
+  until: [{ to: 3, name: 'bis Mitternacht' }, { to: 6, name: 'bis in die Nacht' }, { to: 9, name: 'morgens' }, { to: 12, name: 'vormittags' }, { to: 14, name: 'bis zum Mittag' }, { to: 18, name: 'bis nachmittags' }, { to: 21, name: 'bis zum Abend' }, { to: 24, name: 'bis in den Abend' }],
+});
 /** km/h, ab denen der Kompass Windlinien bzw. einen pendelnden Pfeil zeigt. */
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
@@ -214,7 +242,9 @@ export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 // 7. UV
 // =====================================================================================================
 
-/** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. */
+/** m – Sichtweite: unter low „Sehr gering“ (Nebel), unter fair „Gering“, unter good „Mäßig“, unter veryGood „Gut“, sonst „Sehr gut“ */
+export const VIS_LEVEL = frozen({ low: 1000, fair: 4000, good: 10000, veryGood: 20000 });
+/** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. Es zählt der gerundete Wert, wie er dasteht (js/units.js: uvLevel). */
 export const UV_LEVEL = frozen({ moderate: 3, high: 6, veryHigh: 8, extreme: 11 });
 /** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */
 export const UV_SHOW = 3;
@@ -225,6 +255,14 @@ export const UV_SHOW = 3;
 
 /** Luftdruck-Tendenz: mehr als hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */
 export const PRESSURE_TREND = frozen({ hpa: 1, hours: 3 });
+/** hPa auf Meereshöhe – darunter „Tiefdruck“, darüber „Hochdruck“; normal: Mittel der Erde, min und max: Enden des Barometers; dayHpa: so viel Unterschied vom Anfang zum Ende eines Tages heißt „steigt“ bzw. „fällt“ */
+export const PRESSURE_LEVEL = frozen({ low: 1005, high: 1021, normal: 1013, min: 980, max: 1046, dayHpa: 3 });
+/**
+ * Landschaft in der Sichtweite-Kachel (js/scene.js). rings: Höhen rund um den Ort [km, Anzahl]; Stadt: ab 200.000 Einwohnern im Umkreis
+ * cityKm, ab 100.000 in townKm; Küste: mindestens seaPoints Punkte auf 0 m (ohne den äußeren Ring); Berge: Höhenunterschied ab relief (m),
+ * hoch gelegene Orte (high) schon ab highRelief. clearM: ab dieser Sicht (m) sind Ferne, Mitte und Nähe ganz zu sehen, faint: so viel bleibt immer
+ */
+export const SCENE = frozen({ rings: [[2, 6], [5, 8], [10, 10]], cityKm: 9, townKm: 5, seaPoints: 3, relief: 450, high: 650, highRelief: 180, clearM: [16000, 5000, 600], faint: [0.05, 0.12, 0.5] });
 
 // =====================================================================================================
 // 9. Luftqualität und Pollen
@@ -374,7 +412,7 @@ export const WARN_CONFIG = frozen({
   /** Windböen in km/h, wie beim DWD: Sturmböen 65–89 und schwere Sturmböen 90–104 (Stufe 2), orkanartige Böen ab 105
    *  (Stufe 3). Orkanböen ab 120 (3) und extreme ab 140 (4) heißen hier auch „Orkanartige Böen“, der Spitzenwert steht dabei. */
   gust: [
-    { min: 65, level: 2, title: 'Sturmböen' },
+    { min: STORM_GUST_KMH, level: 2, title: 'Sturmböen' },
     { min: 90, level: 2, title: 'Schwere Sturmböen' },
     { min: 105, level: 3, title: 'Orkanartige Böen' },
   ],
@@ -386,9 +424,10 @@ export const WARN_CONFIG = frozen({
   ],
 
   /** Glätte: Schneefall bei höchstens snowTempMax °C, oder Regen bei rainTempMin … rainTempMax °C (Boden
-   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht): Stufe level. Gefrierender
-   *  Regen/Niesel (freezingCodes) immer „Glatteis“, Stufe freezingLevel. */
-  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, level: 2, freezingCodes: [56, 57, 66, 67], freezingLevel: 3 },
+   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht): Stufe level. Gefrierender Regen (blackIce) ab
+   *  precipMin ist „Glatteis“, Stufe blackIceLevel; gefrierender Niesel und kleinere Mengen bleiben „Glätte“. Warnt der DWD
+   *  zu dieser Zeit nicht vor Glätte (nur Deutschland, wenn er erreichbar ist), gilt auch für „Glatteis“ level. */
+  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, level: 2, blackIce: [66, 67], blackIceLevel: 3 },
 
   /** Starkregen: Stundenmenge (mm) oder 6-Stunden-Summe (mm).
    *  DWD: 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4).

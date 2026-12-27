@@ -10,7 +10,7 @@
 import { fetchJSON } from './api.js';
 import { lru } from './util.js';
 import { cachedVals, peekTileVals, cpuRun, hurry, TILE } from './radar-tiles.js';
-import { gridBox, boxCells, boxContains, coverageDist, inCoverage, anyCovered, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
+import { gridBox, boxCells, boxContains, coverageDist, inCoverage, anyCovered, geometry, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
 import { frameDue } from './radar-frames.js';
 import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
 import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
@@ -49,7 +49,7 @@ export function dwdWants({ view = null, lat, lon, now = Date.now(), anyway = fal
 /** Liegt der Kartenausschnitt ganz in einem schon geladenen DWD-Ausschnitt (dann lädt er nichts nach)? */
 export function dwdHolds(view) {
   const need = gridBox(view);
-  return !!need && stores.some((s) => boxContains(s.box, need));
+  return !!need && stores.some((s) => !s.point && boxContains(s.box, need));
 }
 
 /** Reicht der geladene Ausschnitt der Bildliste noch für den Kartenausschnitt? */
@@ -101,11 +101,12 @@ let failed = false; // letzter Abruf gescheitert (bis einer klappt): Hinweis „
 export const dwdDown = () => failed;
 const fail = (now, unreachable) => { failedUntil = now + DWD_POLL.failMin * MIN_MS; failed = unreachable; };
 
-/** Ausschnitt, der need enthält (zuletzt benutzt nach hinten), sonst ein neuer mit want; fcMin: Vorhersage so weit (min) */
-function storeFor(need, want, fcMin) {
-  let st = stores.find((s) => boxContains(s.box, need));
+/** Ausschnitt, der need enthält (zuletzt benutzt nach hinten), sonst ein neuer mit want; fcMin: Vorhersage so weit (min);
+ *  point: nur für „Regen in X Minuten“ (weniger Vergangenheit, DWD_RADAR.pointPastMin – der Karte genügt das nicht) */
+function storeFor(need, want, fcMin, point) {
+  let st = stores.find((s) => (point || !s.point) && boxContains(s.box, need));
   if (st) stores.splice(stores.indexOf(st), 1);
-  else st = { id: ++seq, box: want, past: new Map(), fc: new Map(), fcRun: 0, fcMin, at: 0, pending: null, fcPending: null };
+  else st = { id: ++seq, box: want, point, past: new Map(), fc: new Map(), fcRun: 0, fcMin, at: 0, pending: null, fcPending: null };
   if (fcMin > st.fcMin) { st.fcMin = fcMin; st.fcRun = 0; } // ein Ort braucht weiter voraus als die Karte
   stores.push(st);
   if (stores.length > D.stores) stores.shift();
@@ -113,15 +114,17 @@ function storeFor(need, want, fcMin) {
 }
 const newestOf = (st) => Math.max(0, ...st.past.keys());
 
-/** Neue Messungen laden (beim ersten Mal DWD_RADAR.pastMin zurück) */
+/** Neue Messungen laden (beim ersten Mal DWD_RADAR.pastMin zurück). Für einen Ort die Vorhersage in derselben Antwort:
+ *  „Regen in X Minuten“ braucht beides und wartet so nur auf einen Abruf */
 function refresh(st, now) {
   return (st.pending ||= (async () => {
-    const newest = newestOf(st), to = floorStep(now);
-    const from = newest ? newest + STEP : floorStep(now - D.pastMin * 60);
+    const newest = newestOf(st), to = floorStep(now), pastS = (st.point ? D.pointPastMin : D.pastMin) * 60;
+    const from = newest ? newest + STEP : floorStep(now - pastS);
     if (from <= to) {
-      const { past } = parseRadar(await fetchJSON(radarUrl(st.box, from, to), { timeout: TIMEOUT_MS.dwdRadar }));
+      const { past, fc } = parseRadar(await fetchJSON(radarUrl(st.box, from, st.point ? to + st.fcMin * 60 : to), { timeout: TIMEOUT_MS.dwdRadar }));
       for (const [t, b] of past) st.past.set(t, b);
-      for (const t of st.past.keys()) if (t < to - D.pastMin * 60) st.past.delete(t);
+      for (const t of st.past.keys()) if (t < to - pastS) st.past.delete(t);
+      if (st.point && fc.length) { st.fc = new Map(fc); st.fcRun = newestOf(st); }
     }
     st.at = Date.now();
   })().finally(() => { st.pending = null; }));
@@ -158,8 +161,8 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
   // Karte: gebraucht wird der sichtbare Ausschnitt, geladen mit Rand (so lädt leichtes Verschieben/Zoomen nichts nach)
   const area = view || { s: lat - dLat, n: lat + dLat, w: lon - dLon, e: lon + dLon };
   const need = gridBox(area), want = view ? gridBox(area, D.pad) : need;
-  if (!need || (boxCells(want) > D.maxCells && !stores.some((s) => boxContains(s.box, need)))) throw new Error('Ausschnitt zu groß für das DWD-Radar');
-  const st = storeFor(need, want, view ? RADAR_SPAN_MIN : D.fcMin);
+  if (!need || (boxCells(want) > D.maxCells && !stores.some((s) => !s.point && boxContains(s.box, need)))) throw new Error('Ausschnitt zu groß für das DWD-Radar');
+  const st = storeFor(need, want, view ? RADAR_SPAN_MIN : D.fcMin, !view);
   try {
     if (dwdDue(newestOf(st) || null, st.at, now)) await refresh(st, now / 1000);
     loadForecast(st).catch(() => {}); // gleich mitladen: die Hochrechnung braucht sie (ext), so wartet sie nicht darauf
@@ -185,6 +188,18 @@ async function rvTile(list, t, z, x, y, urgent = false, alive = null) {
   const zr = Math.max(0, Math.min(z, src.maxZoom) - D.rvCoarser), k = 2 ** (z - zr);
   const vals = await src.load(rv, p.path, zr, Math.floor(x / k), Math.floor(y / k), urgent, alive);
   return vals && upscaleTile(vals, zr, z, x, y);
+}
+
+/** Vorarbeit für das neueste DWD-Bild im Bereich { z, tx0, ty0, nx, ny }, während es noch lädt: die RainViewer-Kacheln
+ *  (Regen oder Schnee) holen und die Lage der Pixel im DWD-Raster rechnen. rv: Bildliste von RainViewer, rvSrc: ihre Quelle */
+export async function warmDwd(rv, rvSrc, { z, tx0, ty0, nx, ny }, now = Date.now()) {
+  await dwdCoverage();
+  const soon = floorStep(now / 1000 - POLL.grace); // Uhrzeit, die das neueste Bild haben dürfte
+  for (let j = ty0; j < ty0 + ny; j++) for (let i = tx0; i < tx0 + nx; i++) {
+    const all = fullyDwd(dist, z, i * TILE, j * TILE, TILE, TILE);
+    rvTile({ rv, rvSrc }, all ? Infinity : soon, z, i, j, true).catch(() => {});
+    cpuRun(() => geometry(dist, z, i * TILE, j * TILE, TILE, TILE)).catch(() => {});
+  }
 }
 
 /** Vorhersage des DWD für ein Rechteck der Hochrechnung; an Kacheln ausgerichtet Kachel für Kachel (je ein Schritt in
@@ -241,13 +256,21 @@ export const dwdSource = Object.freeze({
     });
   },
   /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js);
-   *  urgent: für die sichtbare Ansicht (vor dem Vorladen rechnen) */
+   *  urgent: für die sichtbare Ansicht (vor dem Vorladen rechnen).
+   *  alone(r, leads): Zählt im Rechteck r zu allen Vorlaufzeiten allein diese Vorhersage (überall volles Gewicht)? */
   ext(list, urgent = false) {
     const st = list.store, t0 = list.past.at(-1).time;
-    return async (lead, r) => {
+    const at = (lead) => t0 + lead * 60;
+    const ext = async (lead, r) => {
       await loadForecast(st);
-      const frame = await frameOf(st, t0 + lead * 60, 'f');
+      const frame = await frameOf(st, at(lead), 'f');
       return frame && mixExt(r, frame, urgent);
     };
+    ext.alone = async (r, leads) => {
+      if (!fullyDwd(dist, r.z, r.px0, r.py0, r.W, r.H)) return false;
+      await loadForecast(st);
+      return leads.every((lead) => lead <= 0 || st.fc.has(at(lead)));
+    };
+    return ext;
   },
 });

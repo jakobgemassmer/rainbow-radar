@@ -4,6 +4,7 @@
 // Das Stylesheet richtet sich nur nach [data-theme="dark"].
 import { getSettings, on } from './state.js';
 import { report } from './util.js';
+import { paintStatusBar } from './stage.js';
 
 export const THEME_OPTIONS = [['auto', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
 
@@ -24,9 +25,7 @@ function apply() {
   const el = document.documentElement;
   const changed = el.dataset.theme !== t;
   el.dataset.theme = t;
-  // Browser-/Statusleiste in der Farbe des Hintergrunds (--bg in css/tokens.css, je Erscheinungsbild)
-  const bar = getComputedStyle(el).getPropertyValue('--bg').trim();
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = bar; });
+  paintStatusBar();
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
   if (changed) subs.forEach((fn) => { try { fn(t); } catch (e) { report(e); } });
 }

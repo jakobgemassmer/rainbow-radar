@@ -10,8 +10,8 @@
 import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
- *  Bei jeder Veröffentlichung erhöhen – nur dann lädt die App ihre Dateien neu (sonst startet sie aus dem Speicher). */
-export const APP_VERSION = '1.10.0';
+ *  Bei jeder Veröffentlichung erhöhen. Bei gleicher Version erkennt die App neue Dateien nur an der Kennung in sw.js (tools/build-site.mjs). */
+export const APP_VERSION = '1.11.0';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -26,6 +26,7 @@ export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 /** Vorhersage (Stunden, Tage, Viertelstunden, „jetzt“) und Modellvergleich */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 /** Ensemble: viele Läufe je Modell (Vorschau: Wahrscheinlichkeit und Spanne, js/ensemble.js) */
+export const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
 export const ENSEMBLE_URL = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 /** Ortssuche */
 export const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -47,8 +48,10 @@ export const M15_S = 900;
 /** Tage für Kurzabfragen (Favoritenliste, Luft/Pollen): heute und morgen – die laufende Stunde steht bei Open-Meteo
  *  (vorhergehende Stunde, s. api.js toHourStart) erst beim nächsten Zeitpunkt */
 export const SHORT_DAYS = 2;
-/** Treffer der Ortssuche */
+/** Ortssuche: So viele Treffer zeigt die App; so viele fragt sie ab, um selbst zu ordnen (Höchstzahl von Open-Meteo). Unter den ersten
+ *  zehn fehlt sonst mancher größere Ort ganz („Neustadt“ ohne Neustadt an der Weinstraße) */
 export const GEO_RESULTS = 10;
+export const GEO_FETCH = 100;
 /** Sprache der Ortsnamen */
 export const LANG = 'de';
 
@@ -150,6 +153,7 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
  *  so lädt Verschieben um bis zu ein Drittel der Karte nichts nach);
  *  maxCells: größere Ausschnitte (Tablet bei Zoom 7) zeigen RainViewer;
  *  pointKm: „Regen in X Minuten“: DWD-Werte so weit um den Ort (Rest der Hochrechnung aus RainViewer);
+ *  pointPastMin: … und so weit zurück (die Bilder für die Zugrichtung, NOWCAST.pairs, plus Spiel wie bei pastMin);
  *  pastMin: so weit zurück laden (Radarkarte RADAR_PAST_MIN plus Spiel, bis das neueste Bild da ist);
  *  fcMin: Vorhersage des DWD für „Regen in X Minuten“ so weit (Bright Sky liefert bis +2 h; die Karte braucht
  *  nur RADAR_SPAN_MIN, das spart bei großen Ausschnitten Daten);
@@ -158,9 +162,11 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
  *  geoPx: Pixel, deren Lage im DWD-Raster gemerkt wird (je Kachel, 7 Byte je Pixel) */
 export const DWD_RADAR = frozen({
   minZoom: 7, keepZoom: 6, maxZoom: 10, bandKm: 30, rvCoarser: 1, pad: 1 / 3, maxCells: 700000, pointKm: 60,
-  pastMin: 100, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
+  pastMin: 100, pointPastMin: 45, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
 });
 
+/** App-Symbol (Seitenleiste, erster Start) */
+export const APP_ICON = 'icons/icon-192.png';
 /** Kartenkacheln (OpenStreetMap) */
 export const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 /** Höchster Zoom, den OpenStreetMap liefert */
@@ -184,9 +190,11 @@ export const RV_COVERAGE_ZOOM = 6;
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
  *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.
  *  reserve: so viele davon nur für Kacheln, die die Karte gerade zeigt (Vorladen und Hochrechnung warten dann).
+ *  answer: so viele davon lässt auch der Film im Voraus („grob zuerst“) frei – so viele braucht „Regen in X Minuten“ für
+ *  einen Ort (4 Bilder × 4 Kacheln und die Abdeckung), sonst steht dort bis zu einer Minute „wird berechnet“.
  *  Nach HTTP 429 pausiert die App die Kacheln dieses Servers pauseS Sekunden. Wartende Abrufe sehen spätestens alle
  *  recheckMs nach, ob ihre Kachel noch gebraucht wird (sonst verfallen sie, js/radar-tiles.js: want). */
-export const TILE_RATE = frozen({ perMin: 90, reserve: 20, pauseS: 60, recheckMs: 1000 });
+export const TILE_RATE = frozen({ perMin: 90, reserve: 20, answer: 17, pauseS: 60, recheckMs: 1000 });
 /** Eigener Speicher für geladene Radarkacheln (Cache-Speicher des Browsers, js/radar-tiles.js): ein Treffer zählt nicht
  *  für die Abrufgrenze. Bilder, die aus der Bildliste gefallen sind, werden gelöscht; höchstens max Kacheln (je 13–40 KB) */
 export const TILE_STORE = frozen({ name: 'rr-radar-tiles', max: 600 });

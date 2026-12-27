@@ -1,6 +1,6 @@
 // Wischen zwischen den Hauptansichten (Heute ⇄ Vorschau ⇄ Radar ⇄ Klima ⇄ Orte).
 // Nur transform/opacity, passive Listener. Bereiche, die selbst waagerecht reagieren
-// (Stundenleiste, Tagesdiagramm, Karte, Schieberegler, Diagramme), sind ausgenommen.
+// (Stundenleiste, Wetterkopf, Tagesdiagramm, Karte, Schieberegler, Diagramme) und die Knöpfe der Karte sind ausgenommen.
 import { reducedMotion } from './util.js';
 import { frozen } from './config/freeze.js';
 
@@ -20,7 +20,7 @@ const SWIPE = frozen({
 });
 const S = SWIPE;
 
-const IGNORE = '.hourly, .leaflet-container, input, textarea, .chart-svg, #chart24, .sheet, .no-swipe';
+const IGNORE = '.hourly, .leaflet-container, .map-side, input, textarea, .chart-svg, #chart24, .hero-now, .sheet, .no-swipe';
 const LOCK = S.lockPx, DIST = S.dist, FLICK = S.flick, DUR = S.ms;
 
 /**
@@ -55,10 +55,11 @@ export function initSwipeNav({ views, current, go }) {
   };
 
   window.addEventListener('touchstart', (e) => {
-    if (busy || e.touches.length !== 1) { state = 'idle'; return; }
-    if (document.documentElement.classList.contains('sheet-open')) return;
+    state = 'idle'; // auch wenn das letzte Loslassen nicht ankam (berührtes Element inzwischen ersetzt)
+    if (busy || e.touches.length !== 1) return;
+    if (/\b(sheet|layer)-open\b/.test(document.documentElement.className)) return;
     if (e.target.closest(IGNORE)) return;
-    if (!e.target.closest('main')) return; // Tableiste usw. nicht
+    if (!e.target.closest('main') || !views.includes(current())) return; // Tableiste usw. nicht
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = performance.now(); dx = 0;
     state = 'pending';
   }, { passive: true });

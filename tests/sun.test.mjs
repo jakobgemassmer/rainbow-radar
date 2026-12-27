@@ -32,6 +32,18 @@ const i = 1, r = f.daily.sunrise[i], st = f.daily.sunset[i];
   check('Lücke in den Werten: keine Abschnitte', sunSteps({ time: f.hourly.time, sunshine: f.hourly.sunshine.map((v, k) => (k === f.hourly.time.findIndex((t) => t > r + 7200) ? null : v)) }, 3600, r, st).length === 0);
 }
 
+// ---------- Wenig Sonne über viele Stunden verteilt ----------
+{
+  const rise = 9 * 3600 - 720, set = 16 * 3600 + 1620, time = Array.from({ length: 24 }, (_, k) => k * 3600);
+  const light = (t) => Math.max(0, Math.min(t, set) - Math.max(t - 3600, rise)) / 3600; // heller Teil der Stunde vor t
+  const day = (secs) => ({ hourly: { time, sunshine: time.map((t) => secs(t / 3600) * light(t)) }, m15: null });
+  const sunny = (rs) => rs.filter((x) => x.lv !== 'cloud').reduce((n, x) => n + x.b - x.a, 0), whole = (rs) => rs[0].a === rise && rs.at(-1).b === set && rs.every((x, k) => !k || (x.a === rs[k - 1].b && x.lv !== rs[k - 1].lv));
+  const thin = sunRuns(day(() => 520), rise, set), one = sunRuns(day((h) => (h === 12 ? 700 : 0)), rise, set), none = sunRuns(day(() => 0), rise, set), clear = sunRuns(day(() => 3600), rise, set);
+  check('Sonnenbogen: gut 1 h über den ganzen Tag verteilt sind zu sehen (teils sonnig, doppelt so lang, um Mittag)', whole(thin) && Math.abs(sunny(thin) - 2 * 520 * (set - rise) / 3600) < 60 && thin.length === 3, JSON.stringify(thin));
+  check('Sonnenbogen: wenige Minuten in einer Stunde ergeben ein kurzes Stück in dieser Stunde, ohne Sonne bleibt er grau, volle Sonne unverändert', whole(one) && Math.abs(sunny(one) - 1400) < 2 && one[1].a >= 11 * 3600 && one[1].b <= 12 * 3600
+    && none.length === 1 && none[0].lv === 'cloud' && clear.length === 1 && clear[0].lv === 'sun', JSON.stringify([one, none, clear]));
+}
+
 // ---------- Messwerte (DWD-Station) ----------
 {
   const h0 = Math.ceil(r / 3600) * 3600; // erste volle Stunde nach Aufgang

@@ -1,7 +1,7 @@
 // Fachregeln rund um Niederschlag und Wetter-Codes – an einer Stelle, damit Heute, Vorschau, Radar,
 // Klima und Hochrechnung gleich urteilen. Rein, ohne Browser (auch von den Tests genutzt).
 
-import { SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, RAIN_MIN_TEMP, SNOW_MAX_TEMP } from './config/thresholds.js';
+import { WARN_CONFIG, SNOW_CM_PER_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE, DRIZZLE_MAX, CLOUD_CODE, HIGH_CLOUD_WEIGHT, SNOW_SHARE, KIND_SHARE, RAIN_MIN_TEMP, SNOW_MAX_TEMP } from './config/thresholds.js';
 import { tempSnow } from './temps.js';
 import { WMO, WET_CODES, SNOW_CODES, MIXED_CODES, SLEET, TO_SNOW, TO_RAIN, TO_STEADY, LIGHT_CODES, CLOUD_CODES, RATE_ROWS, FEW_CODES, isThunder, isFreezing, isCloudCode } from './weathercodes.js';
 // Die Zahlen stehen alle in js/config/thresholds.js; hier nur die Regeln.
@@ -23,7 +23,7 @@ export function effectiveCloud(total, low, mid) {
   return Math.round(lower + HIGH_CLOUD_WEIGHT * (total - lower));
 }
 
-// Untergrenzen der Stufen ab „Überwiegend sonnig“, in der Reihenfolge von CLOUD_CODES
+// Untergrenzen der Stufen ab „Heiter“, in der Reihenfolge von CLOUD_CODES
 const CLOUD_FROM = Object.values(CLOUD_CODE);
 /** Code nur nach Bewölkung (%): eine der fünf Stufen (CLOUD_CODE); ohne Angabe „Bedeckt“ */
 export const cloudCode = (cloud) => (cloud == null ? CLOUD_CODES.at(-1) : CLOUD_CODES[CLOUD_FROM.filter((from) => cloud >= from).length]);
@@ -76,6 +76,17 @@ export function withRate(code, rate, snow) {
   if (row) return row[lv];
   return code === WMO.snowGrains && lv ? codeForRate(rate, snow) : code;
 }
+/** Code gleicher Art, mindestens mäßig („Regen“, „Schneefall“); Schneeschauer kennen nur leicht und stark. Alle anderen Codes bleiben */
+export function atLeastModerate(code) {
+  if (code === RATE_ROWS.snowShowers[0]) return RATE_ROWS.snowShowers.at(-1);
+  if (LIGHT_CODES.has(code)) return RATE_ROWS.rain[1];
+  const row = LEVELS.find((r) => r.includes(code));
+  return row ? row[Math.max(1, row.indexOf(code))] : code === WMO.snowGrains ? RATE_ROWS.snow[1] : code;
+}
+/** Nennt der Code selbst schon starken Regen oder Schneefall? */
+export const isHeavyCode = (code) => LEVELS.some((r) => r.at(-1) === code);
+/** „Glatteis“ (sonst „Glätte“): gefrierender Regen, kein Niesel, ab dieser Menge – für den Hinweis und das Fazit */
+export const isBlackIce = (code, mm) => WARN_CONFIG.ice.blackIce.includes(code) && mm >= WARN_CONFIG.ice.precipMin;
 /** Schauer-Code ohne Sonne: anhaltender Niederschlag gleicher Stärke (alle anderen Codes bleiben) */
 export const steady = (code, rate) => (code in TO_STEADY ? withRate(TO_STEADY[code], rate, SNOW_CODES.has(code)) : code);
 
@@ -100,6 +111,9 @@ export const snowMajority = (n, total) => n >= total * SNOW_SHARE;
 export const kindOf = (share) => (share >= KIND_SHARE.snow - NEAR ? 'snow' : share <= KIND_SHARE.rain + NEAR ? 'rain' : 'mix');
 /** Art, die ein Code mit Niederschlag nennt; Gewitter: null (sagt nichts darüber) */
 export const codeKind = (code) => (isThunder(code) ? null : MIXED_CODES.has(code) ? 'mix' : SNOW_CODES.has(code) ? 'snow' : 'rain');
+/** Was ein Code vor allem meldet: 'storm' | 'ice' (gefrierend) | 'mix' | 'snow' | 'rain', null: trocken. Danach richten sich
+ *  Symbol, Tageszeile und Fazit; die Wörter dazu: js/config/display.js (RAIN_WORDS) */
+export const codeSort = (code) => (!isPrecipCode(code) ? null : isThunder(code) ? 'storm' : isFreezing(code) ? 'ice' : codeKind(code));
 /** Code gleicher Stärke zum Schneeanteil: Regen, Schneeregen oder Schnee; gefrierender Regen und Gewitter bleiben */
 export function kindCode(code, share) {
   if (isFreezing(code) || isThunder(code)) return code;

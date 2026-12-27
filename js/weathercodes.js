@@ -11,7 +11,7 @@ export const MOSTLY_CLOUDY = 102;
 export const SLEET = 68;
 /** Eigene Codes nur für den Tag (js/days.js: dayCode): gemischt sowie Dauerregen und anhaltender Schneefall [helle, dunkle Wolke] */
 export const DAY = { mixed: 168, rain: [163, 165], snow: [173, 175] };
-/** Codes nur nach Bewölkung: sonnig, überwiegend sonnig, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
+/** Codes nur nach Bewölkung: sonnig, heiter, wolkig, stark bewölkt, bedeckt (Index = Stufe) */
 export const CLOUD_CODES = [WMO.clear, WMO.mostlyClear, WMO.partly, MOSTLY_CLOUDY, WMO.overcast];
 /** Trocken und ohne Nebel: nur Bewölkung */
 export const isCloudCode = (code) => CLOUD_CODES.includes(code);
@@ -51,7 +51,7 @@ export const isFog = (code) => code === WMO.fog || code === WMO.rimeFog;
 
 const T = {
   0: ['Sonnig', 'Klar'],
-  1: ['Überwiegend sonnig', 'Überwiegend klar'],
+  1: ['Heiter', 'Meist klar'], // kurz, damit es im Wetterkopf in eine Zeile passt
   2: ['Wolkig'],
   102: ['Stark bewölkt'], // eigener Code
   3: ['Bedeckt'],
@@ -99,6 +99,9 @@ export function wxText(code, isDay = true) {
   return !isDay && t[1] ? t[1] : t[0];
 }
 
+/** Himmel als Satzteil: dasselbe Wort wie das Symbol, „stark bewölkt“ */
+export const skyWord = (code, isDay = true) => wxText(code, isDay).toLowerCase();
+
 export function wxIconKey(code, isDay = true) {
   const dn = isDay ? 'day' : 'night';
   switch (code) {
@@ -114,14 +117,15 @@ export function wxIconKey(code, isDay = true) {
     case 68: case 168: return 'sleet';
     case 61: return 'rain-light';
     case 63: case 163: return 'rain';
-    case 65: case 82: case 165: return 'heavy-rain';
+    case 65: case 165: return 'heavy-rain';
     case 71: case 77: return 'snow-light';
     case 73: case 173: return 'snow';
     case 75: case 175: return 'heavy-snow';
     case 80: return `showers-light-${dn}`;
     case 81: return `showers-${dn}`;
+    case 82: return `heavy-showers-${dn}`;
     case 85: return `snow-showers-${dn}`;
-    case 86: return 'heavy-snow-showers';
+    case 86: return `heavy-snow-showers-${dn}`;
     case 95: return 'thunder';
     case 96: return 'thunder-hail';
     case 99: return 'thunder-hail-heavy';

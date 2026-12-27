@@ -349,6 +349,12 @@ check('Mercator-Umrechnung', Math.abs(px2lat(lat2px(lat, z), z) - lat) < 1e-6 &&
   for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hb, t0 + 100 + i, true) === 0) fg++;
   check('Kacheln: Vorladen lässt TILE_RATE.reserve Abrufe je Minute für die sichtbare Karte frei',
     bg === TILE_RATE.perMin - TILE_RATE.reserve && fg === TILE_RATE.reserve && tileWait(hb, t0 + 200, false) > 0, `${bg} / ${fg}`);
+  // „grob zuerst“ (Film im Voraus) darf in die Reserve, lässt aber die Abrufe für „Regen in X Minuten“ frei
+  const hc = 'coarse.test';
+  let coarse = 0, answer = 0;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hc, t0 + i, false, TILE_RATE.answer) === 0) coarse++;
+  for (let i = 0; i < TILE_RATE.perMin; i++) if (tileWait(hc, t0 + 100 + i, true) === 0) answer++;
+  check('Abrufgrenze: Der Film im Voraus lässt Platz für die Regenantwort', coarse === TILE_RATE.perMin - TILE_RATE.answer && answer === TILE_RATE.answer, `${coarse} / ${answer}`);
 }
 
 // ---------- Große RainViewer-Kachel (2×TILE, eine Zoomstufe tiefer) in vier Kacheln teilen ----------

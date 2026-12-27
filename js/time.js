@@ -42,6 +42,8 @@ export const fmtHour = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).r
 export const fmtHourShort = (ts, tz) => fmt(tz, { hour: '2-digit' }).format(ms(ts)).replace(/\D/g, '');
 export const fmtWeekday = (ts, tz) => fmt(tz, { weekday: 'long' }).format(ms(ts));
 export const fmtWeekdayShort = (ts, tz) => fmt(tz, { weekday: 'short' }).format(ms(ts)).replace('.', '');
+/** Tag im Monat: „25.“ */
+export const fmtDay = (ts, tz) => `${fmt(tz, { day: 'numeric' }).format(ms(ts)).replace(/\D/g, '')}.`;
 export const fmtDateLong = (ts, tz) => fmt(tz, { weekday: 'long', day: 'numeric', month: 'long' }).format(ms(ts));
 
 /** Lokale Kalenderteile eines Zeitstempels in tz: {y,m,d,h,min} */
@@ -72,8 +74,8 @@ export function fmtAgo(ms0) {
     : d.toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/** Dauer in Sekunden als "hh:mm" (z. B. Sonnenstunden) */
-export const fmtHM = (sec) => {
-  const m = Math.round(sec / 60);
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** Dauer in Sekunden ausgeschrieben: „1 Std. 46 Min.“ (als „01:46“ sähe sie aus wie eine Uhrzeit) */
+export const fmtHMin = (sec) => {
+  const m = Math.round(sec / 60), h = Math.floor(m / 60);
+  return [h && `${h} Std.`, (m % 60 || !h) && `${m % 60} Min.`].filter(Boolean).join(' ');
 };

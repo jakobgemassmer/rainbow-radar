@@ -64,6 +64,26 @@ export function spread(steps, sec) {
 }
 
 /**
+ * Wenig Sonne, über viele Stunden verteilt, läge überall unter der Stufe „teils sonnig“ – der Bogen bliebe grau, obwohl daneben
+ * „1:10 h“ steht. Was fehlt, bekommen die sonnigsten bewölkten Schritte (bei Gleichstand die um Mittag) als „teils sonnig“, das zur
+ * Hälfte zählt; vom letzten nur so viel, wie noch fehlt.
+ */
+function showAll(steps, rise, set) {
+  const len = (st) => st.b - st.a, noon = (rise + set) / 2, off = (st) => Math.abs((st.a + st.b) / 2 - noon);
+  const list = steps.map((st) => ({ ...st, lv: sunLevel(st.s) }));
+  let need = 2 * list.reduce((n, st) => n + len(st) * (st.s - (st.lv === 'sun' ? 1 : st.lv === 'part' ? 0.5 : 0)), 0);
+  const cut = new Map();
+  for (const st of list.filter((x) => x.lv === 'cloud' && x.s > 0).sort((a, b) => b.s - a.s || off(a) - off(b))) {
+    if (need < 60) break;
+    const part = Math.min(need, len(st)), k = list.indexOf(st), lit = (x) => x && (x.lv !== 'cloud' || cut.has(x));
+    const from = lit(list[k - 1]) ? st.a : lit(list[k + 1]) ? st.b - part : st.a + (len(st) - part) / 2; // an ein helles Stück anschließen
+    cut.set(st, [{ ...st, b: from }, { ...st, a: from, b: from + part, lv: 'part' }, { ...st, a: from + part }].filter((x) => len(x) > 0));
+    need -= part;
+  }
+  return list.flatMap((st) => cut.get(st) || [st]);
+}
+
+/**
  * Abschnitte für den Bogen, gleiche Stufen zusammengefasst. Wie viel Sonne eine Stunde hat, sagen die Stundenwerte
  * (vergangene gemessen, mit Regen gedeckelt: js/settle.js) – dieselben, aus denen die Sonnenstunden des Tages stammen; die
  * Viertelstunden des Modells verteilen sie nur innerhalb der Stunde.
@@ -75,10 +95,10 @@ export function sunRuns(d, rise, set) {
     return inside.length ? spread(inside, h.s * (h.b - h.a)) : [h];
   });
   const runs = [];
-  for (const st of steps) {
-    const lv = sunLevel(st.s), last = runs.at(-1);
-    if (last && last.lv === lv) last.b = st.b;
-    else runs.push({ a: st.a, b: st.b, lv });
+  for (const { a, b, lv } of showAll(steps, rise, set)) {
+    const last = runs.at(-1);
+    if (last && last.lv === lv) last.b = b;
+    else runs.push({ a, b, lv });
   }
   return runs;
 }

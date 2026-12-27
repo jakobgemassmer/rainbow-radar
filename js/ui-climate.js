@@ -5,14 +5,16 @@ import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle } from './util.js';
 import { errorCard, pickPlaceCard } from './ui-parts.js';
+import { retryAt } from './api.js';
 import { sourceLine } from './credits.js';
 import { tempColor, tempInk, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { mean } from './stats.js';
-import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
+import { MONTHS, MONTHS_SHORT, localParts, MIN_MS } from './time.js';
+import { TTL_MIN } from './config/timing.js';
 import { SKELETON } from './config/display.js';
 import { frozen } from './config/freeze.js';
-import { cssPx } from './css-vars.js';
+import { cssPx, growOf } from './css-vars.js';
 import { CLIMATE_TEMP, TEMP_GRADIENT_STOPS } from './config/palette.js';
 import {
   getClimate, peekClimate, climateComplete, hasSnow, yearAnomaly, forecastAnomaly, monthIcon,
@@ -43,7 +45,8 @@ const CC = CLIMATE_CHART;
 const SNOW = 'var(--snow)';
 const WATER = 'var(--water)';
 
-const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null };
+const YEAR_PAUSE_MS = TTL_MIN.climateYearFail * MIN_MS;
+const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null, yearAgain: 0 }; // yearAgain: frühestens dann wieder nach dem Vorjahr fragen (ms)
 let refresh = () => {};
 let stopResize = null;
 
@@ -52,13 +55,20 @@ export function setClimateRefresh(fn) { refresh = fn; }
 
 function load(place, { retry = false } = {}) {
   const key = placeKey(place);
-  if (st.key === key && !retry && (st.busy || st.error || st.data?.year)) return;
-  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; }
+  if (st.error && Date.now() >= st.again) st.error = null; // Tageslimit vorbei
+  if (st.key === key && !retry && (st.busy || st.error || st.data?.year || Date.now() < st.yearAgain)) return;
+  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; st.yearAgain = 0; }
   if (!retry && climateComplete(place)) return; // schon vollständig (z. B. im Hintergrund vorgeladen)
   st.busy = true;
   getClimate(place)
-    .then((data) => { if (st.key === key) { st.data = data; st.error = null; } })
-    .catch((err) => { if (st.key === key && err.kind !== 'aborted') st.error = err; })
+    .then((data) => {
+      if (st.key !== key) return;
+      st.data = data; st.error = null;
+      // Ohne Vorjahr nicht gleich wieder fragen: refresh() zeichnet neu und käme sonst sofort hierher zurück
+      const e = data.yearError;
+      st.yearAgain = e ? Math.max(Date.now() + YEAR_PAUSE_MS, e.kind === 'ratelimit' ? retryAt(e) : 0) : 0;
+    })
+    .catch((err) => { if (st.key === key && err.kind !== 'aborted') { st.error = err; st.again = err.scope === 'day' ? retryAt(err) : Infinity; } })
     .finally(() => { if (st.key === key) { st.busy = false; refresh(); } });
 }
 
@@ -69,7 +79,7 @@ const f1 = (v) => U.fmtNum(v, 1);
 const days = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const inch = () => getSettings().precip === 'in';
 const mmPerDay = (mm) => (inch() ? `${U.fmtNum(U.mmToIn(mm), 2)} in/Tag` : `${f1(mm)} mm/Tag`);
-const cmPerDay = (cm) => (inch() ? `${U.fmtNum(U.cmToIn(cm), 1)} in/Tag` : `${f1(cm)} cm/Tag`);
+const cmPerDay = (cm) => `${U.snowDepth(cm)}/Tag`;
 const precipSum = (mm) => (inch() ? U.fmtNum(U.mmToIn(mm), 1) : String(Math.round(mm)));
 /** Temperaturdifferenz in der eingestellten Einheit */
 const diffValue = (d) => (getSettings().temp === 'f' ? U.cToFDiff(d) : d);
@@ -113,8 +123,9 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const d = st.data;
   if (!d?.normal) {
     root.innerHTML = head + (st.error && !st.busy
-      ? errorCard(st.error, 'data-climate="retry"')
-      : `<section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
+      ? errorCard(st.error, { attr: 'data-climate="retry"', what: 'Klimadaten', saved: false })
+      : `<section class="card sk-note" role="status"><i class="dot-spin" aria-hidden="true"></i><div><b>${NORMAL_TO - NORMAL_FROM + 1} Jahre Wetterdaten werden geladen</b><p>Beim ersten Mal kann das einige Sekunden dauern.</p></div></section>
+         <section class="card"><div class="sk sk-text" style="display:block;height:${SKELETON.climateHeroPx}px"></div></section>
          <section class="card"><div class="sk sk-chart" style="height:${SKELETON.climateChartPx}px"></div></section>`);
     return;
   }
@@ -132,16 +143,16 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
       <label class="seg-opt"><input type="radio" name="klima-mode" value="year" ${oneYear ? 'checked' : ''} ${d.year ? '' : 'disabled'}><span>${yr}</span></label>
     </div>`;
 
-  root.innerHTML = head + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
+  root.innerHTML = head + '<div class="clim-col">' + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
     + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${oneYear ? ' · ' + yr : ''}</h2>
-        <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section>`
+        <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section></div>`
     + table(ms, { oneYear, yr, cur, sea, snowy, seaFrom: d.sea?.from })
     + sourceLine('klima', place);
 
   const el = root.querySelector('#clim-chart');
   const draw = () => {
     fitLine(root);
-    el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, sel: st.sel });
+    el.innerHTML = chart(ms, { cur, sea, snowy, w: el.clientWidth, grow: growOf(el), sel: st.sel });
     if (st.sel != null) placeTip(el, ms, st.sel, { sea, snowy });
   };
   root._drawChart = draw;
@@ -174,11 +185,12 @@ function wire(root, place) {
   });
 }
 
-/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis fitFont.minPx) */
+/** Vergleichszeile einzeilig halten: auf schmalen Handys Schrift schrittweise verkleinern (bis fitFont.minPx). Bei sehr großer Schrift bricht sie um */
 function fitLine(root) {
   const span = root.querySelector('.clim-line span');
   if (!span) return;
   span.style.fontSize = '';
+  if (document.documentElement.classList.contains('big-text')) return;
   let size = parseFloat(getComputedStyle(span).fontSize);
   while (span.scrollWidth > span.clientWidth + CC.fitFont.step && size > CC.fitFont.minPx) {
     size -= CC.fitFont.step;
@@ -201,7 +213,7 @@ function hero(ms, d, { oneYear, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   const tiles = [];
   tiles.push(tile('Regen', IC.drop(CC.icon.tile), days(Math.round(c.rainDays || 0)), c.rainMm && Math.round(c.rainDays) ? `Ø ${mmPerDay(c.rainMm)}` : ''));
   if (snowy) tiles.push(tile('Schnee', IC.flake(CC.icon.tile), days(Math.round(c.snowDays || 0)), c.snowCm && Math.round(c.snowDays) ? `Ø ${cmPerDay(c.snowCm)}` : ''));
-  tiles.push(tile('Sonne', IC.sun(CC.icon.tile), c.sun != null ? `${f1(c.sun)} h` : '–', 'pro Tag'));
+  tiles.push(tile('Sonne', IC.sun(CC.icon.tile), c.sun != null ? `${f1(c.sun)} Std.` : '–', 'pro Tag'));
   if (sea) tiles.push(tile('Wasser', IC.wave(CC.icon.tile), sea[cur] != null ? deg(sea[cur]) : '–', 'im Meer'));
   const cols = tiles.length === 4 ? 2 : tiles.length;
 
@@ -246,8 +258,8 @@ function legend(ms, sea, snowy) {
     </div>`;
 }
 
-function chart(ms, { cur, sea, snowy, w, sel = null }) {
-  const W = Math.max(CC.width.min, w || CC.width.fallback), H = cssPx('--climate-chart-h'); // Höhe steht in css/tokens.css
+function chart(ms, { cur, sea, snowy, w, grow = 0, sel = null }) {
+  const W = Math.max(CC.width.min, w || CC.width.fallback), H = cssPx('--climate-chart-h') + grow; // Höhe steht in css/tokens.css
   const { l: L, r: R, t: T, b: B } = CC.pad;
   const cw = (W - L - R) / 12;
   const tv = (c) => U.tempValue(c);
@@ -304,7 +316,7 @@ function placeTip(el, ms, i, { sea, snowy }) {
   const m = ms[i];
   const rd = Math.round(m.rainDays || 0), sd = snowy ? Math.round(m.snowDays || 0) : 0;
   const wetTxt = [rd || !sd ? `${IC.drop(CC.icon.tip)}${rd}` : '', sd ? `${IC.flake(CC.icon.tip)}${sd}` : ''].filter(Boolean).join('<span class="clim-tip-s"> · </span>');
-  const more = [m.sun != null ? `${IC.sun(CC.icon.tip)}${f1(m.sun)} h/Tag` : '', sea?.[i] != null ? `${IC.wave(CC.icon.tip)}${deg(sea[i])}` : '']
+  const more = [m.sun != null ? `${IC.sun(CC.icon.tip)}${f1(m.sun)} Std./Tag` : '', sea?.[i] != null ? `${IC.wave(CC.icon.tip)}${deg(sea[i])}` : '']
     .filter(Boolean).join('<span class="clim-tip-s"> · </span>');
   const tip = document.createElement('div');
   tip.className = 'clim-tip';
@@ -336,7 +348,11 @@ function placeTip(el, ms, i, { sea, snowy }) {
 }
 
 function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
-  const wet = (m) => Math.round((m.rainDays || 0) + (snowy ? m.snowDays || 0 : 0));
+  // Einheit je Wert: Bei sehr großer Schrift steht jeder Monat in zwei Zeilen ohne Spaltenköpfe (css/app.css: .big-text .clim-table)
+  const pu = U.precipUnit(), wetUnit = 'Tage';
+  const unit = (cell, u) => cell.replace('<td', `<td data-u="${u}"`);
+  // die gerundeten Tage, wie sie in Kachel und Blase stehen: 12 Regen- und 4 Schneetage sind 16
+  const wet = (m) => Math.round(m.rainDays || 0) + (snowy ? Math.round(m.snowDays || 0) : 0);
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
   const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
   const td = (v, cls = '', style = '') => `<td${cls ? ` class="${cls}"` : ''}${style ? ` style="${style}"` : ''}>${v}</td>`;
@@ -347,14 +363,13 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
     return td(n, 'clim-d', `--k:${Math.min(1, n / CC.tableFull.days).toFixed(2)};--p:${p}%`);
   };
   const rows = ms.map((m, i) => `<tr${i === cur ? ' class="clim-cur-row" aria-current="date"' : ''}>
-      <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? tcell(sea[i]) : ''}
-      ${td(m.precip != null ? precipSum(m.precip) : '–')}${dayCell(m)}${td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`)}</tr>`).join('');
+      <th scope="row" class="clim-m">${MONTHS_SHORT[i]}</th>${tcell(m.tmax)}${tcell(m.tmin)}${sea ? unit(tcell(sea[i]), 'Meer') : ''}
+      ${unit(td(m.precip != null ? precipSum(m.precip) : '–'), pu)}${unit(dayCell(m), wetUnit)}${unit(td(m.sun != null ? f1(m.sun) : '–', 'clim-s', `--k:${Math.min(1, (m.sun || 0) / CC.tableFull.sun).toFixed(2)}`), 'Std.')}</tr>`).join('');
   const avg = (arr) => mean(arr.filter((x) => x != null));
   const yt = (k) => avg(ms.map((m) => m[k]));
   const seaAvg = sea ? avg(sea) : null;
-  const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? td(seaAvg != null ? deg(seaAvg) : '–') : ''}
-      ${td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0)))}${td(ms.reduce((a, m) => a + wet(m), 0))}${td(f1(yt('sun') || 0))}</tr>`;
-  const pu = U.precipUnit();
+  const foot = `<tr class="clim-year"><th scope="row" class="clim-m">Jahr</th>${td(deg(yt('tmax')))}${td(deg(yt('tmin')))}${sea ? unit(td(seaAvg != null ? deg(seaAvg) : '–'), 'Meer') : ''}
+      ${unit(td(precipSum(ms.reduce((a, m) => a + (m.precip || 0), 0))), pu)}${unit(td(ms.reduce((a, m) => a + wet(m), 0)), wetUnit)}${unit(td(f1(yt('sun') || 0)), 'Std.')}</tr>`;
   const tempCols = sea ? 3 : 2; // Spalten: Monat, Temperatur (Tag, Nacht, Meer), Niederschlag (Menge, Tage), Sonne
   const src = oneYear
     ? `Jahr ${yr}`
@@ -364,7 +379,7 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
       <div class="clim-tw"><table class="clim-table">
         <thead>
           <tr><td></td>${g('Temperatur', tempCols, IC.thermo(CC.icon.tile))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(CC.icon.tile))}${g('Sonne', 1, IC.sun(CC.icon.tile))}</tr>
-          <tr><td></td>${h('Tag', IC.sun(CC.icon.sub), 'Höchstwert am Tag')}${h('Nacht', IC.moon(CC.icon.sub), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(CC.icon.sub), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('h/Tag', '', 'Sonnenstunden pro Tag')}</tr>
+          <tr><td></td>${h('Tag', IC.sun(CC.icon.sub), 'Höchstwert am Tag')}${h('Nacht', IC.moon(CC.icon.sub), 'Tiefstwert in der Nacht')}${sea ? h('Meer', IC.wave(CC.icon.sub), 'Meerestemperatur') : ''}${h(pu, '', `Niederschlag in ${pu}`)}${h('Tage', '', snowy ? 'Tage mit Regen oder Schnee' : 'Tage mit Regen')}${h('Std./Tag', '', 'Sonnenstunden pro Tag')}</tr>
         </thead>
         <tbody>${rows}</tbody>
         <tfoot><tr class="clim-gap"><td colspan="${1 + tempCols + 2 + 1}"></td></tr>${foot}</tfoot>

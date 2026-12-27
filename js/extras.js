@@ -4,17 +4,18 @@
 import * as S from './state.js';
 import { getSpread, getEnsemble, peekEnsemble, peekRuns } from './api.js';
 import { ensembleSpread } from './ensemble.js';
-import { fetchDwdWarnings, peekDwdWarnings, inForce } from './warnings.js';
+import { fetchDwdWarnings, peekDwdWarnings, dwdSays, inForce } from './warnings.js';
 import { fetchSunObs, peekSunObs } from './sunobs.js';
 import { fetchStation, peekStation } from './station.js';
 import { fetchMosmix, peekMosmix } from './mosmix.js';
+import { fetchScene, peekScene } from './scene.js';
 import { getHires, peekHires } from './hires.js';
 import { getAirRaw, peekAir, computeAir } from './air.js';
 import { rainSoon, validRain } from './rain-soon.js';
 import { sourceDue } from './radar-source.js';
 import { todayIndex } from './days.js';
-import { MIN_S } from './time.js';
-import { asyncSlot, isOffline } from './util.js';
+import { MIN_S, MIN_MS } from './time.js';
+import { asyncSlot, isOffline, lru } from './util.js';
 import { isSelected, isTop, dwellLeft, afterDwell, dwelling } from './selected.js';
 import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
 import { PRELOAD_MS, TTL_MIN } from './config/timing.js';
@@ -39,14 +40,14 @@ function perForecast(load, initial = () => null) {
 /** nichts Neues: bisherigen Wert behalten */
 const orKeep = (x) => x || undefined;
 
-// Amtliche Warnungen (DWD, nur Deutschland); leer bleibt leer, dann nicht neu zeichnen
+// Amtliche Warnungen (DWD, nur Deutschland); null: Er sagt nichts (noch keine Antwort, Ausland). Leer bleibt leer, dann nicht neu zeichnen
 let warnForce = false;
 /** Manuelles Aktualisieren umgeht den Zwischenspeicher der Warnungen */
 export function forceWarnings() { warnForce = true; }
 const officialFor = perForecast((place, fc, slot) => {
   const p = fetchDwdWarnings(place.lat, place.lon, { force: warnForce });
   warnForce = false;
-  return p.then((list) => (list.length || slot.value.length ? list : undefined));
+  return p.then((list) => (list?.length || (list && !slot.value) || slot.value?.length ? list : undefined));
 }, (place) => peekDwdWarnings(place.lat, place.lon));
 // Messwerte der vergangenen Stunden von heute (nur Deutschland): Sonne, Wolken, Regen
 const today0 = (fc) => fc.data.daily.time[todayIndex(fc.data)];
@@ -54,6 +55,8 @@ const pastFor = perForecast((place, fc) => fetchSunObs(place.lat, place.lon, tod
 // aktuelle Temperatur der nächsten DWD-Station und Stationsvorhersage MOSMIX (beides nur Deutschland)
 const stationFor = perForecast((place) => fetchStation(place.lat, place.lon).then(orKeep), (place) => peekStation(place.lat, place.lon));
 const mosmixFor = perForecast((place) => fetchMosmix(place.lat, place.lon).then(orKeep), (place) => peekMosmix(place.lat, place.lon));
+// Landschaft in der Sichtweite-Kachel; bis zur ersten Antwort nur der Himmel
+const sceneFor = perForecast((place, fc) => fetchScene(place, fc.data.elevation), (place) => peekScene(place));
 // Heute und morgen: Feinmodelle (Regenrisiko mit dem Ensemble, Gewitter; Schalter HIRES.on)
 const hiresFor = perForecast((place) => getHires(place).then(orKeep), (place) => peekHires(place));
 
@@ -61,7 +64,14 @@ const hiresFor = perForecast((place) => getHires(place).then(orKeep), (place) =>
 // (angestoßen durch das minütliche Neuzeichnen von „Heute“).
 // Letztes Ergebnis je Ort gespeichert: beim Start sofort sichtbar (solange das Radarbild jung genug ist),
 // die neue Hochrechnung ersetzt es dann
-const rainSaved = (key) => { const r = S.storage.read('rain', {})[key]; return validRain(r) ? r : null; };
+const tapped = lru(STORE.memPlaces); // Ort -> Hochrechnung angetippter Orte; nur im Arbeitsspeicher, sonst verdrängten sie die der Favoriten
+/** Letztes Ergebnis am Ort oder null (gespeichert oder auf der Karte angetippt, das neuere) */
+function rainSaved(key) {
+  const r = S.storage.read('rain', {})[key], t = tapped.peek(key);
+  return t && !(validRain(r) && r.t0 >= t.t0) ? t : validRain(r) ? r : null;
+}
+/** … nur, solange kein neueres Radarbild fällig ist */
+const current = (r) => (r && !sourceDue(r.src, r.t0, r.t0 * MIN_MS / MIN_S) ? r : null);
 function saveRain(key, data) {
   const all = S.storage.read('rain', {});
   delete all[key];
@@ -73,20 +83,43 @@ function saveRain(key, data) {
 const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
   // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
-  load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: rainSoon(place, { urgent: true }) }).p
-    .then((data) => { saveRain(slot.key, data); return data; })),
+  load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: Promise.resolve(current(tapped.peek(slot.key)) ?? rainSoon(place, { urgent: true })) }).p
+    .then((data) => { saveRain(slot.key, data); if (slot === rainSlot.current) rainWas = { key: slot.key, state: data ? 'ok' : 'none' }; return data; })),
   onUpdate: () => rerender(),
   // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
-  onError: (slot) => { if (Date.now() / 1000 - (slot.value?.t0 || 0) > RADAR_MAX_AGE_MIN * MIN_S) { slot.value = null; rerender(); } },
+  onError: (slot) => {
+    if (Date.now() / 1000 - (slot.value?.t0 || 0) <= RADAR_MAX_AGE_MIN * MIN_S) return;
+    const known = rainWas.key === slot.key && rainWas.state === 'error' && !slot.value;
+    slot.value = null;
+    rainWas = { key: slot.key, state: 'error' };
+    if (!known) rerender();
+  },
 });
+let rainWas = { key: '', state: '' }; // wie der letzte Abruf ausging – gilt, bis der nächste fertig ist
+/** Stand des Radars am Ort: 'ok', 'none' (hier misst keins), 'error' (nicht erreichbar) oder 'busy' (zum ersten Mal gefragt) */
+const rainState = (place) => (isOffline() ? 'error' : rainWas.key === S.placeKey(place) ? rainWas.state : 'busy');
 let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
 /** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
 export const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
+/** Hochrechnung für einen angetippten Ort der Radarkarte. Ist er ein Favorit, bekommt sie auch dessen Liste, sonst stünde dort etwas anderes */
+export async function rainAt(place) {
+  const key = S.placeKey(place), saved = current(rainSaved(key));
+  if (saved) return saved;
+  const data = await rainSoon(place, { urgent: true });
+  if (data) tapped.set(key, data); // „Heute“ übernimmt sie, wenn man dorthin wechselt
+  if (S.isFavorite(place)) { saveRain(key, data); rerender(); }
+  return data;
+}
+/** Zuletzt gespeicherte Hochrechnung am Ort oder null */
+export const peekRain = (place) => rainSaved(S.placeKey(place));
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
   if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
   return rainSlot.get(key, key, place);
 }
+
+/** Beim Start: „Regen in X Minuten“ sofort anstoßen, neben der Vorhersage statt nach ihr (render nimmt das Ergebnis) */
+export const startRain = (place) => { rainFor(place); };
 
 /** Hochrechnung zum Vorladen (Favoriten): nur, wenn die gespeicherte älter als TTL_MIN.rainPreload ist */
 export async function preloadRain(place) {
@@ -143,7 +176,7 @@ function spreadPending(place) {
 export function extrasFor(fc, place) {
   const spread = spreadSlot.get(stampOf(fc), S.placeKey(place), place);
   return {
-    spread, spreadPending: spreadPending(place), rain: rainFor(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
-    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), official: inForce(officialFor(fc, place)),
+    spread, spreadPending: spreadPending(place), rain: rainFor(place), rainState: rainState(place), obs: stationFor(fc, place), mos: mosmixFor(fc, place),
+    hires: hiresFor(fc, place), past: pastFor(fc, place), air: airFor(fc, place), scene: sceneFor(fc, place), official: inForce(dwdSays(place.cc, officialFor(fc, place))), // Land erst hier: Der Standort kennt es oft später
   };
 }

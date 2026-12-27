@@ -8,7 +8,8 @@ import { LEAFLET_DIR, ENSEMBLE_URL, FORECAST_DAYS } from '../js/config/sources.j
 import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText } from '../js/api.js';
+import { fmtHMin } from '../js/time.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, dayLimit, placeArea } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -24,9 +25,12 @@ import { WET_CODES, SNOW_CODES, CLOUD_CODES, MOSTLY_CLOUDY, isCloudCode, wxText 
 import { RAIN_FROM, MIN_PRECIP, GPS_SAME_M, RADAR_SPAN_MIN, MEDIAN_FROM_DAY, DRY_DAY_FROM, GUST_ROUGH, STATION, MOSMIX } from '../js/config/thresholds.js';
 import * as U from '../js/units.js';
 import { asyncSlot } from '../js/util.js';
-import { parseStation, stationDelta, withStation, stationUrl } from '../js/station.js';
+import { parseStation, stationDelta, withStation, withSight, stationUrl } from '../js/station.js';
+import { widthFix } from '../js/viewport.js';
 import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
 import { distKm } from '../js/math.js';
+import { rankPlaces } from '../js/typo.js';
+import { weatherAt } from '../js/place-weather.js';
 import { gpsPlace, placeKey, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
@@ -417,7 +421,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     for (let di = 0; di < days.length; di++) {
       if (days[di].hours.length < 24) continue;
       if (di < MEDIAN_FROM_DAY && !['code', 'tmax', 'tmin', 'precip'].every((k) => shown.daily[k][di] === today.daily[k][di])) bad(`Vorschau Tag ${di} ≠ Heute`, '');
-      const segWet = daySegments(shown, di).some((s) => s.key !== 'night' && isPrecipCode(s.agg?.code)); // die Nacht zählt nicht zum Tag
+      const segWet = daySegments(shown, di).some((s) => (s.key !== 'night' || (di === di0 && s.idx.at(-1) >= i)) && isPrecipCode(s.agg?.code)); // die Nacht zählt nicht zum Tag, außer sie läuft gerade
       if (isPrecipCode(shown.daily.code[di]) !== segWet) bad(`Tag ${di}: Symbol ${shown.daily.code[di]} passt nicht zu den Abschnitten`, `(nass: ${segWet})`);
       const mm = sum1(days[di].hours.map((x) => shown.hourly.precip[x.i]));
       if (Math.abs(shown.daily.precip[di] - mm) > 0.051) bad(`Tag ${di}: Tagesmenge ≠ Summe der Stunden`, `${shown.daily.precip[di]} vs ${mm}`);
@@ -432,8 +436,8 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
 {
   const say = (p, day = true) => wxText(cloudCode(p), day);
   check('Stufen: unter 12, 12, 30, 60, 85 %', [0, 11.9, 12, 29.9, 30, 59.9, 60, 84.9, 85, 100].map((p) => say(p)).join('|')
-    === 'Sonnig|Sonnig|Überwiegend sonnig|Überwiegend sonnig|Wolkig|Wolkig|Stark bewölkt|Stark bewölkt|Bedeckt|Bedeckt');
-  check('Nachts: Klar, Überwiegend klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Überwiegend klar|Wolkig|Stark bewölkt|Bedeckt');
+    === 'Sonnig|Sonnig|Heiter|Heiter|Wolkig|Wolkig|Stark bewölkt|Stark bewölkt|Bedeckt|Bedeckt');
+  check('Nachts: Klar, Meist klar, sonst wie am Tag', [5, 20, 45, 70, 95].map((p) => say(p, false)).join('|') === 'Klar|Meist klar|Wolkig|Stark bewölkt|Bedeckt');
   check('Trockene Codes weichen der Bewölkung; ohne Angabe bleiben sie, Nebel und Regen auch',
     dryCode(3, 0, 70) === MOSTLY_CLOUDY && dryCode(0, 0, 90) === 3 && dryCode(2, 0, null) === 2 && dryCode(45, 0, 10) === 45 && dryCode(61, 1, 10) === 61);
   check('Favorit: gespeicherter Code der früheren vier Stufen folgt der Bewölkung', currentCode({ code: 2, cloud: 70 }, null) === MOSTLY_CLOUDY
@@ -622,7 +626,12 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('„Jetzt“ kälter als alle Stunden: Tagestief = „Jetzt“', cold.daily.tmin[di] === d.daily.tmin[di] - 1 && cold.daily.tmax[di] === d.daily.tmax[di]);
   const mid = (a, b) => (a + b) / 2;
   const inside = nowColumn({ ...d, current: { ...d.current, temp: mid(d.daily.tmin[di], d.daily.tmax[di]), feels: mid(d.daily.feelsMin[di], d.daily.feelsMax[di]), wind: 0, gust: 0 } });
-  check('„Jetzt“ innerhalb der Spanne: Tageswerte unverändert', inside.daily === d.daily);
+  const peakOf = (x, k) => Math.max(...dayHours(x)[di].hours.map((y) => x.hourly[k][y.i]));
+  check('„Jetzt“ innerhalb der Spanne: Temperaturen des Tages unverändert, Wind und Böen genau die stärkste Stunde', ['tmax', 'tmin', 'feelsMax', 'feelsMin'].every((k) => inside.daily[k][di] === d.daily[k][di])
+    && inside.daily.windMax[di] === peakOf(inside, 'wind') && inside.daily.gustMax[di] === peakOf(inside, 'gust'));
+  // Die laufende Stunde war die stärkste, gerade ist es ruhiger: Der Tageswert folgt, sonst stünde vorn mehr als im Verlauf dahinter
+  const top = { ...d, hourly: { ...d.hourly, gust: d.hourly.gust.map((v, i) => (i === d.hourIndex ? 99 : v)) }, daily: { ...d.daily, gustMax: d.daily.gustMax.map((v, i) => (i === di ? 99 : v)) } }, calm = nowColumn(top);
+  check('„Jetzt“ schwächer als die eigene Stunde: Tageswert = stärkste gezeigte Stunde', calm.daily.gustMax[di] === peakOf(calm, 'gust') && calm.daily.gustMax[di] < 99, `${calm.daily.gustMax[di]}`);
   const windy = nowColumn({ ...d, current: { ...d.current, wind: d.daily.windMax[di] + 8, gust: d.daily.gustMax[di] + 10 } });
   check('„Jetzt“ windiger als alle Stunden: stärkster Wind und stärkste Böe des Tages = „Jetzt“',
     windy.daily.windMax[di] === d.daily.windMax[di] + 8 && windy.daily.gustMax[di] === d.daily.gustMax[di] + 10 && windy.daily.windMax[di + 1] === d.daily.windMax[di + 1],
@@ -744,7 +753,53 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   const h = new Date(retryAt({ scope: 'hour' }, now));
   check('Limit: Stunde -> nächste volle Stunde', h.getMinutes() === 0 && h - now > 0 && h - now <= 3600e3, h.toISOString());
   check('Limit: Tag -> Mitternacht UTC', retryAt({ scope: 'day' }, now) === Date.UTC(2026, 11, 12));
-  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && errorText({ kind: 'ratelimit', scope: 'day' }).includes('Tageslimit'));
+  check('Limit: Meldung nennt das Kontingent', /Stundenlimit\). Ab ca\. \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'hour' })) && /Tageslimit\). Ab \d\d:00 Uhr/.test(errorText({ kind: 'ratelimit', scope: 'day' })));
+  check('Tageslimit: Uhrzeit nur dort', /^\d\d:00$/.test(dayLimit({ kind: 'ratelimit', scope: 'day' })) && !dayLimit({ kind: 'ratelimit', scope: 'hour' }) && !dayLimit(null));
+  check('Dauer ausgeschrieben', [6360, 28800, 2700, 0, 45000].map(fmtHMin).join() === '1 Std. 46 Min.,8 Std.,45 Min.,0 Min.,12 Std. 30 Min.', [6360, 28800, 2700, 0, 45000].map(fmtHMin).join());
+}
+
+// ---------- Suche: gleiche Namen unterscheiden (echte Antworten der Ortssuche) ----------
+{
+  const r = (name, admin1, admin2, admin3, admin4) => ({ name, admin1, admin2, admin3, admin4 });
+  const list = [r('München', 'Bayern', 'Regierungsbezirk Oberbayern', 'Kreisfreie Stadt München', 'München'), r('München', 'Brandenburg', undefined, 'Landkreis Elbe-Elster', 'Uebigau-Wahrenbrück'),
+    r('München', 'Bayern', 'Regierungsbezirk Niederbayern', 'Landkreis Passau', 'Hutthurm, Markt'), r('Münchendorf', 'Niederösterreich', 'Politischer Bezirk Mödling', 'Münchendorf')];
+  const got = list.map((x) => placeArea(x, list));
+  check('Suche: Gemeinde und Kreis nur bei gleichen Namen, die Stadt selbst ohne', got.join('|') === '|Uebigau-Wahrenbrück, Landkreis Elbe-Elster|Hutthurm, Landkreis Passau|', got.join('|'));
+  const us = [r('Berlin', 'Land Berlin', undefined, 'Berlin, Stadt', 'Berlin'), r('Berlin', 'New Hampshire', 'Coös County', 'City of Berlin'), r('Berlin', 'Georgia', 'Colquitt County')];
+  check('Suche: außerhalb Deutschlands der Kreis', us.map((x) => placeArea(x, us)).join('|') === '|Coös County|Colquitt County', us.map((x) => placeArea(x, us)).join('|'));
+}
+
+// ---------- Suche: Reihenfolge (Auszug echter Antworten der Ortssuche, in deren Reihenfolge) ----------
+{
+  const L = (...rows) => rows.map(([name, country_code, population, feature_code = 'PPL']) => ({ name, country_code, population, feature_code }));
+  const cases = [
+    ['Neustadt', L(['Wejherowo', 'PL', 47000], ['Neustadt', 'CA', 568], ['Bad Neustadt an der Saale', 'DE', 15000], ['Neustadt', 'DE'], ['Neustadt/Süd', 'DE', 38000, 'PPLX'], ['Neustadt an der Weinstraße', 'DE', 54000], ['Neustadt am Rübenberge', 'DE', 45000]), 'Neustadt an der Weinstraße,Neustadt am Rübenberge'],
+    ['Bern', L(['Bern', 'CH', 122000], ['Bernau', 'DE', 35000], ['Bern', 'US', 200]), 'Bern,Bernau'],
+    ['Rom', L(['Rom', 'IT', 2319000], ['Rumänien', 'RO', 19020000, 'PCLI'], ['Rome', 'US', 36000], ['Rom', 'DE', 1200]), 'Rom,Rumänien'],
+    ['Venedig', L(['Venedig', 'IT', 51000], ['Venedig', 'DE']), 'Venedig,Venedig'],
+    ['Valencia', L(['Valencia', 'ES', 824000], ['Valencia', 'VE', 1619000]), 'Valencia,Valencia'],
+    ['Paris', L(['Paris', 'FR', 2139000], ['Paris 15 Vaugirard', 'FR', 230000, 'PPLX'], ['Paris', 'US', 25000]), 'Paris,Paris'],
+    ['Berl', L(['Berlin', 'DE', 3426000], ['Berl', 'IN'], ['Berl', 'DE']), 'Berlin,Berl'],
+    ['Ham', L(['Hama', 'SY', 461000], ['Hamburg', 'DE', 1974000], ['Hamm', 'DE', 179000]), 'Hamburg,Hamm'],
+  ];
+  const bad = cases.map(([q, list, want]) => [q, rankPlaces(q, list, 'DE').slice(0, 2).map((p) => p.name).join(), want]).filter(([, got, want]) => got !== want);
+  check('Suche: der gemeinte Ort steht oben – eigenes Land, dann Größe, Weltstädte und ganze Namen vorn', !bad.length, JSON.stringify(bad));
+  const cc = (q) => rankPlaces(q, cases.find((c) => c[0] === q)[1], 'DE').map((p) => p.country_code).join();
+  check('Suche: Venedig in Italien vor dem Weiler, Valencia in Spanien vor Venezuela, Paris (USA) vor Pariser Bezirken', cc('Venedig') === 'IT,DE' && cc('Valencia') === 'ES,VE' && cc('Paris') === 'FR,US,FR', [cc('Venedig'), cc('Valencia'), cc('Paris')].join(' '));
+  check('Suche: eigenes Land zählt (Österreich)', rankPlaces('Neustadt', L(['Neustadt', 'DE', 900], ['Neustadt', 'AT', 800]), 'AT')[0].country_code === 'AT');
+}
+
+// ---------- Ortsschild auf der Radarkarte: Wetter zur gezeigten Uhrzeit ----------
+{
+  const H = 3600, T = 500000 * H, now = T + 2.5 * H;
+  // „Heute“ trägt in der laufenden Stunde (2) den Wert von jetzt
+  const d = { hourIndex: 2, current: { temp: 12, code: 2, isDay: true }, hourly: { time: [0, 1, 2, 3, 4].map((k) => T + k * H), temp: [8, 10, 12, 14, 10], code: [0, 61, 2, 3, 71], cloud: [0, 90, 50, 100, 100], isDay: [1, 1, 1, 1, 0] } };
+  const at = (h, pts = []) => weatherAt(d, pts, T + h * H, now), pt = (h, wet, rate = 1, snow = false) => ({ t: T + h * H, wet, rate, snow });
+  const temps = [1, 1.75, 2.25, 2.5, 2.75, 3, 3.5, 4].map((h) => +at(h).temp.toFixed(2));
+  check('Ortsschild: Temperatur läuft gerade zwischen den Stunden und über den Wert von jetzt', temps.join() === '10,11,11.67,12,13,14,12,10', temps.join());
+  check('Ortsschild: Radar entscheidet über Regen oder trocken, sonst die Stunde', at(3.2).code === 3 && at(3.2, [pt(3.2, true)]).code === codeForRate(1, false) && at(3.2, [pt(3.2, true, 1, true)]).code === codeForRate(1, true)
+    && at(1.5).code === 61 && at(1.5, [pt(1.5, false)]).code === cloudCode(90) && at(3.2, [pt(3.4, true)]).code === 3, JSON.stringify([at(3.2, [pt(3.2, true)]), at(1.5, [pt(1.5, false)])]));
+  check('Ortsschild: Tag und Nacht nach der Stunde, außerhalb der Vorhersage nichts', at(3.9).isDay && !at(4.1).isDay && at(-1) === null && at(9) === null);
 }
 
 // ---------- Vorladen: einzelnen Schritt nachholen (from) ----------
@@ -850,7 +905,8 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   // Tag (UTC): ab 60 % von 10000 ruht der Hintergrund bis Mitternacht UTC, auch wenn die letzte Stunde ruhig war
   for (let i = 0; i < 4; i++) await fetchJSON(archive);
   const midnight = (Math.floor(Date.now() / 864e5) + 1) * 864e5;
-  check('Tagesbremse: Hintergrund ruht bis Mitternacht UTC', quotaToday() > 6000 && backgroundPaused(midnight - 1) && !backgroundPaused(midnight)
+  const free = Math.max(midnight, Date.now() + 3600e3 + 1); // in der letzten Stunde des Tages reicht die Stundenbremse über Mitternacht
+  check('Tagesbremse: Hintergrund ruht bis Mitternacht UTC', quotaToday() > 6000 && backgroundPaused(midnight - 1) && !backgroundPaused(free)
     && quotaError(midnight - 1).until === midnight, String(quotaToday()));
   globalThis.fetch = realFetch;
 }
@@ -873,6 +929,14 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('Station: Temperatur aus einer Ersatzquelle zählt mit deren Entfernung und Höhe, nicht aus der Vorhersage',
     tal?.station === 'Buchenbach' && tal.height === 445 && tal.km === 9.76 && withStation(oben, tal, tObs) === oben
     && parseStation({ ...berg, sources: berg.sources.map((s) => (s.id === 8 ? { ...s, observation_type: 'forecast' } : s)) }) === null);
+  // Sicht: fehlt sie in dieser Stunde, gilt die nächstgelegene; fehlt sie ganz, die gemessene
+  const sight = (f) => { const r = mock.forecast(52.52, 13.41, 'normal', t0); r.current.visibility = null; r.hourly.visibility = r.hourly.time.map((t, i) => f(i - k)); return normalizeForecast(r, t0 * 1000); };
+  const near = sight((n) => (n === 2 ? 9000 : n === -3 ? 5000 : null)), none = sight((n) => (Math.abs(n) > 3 ? 9000 : null)), seen = { ...obs, vis: 12000 };
+  check('Sicht ohne Wert: nächstgelegene Stunde, sonst die Messung der Station, nie eine alte', near.current.vis === 9000 && none.current.vis === null && withSight(none, seen, tObs).current.vis === 12000
+    && withSight(near, seen, tObs) === near && withSight(none, seen, tObs + 86400) === none && withSight(none, null, tObs) === none, JSON.stringify([near.current.vis, none.current.vis]));
+  // iPad 1024 × 1366: Seite in der Breite der alten Lage (js/viewport.js); geteilter Bildschirm und normale Lagen bleiben unberührt
+  const screen = { width: 1024, height: 1366 }, fix = (w, h, view, angle) => widthFix({ layout: { w, h }, view, screen, angle });
+  check('Seitenbreite: nur korrigiert, wenn sie nicht zur Lage passt', [fix(1024, 1366, 1024, 90), fix(1024, 1366, 1366, -90), fix(1366, 1024, 1366, 90), fix(678, 1024, 678, 90), fix(1024, 1366, 1024, 0), fix(1366, 1024, 1024, 0), fix(507, 1366, 507, 180), fix(1024, 1004, 1366, 90)].join() === '1366,1366,0,0,0,1024,0,1366');
   check('Station: URL mit Umkreis', /current_weather\?lat=52\.52.*max_dist=/.test(stationUrl(52.52, 13.41)));
   const dd = { ...d, elevation: d.elevation ?? 40 };
   const a = withStation(dd, obs, tObs + 600);

@@ -9,10 +9,10 @@ import { cssPx } from './css-vars.js';
 const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STEP_S)
 
 /**
- * @param els  { tl (input range), now (Markierung), play (Knopf), time, kind (Beschriftung) }
+ * @param els  { tl (input range), now (Markierung), ends (Uhrzeit des ersten und des letzten Bildes), play (Knopf), time, where, kind (Beschriftung) }
  * @param o.show   (frame) => Promise|void – Bild auf der Karte zeigen; erfüllt, sobald es steht (beim Abspielen geht es erst
  *                 dann weiter, höchstens nach TIMELINE.waitMs, damit ein noch ladendes Bild nicht übersprungen wird)
- * @param o.label  (frame, newest) => { time, kind, model } – Beschriftung
+ * @param o.label  (frame, newest) => { time, where, kind, model } – Beschriftung; where: Abstand zu jetzt („in 45 min“) und Ort, wenn dort eine andere Uhrzeit gilt
  * @param o.onPlay () => void – vor dem Abspielen (z. B. Daten vorladen)
  */
 export function createTimeline(els, { show, label, onPlay }) {
@@ -28,16 +28,24 @@ export function createTimeline(els, { show, label, onPlay }) {
 
   /** Bild i wählen und zeigen; Promise, erfüllt, sobald es steht */
   function select(i) {
-    if (!frames.length) { els.time.textContent = '–'; els.kind.textContent = ''; return Promise.resolve(); }
+    if (!frames.length) { els.time.textContent = '–'; els.where.textContent = ''; els.kind.textContent = ''; for (const e of els.ends) e.textContent = ''; return Promise.resolve(); }
     idx = Math.max(0, Math.min(frames.length - 1, i));
     els.tl.value = String(pos(idx));
-    const f = frames[idx];
-    const l = label(f, idx === nowIdx);
+    relabel();
+    return Promise.resolve(show(frames[idx])).catch(() => {});
+  }
+
+  /** Beschriftung des gewählten Bildes (auch allein, wenn sich nur die Zeitzone ändert) */
+  function relabel() {
+    if (!frames.length) return;
+    const l = label(frames[idx], idx === nowIdx);
     els.time.textContent = l.time;
+    // unter den Enden der Leiste, in derselben Zeitzone wie die Uhrzeit darüber
+    els.ends.forEach((e, k) => { e.textContent = frames.length > 1 ? label(frames.at(-k)).time : ''; });
+    els.where.textContent = l.where;
     els.kind.textContent = l.kind;
     els.kind.className = 'tl-kind ' + (l.model ? 'k-model' : 'k-measured');
-    els.tl.setAttribute('aria-valuetext', `${l.time}, ${l.kind}`);
-    return Promise.resolve(show(f)).catch(() => {});
+    els.tl.setAttribute('aria-valuetext', `${[l.time, l.where].filter(Boolean).join(' ')}, ${l.kind}`);
   }
 
   /** Nächstes Bild; erst wenn es steht (höchstens TIMELINE.waitMs, Zwischenbild interWaitMs), läuft seine Anzeigedauer – abzüglich der Wartezeit */
@@ -62,8 +70,9 @@ export function createTimeline(els, { show, label, onPlay }) {
     els.play.setAttribute('aria-label', 'Pause');
     els.play.innerHTML = uiIcon('pause');
     onPlay?.();
-    // am Ende oder bei „jetzt“ (so öffnet das Radar) von vorn: der ganze Film, erst die Messungen, dann die Hochrechnung
-    if (idx >= frames.length - 1 || idx === nowIdx) select(0);
+    // ab dem gewählten Bild, beim Öffnen also ab „jetzt“ in die Hochrechnung; nach dem letzten Bild geht es von vorn weiter
+    // (Messungen, dann wieder die Hochrechnung)
+    if (idx >= frames.length - 1) select(0);
     clearTimeout(timer);
     const r = ++run;
     timer = setTimeout(() => tick(r), delay(idx));
@@ -101,12 +110,15 @@ export function createTimeline(els, { show, label, onPlay }) {
       if (nowIdx >= 0 && max > 0) {
         const r = pos(nowIdx) / max;
         els.now.hidden = false;
-        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * cssPx('--range-thumb')}px)`;
-      } else els.now.hidden = true;
+        const thumb = cssPx('--range-thumb');
+        els.now.style.left = `calc(${r * 100}% + ${(0.5 - r) * thumb}px)`;
+        els.now.parentElement.style.setProperty('--now', `calc(5px + (100% - 10px) * ${r.toFixed(4)})`);
+      } else { els.now.hidden = true; els.now.parentElement.style.setProperty('--now', '0px'); }
       if (frames.length < 2) stop(); // nichts mehr abzuspielen
       select(i);
     },
     select,
+    relabel,
     play,
     stop,
     toggle() { (playing ? stop : play)(); },

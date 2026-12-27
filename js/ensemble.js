@@ -78,6 +78,11 @@ export function levelFor(tmaxR, tminR, share, enough = true) {
  * Gleich für das Ensemble und die einzelnen Modelle, die es ersetzen (js/spread.js: computeSpread).
  */
 export function ensembleSpread(e) {
+  if (!spreads.has(e)) spreads.set(e, spreadFrom(e));
+  return spreads.get(e);
+}
+const spreads = new WeakMap(); // einmal je Abruf: Favoriten und Radarkarte fragen bei jedem Zeichnen
+function spreadFrom(e) {
   const daily = new Map(), hourly = new Map(), hourlyMid = new Map();
   e.hours.time.forEach((t, i) => {
     const lo = e.hours.lo[i], mid = e.hours.mid[i], hi = e.hours.hi[i];

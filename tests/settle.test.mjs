@@ -1,58 +1,17 @@
 // Abschluss (js/settle.js): das Regelbuch (tests/rules.mjs) über viele zufällige Lagen mit und ohne Radar, Ensemble,
 // Feinmodelle, MOSMIX, Messwert und gemessene vergangene Stunden, dazu die Fälle, die es ausgelöst haben. Aufruf: node tests/settle.test.mjs
-import { createRequire } from 'node:module';
-import { normalizeForecast } from '../js/api.js';
 import { viewData } from '../js/view-data.js';
-import { ensembleSpread } from '../js/ensemble.js';
-import { computeSpread } from '../js/spread.js';
 import { dayHours, daySegments, maybeStorm } from '../js/days.js';
 import { isPrecipCode, cloudCode } from '../js/wx.js';
 import { SNOW_CODES, WET_CODES, SLEET, DAY, wxText, isThunder } from '../js/weathercodes.js';
-import { RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP, LONG_RAIN } from '../js/config/thresholds.js';
-import { STEP } from '../js/rain-soon.js';
+import { RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, MIN_PRECIP, HIRES, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP, LONG_RAIN } from '../js/config/thresholds.js';
+import { dayPhrase } from '../js/day-phrase.js';
 import { rules } from './rules.mjs';
+import { T0, forecast, mosmix, fine, ensemble, past, radar, lagen } from './lagen.mjs';
 
-const mock = createRequire(import.meta.url)('./mock.cjs');
 let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); if (!ok) fail++; };
-const r2 = (v) => Math.round(v * 100) / 100;
 
-// ---------- Bausteine: eine Vorhersage und passende Zusatzdaten ----------
-const T0 = Date.UTC(2026, 11, 22, 9) / 1000; // 10 Uhr in Berlin
-/** Vorhersage: trocken, bedeckt, 8 °C, 5 % Risiko; edit(H) ändert die Rohstunden, off() verschiebt die Tageswerte dagegen */
-function forecast(edit, nowTs = T0, current = {}, off = () => 0) {
-  const raw = mock.forecast(52.52, 13.41, 'normal', nowTs), H = raw.hourly;
-  H.time.forEach((_, k) => { H.precipitation[k] = 0; H.snowfall[k] = 0; H.weather_code[k] = 3; H.cloud_cover[k] = 100; H.precipitation_probability[k] = 5; H.temperature_2m[k] = 8; H.dew_point_2m[k] = 4; });
-  edit(H);
-  // Tageswerte wie Open-Meteo aus denselben Stunden, in echten Antworten bis gut 1 °C daneben
-  raw.daily.time.forEach((t, i) => {
-    const v = H.time.map((x, k) => [x, H.temperature_2m[k]]).filter(([x, y]) => x >= t && x < t + 86400 && y != null).map(([, y]) => y);
-    raw.daily.temperature_2m_max[i] = v.length ? Math.max(...v) + off() : null; raw.daily.temperature_2m_min[i] = v.length ? Math.min(...v) + off() : null;
-  });
-  const i = H.time.findLastIndex((t) => t <= nowTs);
-  raw.current = { ...raw.current, time: nowTs - (nowTs % 900), weather_code: 3, precipitation: 0, cloud_cover: 100, temperature_2m: H.temperature_2m[i], dew_point_2m: H.dew_point_2m[i], ...current };
-  return { elevation: 40, ...normalizeForecast(raw, nowTs * 1000) };
-}
-const mosmix = (d, f) => ({ station: 'X', km: 3, height: d.elevation, temps: new Map(d.hourly.time.map((t, k) => [t, f(d.hourly.temp[k], k)])) });
-/** Feinmodelle (Form von reduceHires): f(k) -> { p, mean, heavy, cape, lpi }, day(i) -> { p, segs } */
-function fine(d, f, day = () => ({})) {
-  const x = d.hourly.time.map((_, k) => ({ p: 0, mean: 0, heavy: 0, cape: 0, lpi: 0, ...f(k) })), col = (key) => x.map((v) => v[key]);
-  return { time: d.hourly.time, n: x.map(() => 8), p: col('p'), mean: col('mean'), heavy: col('heavy'), cape: col('cape'), lpi: col('lpi'),
-    days: d.daily.time.map((t, i) => { const { segs = [0, 0, 0, 0], p = Math.max(...segs) } = day(i); return { t, day: { n: 8, p }, segs: segs.map((s) => ({ n: 8, p: s, mid: null })) }; }) };
-}
-/** Ensemble-Kennzahlen (Form von reduceEnsemble): hour(k) -> { p, mean, heavy }, day(i) -> { segs:[Anteil je Abschnitt], p: Anteil 6 bis 24 Uhr } */
-function ensemble(d, hour = () => ({}), day = () => ({})) {
-  const time = d.hourly.time, x = time.map((_, k) => ({ p: 0.05, mean: 0, heavy: 0, ...hour(k) })), mid = d.hourly.temp.map((t) => t ?? 8);
-  return ensembleSpread({ tz: d.tz, hours: { time, mid, lo: mid.map((t) => t - 2), hi: mid.map((t) => t + 2), n: x.map(() => 5), p: x.map((v) => v.p), mean: x.map((v) => v.mean), heavy: x.map((v) => v.heavy) },
-    days: d.daily.time.map((t, i) => {
-      const { segs = [0.05, 0.05, 0.05, 0.05], p = Math.max(...segs.slice(1)), shift = 0 } = day(i);
-      const hi = d.daily.tmax[i] + shift, lo = d.daily.tmin[i] + shift;
-      return { t, runs: 161, models: 5, tmax: [hi - 2, hi, hi + 2], tmin: [lo - 2, lo, lo + 2], p: Math.max(p, segs[0]), day: { n: 5, p }, wetSpan: [1, 6], wetMid: 3, segs: segs.map((s) => ({ n: 5, p: s, mid: s ? 2 : null })) };
-    }) });
-}
-/** Gemessene vergangene Stunden (Form von parseSunObs): f(t) -> { sec, cloud, mm } */
-const past = (d, f) => ({ hours: d.hourly.time.filter((t) => t >= d.daily.time[0] && t <= d.hourly.time[d.hourIndex]).map((t) => ({ t, sec: null, cloud: null, mm: null, ...f(t) })) });
-const radar = (nowTs, f, near = 0) => ({ t0: nowTs - (nowTs % 300), near, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: 0, rate: 0, peak: 0, snow: false, ...f(k) })) });
 const hourAt = (v, d, k) => ({ code: v.shown.hourly.code[k], mm: v.shown.hourly.precip[k], cm: v.shown.hourly.snow[k], pop: v.shown.hourly.pop[k], t: v.shown.hourly.temp[k] });
 const show = (x) => JSON.stringify(x);
 
@@ -109,7 +68,7 @@ const inside = (k, [a, b]) => k >= a && k < b;
 {
   // Uhrzeit offen: alle Regenstunden nur angehoben; ist eine für sich wahrscheinlich, steht sie fest
   const d = forecast(() => {}), day = (i) => (i === 4 ? { segs: [0, 0, 0.7, 0], p: 0.75 } : {}), at = (p) => viewData(d, null, ensemble(d, (k) => (inside(k, [4 * 24 + 12, 4 * 24 + 18]) ? { p, mean: 0.3 } : {}), day), null, T0).shown.daily;
-  check('„Uhrzeit noch offen“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
+  check('„Uhrzeit unsicher“ nur, wenn keine Stunde für sich wahrscheinlich ist', at(0.45).timeOpen[4] === true && at(0.55).timeOpen[4] === false && at(0.45).timeOpen[3] === false);
   // Dauerregen: viele Stunden, viel Menge – jede Stunde für sich ist „Leichter Regen“
   const long = (hours, mean, t = 8, from = 6) => { const x = forecast((H) => H.temperature_2m.fill(t)); return viewData(x, null, ensemble(x, (k) => (inside(k, [24 + from, 24 + from + hours]) ? { p: 0.9, mean } : {})), null, T0).shown; };
   const text = (x) => wxText(x.daily.code[1]), { mm, hours, darkMm } = LONG_RAIN;
@@ -221,43 +180,10 @@ const inside = (k, [a, b]) => k >= a && k < b;
 
 // ---------- Regelbuch über zufällige Lagen ----------
 {
-  let seed = +process.argv[3] || 20261222; // weitere Lagen: node tests/settle.test.mjs <Anzahl> <Startwert>
-  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const pick = (a) => a[Math.floor(rnd() * a.length)], chance = (p) => rnd() < p;
-  const RAIN = [51, 53, 55, 61, 63, 65, 80, 81, 82], SNOW = [71, 73, 75, 77, 85, 86], ICY = [56, 57, 66, 67];
   const N = +process.argv[2] || 600, broken = new Map(), seen = { radar: 0, ensemble: 0, hires: 0, mosmix: 0, messwert: 0, vergangen: 0, nass: 0, schnee: 0, gewitter: 0, angehoben: 0, gestrichen: 0 };
   let mutated = 0, model = 0;
-  for (let n = 0; n < N; n++) {
-    const nowTs = T0 + Math.floor(rnd() * 86400), level = -6 + rnd() * 18, wetness = rnd(), sure = rnd();
-    const d = forecast((H) => H.time.forEach((_, k) => {
-      const t = H.temperature_2m[k] = Math.round((level + 4 * Math.sin((k % 24 - 9) / 24 * 2 * Math.PI)) * 10) / 10;
-      const wet = chance(wetness * 0.7), storm = wet && chance(0.05);
-      const frozen = t < 0.5 || (t < 2 && chance(0.5));
-      H.dew_point_2m[k] = t - (chance(0.1) ? -0.1 : 1); // beide einzeln gerundet: der Taupunkt liegt auch mal ein Zehntel darüber
-      H.precipitation[k] = wet ? Math.round((0.1 + rnd() ** 3 * 8) * 10) / 10 : 0;
-      H.weather_code[k] = storm ? 95 : wet ? pick(frozen ? (chance(0.1) ? ICY : SNOW) : RAIN) : pick([0, 1, 2, 3, 45]);
-      // wie in echten Antworten von Open-Meteo: kleine Menge trotz trockenem Code, Regen im Frost (Berge)
-      if (wet && !storm && chance(0.06)) { H.weather_code[k] = pick([2, 3, 45]); H.precipitation[k] = pick([0.1, 0.2, 0.35]); }
-      else if (wet && frozen && !storm && chance(0.05)) H.weather_code[k] = pick(RAIN);
-      H.snowfall[k] = SNOW.includes(H.weather_code[k]) ? r2(H.precipitation[k] * 0.7) : 0;
-      H.cloud_cover[k] = Math.floor(rnd() * 101);
-      H.precipitation_probability[k] = chance(0.02) ? null : Math.round(100 * (chance(sure) ? (wet ? 0.5 + rnd() / 2 : rnd() / 2) : rnd()));
-      H.wind_gusts_10m[k] = 10 + rnd() * 80;
-    }), nowTs, chance(0.5) ? { weather_code: pick(level < 1 ? SNOW : RAIN), precipitation: r2(rnd() * 2), cloud_cover: 90 } : { cloud_cover: Math.floor(rnd() * 101) }, () => (chance(0.1) ? rnd() * 2 - 1 : 0));
-    const kind = pick(['keins', 'trocken', 'nass', 'lückenhaft']), cold = level < 1;
-    const rain = kind === 'keins' ? null : radar(nowTs - pick([0, 300, 600, 1500]), (k) => (kind === 'trocken' || (kind === 'nass' && k > 20 * rnd() + 4) ? {}
-      : { cover: kind === 'nass' ? 0.6 + rnd() * 0.4 : rnd() * 0.7, rate: rnd() * 6, peak: 8, snow: cold }), kind === 'trocken' ? 0 : rnd());
-    const vague = chance(0.4) ? 0.45 : 1; // Regen wahrscheinlich, Zeitpunkt offen: keine Stunde kommt allein an die Grenze
-    const lot = () => { const p = r2(vague * rnd() ** 1.5); return { p, mean: r2(p * rnd() ** 3 * 12), heavy: r2(p * rnd() ** 4) }; };
-    const parts = () => { const segs = [0, 1, 2, 3].map(() => r2(rnd() ** 2)); return { segs, p: r2(Math.min(1, Math.max(...segs.slice(1)) + rnd() * 0.3)) }; };
-    const source = pick(['ensemble', 'modelle', 'nichts']);
-    const spread = source === 'ensemble' ? ensemble(d, () => lot(),
-      () => ({ ...parts(), shift: rnd() * 6 - 3 }))
-      : source === 'modelle' ? computeSpread(mock.spread(52.52, 13.41, 'normal', nowTs)) : null;
-    const hires = chance(0.6) ? fine(d, () => ({ ...lot(), cape: rnd() ** 3 * 3000, lpi: chance(0.9) ? 0 : rnd() * 8 }), parts) : null;
-    const mos = chance(0.6) ? mosmix(d, (t) => (t == null ? NaN : t + rnd() * 10 - 5)) : null;
-    const obs = chance(0.6) ? { t: nowTs - 600, temp: level + rnd() * 8 - 4, station: 'X', km: STATION.maxKm / 2, height: d.elevation } : null;
-    const seenHours = chance(0.5) ? past(d, () => ({ sec: chance(0.1) ? null : Math.floor(rnd() * 61) * 60, cloud: chance(0.1) ? null : Math.floor(rnd() * 101), mm: chance(0.2) ? null : chance(0.6) ? 0 : Math.round(rnd() * 40) / 10 })) : null;
+  // weitere Lagen: node tests/settle.test.mjs <Anzahl> <Startwert>
+  for (const { n, nowTs, d, kind, rain, source, spread, hires, mos, obs, seenHours } of lagen(N, +process.argv[3] || 20261222)) {
     const before = JSON.stringify(d);
     const v = viewData(d, rain, spread, { obs, hires, mos, past: seenHours }, nowTs), h = v.shown.hourly;
     if (JSON.stringify(d) !== before) mutated++;
@@ -273,6 +199,27 @@ const inside = (k, [a, b]) => k >= a && k < b;
   check('Die Zufallslagen decken alle Quellen und Wetterarten ab', Object.values(seen).every((x) => x > N / 10), show(seen));
   check('Die Eingaben bleiben unverändert', !mutated, String(mutated));
   check('Ab Tag 3 behält today.data das einzelne Modell (für die Messung)', !model, String(model));
+}
+
+// ---------- Heute vor 6 Uhr: Regen im Rest der Nacht ----------
+{
+  const now = T0 - 7 * 3600; // 3 Uhr in Berlin
+  /** Vorhersage um 3 Uhr: bis 5 Uhr Regen, dazu tagsüber more(H, k) */
+  const at3 = (more = () => {}) => {
+    const f = forecast((H) => H.time.forEach((t, k) => {
+      const wet = t > now && t <= now + 2 * 3600; // Werte gelten für die Stunde davor
+      if (wet) Object.assign(H, { precipitation: H.precipitation.with(k, 0.6), weather_code: H.weather_code.with(k, 61), precipitation_probability: H.precipitation_probability.with(k, 70) });
+      more(H, k, (t - now) / 3600 + 3);
+    }), now, { weather_code: 61, precipitation: 0.2 });
+    return viewData(f, null, null, null, now).shown;
+  };
+  const real = Date.now;
+  Date.now = () => now * 1000;
+  const only = at3(), dl = only.daily;
+  check('Regen nur noch in der laufenden Nacht: Symbol, Risiko und Satz von heute nennen ihn, der nächste Tag bleibt trocken', dl.code[0] === 61 && dl.popMax[0] >= RAIN_FROM && dayPhrase(only, 0) === 'Nur nachts Regen' && !isPrecipCode(dl.code[1]), show([dl.code.slice(0, 2), dl.popMax.slice(0, 2), dayPhrase(only, 0)]));
+  const snow = at3((H, k, h) => { if (h > 13 && h <= 17) { H.precipitation[k] = 1; H.snowfall[k] = 0.7; H.weather_code[k] = 73; H.precipitation_probability[k] = 90; } if (h > 12 && h <= 18) { H.temperature_2m[k] = -2; H.dew_point_2m[k] = -3; } });
+  check('Fällt am Tag selbst etwas, bestimmt es das Symbol, nicht der Regen der Nacht', SNOW_CODES.has(snow.daily.code[0]) && snow.daily.popMax[0] >= 90, show([snow.daily.code[0], snow.daily.popMax[0]]));
+  Date.now = real;
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Abschluss bestanden');

@@ -159,9 +159,9 @@ const kinds = (ws) => ws.map((w) => `${w.kind}:${w.level}:${w.title}`).join(', '
 // Gefrierender Regen => Glatteis (Stufe 3)
 {
   const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal'));
-  d.hourly.code[d.hourIndex + 2] = 66;
-  const ws = computeWarnings(d);
-  check('Glatteis bei Code 66', ws.some((w) => w.kind === 'ice' && w.level === 3 && w.title === 'Glatteis'), kinds(ws));
+  const ice = (code, mm) => { d.hourly.code[d.hourIndex + 2] = code; d.hourly.precip[d.hourIndex + 2] = mm; return computeWarnings(d).filter((w) => w.kind === 'ice').map((w) => `${w.title} ${w.level}`).join(); };
+  const got = [ice(66, 0.2), ice(67, 3), ice(66, 0.1), ice(56, 1), ice(57, 0.2)];
+  check('Gefrierender Regen ab 0,2 mm: Glatteis (Stufe 3); Niesel und kleinere Mengen: Glätte (Stufe 2)', got.join(' | ') === 'Glatteis 3 | Glatteis 3 | Glätte 2 | Glätte 2 | Glätte 2', got.join(' | '));
 }
 
 // Nur die nächsten 48 h werden betrachtet

@@ -87,7 +87,7 @@ export function fromBrightSky(j, lat, lon, tz = ZONE, now = Date.now() / 1000) {
       weather_code: col(codeOf), pressure_msl: num('pressure_msl'), cloud_cover: num('cloud_cover'),
       wind_speed_10m: num('wind_speed'), wind_direction_10m: num('wind_direction'), wind_gusts_10m: num('wind_gust_speed'),
       apparent_temperature: hours.map((w, k) => feelsLike(w.temperature, rh[k], finite(w.wind_speed))),
-      is_day: hours.map((w) => (sunElevation(lat, lon, w.t) > HORIZON ? 1 : 0)), sunshine_duration: sunshine,
+      is_day: hours.map((w) => (sunElevation(lat, lon, w.t) > HORIZON ? 1 : 0)), sunshine_duration: sunshine, visibility: num('visibility'),
     },
     daily: {
       time: days.map((d) => d.t), sunrise: sun.map((s) => s[0]), sunset: sun.map((s) => s[1]),

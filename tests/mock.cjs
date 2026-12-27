@@ -6,8 +6,10 @@ const PLACES = [
   { id: 1850147, name: 'Tokio', latitude: 35.6895, longitude: 139.69171, country: 'Japan', country_code: 'JP', admin1: 'Tokio', timezone: 'Asia/Tokyo' },
   { id: 5368361, name: 'Los Angeles', latitude: 34.05223, longitude: -118.24368, country: 'Vereinigte Staaten', country_code: 'US', admin1: 'Kalifornien', timezone: 'America/Los_Angeles' },
   { id: 2147714, name: 'Sydney', latitude: -33.86785, longitude: 151.20732, country: 'Australien', country_code: 'AU', admin1: 'New South Wales', timezone: 'Australia/Sydney' },
-  { id: 2867714, name: 'München', latitude: 48.13743, longitude: 11.57549, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', timezone: 'Europe/Berlin' },
+  { id: 2867714, name: 'München', latitude: 48.13743, longitude: 11.57549, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', admin3: 'Kreisfreie Stadt München', admin4: 'München', timezone: 'Europe/Berlin' },
 ];
+/** Zweites München: nur in der Suche */
+const NAMESAKE = { id: 2867713, name: 'München', latitude: 48.66, longitude: 13.47, country: 'Deutschland', country_code: 'DE', admin1: 'Bayern', admin3: 'Landkreis Passau', admin4: 'Hutthurm, Markt', timezone: 'Europe/Berlin' };
 
 function tzFor(lat, lon) {
   let best = null, bd = Infinity;
@@ -59,7 +61,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
   const base = 22 - Math.abs(lat) * 0.3 + (scenario === 'heat' ? 16 : scenario === 'frost' || scenario === 'snow' ? -14 : 0);
   const H = { time: [], temperature_2m: [], apparent_temperature: [], relative_humidity_2m: [], dew_point_2m: [],
     precipitation_probability: [], precipitation: [], snowfall: [], weather_code: [], pressure_msl: [], cloud_cover: [],
-    wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], sunshine_duration: [] };
+    wind_speed_10m: [], wind_direction_10m: [], wind_gusts_10m: [], uv_index: [], is_day: [], sunshine_duration: [], visibility: [] };
   for (let i = 0; i < N; i++) {
     const t = mid + i * 3600;
     const hr = i % 24, day = Math.floor(i / 24);
@@ -89,6 +91,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     H.wind_direction_10m.push((200 + i * 3) % 360);
     H.wind_gusts_10m.push(+gust.toFixed(1));
     H.uv_index.push(isDay ? +(Math.max(0, 6 * Math.sin(((hr - 7) / 10) * Math.PI))).toFixed(2) : 0);
+    H.visibility.push(wetPhase ? 3400 : 14000 + 600 * (i % 24));
     H.is_day.push(isDay);
     // Sonne der VORHERGEHENDEN Stunde (wie Open-Meteo), nur zwischen Auf- (7:12) und Untergang (16:48)
     const dd = Math.floor((t - 1 - mid) / 86400), rise = mid + dd * 86400 + 7 * 3600 + 12 * 60, set = rise + 9.6 * 3600;
@@ -129,7 +132,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
     // lückenhafte Antwort: jede zweite Temperatur, kein Sonnenschein, keine Bewölkung, kein Wind, keine UV-Werte,
     // kein Auf-/Untergang (Polarnacht), keine Werte „jetzt“, keine Viertelstunden, nur drei Tage
     H.temperature_2m = H.temperature_2m.map((v, i) => (i % 2 ? null : v));
-    for (const k of ['apparent_temperature', 'sunshine_duration', 'cloud_cover', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'precipitation_probability', 'dew_point_2m', 'relative_humidity_2m', 'pressure_msl'])
+    for (const k of ['apparent_temperature', 'sunshine_duration', 'visibility', 'cloud_cover', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'precipitation_probability', 'dew_point_2m', 'relative_humidity_2m', 'pressure_msl'])
       H[k] = H[k].map(() => null);
     for (const k of Object.keys(D)) D[k] = D[k].slice(0, 3);
     for (const k of ['sunrise', 'sunset', 'sunshine_duration', 'uv_index_max', 'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant', 'apparent_temperature_max', 'apparent_temperature_min'])
@@ -147,6 +150,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
       apparent_temperature: H.apparent_temperature[ci] == null ? null : H.apparent_temperature[ci] - 1.3, is_day: H.is_day[ci], precipitation: H.precipitation[ci],
       weather_code: H.weather_code[ci], cloud_cover: H.cloud_cover[ci] == null ? null : Math.max(0, H.cloud_cover[ci] - 8), pressure_msl: H.pressure_msl[ci],
       wind_speed_10m: H.wind_speed_10m[ci], wind_direction_10m: H.wind_direction_10m[ci],
+      visibility: H.visibility[ci],
       wind_gusts_10m: H.wind_gusts_10m[ci] == null ? null : H.wind_gusts_10m[ci] + 7,
     },
     hourly: H,
@@ -157,7 +161,7 @@ function forecast(lat, lon, scenario = 'normal', nowTs = Math.floor(Date.now() /
 
 function geocode(name) {
   const q = name.toLowerCase();
-  const results = PLACES.filter((p) => p.name.toLowerCase().startsWith(q.slice(0, 3)));
+  const results = [...PLACES, NAMESAKE].filter((p) => p.name.toLowerCase().startsWith(q.slice(0, 3)));
   return results.length ? { results } : { generationtime_ms: 0.1 };
 }
 
@@ -321,6 +325,8 @@ function radarTile(k, z, tx, ty, N = 256) {
   return png(N, N, buf);
 }
 module.exports.radarTile = radarTile;
+/** Höhen (js/scene.js): um Garmisch Berge, um Westerland Meer, sonst flaches Land */
+module.exports.elevation = (lats, lons) => lats.map((la, i) => (Math.abs(la - 47.5) < 0.2 && Math.abs(lons[i] - 11.1) < 0.3 ? 700 + 90 * i : Math.abs(la - 54.9) < 0.2 && Math.abs(lons[i] - 8.3) < 0.3 ? (i % 2 ? 0 : 4) : 40 + (i % 5)));
 
 /** Satellitenbild (Farbbild am Tag, nie grau – gilt unabhängig von der Uhrzeit des Testlaufs als Tag): helle,
  *  gelblich-weiße Wolkenbänder über grünem Land, etwa 40 % bedeckt */
@@ -357,7 +363,7 @@ function airQuality(lat, lon, nowTs = Math.floor(Date.now() / 1000)) {
   return {
     latitude: lat, longitude: lon, timezone: f.timezone, utc_offset_seconds: off,
     current: { time: nowTs - (nowTs % 3600), european_aqi: 46, european_aqi_pm2_5: 31, european_aqi_pm10: 22, european_aqi_ozone: 46, european_aqi_nitrogen_dioxide: 12 },
-    hourly: { time, grass_pollen: curve(40), birch_pollen: curve(8), alder_pollen: curve(0), mugwort_pollen: curve(20), ragweed_pollen: curve(0), olive_pollen: curve(0) },
+    hourly: { time, european_aqi: time.map((t, i) => 30 + Math.round(16 * Math.sin((Math.PI * (i % 24)) / 24))), grass_pollen: curve(40), birch_pollen: curve(8), alder_pollen: curve(0), mugwort_pollen: curve(20), ragweed_pollen: curve(0), olive_pollen: curve(0) },
   };
 }
 module.exports.airQuality = airQuality;

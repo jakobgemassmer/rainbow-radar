@@ -9,12 +9,12 @@ import { copyDayTemps, widenDay } from './temps.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
-  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
-import { TTL_MIN, LIVE_MAX_AGE_S, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
+  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, GEO_FETCH, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+import { TTL_MIN, LIVE_MAX_AGE_S, VIS_NEAR_H, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
-import { needsVariants, typoVariants, rankTypos } from './typo.js';
+import { needsVariants, typoVariants, rankTypos, rankPlaces } from './typo.js';
 
 /** ° – gültige geografische Breite (±) */
 const MAX_LAT = 90;
@@ -32,6 +32,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Uhrzeit auf dem Gerät: „01:00“ */
+const clockAt = (ms) => new Date(ms).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+/** Tageslimit des Wetterdiensts erreicht: ab wann (Uhrzeit) es wieder geht, sonst '' */
+export const dayLimit = (err) => (err?.kind === 'ratelimit' && err.scope === 'day' ? clockAt(retryAt(err)) : '');
+
 export function errorText(err) {
   switch (err?.kind) {
     case 'offline': return 'Keine Internetverbindung.';
@@ -39,9 +44,9 @@ export function errorText(err) {
       const base = 'Zu viele Anfragen an den Wetterdienst';
       const at = retryAt(err);
       if (err.scope === 'minute') return `${base} (Minutenlimit). In etwa einer Minute wieder möglich.`;
-      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr wieder möglich.`;
-      if (err.scope === 'day') return `${base} (Tageslimit). Ab morgen wieder möglich.`;
-      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
+      if (err.scope === 'hour') return `${base} (Stundenlimit). Ab ca. ${clockAt(at)} Uhr wieder möglich.`;
+      if (err.scope === 'day') return `${base} (Tageslimit). Ab ${clockAt(at)} Uhr wieder möglich.`;
+      if (err.scope === 'brake' || err.scope === 'paused') return `Pause bis ca. ${clockAt(at)} Uhr, damit Vorhersage und Radar weiter laden (Kontingent des Wetterdienstes).`;
       if (err.scope === 'month') return `${base} (Monatslimit). Erst im nächsten Monat wieder möglich.`;
       return `${base}. Bitte in ein paar Minuten erneut versuchen.`;
     }
@@ -194,10 +199,10 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 // ---------- Vorhersage ----------
 
 export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
-  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'];
+  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'visibility'];
 export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
   'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
-  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration'];
+  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration', 'visibility'];
 /** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
 export const MINUTELY_15 = ['sunshine_duration'];
 export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
@@ -229,7 +234,7 @@ const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
   precipitation_probability: 'pop', precipitation: 'precip', snowfall: 'snow', weather_code: 'code', // vorhergehende Stunde: toHourStart
   pressure_msl: 'pressure', wind_speed_10m: 'wind',
-  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay',
+  wind_direction_10m: 'windDir', wind_gusts_10m: 'gust', uv_index: 'uv', is_day: 'isDay', visibility: 'vis',
   sunshine_duration: 'sunshine', // Sekunden Sonne in der VORHERGEHENDEN Stunde
 };
 const D_MAP = {
@@ -364,6 +369,12 @@ export function normalizeForecast(raw, nowMs = Date.now()) {
   return Object.assign(d, nowParts(d, nowMs));
 }
 
+/** Fehlt die Sicht in dieser Stunde (Open-Meteo lässt einzelne aus), die der nächstgelegenen Stunde; höchstens VIS_NEAR_H entfernt, sonst null */
+function nearValue(list, idx) {
+  for (let n = 1; n <= VIS_NEAR_H; n++) { const v = list[idx + n] ?? list[idx - n]; if (v != null) return v; }
+  return null;
+}
+
 /** „Jetzt“ zum Zeitpunkt nowMs: { current, hourIndex, liveUsed } */
 function nowParts(d, nowMs) {
   const { hourly, live } = d;
@@ -397,6 +408,7 @@ function nowParts(d, nowMs) {
       windDir: pick(c.wind_direction_10m, 'windDir'),
       gust: pick(c.wind_gusts_10m, 'gust'),
       dew: dewUnder(pick(c.dew_point_2m, 'dew'), pick(c.temperature_2m, 'temp')),
+      vis: pick(c.visibility, 'vis') ?? nearValue(hourly.vis, idx),
       uv: h('uv'),
       pop: h('pop'),
     },
@@ -470,9 +482,21 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   }
 }
 
+/** Vorhersage nur für heute und morgen: angetippter Ort auf der Radarkarte. Sie enthält alles, woraus „Heute“ Temperatur, Regen und
+ *  Symbol ableitet, damit beide dasselbe sagen; nichts davon wird gespeichert */
+export async function getShortForecast({ lat, lon }) {
+  const p = new URLSearchParams({
+    latitude: coord(lat), longitude: coord(lon), current: CURRENT_SHORT,
+    hourly: 'temperature_2m,precipitation,snowfall,precipitation_probability,weather_code,cloud_cover,cloud_cover_low,cloud_cover_mid,is_day,sunshine_duration',
+    daily: 'temperature_2m_max,temperature_2m_min', forecast_days: String(SHORT_DAYS), timezone: 'auto', timeformat: 'unixtime',
+  });
+  return normalizeForecast(await fetchJSON(`${FORECAST_URL}?${p}`));
+}
+
+const CURRENT_SHORT = 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid';
 const FAV_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 /** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind */
-export async function getCurrentMany(places, { signal } = {}) {
+export async function getCurrentMany(places) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
   const saved = storage.read('favcur', {});
@@ -481,7 +505,7 @@ export async function getCurrentMany(places, { signal } = {}) {
   const p = new URLSearchParams({
     latitude: places.map((x) => coord(x.lat)).join(','),
     longitude: places.map((x) => coord(x.lon)).join(','),
-    current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid',
+    current: CURRENT_SHORT,
     hourly: 'precipitation,snowfall',
     daily: 'temperature_2m_max,temperature_2m_min',
     forecast_days: String(SHORT_DAYS),
@@ -489,16 +513,16 @@ export async function getCurrentMany(places, { signal } = {}) {
     timeformat: 'unixtime',
   });
   try {
-    let res = await fetchJSON(`${FORECAST_URL}?${p}`, { signal });
+    let res = await fetchJSON(`${FORECAST_URL}?${p}`);
     if (!Array.isArray(res)) res = [res];
     const map = {};
     res.forEach((r, i) => {
       if (!places[i] || !r?.current) return;
       // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
-      const { current: c } = nowParts({ hourly: hourlyFrom(r.hourly), live: r.current }, Date.now());
+      const hourly = hourlyFrom(r.hourly), { current: c } = nowParts({ hourly, live: r.current }, Date.now()), tz = r.timezone ? validTz(r.timezone) : '';
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
-        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
+        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz,
       };
     });
     storage.write('favcur', { ids, at: Date.now(), map });
@@ -511,9 +535,15 @@ export async function getCurrentMany(places, { signal } = {}) {
 
 // ---------- Ortssuche ----------
 
-export function geoUrl(q) {
-  const p = new URLSearchParams({ name: q, count: String(GEO_RESULTS), language: LANG, format: 'json' });
+export function geoUrl(q, count = GEO_FETCH) {
+  const p = new URLSearchParams({ name: q, count: String(count), language: LANG, format: 'json' });
   return `${GEO_URL}?${p}`;
+}
+
+/** Eigenes Land für die Reihenfolge der Treffer: Region der Browsersprache, wenn sie Deutsch ist (de-AT, de-CH), sonst Deutschland */
+function homeCountry() {
+  const [lang, region] = String(globalThis.navigator?.language || '').split('-');
+  return lang === LANG && /^[A-Z]{2}$/.test(region || '') ? region : 'DE';
 }
 
 export async function searchPlaces(query, { signal } = {}) {
@@ -522,24 +552,26 @@ export async function searchPlaces(query, { signal } = {}) {
   const s = (v, max = LIMITS.name) => clampText(v, max);
   const valid = (r) => r && s(r.name) && Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
     && Math.abs(r.latitude) <= MAX_LAT && Math.abs(r.longitude) <= 180;
-  const find = async (name, timeout = TIMEOUT_MS.search) => {
-    const res = await fetchJSON(geoUrl(name), { signal, timeout });
+  const find = async (name, timeout = TIMEOUT_MS.search, count = GEO_FETCH) => {
+    const res = await fetchJSON(geoUrl(name, count), { signal, timeout });
     return (Array.isArray(res?.results) ? res.results : []).filter(valid);
   };
-  let results = await find(q);
+  let results = rankPlaces(q, await find(q), homeCountry());
   // Tippfehler (js/typo.js): einige Varianten nachfragen (scheitert eine, zählen die übrigen) und die
-  // naheliegendsten Orte nach vorn; sonst bleibt alles wie von der Ortssuche geliefert
+  // naheliegendsten Orte nach vorn
   if (needsVariants(q, results)) {
-    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
+    const more = await Promise.all(typoVariants(q).map((v) => find(v, TIMEOUT_MS.searchVariant, GEO_RESULTS).catch((e) => { if (e.kind === 'aborted') throw e; return []; })));
     const key = (r) => r.id ?? `${r.latitude},${r.longitude}`;
     const seen = new Set(results.map(key));
     const extra = more.flat().filter((r) => !seen.has(key(r)) && seen.add(key(r)));
-    results = rankTypos(q, results, extra).slice(0, GEO_RESULTS);
+    results = rankTypos(q, results, extra);
   }
+  results = results.slice(0, GEO_RESULTS);
   return results
     .map((r) => ({
       id: r.id,
       name: s(r.name),
+      area: s(placeArea(r, results)),
       admin: s(r.admin1),
       country: s(r.country),
       cc: s(r.country_code, LIMITS.country),
@@ -549,6 +581,21 @@ export async function searchPlaces(query, { signal } = {}) {
     }));
 }
 
+/** „Stadt München“, „City of Berlin“, „Hutthurm, Markt“ → nur der Name */
+const bare = (v) => (typeof v === 'string' ? v.replace(/,.*$/, '').trim() : '');
+const OFFICE = /^(kreisfreie stadt|stadt|gemeinde|gemeente|city of|town of|township of|borough of|village of)\s+/i;
+/**
+ * Heißen mehrere Treffer gleich: Gemeinde und Landkreis, in denen dieser liegt („Hutthurm, Landkreis Passau“), sonst ''. Was nur den Namen
+ * wiederholt, fällt weg: Bei der Stadt München bleibt nichts übrig. admin2 ist in Deutschland der Regierungsbezirk, wo es
+ * keine vierte Ebene gibt, der Kreis
+ */
+export function placeArea(r, all) {
+  const low = (v) => bare(v).toLowerCase(), name = low(r.name);
+  if (all.filter((x) => low(x.name) === name).length < 2) return '';
+  const parts = (bare(r.admin4) ? [r.admin4, r.admin3] : [r.admin3, r.admin2]).map(bare);
+  return [...new Set(parts)].filter((v) => v && v !== bare(r.admin1) && v.replace(OFFICE, '').toLowerCase() !== name).join(', ');
+}
+
 export function reverseUrl(lat, lon) {
   const p = new URLSearchParams({
     format: 'jsonv2', lat: coord(lat), lon: coord(lon), zoom: String(REVERSE_ZOOM), 'accept-language': LANG,
@@ -556,7 +603,7 @@ export function reverseUrl(lat, lon) {
   return `${REVERSE_URL}?${p}`;
 }
 
-/** Ortsname für Koordinaten (nur für den GPS-Standort). Fällt still auf null zurück. */
+/** Ortsname für Koordinaten (GPS-Standort und auf der Radarkarte angetippte Orte). Fällt still auf null zurück. */
 export async function reverseGeocode(lat, lon, { signal } = {}) {
   try {
     const r = await fetchJSON(reverseUrl(lat, lon), { signal, timeout: TIMEOUT_MS.reverse });
