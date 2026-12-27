@@ -56,18 +56,17 @@ const valid = (v) => v != null && !Number.isNaN(v);
 
 export function temp(c, withUnit = false) {
   if (!valid(c)) return '–';
-  const s = getSettings();
-  const v = s.temp === 'f' ? cToF(c) : c;
-  return num(Math.round(v)) + (withUnit ? (s.temp === 'f' ? ' °F' : ' °C') : '°');
+  return num(Math.round(tempValue(c))) + (withUnit ? (getSettings().temp === 'f' ? ' °F' : ' °C') : '°');
 }
 /** Bereich "12 bis 15 °C" (gleiche Werte: "12 °C") */
 export function tempRange(lo, hi) {
   if (!valid(lo) || !valid(hi)) return '–';
   const f = getSettings().temp === 'f';
-  const a = Math.round(f ? cToF(lo) : lo), b = Math.round(f ? cToF(hi) : hi);
+  const a = Math.round(tempValue(lo)), b = Math.round(tempValue(hi));
   return (a === b ? num(a) : `${num(a)} bis ${num(b)}`) + (f ? ' °F' : ' °C');
 }
-export const tempValue = (c) => (getSettings().temp === 'f' ? cToF(c) : c);
+const REST = 1e6; // Rechenrest: 14,499999999999998 ist 14,5 – sonst stünde der Tag mit 14° neben seiner Stunde mit 15°
+export const tempValue = (c) => Math.round((getSettings().temp === 'f' ? cToF(c) : c) * REST) / REST;
 
 export function windValue(kmh) {
   const u = getSettings().wind;
@@ -138,8 +137,11 @@ export const compassLong = (deg) =>
     ? compass(deg).split('').map((c) => DIR_LONG[c].toLowerCase()).join('').replace(/^./, (c) => c.toUpperCase())
     : '';
 
-export function uvLevel(uv) {
-  if (!valid(uv)) return { label: '–', cls: '' };
+/** UV-Index, wie er überall steht: ganze Zahl. Stufe, Farbe und Schwellen gehören zu ihr */
+export const uvIndex = (value) => Math.round(value);
+export function uvLevel(value) {
+  if (!valid(value)) return { label: '–', cls: '' };
+  const uv = uvIndex(value);
   if (uv < UV_LEVEL.moderate) return { label: 'Niedrig', cls: 'uv-low' };
   if (uv < UV_LEVEL.high) return { label: 'Mäßig', cls: 'uv-mod' };
   if (uv < UV_LEVEL.veryHigh) return { label: 'Hoch', cls: 'uv-high' };

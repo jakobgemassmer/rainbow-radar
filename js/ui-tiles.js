@@ -4,7 +4,7 @@
 import * as U from './units.js';
 import { esc } from './util.js';
 import { fmtHourShort, fmtTime, fmtHM, fmtHMin } from './time.js';
-import { dayHours } from './days.js';
+import { dayHours, SEGMENTS } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
 import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
 import { sceneSvg } from './scene.js';
@@ -47,7 +47,8 @@ export function setFlip(el, on) {
 
 /**
  * Verlauf von Tag i (js/days.js: dayHours): of(Reihe) – ihre Werte von 0 bis 24 Uhr, chart(Werte, o) – Kurve mit Achsen (dayCurve),
- * when(k) – „um 15 Uhr“. now: Zeit (s) für den Punkt auf der Kurve
+ * own(Werte) – ohne die Stunde ab 24 Uhr, die nur die Kurve schließt (sie gehört zum nächsten Tag), when(k) – „um 15 Uhr“,
+ * part(k) – „am Abend“. now: Zeit (s) für den Punkt auf der Kurve
  */
 export function dayCourse(d, i, now) {
   const { tz } = d, all = d.hourly.time, idx = dayHours(d)[i].hours.map((x) => x.i), end = idx.at(-1) + 1;
@@ -55,7 +56,8 @@ export function dayCourse(d, i, now) {
   const hourOf = (k) => +fmtHourShort(all[k], tz), from = all[full[0]], share = (now - from) / (all[full.at(-1)] - from);
   const marks = (n) => idx.flatMap((k, j) => (hourOf(k) % MARK_H ? [] : [{ at: j / n, text: String(hourOf(k)) }]));
   return {
-    idx, of: (arr) => full.map((k) => arr?.[k] ?? null), when: (j) => `um\u00a0${hourOf(full[j])}\u00a0Uhr`,
+    idx, of: (arr) => full.map((k) => arr?.[k] ?? null), own: (v) => v.slice(0, idx.length), when: (j) => `um\u00a0${hourOf(full[j])}\u00a0Uhr`,
+    part: (j) => SEGMENTS.find((s) => hourOf(full[j]) < s.to).at,
     chart: (v, o) => dayCurve(v, { marks: marks(o.bars ? v.length : v.length - 1), now: share >= 0 && share <= 1 ? share : null, label: (x) => U.fmtNum(x, x % 1 ? 1 : 0), ...o }),
   };
 }
@@ -93,21 +95,21 @@ export const range = (lo, hi) => (lo === hi ? `Bleibt bei ${hi}` : `${lo.split(/
 
 // Rückseiten, in „Heute“ und im Tagesdetail gleich: { unit, curve, back }; t: dayCourse
 export function rhBack(t, series) {
-  const v = t.of(series), p = peaks(v);
+  const v = t.of(series), p = peaks(t.own(v));
   return p ? { unit: '%', curve: t.chart(v, { minSpan: MIN_SPAN.humidity, top: 100 }), back: range(U.percent(p.lo.x), U.percent(p.hi.x)) } : {};
 }
 export function uvBack(t, series, id) {
-  const v = t.of(series), hi = peaks(v)?.hi, top = hi && Math.round(hi.x);
+  const v = t.of(series), hi = peaks(t.own(v))?.hi, top = hi && U.uvIndex(hi.x);
   return hi ? { curve: t.chart(v, { scale: UV_SCALE, id }), back: top > 0 ? `Max. ${U.fmtNum(top)} ${t.when(hi.i)}` : 'Bleibt bei 0', zeroAll: !top } : {};
 }
 export function visBack(t, series) {
-  const v = t.of(series), lo = peaks(v)?.lo;
+  const v = t.of(series), lo = peaks(t.own(v))?.lo;
   return lo ? { unit: U.visUnit(), curve: t.chart(v.map((x) => (x == null ? x : U.visValue(x))), { zero: true, minSpan: U.visValue(MIN_SPAN.vis) }), back: `Ab ${U.visibility(lo.x)} ${t.when(lo.i)}` } : {};
 }
-/** Böen, dünn darunter der Wind */
-export function windBack(t, h) {
-  const of = (series) => t.of(series).map((x) => (x == null ? x : U.windValue(x))), gusts = t.of(h.gust), hi = peaks(gusts)?.hi;
-  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: `Böen ${U.wind(hi.x)} ${t.when(hi.i)}` } : {};
+/** Böen, dünn darunter der Wind; say: Satz zur stärksten Böe (km/h) und ihrer Stelle */
+export function windBack(t, h, say = (gust, k) => `Böen ${U.wind(gust)} ${t.when(k)}`) {
+  const of = (series) => t.of(series).map((x) => (x == null ? x : U.windValue(x))), hi = peaks(t.own(t.of(h.gust)))?.hi;
+  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: say(hi.x, hi.i) } : {};
 }
 
 // ---------- Alle Kacheln ----------
@@ -131,10 +133,10 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
   // UV: heute der Wert von jetzt (nachts 0) und der Höchstwert, morgen der Höchstwert
   const uvMax = d.daily.uvMax[day.i], uvShown = tomorrow ? uvMax : c.isDay ? c.uv : 0;
   const uvPos = Math.min(100, ((uvShown || 0) / UV_LEVEL.extreme) * 100);
-  const uvBig = uvShown != null ? U.fmtNum(Math.round(uvShown)) : tomorrow ? '–' : '0';
+  const uvBig = uvShown != null ? U.fmtNum(U.uvIndex(uvShown)) : tomorrow ? '–' : '0';
   const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
   const uv = { name: 'UV-Index', title: `UV · ${day.label}`, tid: 't-uv', left: `<p class="tile-big">${uvBig}</p>`, extra: `<div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>`,
-    foot: esc(uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(Math.round(uvMax))} – ${uvLabel}`), ...uvBack(tomorrow ? dayCourse(d, day.i, now) : today, h.uv, 'uv-g') };
+    foot: esc(uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Max. ${U.fmtNum(U.uvIndex(uvMax))} – ${uvLabel}`), ...uvBack(tomorrow ? dayCourse(d, day.i, now) : today, h.uv, 'uv-g') };
 
   // Niederschlag: Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
   const sum24 = from(h.precip).reduce((a, x) => a + (x || 0), 0), hourPrecip = h.precip[s] ?? c.precip ?? 0;
@@ -148,12 +150,11 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
   const view = (big) => (c.vis == null ? empty('t-vis', 'Sichtweite') : curved('vis', { name: 'Sichtweite', ...visBack(today, h.vis), own: visTile({ id: 'vis-tile', tid: 't-vis', vis: c.vis, code: c.code, isDay: c.isDay, scene, big: big || isWide() }) }));
 
   // Luftdruck mit der Änderung in den nächsten PRESSURE_TREND.hours Stunden
-  const pr = from(h.pressure), next = pr[PRESSURE_TREND.hours];
-  const diff = next != null && pr[0] != null ? next - pr[0] : null;
-  const pressure = (big) => pressureTile({ tid: 't-luftdruck', hpa: c.pressure, diff, from: PRESSURE_TREND.hpa, big });
+  const way = pressureTrend((h.pressure || []).slice(s, s + PRESSURE_TREND.hours + 1), PRESSURE_TREND.hpa), trend = way && `${way} (${PRESSURE_TREND.hours}\u00a0Std.)`;
+  const pressure = (big) => pressureTile({ tid: 't-luftdruck', hpa: c.pressure, trend, big });
 
   // Europäischer Luftqualitätsindex: Zahl, Stufe, Skala 0…100, Hauptschadstoff
-  const aqi = air?.aqi, aq = aqi ? of(h.time).map((t) => aqi.hours?.get(t) ?? null) : [], aqP = peaks(aq);
+  const aqi = air?.aqi, aq = aqi ? of(h.time).map((t) => aqi.hours?.get(t) ?? null) : [], aqP = peaks(today.own(aq));
   const airTile = aqi && { id: 'aqi-tile', name: 'Luftqualität', tid: 't-aqi', left: `<div class="aq-row"><p class="tile-big">${aqi.value}</p><span class="aq-word">${esc(aqi.label)}</span></div>`,
     extra: `<div class="aq-bar" aria-hidden="true"><i style="left:${Math.min(100, Math.max(0, aqi.value))}%"></i></div>`, foot: esc(aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft'),
     curve: aqP && chart(aq, { scale: AQ_SCALE, id: 'aq-g' }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
@@ -167,10 +168,10 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
     sun: sunS != null ? `${fmtHMin(sunS)}${tomorrow ? ' morgen' : ''}` : '',
     wind: c.wind != null ? words(U.wind(c.wind), c.gust != null && `Böen ${U.wind(c.gust, false)}`) : '',
     precip: `${U.precip(sum24)} in ${PRECIP_SUM_H} Stunden`,
-    uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(Math.round(uvMax))}, ${uvLabel}` : '',
+    uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(U.uvIndex(uvMax))}, ${uvLabel}` : '',
     aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : NO_VALUE, vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis).toLowerCase()) : NO_VALUE,
     pollen: plants ? pollenHead(plants) : pollenHere ? NO_VALUE : '', humidity: c.rh != null ? U.percent(c.rh) : '',
-    pressure: c.pressure != null ? words(U.pressure(c.pressure), diff != null && pressureTrend(diff, PRESSURE_TREND.hpa)) : '',
+    pressure: c.pressure != null ? words(U.pressure(c.pressure), trend) : '',
   };
   return {
     short,
@@ -251,22 +252,26 @@ const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `S
 
 /**
  * Sichtweite: die ganze Kachel ein Bild – Himmel nach dem Wetter (wie der Kopf), unten die Landschaft des Orts, die bei schlechter
- * Sicht verschwindet. vis: Sicht (m), code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
+ * Sicht verschwindet. vis: Sicht (m), word: was daneben steht, code und isDay: Himmel, scene: Landschaft (null: noch unbekannt)
  */
-export const visTile = ({ id, tid, vis, code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
+export const visTile = ({ id, tid, vis, word = U.visWord(vis), code, isDay, scene, big = false }) => `<section class="tile vis-card${big ? ' vis-wide' : ''} ${skyClass(code, isDay)}"${id ? ` id="${id}"` : ''} aria-labelledby="${tid}">
       <h3 class="tile-title" id="${tid}">Sichtweite</h3>
-      <div class="vis-line"><p class="tile-big">${U.visibility(vis).replace(/\s(\S+)$/, ' <span>$1</span>')}</p><b>${U.visWord(vis)}</b></div>
+      <div class="vis-line"><p class="tile-big">${U.visibility(vis).replace(/\s(\S+)$/, ' <span>$1</span>')}</p><b>${word}</b></div>
       ${scene ? sceneSvg(scene, vis, big) : ''}
     </section>`;
 
 // ---------- Luftdruck ----------
 
-/** Unterschied (hPa) in Worten; from: ab so viel steigt oder fällt er */
-const pressureTrend = (diff, from) => (diff > from ? 'steigt' : diff < -from ? 'fällt' : 'konstant');
-/** Barometer mit Wert; darunter, was er bedeutet und wohin er geht. diff: Änderung (hPa), from: ab so viel steigt oder fällt er */
-export function pressureTile({ tid, hpa, diff, from, big = false }) {
+/** Wohin der Luftdruck vom ersten bis zum letzten Wert der Stunden geht; from (hPa): ab so viel steigt oder fällt er, '' ohne Angabe */
+export function pressureTrend(series, from) {
+  if (series.length < 2 || series[0] == null || series.at(-1) == null) return '';
+  const diff = series.at(-1) - series[0];
+  return diff > from ? 'steigt' : diff < -from ? 'fällt' : 'konstant';
+}
+/** Barometer mit Wert; darunter, was er bedeutet und wohin er geht (trend). says: ganzer Satz statt beidem */
+export function pressureTile({ tid, hpa, trend, says, big = false }) {
   const L = PRESSURE_LEVEL, word = hpa == null ? '' : hpa < L.low ? 'Tiefdruck' : hpa > L.high ? 'Hochdruck' : 'Normal';
-  const [n, unit = ''] = U.pressure(hpa).split(' '), foot = word && [word, diff == null ? '' : pressureTrend(diff, from)].filter(Boolean).join(', ');
+  const [n, unit = ''] = U.pressure(hpa).split(' '), foot = word && (says || [word, trend].filter(Boolean).join(', '));
   return `<section class="tile press${big ? ' press-wide' : ''}" aria-labelledby="${tid}">
       <h3 class="tile-title" id="${tid}">Luftdruck</h3>
       <div class="press-in">${hpa == null ? '' : barometer(hpa, L, `${tid}-g`)}<p class="tile-big">${n}${unit && ` <span>${unit}</span>`}</p></div>

@@ -4,13 +4,13 @@ import * as U from './units.js';
 import { heroFx, precipFx } from './fx.js';
 import { tempInk } from './charts.js';
 import { isRoomy } from './wide.js';
-import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhBack, peaks, range } from './ui-tiles.js';
+import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhBack, peaks, range, pressureTrend } from './ui-tiles.js';
 import { moonTile } from './ui-moon.js';
-import { DAY_MID, isRainHour } from './days.js';
+import { DAY_MID, isRainHour, dayRain, skyHours } from './days.js';
 import { skyClass } from './weathercodes.js';
-import { cloudCode, isPrecipCode, precipKind } from './wx.js';
+import { cloudCode, precipKind } from './wx.js';
 import { mean, pick } from './stats.js';
-import { GUST_ROUGH, MIN_PRECIP, PRESSURE_LEVEL, UV_LEVEL } from './config/thresholds.js';
+import { GUST_ROUGH, MIN_PRECIP, PRESSURE_LEVEL, PRESSURE_TREND, UV_LEVEL } from './config/thresholds.js';
 
 /** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
 export const isToday = (i) => i === 0; // die Tage beginnen immer mit heute (js/days.js: fromToday)
@@ -32,13 +32,13 @@ export const moonTime = (d, i) => (isToday(i) ? Date.now() : (d.daily.time[i] + 
  * zur Menge, aber nicht zum Tag.
  */
 function precipText(d, i, ds) {
-  const dl = d.daily, today = isToday(i), { mm, cm, hours } = dl.left[i], wet = mm >= MIN_PRECIP, night = wet && !isPrecipCode(dl.code[i]);
+  const dl = d.daily, today = isToday(i), { mm, cm, hours } = dl.left[i], wet = mm >= MIN_PRECIP, { night, risk } = dayRain(d, i);
   const past = dl.precip[i] - mm, dry = past < MIN_PRECIP / 2;
   // „Bisher: 0 mm“ stimmt nicht, wenn es in der laufenden Stunde regnet: Sie zählt noch zu dem, was kommt
   const so = today ? (dry && isRainHour(d, d.hourIndex) ? '' : `Bisher:${NB}${U.precip(dry ? 0 : past)}`)
     : !wet && dl.wetShare?.[i]?.day != null && ds?.ens?.wetSpan ? `ggf. ${mmSpan(ds.ens.wetSpan)}` : '';
   const sub = today ? 'noch' : wet && hours > 0 ? `/${NB}~${U.fmtNum(hours)}${NB}Std.` : '';
-  const foot = [night ? 'Nur nachts' : '', dl.popMax[i] != null ? `Risiko${night ? ' tagsüber' : ''}:${NB}${Math.round(dl.popMax[i])}${NB}%` : '', cm > 0 ? `${U.fmtNum(cm, 1)}${NB}cm${NB}Schnee` : '', so];
+  const foot = [night ? 'Nur nachts' : '', risk != null ? `Risiko${night ? ' tagsüber' : ''}:${NB}${Math.round(risk)}${NB}%` : '', cm > 0 ? `${U.fmtNum(cm, 1)}${NB}cm${NB}Schnee` : '', so];
   return [`${U.precip(mm)}${sub && ` <span class="tile-sub">${sub}</span>`}`, foot.filter(Boolean).join('<br>')];
 }
 
@@ -73,27 +73,32 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   const dl = d.daily, h = d.hourly;
   const tile = (id, title, big, foot, { mid = '', cls = '', fx = '', word = '' } = {}) => `<section class="tile${cls ? ` ${cls}` : ''}${fx ? ' has-fx' : ''}" aria-labelledby="d-${id}">${fx}
       <h3 class="tile-title" id="d-${id}">${title}</h3>${word ? `<div class="aq-row"><p class="tile-big">${big}</p><span class="aq-word">${word}</span></div>` : `<p class="tile-big">${big}</p>`}${mid}<p class="tile-foot">${foot}</p></section>`;
-  const course = dayCourse(d, i, now), clouds = course.of(h.cloud), cloudP = peaks(clouds);
+  const course = dayCourse(d, i, now), clouds = course.of(h.cloud), cloudP = peaks(course.own(clouds));
   // Kachel, die sich umdreht und dann den Verlauf dieses Tages zeigt
   const turn = (id, name, own, o) => curved(`d-${id}`, { name, own, ...o });
   const MID = 'Tagesmittel';
 
-  const wind = dl.windMax[i] ?? agg.wind, gust = dl.gustMax[i] ?? agg.gust, dir = dl.windDir[i];
-  const uv = dl.uvMax[i], sky = agg.cloud == null ? null : cloudCode(agg.cloud);
+  const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i];
+  // Bewölkung wie im Tagessymbol: die hellen Stunden (js/days.js: skyHours); den ganzen Verlauf zeigt die Rückseite
+  const seen = skyHours(d, idx), cover = mean(pick(h.cloud || [], seen)), uv = dl.uvMax[i], sky = cover == null ? null : cloudCode(cover);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
-  const press = pick(h.pressure || [], idx).filter((x) => x != null);
+  // Weit voraus auch auf der Rückseite nur grob, mit Tageszeit statt Uhrzeit
+  const back = windBack(course, h, i >= GUST_ROUGH.fromDay ? (x, k) => `Böen bis ${gustText(i, x, wind, true)} ${course.part(k)}` : undefined);
+  // Luftdruck: heute von jetzt bis Mitternacht („Heute“ nennt die nächsten Stunden), sonst vom Anfang bis zum Ende des Tages
+  const today = isToday(i), press = pick(h.pressure || [], today ? [...idx, idx.at(-1) + 1].filter((k) => k >= d.hourIndex) : idx).filter((x) => x != null);
+  const trend = pressureTrend(press, today ? PRESSURE_TREND.hpa : PRESSURE_LEVEL.dayHpa);
   const rise = dl.sunrise[i], set = dl.sunset[i];
   return `<div class="tiles day-tiles">
       ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: versus(d, i) })}
-      ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), precipKind(left.mm, left.cm, dl.code[i])) })}
-      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', gustText: gustText(i, gust, wind, false) }), windBack(course, h))}
-      ${turn('uv', 'UV-Index', tile('uv', 'UV-Index', uv != null ? U.fmtNum(Math.round(uv)) : '–', uv != null ? U.uvLevel(uv).label : '',
+      ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), dayRain(d, i).kind) })}
+      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', gustText: gustText(i, gust, wind, false) }), back)}
+      ${turn('uv', 'UV-Index', tile('uv', 'UV-Index', uv != null ? U.fmtNum(U.uvIndex(uv)) : '–', uv != null ? U.uvLevel(uv).label : '',
     { mid: uv != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (uv / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : '' }), uvBack(course, h.uv, 'd-uv-g'))}
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}
       ${moonTile(d.tz, lat, moonTime(d, i), 'd-moon')}
-      ${turn('cloud', 'Bewölkung', tile('cloud', 'Bewölkung', U.percent(agg.cloud), MID, sky == null ? {} : { cls: `cloud-tile ${skyClass(sky, true)}`, fx: heroFx(sky, true) }), cloudP && { unit: '%', curve: course.chart(clouds, { zero: true, minSpan: 100, top: 100 }), back: range(U.percent(cloudP.lo.x), U.percent(cloudP.hi.x)) })}
-      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', visTile({ tid: 'd-vis', vis: visMid, code: dl.code[i], isDay: true, scene, big: isRoomy() }), visBack(course, h.vis))}
+      ${turn('cloud', 'Bewölkung', tile('cloud', 'Bewölkung', U.percent(cover), seen.length < idx.length ? 'Mittel bei Tageslicht' : MID, sky == null ? {} : { cls: `cloud-tile ${skyClass(sky, true)}`, fx: heroFx(sky, true) }), cloudP && { unit: '%', curve: course.chart(clouds, { zero: true, minSpan: 100, top: 100 }), back: range(U.percent(cloudP.lo.x), U.percent(cloudP.hi.x)) })}
+      ${visMid == null ? tile('vis', 'Sichtweite', '–', 'Keine Angabe') : turn('vis', 'Sichtweite', visTile({ tid: 'd-vis', vis: visMid, word: 'im Mittel', code: dl.code[i], isDay: true, scene, big: isRoomy() }), visBack(course, h.vis))}
       ${turn('rh', 'Luftfeuchtigkeit', tile('rh', 'Luftfeuchtigkeit', `${U.percent(agg.rh)}${dew == null ? '' : ' <span class="tile-sub">im Mittel</span>'}`, dew == null ? MID : `Taupunkt ${U.temp(dew)}`), rhBack(course, h.rh))}
-      ${pressureTile({ tid: 'd-druck', hpa: agg.pressure, diff: press.length > 1 ? press.at(-1) - press[0] : null, from: PRESSURE_LEVEL.dayHpa })}
+      ${pressureTile({ tid: 'd-druck', hpa: agg.pressure, trend, says: today && trend ? `${trend[0].toUpperCase()}${trend.slice(1)} bis Mitternacht` : '' })}
     </div>`;
 }

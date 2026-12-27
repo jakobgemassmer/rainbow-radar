@@ -626,7 +626,12 @@ check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '�
   check('„Jetzt“ kälter als alle Stunden: Tagestief = „Jetzt“', cold.daily.tmin[di] === d.daily.tmin[di] - 1 && cold.daily.tmax[di] === d.daily.tmax[di]);
   const mid = (a, b) => (a + b) / 2;
   const inside = nowColumn({ ...d, current: { ...d.current, temp: mid(d.daily.tmin[di], d.daily.tmax[di]), feels: mid(d.daily.feelsMin[di], d.daily.feelsMax[di]), wind: 0, gust: 0 } });
-  check('„Jetzt“ innerhalb der Spanne: Tageswerte unverändert', inside.daily === d.daily);
+  const peakOf = (x, k) => Math.max(...dayHours(x)[di].hours.map((y) => x.hourly[k][y.i]));
+  check('„Jetzt“ innerhalb der Spanne: Temperaturen des Tages unverändert, Wind und Böen genau die stärkste Stunde', ['tmax', 'tmin', 'feelsMax', 'feelsMin'].every((k) => inside.daily[k][di] === d.daily[k][di])
+    && inside.daily.windMax[di] === peakOf(inside, 'wind') && inside.daily.gustMax[di] === peakOf(inside, 'gust'));
+  // Die laufende Stunde war die stärkste, gerade ist es ruhiger: Der Tageswert folgt, sonst stünde vorn mehr als im Verlauf dahinter
+  const top = { ...d, hourly: { ...d.hourly, gust: d.hourly.gust.map((v, i) => (i === d.hourIndex ? 99 : v)) }, daily: { ...d.daily, gustMax: d.daily.gustMax.map((v, i) => (i === di ? 99 : v)) } }, calm = nowColumn(top);
+  check('„Jetzt“ schwächer als die eigene Stunde: Tageswert = stärkste gezeigte Stunde', calm.daily.gustMax[di] === peakOf(calm, 'gust') && calm.daily.gustMax[di] < 99, `${calm.daily.gustMax[di]}`);
   const windy = nowColumn({ ...d, current: { ...d.current, wind: d.daily.windMax[di] + 8, gust: d.daily.gustMax[di] + 10 } });
   check('„Jetzt“ windiger als alle Stunden: stärkster Wind und stärkste Böe des Tages = „Jetzt“',
     windy.daily.windMax[di] === d.daily.windMax[di] + 8 && windy.daily.gustMax[di] === d.daily.gustMax[di] + 10 && windy.daily.windMax[di + 1] === d.daily.windMax[di + 1],

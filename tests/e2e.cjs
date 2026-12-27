@@ -3555,7 +3555,7 @@ async function shortTest(browser, base, errors) {
     const rows = await page.$$eval('#more-list > div', (e) => e.map((x) => [...x.children].map((c) => c.textContent).join(': ')));
     await page.evaluate(() => window.dispatchEvent(new Event('offline'))); // zeichnet neu
     check('Weitere Werte: Grundordnung, zugeklappt, Luftfeuchtigkeit und Luftdruck als Zeilen, bleibt beim Neuzeichnen offen',
-      tiles === 'hours,chart,sun,wind,precip,uv,aqi,vis,pollen,moon' && shut && rows.length === 2 && /^Luftfeuchtigkeit: \d+\s?%$/.test(rows[0]) && /^Luftdruck: \d+ hPa, (konstant|steigt|fällt)$/.test(rows[1]) && await page.isVisible('#more-list'), JSON.stringify({ tiles, shut, rows }));
+      tiles === 'hours,chart,sun,wind,precip,uv,aqi,vis,pollen,moon' && shut && rows.length === 2 && /^Luftfeuchtigkeit: \d+\s?%$/.test(rows[0]) && /^Luftdruck: \d+ hPa, (konstant|steigt|fällt)\s\(3\sStd\.\)$/.test(rows[1]) && await page.isVisible('#more-list'), JSON.stringify({ tiles, shut, rows }));
     const arc = await page.evaluate(() => { const t = document.querySelector('#tb-sun .sa-txt'); return { text: t?.textContent, w: t?.getBBox().width }; });
     check('Sonnendauer ausgeschrieben und im Bogen', /^(\d+ Std\.)?( ?\d+ Min\.)? Sonne$/.test(arc.text) && arc.w < 128, JSON.stringify(arc));
     await page.screenshot({ path: path.join(OUT, '140-heute.png'), fullPage: true });

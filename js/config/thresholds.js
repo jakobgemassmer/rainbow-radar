@@ -190,7 +190,7 @@ export const SUN_LIMIT = frozen([[CLOUD_CODE.mostlyCloudy, 1], [75, 0.75], [CLOU
  *  sunny). Unter minH Stunden Tageslicht entscheidet in den Abschnitten der Wettercode. DWD: – (eigene Wahl). */
 export const SHOWER_SUN = frozen({ share: 1 / 3, minH: 1 });
 
-/** Tagessymbol ohne Niederschlag: Mittel der Stunden ab DRY_DAY_FROM Uhr (die Nacht zählt nicht). */
+/** Uhr – der Tag beginnt hier, für Symbol, Tageszeile, Risiko und Fazit: Regen davor gehört zur Nacht (js/days.js: byDay). */
 export const DRY_DAY_FROM = 6;
 
 /** Sonnenkachel: Anteil Sonne je Zeitschritt, ab dem er „sonnig“ bzw. „teils sonnig“ gezeichnet wird. */
@@ -207,15 +207,17 @@ export const BEAUFORT_KMH = frozen([1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 1
 /** Böen ab Tag fromDay (0 = heute) nur noch gerundet, mit „~“. Gemessen (sechs DWD-Stationen, Herbst 2026): Der mittlere Fehler
  *  wächst von 6 km/h am nächsten Tag auf 16 km/h nach sieben Tagen; von zwölf für dann angesagten Sturmböen kam jede zweite. */
 export const GUST_ROUGH = frozen({ fromDay: 5, step: { kmh: 10, mph: 5, ms: 2 } });
+/** km/h – ab hier „Sturmböen“ im Hinweis und „Stürmisch“ im Tagesfazit (DWD: Warnung vor Sturmböen ab 65) */
+export const STORM_GUST_KMH = 65;
+/** h – so viel Tageslicht muss ein Tag (heute: der Rest) noch haben, damit nur die hellen Stunden seinen Himmel bestimmen */
+export const DAY_LIGHT_H = 2;
 /** Tagesfazit im Wetterkopf (js/day-text.js) */
 export const DAY_TEXT = frozen({
-  dayFrom: 6,      // Uhr – der Tag im Fazit beginnt hier (Regen davor gehört zur Nacht)
   halfFrom: 12, nightFrom: 21, // Uhr – ab hier „Heute noch …“ bzw. nur noch „Nacht“
   tomorrowFrom: 20, // Uhr – spätestens ab hier ein Satz zu morgen, sonst ab Sonnenuntergang
-  lightH: 2,       // h – bleibt weniger Tageslicht, gilt das Fazit der Nacht
   gapH: 2,         // h – so kurze Regenpausen zählen zum Regen
   longH: 4,        // h – länger: „ab dem Nachmittag“ statt „am Nachmittag“
-  soonH: 2,        // h – Regen, der bis dahin aufhört, steht nur bei „Regen in X Minuten“ …
+  soonH: 2,        // h – Regen von jetzt, der bis dahin aufhört, steht nur als „Noch …, danach …“ da …
   soonMm: 5,       // mm – … außer er bringt mindestens so viel
   wetShare: 0.6,   // Anteil nasser Stunden, ab dem der ganze Tag als nass gilt
   dropsMm: 0.3, someMm: 1.5, // mm – bis dahin „ein paar Tropfen“ bzw. „etwas Regen“
@@ -223,7 +225,7 @@ export const DAY_TEXT = frozen({
   fogH: 2,         // h – ab so viel Nebel nennt ihn das Fazit
   sumMm: 5, muchMm: 8, // mm – darunter „leichter Regen“ an einem ganz nassen Tag; ab muchMm morgen „viel Regen“
   snowCm: 1, muchSnowCm: 5, // cm – darunter „etwas Schnee“, ab muchSnowCm „viel Schnee“
-  gustKmh: 50, stormKmh: 75, gustStep: 5, // km/h – windig, stürmisch (DWD: Windböen ab 50, Sturmböen ab 75), gerundet auf gustStep
+  gustKmh: 50, stormKmh: STORM_GUST_KMH, gustStep: 5, // km/h – windig (DWD: Windböen ab 50), stürmisch, gerundet auf gustStep
   hotC: 30, warmNightC: 20, frostC: 0, // °C – heißer Tag, Tropennacht, Frost (Kenntage des DWD)
   // Tageszeiten bis zu dieser Uhrzeit: wann (at) und ab wann (from)
   parts: [{ to: 3, at: 'nach Mitternacht', from: 'ab Mitternacht' }, { to: 6, at: 'gegen Morgen', from: 'gegen Morgen' }, { to: 9, at: 'am Morgen', from: 'ab dem Morgen' },
@@ -241,7 +243,7 @@ export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
 /** m – Sichtweite: unter low „Sehr gering“ (Nebel), unter fair „Gering“, unter good „Mäßig“, unter veryGood „Gut“, sonst „Sehr gut“ */
 export const VIS_LEVEL = frozen({ low: 1000, fair: 4000, good: 10000, veryGood: 20000 });
-/** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. */
+/** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. Es zählt der gerundete Wert, wie er dasteht (js/units.js: uvLevel). */
 export const UV_LEVEL = frozen({ moderate: 3, high: 6, veryHigh: 8, extreme: 11 });
 /** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */
 export const UV_SHOW = 3;
@@ -409,7 +411,7 @@ export const WARN_CONFIG = frozen({
   /** Windböen in km/h, wie beim DWD: Sturmböen 65–89 und schwere Sturmböen 90–104 (Stufe 2), orkanartige Böen ab 105
    *  (Stufe 3). Orkanböen ab 120 (3) und extreme ab 140 (4) heißen hier auch „Orkanartige Böen“, der Spitzenwert steht dabei. */
   gust: [
-    { min: 65, level: 2, title: 'Sturmböen' },
+    { min: STORM_GUST_KMH, level: 2, title: 'Sturmböen' },
     { min: 90, level: 2, title: 'Schwere Sturmböen' },
     { min: 105, level: 3, title: 'Orkanartige Böen' },
   ],

@@ -2,6 +2,7 @@
 // Aufruf: node tests/saetze.test.mjs
 import { rainAnswer } from '../js/rain-answer.js';
 import { dayPhrase } from '../js/day-phrase.js';
+import { DAY } from '../js/weathercodes.js';
 import { timeline, STEP } from '../js/rain-soon.js';
 import { reach, wayMarks, fitMarks } from '../js/way.js';
 import { levelHeight } from '../js/charts.js';
@@ -48,7 +49,8 @@ for (const [name, s, code, want] of [
   ['ab Mittag', [DRY, DRY, 61, 61], 61, 'Ab mittags Regen'], ['mit Pause', [DRY, 61, DRY, 61], 61, 'Regen, mittags Pause'],
   ['nur ein Abschnitt', [DRY, DRY, 61, DRY], 61, 'Nachmittags Regen'], ['Abend', [DRY, DRY, DRY, 95], 95, 'Abends Gewitter'],
   ['nur nachts', [61, DRY, DRY, DRY], DRY, 'Nur nachts Regen'], ['Schnee', [DRY, 73, DRY, DRY], 73, 'Vormittags Schnee'],
-  ['Schnee und Regen', [DRY, 73, 61, DRY], 61, 'Tagsüber Schneeregen'], ['stark', [DRY, DRY, 65, DRY], 65, 'Nachmittags starker Regen'],
+  ['Schnee und Regen: Der Satz folgt dem Symbol', [DRY, 73, 61, DRY], 61, 'Tagsüber Regen'], ['… Symbol mit beidem', [DRY, 73, 61, DRY], DAY.mixed, 'Tagsüber Schneeregen'],
+  ['ein Abschnitt Schneeregen am Regentag', [DRY, 61, 61, DAY.mixed], 61, 'Ganztags Regen'], ['stark', [DRY, DRY, 65, DRY], 65, 'Nachmittags starker Regen'],
   ['Niesel', [DRY, 51, DRY, DRY], 51, 'Vormittags Nieselregen'], ['Uhrzeit offen', [DRY, DRY, DRY, DRY], 61, 'Regen, Uhrzeit offen'],
   ['trocken, wolkig', [DRY, DRY, DRY, DRY], DRY, 'Sonne und Wolken'], ['bedeckt', [3, 3, 3, 3], 3, 'Bedeckt'],
   ['Vergangenes zählt nicht', [null, null, DRY, 61], 61, 'Abends Regen'],

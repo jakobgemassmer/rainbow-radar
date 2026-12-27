@@ -6,13 +6,12 @@ import * as U from './units.js';
 import { fmtWeekday, fmtWeekdayShort, fmtDateLong, fmtDay } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend, tempInk } from './charts.js';
 import { dayPhrase } from './day-phrase.js';
-import { max } from './stats.js';
 import { buildDayChart } from './day-build.js';
 import { placeKey } from './state.js';
-import { daySegments, dayHours, aggregate, maybeStorm, fromNow, DAY_MID } from './days.js';
+import { daySegments, dayHours, aggregate, maybeStorm, fromNow, dayRain, DAY_MID } from './days.js';
 import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js';
 import { esc, placeSubtitle } from './util.js';
-import { precipKind, isPrecipCode } from './wx.js';
+import { precipKind } from './wx.js';
 import { morph } from './morph.js';
 import { errorCard, pickPlaceCard, relDay, simpleNote } from './ui-parts.js';
 import { sourceLine } from './credits.js';
@@ -22,7 +21,7 @@ import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
 import { flipTile, resetFlips } from './ui-tiles.js';
-import { SKELETON } from './config/display.js';
+import { RAIN_WORDS, SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
 let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts, scene: seine Landschaft }
@@ -109,13 +108,10 @@ const confKey = () => `<p class="conf-key" aria-hidden="true"><span class="ck-t"
 
 /** Eine Zeile der Tagesliste: Tag, Symbol, was der Tag bringt, Regenrisiko mit Sicherheit, Höchst- und Tiefstwert in der Farbe
  *  ihrer Temperatur. pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
-function dayRow(d, i, ds, pending) {
+export function dayRow(d, i, ds, pending) {
   const dl = d.daily, t = dl.time[i] + DAY_MID, today = isToday(i), code = dl.code[i], segs = daySegments(d, i);
   const lv = today ? null : ds?.level, name = dayName(d, i), say = dayPhrase(segs, code);
-  // das Risiko der Nacht davor nur, wenn der Satz von ihr spricht („Nur nachts Regen“)
-  const risk = max(segs.slice(today || say.startsWith('Nur nachts') ? 0 : 1).filter((s) => s.agg && !s.past).map((s) => s.agg.pop).filter((v) => v != null));
-  const pop = risk != null && Math.round(risk) >= SHOW_POP ? Math.round(risk) : null, mm = dl.left[i].mm;
-  const kind = precipKind(mm, dl.left[i].cm, code, dl.tmean?.[i]);
+  const { kind, shown: risk } = dayRain(d, i), pop = risk != null && Math.round(risk) >= SHOW_POP ? Math.round(risk) : null, mm = dl.left[i].mm;
   const rest = !today || pop != null ? '' : dl.precip[i] >= MIN_PRECIP && mm < MIN_PRECIP ? 'Kein Regen mehr' : 'Trocken';
   const second = [pop != null ? `<span class="dr-pop${kind === 'snow' ? ' is-snow' : ''}">${popIcon(kind)}${pop} %</span>` : '',
     pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv ? confBadge(lv) : '', rest].filter(Boolean).join('');
@@ -148,7 +144,7 @@ function segCell(s, day, range = null) {
   const kind = precipKind(a.precip, a.snow, a.code, a.tmean);
   const dayTime = s.key === 'morning' || s.key === 'afternoon';
   const span = range ? U.tempRange(range[0], range[1]) : '';
-  const uv = dayTime && a.uv != null && a.uv >= UV_SHOW ? Math.round(a.uv) : null;
+  const uv = dayTime && a.uv != null && U.uvIndex(a.uv) >= UV_SHOW ? U.uvIndex(a.uv) : null;
   return `<span class="seg-cell">
     <span class="sc-label">${s.label}</span>
     ${wxIcon(wxIconKey(a.code, s.key === 'night' ? false : a.isDay), 'wx sc-icon')}
@@ -225,12 +221,11 @@ function segRange(d, sp, ds, seg) {
   return [f(...rs.map((r) => r[0])), f(...rs.map((r) => r[1]))];
 }
 
-const KIND_WORD = { rain: 'Regen', snow: 'Schnee', mix: 'Regen und Schnee' };
 /** Satz unter dem Verlauf, wenn der Regen des Tages wahrscheinlich ist, aber keine seiner Stunden für sich (daily.timeOpen) */
-function openNote(dl, i) {
-  if (!dl.timeOpen[i]) return '';
-  const what = KIND_WORD[precipKind(dl.left[i].mm, dl.left[i].cm, dl.code[i])];
-  return `<p class="chart-note">${isPrecipCode(dl.code[i]) ? what : `Nachts ${what}`} wahrscheinlich, Uhrzeit noch offen</p>`;
+function openNote(d, i) {
+  if (!d.daily.timeOpen[i]) return '';
+  const { kind, night } = dayRain(d, i);
+  return `<p class="chart-note">${night ? 'Nachts ' : ''}${RAIN_WORDS[kind]} wahrscheinlich, Uhrzeit noch offen</p>`;
 }
 
 /** Spannen des Tages: Höchst- und Tiefstwert, an Regentagen darunter die Menge – immer samt dem angezeigten Wert */
@@ -271,7 +266,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
         ${precipLegend(d.hourly, idx[0], idx.length)}
         ${ds ? '<span><i class="lg-spread"></i>Unsicherheit</span>' : ''}
       </div>
-      ${openNote(dl, i)}
+      ${openNote(d, i)}
     </section>
 
     ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000 })}`;

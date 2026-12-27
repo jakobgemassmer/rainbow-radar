@@ -79,7 +79,13 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const drip = { p: 0.2, c: 100, code: 61 }, early = say(3, (h) => (h === 3 || h === 4 ? drip : dry)), noon = say(12, (h) => (h === 12 || h === 13 ? drip : dry));
   const again = say(3, (h) => (h < 5 ? wet : h >= 13 && h < 17 ? wet : dry)), night = say(22, (h) => (h < 24 ? drip : dry)), gone = say(12, (h) => (h === 11 ? wet : dry)), next = say(12, (h) => (h === 14 ? drip : dry));
   check('Fazit bei Regen jetzt: erst er, dann der Rest', [early, noon].every((t) => t.startsWith('Noch Nieselregen, danach überwiegend bedeckt.')) && /^Noch (etwas )?Regen, danach bedeckt, mittags Regen\./.test(again) && /^Noch Nieselregen, danach bedeckt\./.test(night), [early, noon, again, night].join(' | '));
-  check('Fazit ohne Regen jetzt: wie bisher', /^Heute noch überwiegend bedeckt, aber trocken\./.test(gone) && /^Heute noch überwiegend bedeckt, meist trocken\./.test(next), `${gone} | ${next}`);
+  check('Fazit ohne Regen jetzt: Kommt noch welcher, steht er da, auch wenn er bald wieder aufhört', /^Heute noch überwiegend bedeckt, aber trocken\./.test(gone) && /^Heute noch bedeckt, mittags ein paar Tropfen\./.test(next), `${gone} | ${next}`);
+  // Der Himmel ist der der hellen, trockenen Stunden: weder die Nacht noch der Regen macht aus Sonne „bedeckt“, Regen am Abend steht trotzdem da
+  const clear = { p: 0, c: 3, code: 0 }, short = say(8, (h) => (h === 10 ? wet : clear)), dark = say(8, (h) => (h >= 19 && h < 21 ? wet : h >= 18 ? dry : clear));
+  check('Fazit: Himmel nur aus hellen, trockenen Stunden, Regen aus allen', /^Heute .*sonnig.*, am Vormittag (etwas Regen|Schauer)\./.test(short) && !/bedeckt|viele/.test(short) && /^Heute sonnig, am Abend Schauer\./.test(dark), `${short} | ${dark}`);
+  // Wechselt der Regen von jetzt noch, nennt das Fazit erst, was fällt (wie der Kopf), dann, was kommt
+  const storm = { p: 3, c: 100, code: 95 }, turns = [3, 4].map((from) => say(1, (h) => (h < from ? wet : h < 6 ? storm : dry))), same = say(1, (h) => (h < 5 ? storm : dry));
+  check('Fazit: „Noch Regen, gleich Gewitter“', /^Noch Regen, gleich (kräftige )?Gewitter, danach /.test(turns[0]) && /^Noch Regen, später (kräftige )?Gewitter, danach /.test(turns[1]) && /^Noch (kräftige )?Gewitter, danach /.test(same), [...turns, same].join(' | '));
   const eve = say(22, (h) => (h < 30 ? wet : { p: 0, c: 3, code: 0 }));
   check('Fazit am Abend: Nacht, dann kurz der nächste Tag', /^Nachts regnerisch\. Morgen eher sonnig, bis \S+°\.$/.test(eve), eve);
   // Morgen: erst ab Sonnenuntergang (Dezember, Berlin: kurz vor 16 Uhr), spätestens ab 20 Uhr (Sommer, Sonne geht erst später unter)

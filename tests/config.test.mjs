@@ -12,7 +12,7 @@ import * as PAL from '../js/config/palette.js';
 import * as TUN from '../js/config/tuning.js';
 import { FX } from '../js/fx.js';
 import { SNOWFALL } from '../js/snowfall.js';
-import { skyClass, wxIconKey, wxText } from '../js/weathercodes.js';
+import { CLOUD_CODES, skyClass, wxIconKey, wxText } from '../js/weathercodes.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -54,6 +54,25 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Pollen-Voreinstellung passt in die Kachel', DSP.DEFAULT_SETTINGS.pollen.length <= DSP.POLLEN_MAX);
   check('Effekte: Bereiche [von, bis] aufsteigend', [FX.particle.dur, FX.cloud.dur, FX.star.dur, FX.streaks.dur,
     FX.sway.dur, SNOWFALL.speed, SNOWFALL.sway].every(([a, b]) => a < b));
+}
+
+// ---------- Eine Quelle für gleiche Aussagen ----------
+// Tagessymbol, Tageszeile, Tagesdetail und Fazit sollen sich nicht widersprechen können: Was fällt, wie der Himmel ist, welches
+// Risiko gilt, rechnet nur js/days.js aus, die Wörter stehen nur in js/config/display.js. Die Ansichten fragen dort nach
+{
+  const views = ['day-text', 'day-phrase', 'day-tiles', 'day-build', 'ui-forecast', 'ui-tiles', 'ui-today', 'hero'].map((m) => [m, read(`js/${m}.js`).replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '')]);
+  const only = (name, re, skip = []) => { const own = views.filter(([m, src]) => !skip.includes(m) && re.test(src)).map(([m]) => m); check(`Eine Quelle: ${name}`, !own.length, own.join(', ')); };
+  only('Art des Niederschlags eines Tages (js/days.js: rainCode, dayRain)', /\b(kindOf|snowShare|isSnowy|codeKind|kindCode)\(/);
+  only('Regenrisiko eines Tages (js/days.js: dayRain)', /\b(popMax|segPop)\b/);
+  only('Schauer und Dauerregen nur nach dem Symbol (js/days.js: dayCode)', /\b(sunny\(|LONG_RAIN|SHOWER_SUN)/);
+  only('ganzzahliger UV-Index (js/units.js: uvIndex)', /Math\.round\([^()]*\buv/i);
+  only('Beginn des Tages (js/days.js: byDay)', /DRY_DAY_FROM|\.h >= \d/);
+  only('Wohin der Luftdruck geht (js/ui-tiles.js: pressureTrend)', /'steigt'|'fällt'/, ['ui-tiles']);
+  only('Wörter für Himmel und Niederschlag (js/config/display.js: SKY_WORDS, RAIN_WORDS)', /'(viele Wolken|Viele Wolken|Sonne und Wolken|überwiegend bedeckt|Nieselregen|Schneeregen|gefrierender Regen|Eisregen)'/);
+  const days = read('js/days.js');
+  check('Eine Quelle: Tageswerte für Wind, Böen und UV sind der Höchstwert ihrer Stunden, wie die Kurve dahinter', ['windMax', 'gustMax', 'uvMax'].every((k) => new RegExp(`\\['${k}', '\\w+', \\(v\\) => Math\\.max`).test(days)));
+  check('Eine Quelle: „Stürmisch“ im Fazit und Hinweis „Sturmböen“ ab derselben Böe', TH.DAY_TEXT.stormKmh === TH.STORM_GUST_KMH && TH.WARN_CONFIG.gust[0].min === TH.STORM_GUST_KMH);
+  check('Himmel in Worten: eine Zeile je Stufe, jede vollständig', DSP.SKY_WORDS.length === CLOUD_CODES.length && DSP.SKY_WORDS.every((w) => ['row', 'day', 'short', 'wet', 'next', 'night'].every((k) => w[k])));
 }
 
 // ---------- Adressen ↔ CSP (index.html) ----------

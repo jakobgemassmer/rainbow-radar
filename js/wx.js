@@ -100,6 +100,9 @@ export const snowMajority = (n, total) => n >= total * SNOW_SHARE;
 export const kindOf = (share) => (share >= KIND_SHARE.snow - NEAR ? 'snow' : share <= KIND_SHARE.rain + NEAR ? 'rain' : 'mix');
 /** Art, die ein Code mit Niederschlag nennt; Gewitter: null (sagt nichts darüber) */
 export const codeKind = (code) => (isThunder(code) ? null : MIXED_CODES.has(code) ? 'mix' : SNOW_CODES.has(code) ? 'snow' : 'rain');
+/** Was ein Code vor allem meldet: 'storm' | 'ice' (gefrierend) | 'mix' | 'snow' | 'rain', null: trocken. Danach richten sich
+ *  Symbol, Tageszeile und Fazit; die Wörter dazu: js/config/display.js (RAIN_WORDS) */
+export const codeSort = (code) => (!isPrecipCode(code) ? null : isThunder(code) ? 'storm' : isFreezing(code) ? 'ice' : codeKind(code));
 /** Code gleicher Stärke zum Schneeanteil: Regen, Schneeregen oder Schnee; gefrierender Regen und Gewitter bleiben */
 export function kindCode(code, share) {
   if (isFreezing(code) || isThunder(code)) return code;

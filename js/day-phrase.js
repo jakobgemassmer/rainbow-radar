@@ -1,24 +1,22 @@
 // Ein Satz je Tag für die Tagesliste der Vorschau: wann es regnet oder schneit, sonst wie der Himmel ist. Er liest dieselben
 // Abschnitte und Symbole wie das Tagesdetail (js/days.js: daySegments), erfindet also nichts dazu.
-import { WET_CODES, MIXED_CODES, SNOW_CODES, DRIZZLE_CODES, MOSTLY_CLOUDY, WMO, isThunder, isFreezing, wxText } from './weathercodes.js';
-import { isPrecipCode } from './wx.js';
+import { WET_CODES, SNOW_CODES, DRIZZLE_CODES, FEW_CODES, CLOUD_CODES, isThunder, wxText } from './weathercodes.js';
+import { codeSort } from './wx.js';
+import { RAIN_WORDS, SKY_WORDS } from './config/display.js';
 
 const HEAVY = new Set([65, 82, 75, 86]);
 const isWet = (s) => !!s?.agg && !s.past && (WET_CODES.has(s.agg.code) || isThunder(s.agg.code));
 
-/** Was in den nassen Abschnitten fällt */
-function word(codes) {
-  if (codes.some(isThunder)) return 'Gewitter';
-  if (codes.some(isFreezing)) return 'Eisregen';
-  const snow = codes.filter((c) => SNOW_CODES.has(c)).length;
-  if (codes.some((c) => MIXED_CODES.has(c)) || (snow && snow < codes.length)) return 'Schneeregen';
-  if (snow) return codes.some((c) => HEAVY.has(c)) ? 'starker Schneefall' : 'Schnee';
-  return codes.some((c) => HEAVY.has(c)) ? 'starker Regen' : codes.every((c) => DRIZZLE_CODES.has(c)) ? 'Nieselregen' : 'Regen';
+/** Was fällt, in Worten: die Art aus dem Symbol des Tages (nur nachts: des Abschnitts Nacht), „stark“ aus den nassen Abschnitten codes */
+function word(symbol, codes) {
+  const sort = codeSort(symbol), snow = sort === 'snow';
+  if ((snow || sort === 'rain') && codes.some((c) => HEAVY.has(c) && SNOW_CODES.has(c) === snow)) return snow ? 'starker Schneefall' : 'starker Regen';
+  return RAIN_WORDS[DRIZZLE_CODES.has(symbol) && sort === 'rain' ? 'drizzle' : sort];
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-/** Himmel an trockenen Tagen, wie im Wetterkopf (js/day-text.js) */
-const SKY = { [WMO.partly]: 'Sonne und Wolken', [MOSTLY_CLOUDY]: 'Viele Wolken' };
+/** Himmel an trockenen Tagen: das Symbol in Worten */
+const sky = (code) => SKY_WORDS[CLOUD_CODES.indexOf(code)]?.row ?? wxText(code);
 
 /**
  * @param segs  Abschnitte des Tages: Nacht, Vormittag, Nachmittag, Abend (daySegments)
@@ -26,8 +24,8 @@ const SKY = { [WMO.partly]: 'Sonne und Wolken', [MOSTLY_CLOUDY]: 'Viele Wolken' 
  */
 export function dayPhrase(segs, code) {
   const [n, v, m, a] = segs.map(isWet), codes = segs.filter(isWet).map((s) => s.agg.code);
-  if (!codes.length) return isPrecipCode(code) && WET_CODES.has(code) ? `${cap(word([code]))}, Uhrzeit offen` : SKY[code] ?? wxText(code);
-  const w = word(v || m || a ? segs.slice(1).filter(isWet).map((s) => s.agg.code) : codes);
+  if (!codes.length) return WET_CODES.has(code) ? `${cap(word(code, []))}, Uhrzeit offen` : sky(code);
+  const w = word(codeSort(code) && !FEW_CODES.has(code) ? code : codes[0], v || m || a ? segs.slice(1).filter(isWet).map((s) => s.agg.code) : codes);
   if (v && m && a) return `Ganztags ${w}`;
   if (v && m) return `Tagsüber ${w}`;
   if (m && a) return `Ab mittags ${w}`;
