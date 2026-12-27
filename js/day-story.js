@@ -51,14 +51,21 @@ export function rainWord({ code, sort, heavy }) {
 
 // ---------- Wann ----------
 
+/** Stunde, bis zu der die Hälfte eines Niederschlags { a, b } gefallen ist: „mittags“, wenn nach zwölf mehr fällt als davor */
+function middle(d, { a, b }) {
+  const mm = d.hourly.precip.slice(a, b).map((v) => v || 0), half = mm.reduce((s, v) => s + v, 0) / 2;
+  let sum = 0;
+  return half > 0 ? a + mm.findIndex((v) => (sum += v) >= half) : Math.floor((a + b - 1) / 2);
+}
+
 /**
  * Tageszeit der nassen Stunden wet im Zeitraum idx: { when, full: Der ganze Zeitraum ist nass }. sun: Schauer, open: Uhrzeit unsicher
- * („eher ab mittags“). Ein kurzer Niederschlag heißt nach seiner Mitte, ein langer nach seinem Beginn, einer von Anfang an nach dem Ende.
+ * („eher ab mittags“). Ein kurzer Niederschlag heißt nach der Stunde, bis zu der die Hälfte gefallen ist, ein langer nach seinem Beginn, einer von Anfang an nach dem Ende.
  */
 function timing(d, idx, wet, { sun = false, open = false } = {}) {
   const list = events(wet), first = list[0], last = list.at(-1), start = idx[0], end = idx.at(-1) + 1;
   const full = wet.length >= T.wetShare * idx.length && first.a - start < T.longH;
-  const mid = (e) => partOf(d, Math.floor((e.a + e.b - 1) / 2)).at, seg = (i) => segOf(hourOf(d, i));
+  const mid = (e) => partOf(d, middle(d, e)).at, seg = (i) => segOf(hourOf(d, i));
   const toEnd = first.b >= end, long = first.b - first.a > T.longH, from = partOf(d, first.a);
   const said = (when) => ({ when, full: full && !sun }), maybe = (when) => said(open ? `eher ${when}` : when);
   if (full && !sun && hourOf(d, start) < T.halfFrom && seg(last.b - 1) === SEGMENTS.length - 1) return said('ganztags');
@@ -92,7 +99,9 @@ export function rainStory(d, idx, wet, { sun = false, open = false } = {}) {
   const one = { all, ...at, parts: [{ ...all, when: at.when }] };
   if (is) {
     const side = wet.filter((i) => is(code[i])), rest = wet.filter((i) => !is(code[i]) && !FEW_CODES.has(code[i])), when = side.length && timing(d, idx, side).when;
-    if (!rest.length || !side.length) return one;
+    if (!side.length) return one;
+    // Daneben nur ein paar Tropfen: Die Tageszeit gilt dem Gewitter
+    if (!rest.length) { const own = timing(d, idx, side, { open }); return { ...one, ...own, parts: [{ ...all, when: own.when }] }; }
     const main = say(rest), whole = timing(d, idx, wet, { sun: main.code in TO_STEADY, open });
     if (when === whole.when.replace('eher ', '')) return { ...one, ...whole, parts: [{ ...all, when: whole.when }] };
     // An einem Gewittertag kann der übrige Regen seinerseits nur stundenweise gefrieren

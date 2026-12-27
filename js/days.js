@@ -2,7 +2,7 @@
 // Nacht 0–6, Vormittag 6–12, Nachmittag 12–18, Abend 18–24.
 import { localParts, dayKey, HOUR_S } from './time.js';
 import { max, min, mean, sum, pick as vals } from './stats.js';
-import { isPrecipCode, dryCode, cloudCode, codeForRate, isHeavy, atLeastModerate, isSnowy, snowShare, kindOf, kindCode, codeKind, codeSort, lightCode, precipKind } from './wx.js';
+import { isPrecipCode, dryCode, cloudCode, codeForRate, isHeavy, isHeavyCode, atLeastModerate, isSnowy, snowShare, kindOf, kindCode, codeKind, codeSort, lightCode, precipKind } from './wx.js';
 import { MIN_PRECIP, RAIN_FROM, DROPS_MM, DRY_DAY_FROM, HIRES, LONG_RAIN, SHOWER_SUN, DAY_LIGHT_H } from './config/thresholds.js';
 import { DAY_SEGMENTS, DAY_MID_H } from './config/display.js';
 import { LIMITS } from './config/sources.js';
@@ -103,8 +103,8 @@ function wetCode(d, all, codes, sun) {
   return hours && (LIGHT_CODES.has(code) || isFreezing(code)) ? lightCode(mm / hours, isFreezing(code)) : code;
 }
 
-/** Stunde i mit starkem Regen oder Schneefall */
-export const isHeavyHour = (h, i) => isHeavy(h.precip[i] || 0, isSnowy(h.precip[i], h.snow?.[i]));
+/** Stunde i mit starkem Regen oder Schneefall; jetzt genügt, dass es laut Radar gerade stark fällt, auch wenn der Rest der Stunde wenig bringt */
+export const isHeavyHour = (h, i) => isHeavyCode(h.code[i]) || isHeavy(h.precip[i] || 0, isSnowy(h.precip[i], h.snow?.[i]));
 
 /** Bringt die Stunde Regen oder Schnee? „Jetzt“ auch, wenn es gerade trocken ist, das Radar ihn aber noch in dieser Stunde
  *  erwartet */

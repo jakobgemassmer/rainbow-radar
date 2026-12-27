@@ -4,7 +4,7 @@ import { rainAnswer } from '../js/rain-answer.js';
 import { dayPhrase } from '../js/day-phrase.js';
 import { dayStory, dryWord } from '../js/day-story.js';
 import { dayCode, rainLeft } from '../js/days.js';
-import { SNOW_CODES } from '../js/weathercodes.js';
+import { FEW, SNOW_CODES } from '../js/weathercodes.js';
 import { timeline, STEP } from '../js/rain-soon.js';
 import { reach, wayMarks, fitMarks } from '../js/way.js';
 import { levelHeight } from '../js/charts.js';
@@ -68,6 +68,8 @@ check('Wird berechnet', say(day(null), null, 'busy').startsWith('busy|Regen wird
     ['eine starke Stunde', { '13-15': R, '15-16': X, '16-17': R }, 'Nachmittags zeitweise starker Regen'], ['Niesel', { '9-11': N }, 'Vormittags Nieselregen'],
     ['Schauer', { '12-24': L }, 'Ab mittags Schauer', { sun: 1 }], ['Schauer den ganzen Tag', { '6-20': L }, 'Immer wieder Schauer', { sun: 1 }], ['Schneeschauer', { '15-17': S }, 'Nachmittags Schneeschauer', { sun: 1 }],
     ['Uhrzeit unsicher', { '13-24': G }, 'Eher ab mittags Gewitter', { open: true }], ['… mitten am Tag', { '12-14': R }, 'Eher mittags Regen', { open: true }], ['… den ganzen Tag', { '6-24': R }, 'Ganztags Regen', { open: true }],
+    ['über zwölf Uhr, das meiste danach', { '10-12': [61, 0.3], '12-14': [63, 3] }, 'Mittags Regen'], ['… das meiste davor', { '10-12': [63, 3], '12-14': [61, 0.3] }, 'Vormittags Regen'],
+    ['ein paar Tropfen vor dem Gewitter', { '8-9': [FEW.rain, 0.1], '16-18': G }, 'Nachmittags Gewitter'], ['jetzt laut Radar stark, Rest der Stunde wenig', { '15-16': [75, 0.8, 0.6], '16-18': S }, 'Bis in den Nachmittag zeitweise starker Schneefall', { hourIndex: 15 }],
     ['trocken', {}, 'Wolkig'], ['trocken trotz Risiko', {}, 'Wolkig', { pop: 45 }], ['Vergangenes zählt nicht', { '6-24': R }, 'Weiterhin Regen', { hourIndex: 19 }],
   ]) { const got = dayPhrase(day(spans, o), 0); check(`Tag: ${name}`, got === want, got); }
   const icon = (spans, o) => day(spans, o).daily.code[0];

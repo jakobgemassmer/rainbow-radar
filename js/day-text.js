@@ -144,17 +144,19 @@ function extras(d, idx, rain, ti, maybe) {
 
 // ---------- Morgen ----------
 
-/** Ein ganzer Tag (js/days.js: byDay) in wenigen Wörtern: { text, sky: nur der Himmel, trocken }, null ohne Stunden */
+/** Ein ganzer Tag (js/days.js: byDay) in wenigen Wörtern: { text, sky: nur der Himmel, trocken, may: was trotzdem möglich ist }, null ohne Stunden */
 function dayWord(d, di) {
   const idx = byDay(dayHours(d)[di]?.hours || []).map((x) => x.i);
   if (!idx.length) return null;
-  const wet = idx.filter((i) => isRainHour(d, i)), x = wet.length && rainStory(d, idx, wet, { sun: dayStory(d, di).sun });
+  const day = dayStory(d, di), wet = idx.filter((i) => isRainHour(d, i)), x = wet.length && rainStory(d, idx, wet, { sun: day.sun });
+  // Dasselbe Risiko wie in der Tageszeile, dasselbe „Gewitter möglich“ wie im Tagesdetail
+  const may = day.maybe ? 'Gewitter möglich' : !x && day.risk >= T.showerPop ? dryWord(day.risk, day.kind) : null;
   if (x) {
     const first = x.parts[0], then = x.parts.length > 1 && x.parts.at(-1), much = !then && first.sort === 'rain' && !first.heavy && !isDrizzle(first.code) && first.mm >= T.muchMm && !(first.code in TO_STEADY);
-    return { text: much ? 'viel Regen' : then ? [first, then].map((p) => word(p).replace(/^(etwas|viel) /, '')).join(' und ') : word(first) };
+    return { may, text: much ? 'viel Regen' : then ? [first, then].map((p) => word(p).replace(/^(etwas|viel) /, '')).join(' und ') : word(first) };
   }
   const sky = daySky(d, idx);
-  return sky == null ? null : { text: stepOf(sky) < 0 ? 'neblig' : skyWord(sky), sky: true };
+  return sky == null ? null : { text: stepOf(sky) < 0 ? 'neblig' : skyWord(sky), sky: true, may };
 }
 
 /** „Morgen auch bedeckt, bis 12°.“, „Morgen eher heiter, bis 7°.“, „Morgen viel Regen, bis 9°.“ */
@@ -162,7 +164,7 @@ function tomorrow(d, ti) {
   const m = dayWord(d, ti + 1), hi = d.daily.tmax?.[ti + 1];
   if (!m) return '';
   const how = dayWord(d, ti)?.text === m.text ? 'auch ' : m.sky ? 'eher ' : '';
-  return `Morgen ${how}${m.text}${hi == null ? '' : `, bis ${U.temp(hi)}`}.`;
+  return `Morgen ${how}${m.text}${m.may ? `, ${m.may}` : ''}${hi == null ? '' : `, bis ${U.temp(hi)}`}.`;
 }
 /** Ab Sonnenuntergang, spätestens ab T.tomorrowFrom Uhr Ortszeit (nach Mitternacht ist „heute“ schon der neue Tag) */
 const showTomorrow = (d, ti, now, hour) => hour >= T.tomorrowFrom || (d.daily.sunset?.[ti] != null && now >= d.daily.sunset[ti]);

@@ -105,6 +105,9 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   check('Fazit: Böen nur als Zahl, ab Sturmböen vor allem Übrigen', /Böen um 55 km\/h\./.test(gust(56)) && !/Windig|Stürmisch/.test(gust(56) + gust(80)) && !/Böen/.test(gust(48)), gust(80));
   const storm0 = with_((d) => { d.hourly.storm = d.hourly.storm.map(() => 1); }), ice = with_((d) => { const k = d.hourIndex + 1; d.hourly.code[k] = 66; d.hourly.precip[k] = 0.5; d.hourly.pop[k] = 90; d.daily.code[0] = 66; });
   check('Fazit: „Gewitter möglich.“ statt „trocken“, „Glatteis.“ wie der Hinweis', storm0.startsWith('Heute bedeckt. Gewitter möglich.') && /gefrierender Regen\. Glatteis\./.test(ice), `${storm0} | ${ice}`);
+  const nextDay = (edit) => { const real = Date.now, { d, now } = make(20, () => dry); Date.now = () => now * 1000; const k = d.hourly.time.map((t, i) => i).filter((i) => d.hourly.time[i] >= d.daily.time[1] && d.hourly.time[i] < d.daily.time[2]); edit(d, k); const t = dayText(d, now).join(' ').replaceAll('\u00a0', ' '); Date.now = real; return t.match(/Morgen .*?°\./)?.[0] ?? t; };
+  const mayRain = nextDay((d) => { d.daily.popMax[1] = 45; }), mayStorm = nextDay((d, k) => { k.forEach((i) => { d.hourly.storm[i] = 1; }); }), calm = nextDay((d) => { d.daily.popMax[1] = 30; });
+  check('Blick auf morgen: dasselbe Risiko wie die Tageszeile, „Gewitter möglich“ wie das Tagesdetail', /, Schauer möglich, bis /.test(mayRain) && /, Gewitter möglich, bis /.test(mayStorm) && !/möglich/.test(calm), [mayRain, mayStorm, calm].join(' | '));
   check('Sichtweite: bei Nebel kein Lob', visWord(12000, true) === 'Nebel in der Nähe' && visWord(12000) === 'Gut' && visWord(500, true) === 'Sehr gering');
   setSetting('precip', 'in');
   const inch = snowDepth(5.08);

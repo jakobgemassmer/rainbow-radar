@@ -9,8 +9,8 @@ import { rainAnswer } from '../js/rain-answer.js';
 import { dayText } from '../js/day-text.js';
 import { dayPhrase } from '../js/day-phrase.js';
 import { dayStory } from '../js/day-story.js';
-import { aggregate, dayHours, daySegments, isRainHour, maybeStorm } from '../js/days.js';
-import { cloudCode, codeSort, isHeavy, isPrecipCode, isSnowy } from '../js/wx.js';
+import { aggregate, dayHours, daySegments, isHeavyHour, isRainHour, maybeStorm } from '../js/days.js';
+import { cloudCode, codeSort, isHeavyCode, isPrecipCode } from '../js/wx.js';
 import { FEW_CODES, TO_STEADY, isCloudCode, isFog, isFreezing, isThunder, wxIconKey, wxText } from '../js/weathercodes.js';
 import { localParts } from '../js/time.js';
 import { MIN_PRECIP, WARN_CONFIG, DAY_TEXT, DRY_DAY_FROM, SHOW_POP } from '../js/config/thresholds.js';
@@ -92,7 +92,7 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
   const { tilesOf } = await import('../js/ui-tiles.js');
   const { uvLevel } = await import('../js/units.js');
   const plain = (html) => html.replace(/<svg.*?<\/svg>/gs, ' ').replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ').trim();
-  const KINDS = [['Gewitter', /gewitter/i], ['Eis', /gefrierend|eisregen/i], ['beides', /schneeregen|(regen|schauer|tropfen).*schnee(?!schauer möglich)|schnee.*regen/i], ['Schnee', /schnee/i], ['Regen', /regen|regn|niesel|schauer|tropfen/i]];
+  const KINDS = [['Gewitter', /gewitter/i], ['Eis', /gefrierend|eisregen/i], ['beides', /schneeregen|(regen|schauer|tropfen).*schnee(?!schauer möglich)|schnee.*(regen|tropfen)/i], ['Schnee', /schnee/i], ['Regen', /regen|regn|niesel|schauer|tropfen/i]];
   // „Schauer möglich“ steht an Tagen ohne Regensymbol
   const kindIn = (s) => KINDS.find(([, re]) => re.test(s.replace(/\S+ möglich/, '')))?.[0] ?? 'trocken';
   const WHEN = /\b(?:eher )?(ganztags|tagsüber|immer wieder|weiterhin|bis (?:in den|zum) \w+|(?:ab dem|ab) (?:späten )?\w+|(?:morgens|vormittags|mittags|nachmittags|abends|spätabends)(?: und \w+)?)/gi;
@@ -111,13 +111,14 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
       if (pop != null) test('Risiko: Tageszeile = Kachel', nightly ? 'nachts' : 'risiko', nightly ? /Risiko tagsüber/.test(tiles) || i === 0 : pop === risk, `${at} / ${risk} %`);
       if (isPrecipCode(daily.code[i])) test('Regen oder Schnee: Satz = Symbol', 'art', kindIn(says[i]) === kindIn(wxText(daily.code[i])), `${at} / ${wxText(daily.code[i])}`);
       // Die Zeile gegen die Stunden: Wie lange, wie stark, wann, wie sicher
-      const st = dayStory(shown, i), hl = shown.hourly, wetH = st.idx.filter((k) => isRainHour(shown, k)), say = says[i], hot = (k) => isHeavy(hl.precip[k] || 0, isSnowy(hl.precip[k], hl.snow[k]));
+      const st = dayStory(shown, i), hl = shown.hourly, wetH = st.idx.filter((k) => isRainHour(shown, k)), say = says[i], hot = (k) => isHeavyHour(hl, k);
       if (isPrecipCode(daily.code[i]) && !FEW_CODES.has(daily.code[i]) && !st.night) {
         const all = say.match(/^(?:Ganztags|Weiterhin|Immer wieder|Tagsüber) (.+?)(,|$)/)?.[1], sort = codeSort(daily.code[i]), is = sort === 'storm' ? isThunder : sort === 'ice' ? isFreezing : null;
         if (/^Ganztags/.test(say)) test('„Ganztags“ steht nur vor dem, was die meisten Stunden bringen', 'ganztags', [[/gewitter/i, isThunder], [/gefrierend/i, isFreezing]].every(([re, on]) => !re.test(all) || wetH.filter((k) => on(hl.code[k])).length >= DAY_TEXT.wetShare * st.idx.length), `${at} / ${wxText(daily.code[i])}`);
         if (is) test('Gewitter und gefrierender Regen im Symbol stehen auch in der Zeile, eine Stunde genügt', 'ganztags', wetH.some((k) => is(hl.code[k])) && kindIn(say) === (is === isThunder ? 'Gewitter' : 'Eis'), at);
         else {
           test('„zeitweise stark“ genau bei einer starken Stunde', 'stark', strong(say) === wetH.some(hot), at);
+          test('Symbol für starken Regen oder Schnee: Die Zeile sagt „zeitweise stark“', 'stark', !isHeavyCode(daily.code[i]) || strong(say), `${at} / ${wxText(daily.code[i])}`);
           if (strong(say)) test('… und das Symbol zeigt dann mindestens „Regen“', 'stark', !/light|drizzle|^snow-showers/.test(wxIconKey(daily.code[i])), `${at} / ${wxIconKey(daily.code[i])}`);
           test('„Schauer“ genau neben dem Schauersymbol', 'schauerZeile', /schauer/i.test(say) === daily.code[i] in TO_STEADY, `${at} / ${wxText(daily.code[i])}`);
           if (sort === 'mix' && !/regen und schnee/i.test(say)) test('„Regen, abends Schnee“ nur bei einem Übergang', 'uebergang', /^(\S.*?)?(regen|schnee).*, .*(regen|schnee)/i.test(say), at);
