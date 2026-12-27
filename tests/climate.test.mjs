@@ -2,7 +2,7 @@
 // Aufruf: node tests/climate.test.mjs
 import {
   monthlyFromDaily, seaFromDaily, hasSnow, yearAnomaly, normalOnDay, forecastAnomaly, monthIcon,
-  archiveUrl, marineUrl, lastYear, storedFor, yearComplete, yearUsable, getClimate, climateComplete,
+  archiveUrl, marineUrl, lastYear, storedFor, yearComplete, yearUsable, getClimate, peekClimate, climateComplete,
 } from '../js/climate.js';
 import { TTL_MIN } from '../js/config/timing.js';
 import { WET_DAY_MM, CLIMATE_SAME_KM } from '../js/config/thresholds.js';
@@ -126,12 +126,16 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
   // Ablauf: Archiv und Speicher nachgebildet. 3. Januar: Dezember fehlt noch zum Teil, 10. Januar: vollständig
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-  let archive = part, yearCalls = 0, junk = false, seaDown = false;
+  let archive = part, yearCalls = 0, junk = false, seaDown = false, yearDown = false;
   globalThis.fetch = async (url) => {
     const u = new URL(url);
     let body = { daily: days(1991, 1991, () => (junk ? { hi: null, lo: null, p: null } : { hi: 4, lo: -1, p: 2 })) }; // Mittelwerte (ein Jahr genügt)
     if (u.host.startsWith('marine')) body = seaDown ? { daily: {} } : { daily: { time: ['2026-01-01'], sea_surface_temperature_mean: [null] } };
-    else if (u.searchParams.get('start_date') === '2026-01-01') { yearCalls++; body = { daily: archive }; }
+    else if (u.searchParams.get('start_date') === '2026-01-01') {
+      yearCalls++;
+      if (yearDown) return { ok: false, status: 500, json: async () => ({}) };
+      body = { daily: archive };
+    }
     return { ok: true, status: 200, json: async () => body };
   };
   const place = { lat: 50.11, lon: 8.68 };
@@ -159,6 +163,16 @@ check('Letztes volles Jahr', lastYear(new Date(2026, 11, 10)) === 2025 && lastYe
   seaDown = false;
   await getClimate(other, { now });
   check('Meeresdienst wieder da (hier kein Meer): vollständig', climateComplete(other, now));
+
+  // Nur das Vorjahr gestört: Mittelwerte zeigen, der Fehler steht dabei (die Ansicht wartet dann), das Jahr bleibt benannt
+  const third = { lat: 48.14, lon: 11.58 };
+  yearDown = true;
+  const y = await getClimate(third, { now }), seen = peekClimate(third, now);
+  check('Vorjahr gestört: Klima da, Fehler gemeldet, Jahr benannt', y.normal[0].tmax === 4 && y.year === null && !!y.yearError && y.yearNo === 2026
+    && seen.year === null && seen.yearNo === 2026 && !climateComplete(third, now), `${y.yearError?.kind}, ${y.yearNo}, ${seen.yearNo}`);
+  yearDown = false;
+  const z = await getClimate(third, { now });
+  check('Vorjahr wieder da: kein Fehler mehr, vollständig', !!z.year && z.yearError === null && climateComplete(third, now));
 }
 
 {

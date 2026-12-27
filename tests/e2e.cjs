@@ -127,13 +127,14 @@ async function routeApis(ctx, o = {}) {
     const body = api.ensemble ? mock.ensemble(+u.searchParams.get('latitude'), +u.searchParams.get('longitude'), api.scenario, api.now?.()) : { hourly: { time: [] } };
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
-  // Klima: Archiv und Meerestemperatur (api.climate zählt die Anfragen, api.climateFail simuliert Fehler)
+  // Klima: Archiv und Meerestemperatur (api.climate zählt die Anfragen, api.climateFail simuliert Fehler, api.climateYearFail nur beim Vorjahr)
   await ctx.route(/https:\/\/(archive|marine)-api\.open-meteo\.com\/.*/, (route) => {
     const u = new URL(route.request().url());
     const q = (k) => u.searchParams.get(k);
     const isArchive = u.hostname.startsWith('archive');
     if (isArchive) { api.climate++; api.climateLog.push({ lat: +q('latitude'), t: Date.now() }); }
     if (api.climateFail && isArchive) return route.fulfill({ status: 429, contentType: 'application/json', headers: CORS, body: JSON.stringify({ error: true, reason: `${api.climateFail} API request limit exceeded.` }) });
+    if (api.climateYearFail && isArchive && +q('start_date').slice(0, 4) > 2020) return route.fulfill({ status: 500, contentType: 'application/json', headers: CORS, body: '{}' });
     const body = (isArchive ? mock.archive : mock.marine)(+q('latitude'), +q('longitude'), q('start_date'), q('end_date'));
     return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
   });
@@ -2807,6 +2808,21 @@ async function shortTest(browser, base, errors) {
     check('Klima Fehler: „Erneut versuchen“ lädt die Daten', (await p3.$$('.clim-table tbody tr')).length === 12);
     allErrors.push(...e3.filter((e) => !/status of 429/.test(e)).map((e) => 'Klima Fehler: ' + e));
     await c3.close();
+
+    // Nur das Vorjahr fehlt: Mittelwerte zeigen, das Jahr benennen und nicht in einer Schleife weiterfragen
+    api.climateYearFail = true;
+    const c5 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE' });
+    await routeApis(c5);
+    await c5.addInitScript((p) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: p })), { ...berlin, id: 1, name: 'Potsdam', lat: 52.39886, lon: 13.06566 });
+    const p5 = await c5.newPage(), calls3 = api.climate;
+    await p5.goto(BASE + '#klima');
+    await p5.waitForSelector('.clim-table tbody tr', { timeout: 15000 });
+    await p5.waitForTimeout(1500);
+    const asked = api.climate - calls3, tab = await p5.$eval('.clim-seg label:last-child', (l) => `${l.textContent.trim()}|${l.querySelector('input').disabled}`);
+    check('Klima ohne Vorjahr: Mittelwerte da, Jahr benannt und gesperrt', /^20\d\d\|true$/.test(tab), tab);
+    check('Klima ohne Vorjahr: keine Endlosschleife', asked <= 6, `${asked} Anfragen`);
+    api.climateYearFail = false;
+    await c5.close();
 
     // Tageslimit: Neu versuchen hilft nicht, also Uhrzeit und Radar statt des Knopfs
     api.climateFail = 'Daily';

@@ -10,7 +10,8 @@ import { sourceLine } from './credits.js';
 import { tempColor, tempInk, autoResize } from './charts.js';
 import { smoothPath } from './math.js';
 import { mean } from './stats.js';
-import { MONTHS, MONTHS_SHORT, localParts } from './time.js';
+import { MONTHS, MONTHS_SHORT, localParts, MIN_MS } from './time.js';
+import { TTL_MIN } from './config/timing.js';
 import { SKELETON } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { cssPx, growOf } from './css-vars.js';
@@ -44,7 +45,8 @@ const CC = CLIMATE_CHART;
 const SNOW = 'var(--snow)';
 const WATER = 'var(--water)';
 
-const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null };
+const YEAR_PAUSE_MS = TTL_MIN.climateYearFail * MIN_MS;
+const st = { key: null, data: null, error: null, busy: false, mode: 'normal', sel: null, yearAgain: 0 }; // yearAgain: frühestens dann wieder nach dem Vorjahr fragen (ms)
 let refresh = () => {};
 let stopResize = null;
 
@@ -54,12 +56,18 @@ export function setClimateRefresh(fn) { refresh = fn; }
 function load(place, { retry = false } = {}) {
   const key = placeKey(place);
   if (st.error && Date.now() >= st.again) st.error = null; // Tageslimit vorbei
-  if (st.key === key && !retry && (st.busy || st.error || st.data?.year)) return;
-  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; }
+  if (st.key === key && !retry && (st.busy || st.error || st.data?.year || Date.now() < st.yearAgain)) return;
+  if (st.key !== key) { st.key = key; st.data = peekClimate(place); st.error = null; st.sel = null; st.yearAgain = 0; }
   if (!retry && climateComplete(place)) return; // schon vollständig (z. B. im Hintergrund vorgeladen)
   st.busy = true;
   getClimate(place)
-    .then((data) => { if (st.key === key) { st.data = data; st.error = null; } })
+    .then((data) => {
+      if (st.key !== key) return;
+      st.data = data; st.error = null;
+      // Ohne Vorjahr nicht gleich wieder fragen: refresh() zeichnet neu und käme sonst sofort hierher zurück
+      const e = data.yearError;
+      st.yearAgain = e ? Math.max(Date.now() + YEAR_PAUSE_MS, e.kind === 'ratelimit' ? retryAt(e) : 0) : 0;
+    })
     .catch((err) => { if (st.key === key && err.kind !== 'aborted') { st.error = err; st.again = err.scope === 'day' ? retryAt(err) : Infinity; } })
     .finally(() => { if (st.key === key) { st.busy = false; refresh(); } });
 }

@@ -28,6 +28,7 @@ export const TTL_MIN = frozen({
   model: 60,          // Modell-Raster der Radarkarte (Modelle rechnen stündlich neu; schont das Kontingent)
   favForecast: 60,    // Favoritenliste: geladene Vorhersage eines Favoriten statt der Sammelabfrage
   climateYear: 24 * 60, // Klima: unvollständiges Vorjahr (ERA5 kommt einige Tage verzögert) höchstens so oft nachladen
+  climateYearFail: 5,  // Klima: Vorjahr nicht erreichbar – so lange nicht erneut fragen (die Mittelwerte stehen schon da)
   appUpdate: 60,      // neue App-Version: beim Zurückkehren in die App höchstens so oft nachfragen (beim Start immer)
 });
 /** s – ältere (gespeicherte) „jetzt“-Werte von Open-Meteo verwerfen, dann gelten die Stundenwerte */

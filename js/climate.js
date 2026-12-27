@@ -168,10 +168,10 @@ function save(key, entry) {
   storage.write(KEY, all);
 }
 
-/** Gespeicherte Klimadaten sofort (ohne Netz), oder null */
+/** Gespeicherte Klimadaten sofort (ohne Netz), oder null. yearNo ist immer das letzte volle Jahr, auch wenn es noch fehlt */
 export function peekClimate(place, now = new Date()) {
-  const c = saved(place);
-  return c?.normal ? { ...c, year: c.yearNo === lastYear(now) ? c.year : null } : null;
+  const c = saved(place), yearNo = lastYear(now);
+  return c?.normal ? { ...c, year: c.yearNo === yearNo ? c.year : null, yearNo } : null;
 }
 
 const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -181,7 +181,8 @@ const inflight = new Map();
 /**
  * Klimadaten eines Ortes: { normal, year, yearNo, sea: { normal, year } | null }.
  * Fehlt die Meerestemperatur (kein Meer, Dienst nicht erreichbar), bleibt sea null.
- * Wirft bei Fehlern des Archivs (ohne gespeicherte Mittelwerte), damit die Ansicht den Grund zeigen kann.
+ * Wirft bei Fehlern des Archivs (ohne gespeicherte Mittelwerte), damit die Ansicht den Grund zeigen kann. Mit Mittelwerten
+ * steht der Fehler des Vorjahrs in yearError – die Ansicht darf dann nicht gleich wieder fragen.
  */
 export function getClimate(place, { signal, now = new Date() } = {}) {
   if (signal) return fetchClimate(place, { signal, now });
@@ -241,7 +242,7 @@ async function fetchClimate(place, { signal, now }) {
     : { year: have.year ?? null, yearNo: have.yearNo, yearFull: have.yearFull, yearAt: have.yearAt };
   if (out.normal) save(key, { normal: out.normal, ...year, sea: out.sea });
   if (fail && (!out.normal || fail.reason?.kind === 'aborted')) throw fail.reason;
-  return { ...out, year: out.year ?? (have.yearNo === yr ? have.year ?? null : null), sea: out.sea ?? null };
+  return { ...out, year: out.year ?? (have.yearNo === yr ? have.year ?? null : null), sea: out.sea ?? null, yearError: fail?.reason ?? null };
 }
 
 // ---------- Auswertung für die Ansicht ----------
