@@ -132,7 +132,7 @@ function render() {
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
   const vd = x && viewData(fc.data, x.rain, x.spread, x);
-  st.warnings = x ? mergeWarnings(x.official, vd.calc) : [];
+  st.warnings = x ? mergeWarnings(x.official, vd.calc, fc.data.elevation) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
     warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, rainState: x?.rainState ?? 'busy', air: x?.air ?? null, scene: x?.scene ?? null };
   for (const name in RENDERERS) dirty.add(name);

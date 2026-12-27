@@ -1,7 +1,7 @@
 // Test der berechneten Warnungen mit simulierten Daten.  Aufruf: node tests/warnings.test.mjs
 import { createRequire } from 'node:module';
 import { normalizeForecast } from '../js/api.js';
-import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings } from '../js/warnings.js';
+import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, daySpan, warningsIn } from '../js/warnings.js';
 import { SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 
 const require = createRequire(import.meta.url);
@@ -201,6 +201,48 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   globalThis.fetch = async () => new Response(JSON.stringify(mock.dwd(true)), { status: 200, headers: { 'content-type': 'application/json' } });
   const list = await fetchDwdWarnings(52.52, 13.41, { force: true });
   check('DWD: nur ab Stufe markant (Frost/Nebel "gering" entfallen)', list.length === 1 && list[0].title === 'Glätte' && list[0].level === 2, list.map((w) => w.title + ':' + w.level).join(', '));
+}
+
+// Höhe und Stärke: Was am Ort gilt, kommt zuerst; eine Warnung nur für die Höhe verdeckt im Tal nichts
+{
+  const answer = (body) => { globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  const names = (l) => l.map((w) => `${w.title}${w.above ? ` ab ${w.from}` : ''}`).join(' | ');
+  answer(mock.dwd('wind'));
+  const both = await fetchDwdWarnings(47.49, 11.1, { force: true }), valley = mergeWarnings(both, [], 700), top = mergeWarnings(both, [], 1600);
+  check('DWD: Untergrenze in Fuß wird zu Metern, Böen zu km/h', both.map((w) => `${w.from}:${w.gust}`).sort().join() === '0:60,70,1500:,100', both.map((w) => `${w.from}:${w.gust}`).join(' | '));
+  check('Tal (700 m): Talwarnung vor der stärkeren ab 1500 m', names(valley) === 'Sturmböen | Schwere Sturmböen ab 1500', names(valley));
+  check('Berg (1600 m): beide gelten, die stärkere zuerst', names(top) === 'Schwere Sturmböen | Sturmböen', names(top));
+  check('Höhe des Orts unbekannt: keine Warnung wird zurückgestellt', !mergeWarnings(both, []).some((w) => w.above));
+  const t = Date.now() / 1000, storm = { source: 'calc', kind: 'gust', level: 2, title: 'Sturmböen', start: t, end: t + 3600 }, high = both.filter((w) => w.from);
+  check('Nur eine Bergwarnung: Der berechnete Hinweis im Tal bleibt und steht davor', names(mergeWarnings(high, [storm], 700)) === 'Sturmböen | Schwere Sturmböen ab 1500' && mergeWarnings(high, [storm], 1600).length === 1);
+  check('Favorit: Dreieck für die Talwarnung', warnedAt({ lat: 47.49, lon: 11.1 }, 700));
+  answer(mock.dwd('berg'));
+  await fetchDwdWarnings(47.49, 11.1, { force: true });
+  check('Favorit: Bergwarnung zählt nur oberhalb ihrer Grenze', !warnedAt({ lat: 47.49, lon: 11.1 }, 700) && warnedAt({ lat: 47.49, lon: 11.1 }, 1500) && warnedAt({ lat: 47.49, lon: 11.1 }));
+  check('Favorit ohne gespeicherte Warnungen: kein Dreieck', !warnedAt({ lat: 40.4, lon: -3.7 }, 600));
+  // dasselbe Ereignis zur selben Zeit in zwei Höhen ist nicht doppelt
+  const twice = mock.dwd('wind');
+  for (const f of twice.features) f.properties.EVENT = 'STURMBÖEN';
+  answer(twice);
+  check('Gleiches Ereignis in zwei Höhen: beide bleiben', (await fetchDwdWarnings(47.49, 11.1, { force: true })).length === 2);
+  const gust = async (v, name = 'gusts;wind direction', group = 'WIND') => {
+    const b = mock.dwd('berg');
+    Object.assign(b.features[0].properties, { PARAMETERNAME: name, PARAMETERVALUE: v, EC_GROUP: group });
+    answer(b);
+    return JSON.stringify((await fetchDwdWarnings(47.49, 11.1, { force: true }))[0].gust);
+  };
+  check('Böen: um, über, an anderer Stelle, unlesbar, fehlend, nicht bei Gewitter', await gust('~65 [km/h];west') === '[65,65]' && await gust('>140 [km/h];west') === '[140,null]'
+    && await gust('west;65-85 [km/h]', 'wind direction;gusts') === '[65,85]' && await gust('stark') === 'null' && await gust(undefined, undefined) === 'null' && await gust('<85 [km/h]', 'gusts', 'THUNDERSTORM') === 'null');
+}
+
+// Vorschau: Warnungen je Tag
+{
+  const D = 86400, time = [0, 1, 2].map((k) => k * D), w = (start, end) => ({ start, end });
+  const days = (x, now) => time.map((_, i) => warningsIn([x], daySpan(time, i, now)).length).join('');
+  check('Warnung über Mitternacht steht an beiden Tagen', days(w(20 * 3600, D + 6 * 3600), 3600) === '110');
+  check('Endet sie um Mitternacht, gehört sie nicht mehr zum nächsten Tag', days(w(20 * 3600, D), 3600) === '100');
+  check('Heute zählt nur, was noch kommt', days(w(0, 6 * 3600), 7 * 3600) === '000');
+  check('Ohne Beginn und Ende: jeder Tag', days(w(null, null), 3600) === '111');
 }
 
 // Amtlich ohne Beginn oder mit ungültigem Ende: keine NaN-Zeiten; die Warnung gilt von jeher bzw. bis auf Weiteres

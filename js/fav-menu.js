@@ -6,7 +6,7 @@ import { wxIconKey, wxText, skyClass } from './weathercodes.js';
 import * as U from './units.js';
 import { morph } from './morph.js';
 import { esc, reducedMotion } from './util.js';
-import { favRows, onFavValues, loadFavCurrent } from './ui-favs.js';
+import { favRows, onFavValues, loadFavCurrent, favName } from './ui-favs.js';
 import { openLayer, closeLayer, isLayerOpen } from './layer.js';
 import { frozen } from './config/freeze.js';
 
@@ -17,7 +17,7 @@ export const favRowHtml = ({ p, k, cur, active, time }, { role = '', check = tru
   const sky = cur?.code != null;
   return `<button type="button" class="fm-row${sky ? ` has-sky ${skyClass(cur.code, cur.isDay)}` : ''}"${role ? ` role="${role}"` : ''} data-fav="${esc(k)}"${active ? ' aria-current="true"' : ''}>
       ${sky ? `<span class="row-sky" data-own="sky-${cur.code}-${cur.isDay ? 'd' : 'n'}">${heroFx(cur.code, cur.isDay)}</span>` : ''}
-      <span class="fm-text"><b>${esc(p.name)}</b><small>${time || '&nbsp;'}</small></span>
+      <span class="fm-text"><b>${favName(p)}</b><small>${time || '&nbsp;'}</small></span>
       ${sky ? wxIcon(wxIconKey(cur.code, cur.isDay), 'wx fm-wx', wxText(cur.code, cur.isDay)) : ''}<span class="fm-t">${cur ? U.temp(cur.temp) : ''}</span>
       ${check ? `<span class="fm-check" aria-hidden="true">${active ? uiIcon('check') : ''}</span>` : ''}
     </button>`;

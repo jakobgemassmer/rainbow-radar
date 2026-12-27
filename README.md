@@ -12,7 +12,7 @@ Wetter-App ohne Tracking, ohne Konto, ohne eigenen Server. Als App installierbar
 - **Klima:** typisches Wetter im Monat (Mittel 1991–2020), Vergleich mit den nächsten 7 Tagen, Werte des letzten vollen Jahres
 - **Orte:** Suche, Favoriten und Standort, dazu die Einstellungen
 
-Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhersage berechnet. Ab 1000 px Breite gibt es eine Seitenleiste und eine Übersicht.
+Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhersage berechnet. Sie stehen in Heute und an den Tagen der Vorschau, die amtlichen auch als Dreieck an den Favoriten; was nur in den Bergen gilt, nennt die Höhe. Ab 1000 px Breite gibt es eine Seitenleiste und eine Übersicht.
 
 ## Was Rainbow Radar besonders macht
 

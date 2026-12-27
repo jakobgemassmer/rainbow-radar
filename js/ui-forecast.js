@@ -21,27 +21,29 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresho
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
+import { daySpan, warningsIn } from './warnings.js';
+import { dayWarnings, warnName } from './ui-warnings.js';
 import { flipTile, resetFlips } from './ui-tiles.js';
 import { RAIN_WORDS, SKELETON } from './config/display.js';
 
 let stopResize = null, stopOver = null;
-let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts, scene: seine Landschaft }
+let current = null; // { d: Vorhersage, sp: Modellvergleich, days: Spannen je Tag, pending: Ensemble steht noch aus, lat: Breite des Orts, scene: seine Landschaft, warnings: Warnungen am Ort }
 let openDay = null;
 
 /** Diagramm der 14 Tage in der Übersicht (breites Fenster); Tippen öffnet die Tagesansicht. el null: Übersicht verlassen */
-export function daysChart(el, { place, spread = null, spreadPending = false, shown = null, scene = null } = {}) {
+export function daysChart(el, { place, spread = null, spreadPending = false, shown = null, scene = null, warnings = [] } = {}) {
   stopOver?.();
   stopOver = null;
   if (!el || !shown) return;
   const days = daySpreads(shown.daily, spread), n = shown.daily.time.length;
-  current = { d: shown, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene };
+  current = { d: shown, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene, warnings };
   const draw = () => buildDayChart(el, place ? placeKey(place) : 'gps', dayChart(el, { daily: shown.daily, tz: shown.tz, onPick: (i) => showDay(i), spread: days, days: n }));
   draw();
   stopOver = autoResize(el, draw);
   if (openDay != null && isSheetOpen()) showDay(Math.min(openDay, n - 1), true);
 }
 
-export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null, scene = null }) {
+export function renderForecast(root, { place, fc, error, isGps, spread = null, spreadPending = false, shown = null, scene = null, warnings = [] }) {
   stopResize?.();
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
@@ -62,7 +64,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   // ab Tag MEDIAN_FROM_DAY Median der Modelle statt eines einzelnen Modells
   const d = shown;
   const days = daySpreads(d.daily, spread);
-  current = { d, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene };
+  current = { d, sp: spread, days, pending: spreadPending, lat: place?.lat ?? 0, scene, warnings };
   const n = d.daily.time.length;
 
   // morph statt innerHTML: Fokus, Scrollstand und Bildschirmleser-Position bleiben beim Neuzeichnen erhalten
@@ -72,7 +74,7 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
     </section>
     <section class="card daylist-card" aria-label="Tage im Überblick">
       ${days ? confKey() : ''}
-      <ol class="daylist" style="--half:${Math.ceil(n / 2)}">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY)).join('')}</ol>
+      <ol class="daylist" style="--half:${Math.ceil(n / 2)}">${Array.from({ length: n }, (_, i) => dayRow(d, i, days?.[i], spreadPending && i >= MEDIAN_FROM_DAY, warningsIn(warnings, daySpan(d.daily.time, i)))).join('')}</ol>
     </section>
     ${sourceLine('vorschau', place)}`);
 
@@ -108,8 +110,9 @@ const PENDING = 'wird abgeglichen';
 const confKey = () => `<p class="conf-key" aria-hidden="true"><span class="ck-t">Vorhersage</span>${Object.entries(LEVEL_TEXT).map(([lv, t]) => confBadge(lv, t)).join('')}</p>`;
 
 /** Eine Zeile der Tagesliste: Tag, Symbol, was der Tag bringt, Regenrisiko mit Sicherheit, Höchst- und Tiefstwert in der Farbe
- *  ihrer Temperatur. pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch */
-export function dayRow(d, i, ds, pending) {
+ *  ihrer Temperatur. pending: Das Ensemble steht noch aus, die Werte dieses Tages ändern sich gleich noch; warns: Warnungen an
+ *  diesem Tag, die erste steht in der Zeile */
+export function dayRow(d, i, ds, pending, warns = []) {
   const dl = d.daily, t = dl.time[i] + DAY_MID, today = isToday(i), code = dl.code[i];
   const lv = today ? null : ds?.level, name = dayName(d, i), say = dayPhrase(d, i);
   const { kind, shown: risk } = dayRain(d, i), pop = risk != null && Math.round(risk) >= SHOW_POP ? Math.round(risk) : null, mm = dl.left[i].mm;
@@ -118,7 +121,7 @@ export function dayRow(d, i, ds, pending) {
   const second = [pop != null ? `<span class="dr-pop${kind === 'snow' ? ' is-snow' : ''}">${popIcon(kind)}${pop} %</span>` : '',
     pending ? `<span class="conf conf-wait">${PENDING}</span>` : lv ? confBadge(lv) : '', rest].filter(Boolean).join('');
   const date = fmtDateLong(t, d.tz); // beginnt mit dem Wochentag
-  const aria = `${date.startsWith(name) ? '' : `${name}, `}${date}: ${say}, ${U.temp(dl.tmin[i], true)} bis ${U.temp(dl.tmax[i], true)}`
+  const aria = `${date.startsWith(name) ? '' : `${name}, `}${date}: ${say}, ${warns.length ? `Warnung ${warnName(warns[0])}, ` : ''}${U.temp(dl.tmin[i], true)} bis ${U.temp(dl.tmax[i], true)}`
     + (pop != null ? `, Niederschlagsrisiko ${pop} %` : '')
     + (pending ? `, ${PENDING}` : lv && lv !== 'hi' ? `, Vorhersage ${LEVEL_TEXT[lv]}` : '')
     + (mm >= MIN_PRECIP ? `, ${today ? 'noch ' : ''}${U.precip(mm)} Niederschlag` : '') + '. Details öffnen';
@@ -127,7 +130,7 @@ export function dayRow(d, i, ds, pending) {
     <button type="button" class="day-row" data-day-row="${i}" aria-label="${esc(aria)}">
       <span class="dr-day"><span class="dr-name">${today ? 'Heute' : esc(fmtWeekdayShort(t, d.tz).slice(0, 2))}</span><span class="dr-date">${fmtDay(t, d.tz)}</span></span>
       ${wxIcon(wxIconKey(code, true), 'wx dr-ic')}
-      <span class="dr-text"><span class="dr-say">${esc(say)}</span>${second ? `<span class="dr-more">${second}</span>` : ''}</span>
+      <span class="dr-text"><span class="dr-say">${esc(say)}</span>${warns.length ? `<span class="dr-warn">${uiIcon('warning')}${esc(warnName(warns[0]))}</span>` : ''}${second ? `<span class="dr-more">${second}</span>` : ''}</span>
       <span class="dr-temps">${deg(dl.tmax[i], 'dr-hi')}${deg(dl.tmin[i], 'dr-lo')}</span>
       ${uiIcon('chevron', 'ui-ic pl-chev')}
     </button>
@@ -245,6 +248,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i), story = dayStory(d, i);
   const code = dl.code[i];
+  const span = daySpan(dl.time, i), warns = dayWarnings(warningsIn(current.warnings, span), span, isToday(i), tz);
   const waiting = current.pending && i >= MEDIAN_FROM_DAY;
   const spreadNote = waiting ? `<p class="unc-note"><span class="conf conf-wait">Vorhersage ${PENDING}</span></p>` : ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
 
@@ -257,6 +261,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       </div>
     </div>
     ${spreadNote}
+    ${warns ? `<div class="day-warns">${warns}</div>` : ''}
 
     <div class="seg-grid">${segs.map((s) => segCell(s, i, ds ? segRange(d, sp, ds, s) : null)).join('')}</div>
 

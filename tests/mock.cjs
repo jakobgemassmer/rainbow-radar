@@ -219,6 +219,7 @@ function rainviewer(nowTs = Math.floor(Date.now() / 1000)) {
   return { version: '2.0', generated: nowTs, host: 'https://tilecache.rainviewer.com', radar: { past, nowcast: [] }, satellite: { infrared: [] } };
 }
 
+/** withWarning: true Glätte; 'wind' Sturmböen am Ort und, wie der DWD sie in den Bergen ausgibt, stärkere ab 1500 m (4921,26 Fuß); 'berg' nur diese */
 function dwd(withWarning) {
   if (!withWarning) return { type: 'FeatureCollection', features: [] };
   const now = Date.now();
@@ -227,6 +228,10 @@ function dwd(withWarning) {
     ONSET: new Date(now + h0 * 3600e3).toISOString(), EXPIRES: new Date(now + h1 * 3600e3).toISOString(),
     HEADLINE: `Amtliche WARNUNG vor ${ev}`, DESCRIPTION: 'Es tritt Glätte auf.', INSTRUCTION: 'Hinweis auf: Rutschgefahr.',
     SENDERNAME: 'Deutscher Wetterdienst' } });
+  const wind = (ev, sev, ft, gusts, h0, h1) => { const x = f(ev, sev, 'WIND', h0, h1); Object.assign(x.properties, { ALTITUDE: ft, PARAMETERNAME: 'gusts;wind direction', PARAMETERVALUE: `${gusts};west`, DESCRIPTION: `Es treten Böen mit ${gusts} auf.`, INSTRUCTION: '' }); return x; };
+  const high = wind('SCHWERE STURMBÖEN', 'Severe', 4921.25985, '<100 [km/h]', -1, 30);
+  if (withWarning === 'berg') return { type: 'FeatureCollection', features: [high] };
+  if (withWarning === 'wind') return { type: 'FeatureCollection', features: [high, wind('STURMBÖEN', 'Moderate', 0, '60-70 [km/h]', -1, 30)] };
   // doppelt (mehrere Gemeinden) -> muss dedupliziert werden
   return { type: 'FeatureCollection', features: [f('GLÄTTE', 'Moderate', 'SLIPPERINESS', -1, 10), f('GLÄTTE', 'Moderate', 'SLIPPERINESS', -1, 10), f('FROST', 'Minor', 'FROST', -1, 10), f('NEBEL', 'Minor', 'FOG', 0, 5)] };
 }

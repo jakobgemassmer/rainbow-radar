@@ -14,6 +14,7 @@ import { esc, placeSubtitle, $ } from './util.js';
 import { placeToday, placeWeather, SAVED_MAX_AGE } from './place-weather.js';
 import { fetchStation } from './station.js';
 import { fetchMosmix } from './mosmix.js';
+import { warnedAt } from './warnings.js';
 import { fmtTime, HOUR_S } from './time.js';
 import { FALLBACK } from './config/thresholds.js';
 
@@ -55,6 +56,10 @@ function rowSky(k, cur, fill) {
     html: `<span class="row-sky" data-own="sky-${cur.code}-${cur.isDay ? 'd' : 'n'}">${heroFx(cur.code, cur.isDay)}</span>`,
   };
 }
+
+/** Ortsname, mit Dreieck, wenn dort eine amtliche Warnung gilt – aus dem, was vorgeladen ist (js/prefetch.js), ohne eigenen Abruf */
+export const favName = (p) => (warnedAt(p, peekForecast(p)?.data.elevation)
+  ? `<span class="fav-warned"><span>${esc(p.name)}</span><span class="warn-mark">${uiIcon('warning')}<span class="sr-only"> (Warnung)</span></span></span>` : esc(p.name));
 
 /** Alle Favoriten mit ihrem Wetter jetzt, für Menü und Seitenleiste: [{ p, k, cur, active, time }] */
 export function favRows() {
@@ -105,7 +110,7 @@ export function renderFavs() {
       ${editMode ? `<button type="button" class="icon-btn row-del" data-action="remove" data-i="${i}" aria-label="${esc(p.name)} entfernen">${uiIcon('minus')}</button>` : ''}
       <button type="button" class="row row-main" data-action="pick-fav" data-i="${i}" ${active ? 'aria-current="true"' : ''} ${editMode ? 'tabindex="-1" aria-hidden="true"' : ''}>
         <span class="row-text">
-          <span class="row-title">${esc(p.name)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
+          <span class="row-title">${favName(p)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
           <span class="row-sub">${esc(placeSubtitle(p))}${time ? ` · ${time}` : ''}</span>
         </span>
         ${editMode ? '' : `<span class="row-wx">${wx}</span>`}
