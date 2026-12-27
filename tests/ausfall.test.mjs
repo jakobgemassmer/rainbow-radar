@@ -94,10 +94,11 @@ const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? nu
   r = await both;
   check('Open-Meteo langsam, Bright Sky weg: es wird weiter gewartet', !r.simple && !r.stale && asked.join() === 'om,dwd', asked.join());
   bs = 200;
+  // wieder mit der echten Wartezeit: Mit den 5 ms von oben kam auf einem trägen Rechner die Ersatz-Vorhersage vor dem Abbruch
+  globalThis.setTimeout = realTimeout;
   const stop = new AbortController(), gone = loadForecast({ ...berlin, lat: 52.8 }, { force: true, signal: stop.signal }).then(() => 'da', (e) => e.kind);
   await rest(1); stop.abort(); release();
   check('Ort gewechselt: abgebrochen', await gone === 'aborted');
-  globalThis.setTimeout = realTimeout;
   globalThis.fetch = realFetch; delete globalThis.localStorage;
 }
 
