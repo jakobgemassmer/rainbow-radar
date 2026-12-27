@@ -76,6 +76,11 @@ export function savedFavs() {
     return fc ? [{ p, k, cur: like(favView(p, fc.data, validRain(rain[k]) ? rain[k] : null)), at: fc.fetchedAt }] : [];
   });
 }
+/** Wetter jetzt am Ort p aus seiner geladenen Vorhersage, wie „Heute“ und die Favoritenliste es zeigen: { temp, code, isDay, tz } oder null */
+export function savedNow(p) {
+  const k = S.placeKey(p), rain = S.storage.read('rain', {})[k], here = S.currentPlace();
+  return favNow(p, null, validRain(rain) ? rain : null, !!here && S.placeKey(here) === k);
+}
 const listeners = new Set();
 /** fn aufrufen, wenn die Liste neue Werte zeigt; liefert das Abmelden */
 export function onFavValues(fn) { listeners.add(fn); return () => listeners.delete(fn); }

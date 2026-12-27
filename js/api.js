@@ -484,7 +484,8 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
 
 const FAV_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 /** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind.
- *  keep: false – nur abfragen, nichts merken (Ort auf der Radarkarte: Gespeichert bleibt die Favoritenliste) */
+ *  keep: false – nur abfragen, nichts merken (Ort auf der Radarkarte: Gespeichert bleibt die Favoritenliste); jeder Ort bringt
+ *  dann in d mit, was Stationsvorhersage und Messwert zum Angleichen seiner Temperatur brauchen (js/mosmix.js: nearTemp) */
 export async function getCurrentMany(places, { signal, keep = true } = {}) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
@@ -495,7 +496,7 @@ export async function getCurrentMany(places, { signal, keep = true } = {}) {
     latitude: places.map((x) => coord(x.lat)).join(','),
     longitude: places.map((x) => coord(x.lon)).join(','),
     current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid',
-    hourly: 'precipitation,snowfall',
+    hourly: `precipitation,snowfall${keep ? '' : ',temperature_2m'}`,
     daily: 'temperature_2m_max,temperature_2m_min',
     forecast_days: String(SHORT_DAYS),
     timezone: 'auto',
@@ -508,10 +509,11 @@ export async function getCurrentMany(places, { signal, keep = true } = {}) {
     res.forEach((r, i) => {
       if (!places[i] || !r?.current) return;
       // dieselben Regeln wie für „Heute“ (Zeitbasis, ohne Menge kein Regen-Code, Regen/Schnee nach Anteil)
-      const { current: c } = nowParts({ hourly: hourlyFrom(r.hourly), live: r.current }, Date.now());
+      const hourly = hourlyFrom(r.hourly), { current: c } = nowParts({ hourly, live: r.current }, Date.now()), tz = r.timezone ? validTz(r.timezone) : '';
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
-        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz: r.timezone ? validTz(r.timezone) : '',
+        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz,
+        ...(keep ? {} : { d: { elevation: r.elevation, tz, hourly, daily: { time: [], tmax: [], tmin: [] }, current: c } }),
       };
     });
     if (keep) storage.write('favcur', { ids, at: Date.now(), map });

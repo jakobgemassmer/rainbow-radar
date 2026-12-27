@@ -4,7 +4,8 @@ import { fitTiles } from './fit.js';
 import { createHero, fitHero } from './hero.js';
 import { tilesOf, flipTile, resetFlips } from './ui-tiles.js';
 import { readValues, rollValues } from './roll.js';
-import { hintOnce } from './hint.js';
+import { hintDue } from './hint.js';
+import { watchTileHint } from './tile-hint.js';
 import { wxText, wxIconKey } from './weathercodes.js';
 import * as U from './units.js';
 import { canInstall, standalone } from './install.js';
@@ -185,7 +186,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   lastPlace = place;
   if (openHour != null) showHourDetail(root, openHour, false);
   else closeHourDetail(root);
-  if (layout === 'heute') hintOnce('tileHint');
+  if (layout === 'heute' && hintDue('tileHint')) watchTileHint(root, ids.filter((id) => !(wide ? bigTiles(ids, true) : big).has(id)));
   lastNow = nowSec;
   if (!root.dataset.wired) {
     root.dataset.wired = '1';

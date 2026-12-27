@@ -74,9 +74,12 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const say = (hour, f) => { const { d, now } = make(hour, f); return dayText(d, now).join(' ').replaceAll('\u00a0', ' '); };
   const rain = say(8, () => wet), later = say(8, (h) => (h >= 13 && h < 30 ? wet : dry)), sun = say(9, () => ({ p: 0, c: 3, code: 0 }));
   check('Fazit: Dauerregen, Regen ab Mittag, Sonne', rain === 'Heute Dauerregen.' && /^Heute bedeckt, ab Mittag Regen\./.test(later) && /^Heute sonnig und trocken\./.test(sun), [rain, later, sun].join(' | '));
-  // nachts um 3:10 leichter Regen, der gleich aufhört, der Tag bleibt grau: Fazit für den Tag, kein Wort zum Regen von jetzt
+  // Regen von jetzt, der gleich aufhört oder noch zur Nacht gehört, steht vorn; danach das Fazit für den Rest des Tages.
+  // „trocken“ sagt es dann nicht: Es stünde neben dem Regensymbol von jetzt
   const drip = { p: 0.2, c: 100, code: 61 }, early = say(3, (h) => (h === 3 || h === 4 ? drip : dry)), noon = say(12, (h) => (h === 12 || h === 13 ? drip : dry));
-  check('Fazit gilt dem Tag, nicht dem Augenblick', /^Heute überwiegend bedeckt, aber trocken\./.test(early) && /^Heute noch überwiegend bedeckt, meist trocken\./.test(noon), `${early} | ${noon}`);
+  const again = say(3, (h) => (h < 5 ? wet : h >= 13 && h < 17 ? wet : dry)), night = say(22, (h) => (h < 24 ? drip : dry)), gone = say(12, (h) => (h === 11 ? wet : dry)), next = say(12, (h) => (h === 14 ? drip : dry));
+  check('Fazit bei Regen jetzt: erst er, dann der Rest', [early, noon].every((t) => t.startsWith('Noch Nieselregen, danach überwiegend bedeckt.')) && /^Noch (etwas )?Regen, danach bedeckt, mittags Regen\./.test(again) && /^Noch Nieselregen, danach bedeckt\./.test(night), [early, noon, again, night].join(' | '));
+  check('Fazit ohne Regen jetzt: wie bisher', /^Heute noch überwiegend bedeckt, aber trocken\./.test(gone) && /^Heute noch überwiegend bedeckt, meist trocken\./.test(next), `${gone} | ${next}`);
   const eve = say(22, (h) => (h < 30 ? wet : { p: 0, c: 3, code: 0 }));
   check('Fazit am Abend: Nacht, dann kurz der nächste Tag', /^Nachts regnerisch\. Morgen eher sonnig, bis \S+°\.$/.test(eve), eve);
   // Morgen: erst ab Sonnenuntergang (Dezember, Berlin: kurz vor 16 Uhr), spätestens ab 20 Uhr (Sommer, Sonne geht erst später unter)

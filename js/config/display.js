@@ -73,6 +73,7 @@ export const RADAR_TAP = frozen({
   cityZoom: [7, 8, 9], cityUntil: 10, // Einrasten: immer Städte ab 200.000 Einwohnern, ab diesen Zoomstufen auch ab 100.000, 50.000, 20.000 (js/cities.js); ab cityUntil gar nicht mehr
   ringMs: 650, outMs: 220, // Ring unter dem Finger; Ausblenden der Blase
   dotPx: 22, zIndex: 1000,
+  nearMs: 2500,         // so lange wartet die Temperatur der Blase auf Messwert und Stationsvorhersage, dann erscheint erst die des Modells
   edgePx: 10,           // Abstand der Blase vom Kartenrand
   pad: { side: 26, top: 190, bottom: 130 }, // so weit bleibt der Punkt vom Rand der Karte (oben die Blase, unten die Leiste)
   nameLine: 22,         // Ortsnamen auf der Karte: längere stehen in zwei Zeilen (Zeichen)

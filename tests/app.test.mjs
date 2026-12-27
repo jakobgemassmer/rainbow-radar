@@ -419,7 +419,7 @@ check('Statistik: Werte und leere Liste', ST.max([1, 3]) === 3 && ST.min([1, 3])
     for (let di = 0; di < days.length; di++) {
       if (days[di].hours.length < 24) continue;
       if (di < MEDIAN_FROM_DAY && !['code', 'tmax', 'tmin', 'precip'].every((k) => shown.daily[k][di] === today.daily[k][di])) bad(`Vorschau Tag ${di} ≠ Heute`, '');
-      const segWet = daySegments(shown, di).some((s) => s.key !== 'night' && isPrecipCode(s.agg?.code)); // die Nacht zählt nicht zum Tag
+      const segWet = daySegments(shown, di).some((s) => (s.key !== 'night' || (di === di0 && s.idx.at(-1) >= i)) && isPrecipCode(s.agg?.code)); // die Nacht zählt nicht zum Tag, außer sie läuft gerade
       if (isPrecipCode(shown.daily.code[di]) !== segWet) bad(`Tag ${di}: Symbol ${shown.daily.code[di]} passt nicht zu den Abschnitten`, `(nass: ${segWet})`);
       const mm = sum1(days[di].hours.map((x) => shown.hourly.precip[x.i]));
       if (Math.abs(shown.daily.precip[di] - mm) > 0.051) bad(`Tag ${di}: Tagesmenge ≠ Summe der Stunden`, `${shown.daily.precip[di]} vs ${mm}`);

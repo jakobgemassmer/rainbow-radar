@@ -15,12 +15,13 @@
 //    Stunden, und die Menge eines Regentags ist das Mittel aller Läufe für den ganzen Tag: Was sie für die trockenen Stunden
 //    rechnen, kommt zu den nassen dazu (Tag und Nacht davor getrennt) – sonst fehlte rund ein Drittel.
 //  - Das Risiko eines Abschnitts ist der Anteil ab wetMm, aber nie kleiner als das seiner höchsten Stunde; das des Tages
-//    nie kleiner als das seiner Abschnitte ab 6 Uhr (rainRisk). Die Nacht davor zählt nicht zum Tag, nur zur Menge.
+//    nie kleiner als das seiner Abschnitte ab 6 Uhr (rainRisk). Die Nacht davor zählt nicht zum Tag, nur zur Menge
+//    (heute auch zum Risiko, solange sie läuft).
 // So steht ab RAIN_FROM überall ein Regensymbol mit Menge und darunter nirgends – ob Stunde, Abschnitt oder Tag.
 import { HIRES, MIN_PRECIP, RAIN_FROM, ENSEMBLE, DRY_DAY_FROM, MEDIAN_FROM_DAY } from './config/thresholds.js';
 import { mixShare, stormLevel } from './hires.js';
 import { heavyHours } from './runs.js';
-import { SEGMENTS, dayHours, segmentHours, fromNow, isRainHour } from './days.js';
+import { SEGMENTS, dayHours, segmentHours, fromNow, isRainHour, isRunning } from './days.js';
 import { max } from './stats.js';
 
 const percent = (share) => (share == null ? null : Math.round(share * 100));
@@ -118,8 +119,8 @@ export function rainDay(hours, pop, precip, share, i) {
 
 /**
  * Risiko (%) je Abschnitt und für den Tag, passend zu den Stunden: { segs, day }; heute und im laufenden Abschnitt ab jetzt
- * (js/days.js: fromNow). Zeigt keine Stunde Regen (das Radar hat ihn gestrichen), gilt der Anteil des Zeitraums nicht mehr,
- * wenn er ihn verlangte. null: Regen, dessen Risiko niemand nennt.
+ * (js/days.js: fromNow). Der Rest der laufenden Nacht zählt zu heute, wie beim Tagessymbol (dayCode). Zeigt keine Stunde
+ * Regen (das Radar hat ihn gestrichen), gilt der Anteil des Zeitraums nicht mehr, wenn er ihn verlangte. null: Regen, dessen Risiko niemand nennt.
  */
 export function rainRisk(d, i) {
   const { pop } = d.hourly, share = d.daily.wetShare?.[i];
@@ -127,8 +128,9 @@ export function rainRisk(d, i) {
     const v = max([...his, wet || own < RAIN_FROM ? own : null].filter((x) => x != null));
     return wet && !(v >= RAIN_FROM) ? null : v;
   };
-  const idx = segmentHours(dayHours(d)[i].hours).map((list) => fromNow(d, list)), wet = idx.map((list) => list.some((k) => isRainHour(d, k)));
+  const day = dayHours(d)[i], today = isRunning(d, day);
+  const idx = segmentHours(day.hours).map((list) => fromNow(d, list)), wet = idx.map((list) => list.some((k) => isRainHour(d, k)));
   const segs = idx.map((list, j) => risk(share?.segs[j], list.map((k) => pop[k]), wet[j]));
-  const due = (_, j) => j >= DAY_FROM && idx[j].at(-1) >= (d.hourIndex ?? 0); // Abschnitte des Tages, die noch nicht vorbei sind
+  const due = (_, j) => (today || j >= DAY_FROM) && idx[j].at(-1) >= (d.hourIndex ?? 0); // Abschnitte, die noch nicht vorbei sind
   return { segs, day: risk(share?.day, segs.filter(due), wet.filter(due).some(Boolean)) };
 }

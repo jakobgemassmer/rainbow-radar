@@ -8,7 +8,7 @@
 import { fetchJSON } from './api.js';
 import { staticMosmix } from './daten.js';
 import { inGermany } from './math.js';
-import { shiftTemps } from './station.js';
+import { shiftTemps, withStation, fetchStation } from './station.js';
 import { MOSMIX } from './config/thresholds.js';
 import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
@@ -87,4 +87,10 @@ export function withMosmix(d, mos, now = Date.now() / 1000) {
   const cur = k < 0 ? 0 : shift[k] + ((shift[k + 1] ?? shift[k]) - shift[k]) * f;
   const max = shift.reduce((a, x) => (Math.abs(x) > Math.abs(a) ? x : a), 0);
   return { ...shiftTemps(d, shift, cur), mosmixAdj: { station: mos.station, km: mos.km, max } };
+}
+
+/** Temperatur jetzt wie in „Heute“ (js/view-data.js) für einen Ort ohne geladene Vorhersage; d: js/api.js, getCurrentMany */
+export async function nearTemp(d, { lat, lon }) {
+  const [mos, obs] = await Promise.all([fetchMosmix(lat, lon), fetchStation(lat, lon)]);
+  return withStation(withMosmix(d, mos), obs).current.temp;
 }

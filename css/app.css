@@ -1006,6 +1006,12 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   position: absolute; top: 6px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 1.5px; background: var(--label);
   pointer-events: none;
 }
+/* Uhrzeit des ersten und des letzten Bildes, klein im freien Streifen unter der Leiste */
+.tl-end {
+  position: absolute; top: 27px; left: 6px; font-size: min(.6875rem, 14px); line-height: 12px; color: var(--label2);
+  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+.tl-end.r { left: auto; right: 6px; }
 
 /* Flache Bildschirme: Der Infoknopf steht links, sonst schöbe er sich in die Zoomknöpfe (bei offenem Ort rückt er nach oben) */
 @media (max-height: 620px) {
@@ -1021,7 +1027,6 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   .map-panel > .layer-row { grid-column: 1; margin: 0; }
   .map-panel > .tl-row { grid-column: 2; }
   html:not(.radar-card) .place-open .map-info { visibility: hidden; }
-  html .hint-radar { left: auto; right: calc(10px + env(safe-area-inset-right)); max-width: 340px; }
 }
 
 /* Leaflet-Anpassungen */
@@ -1691,11 +1696,29 @@ html.layer-open { overflow: hidden; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .35); font-size: 1rem; line-height: 1.3; animation: hint-in .45s cubic-bezier(.2, .8, .3, 1) .5s backwards;
 }
 .tile-hint.off { display: none; }
-/* auf der Karte oben, neben den Knöpfen: unten liegen Zeitleiste und Quellen */
-.hint-radar { top: calc(env(safe-area-inset-top) + 62px); right: 66px; bottom: auto; margin-left: 0; animation-name: hint-down; }
 .tile-hint button { flex: none; min-width: 52px; min-height: 44px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--accent-contrast) 22%, transparent); color: inherit; font-weight: 600; }
-@keyframes hint-down { from { opacity: 0; transform: translateY(-24px); } }
 @keyframes hint-in { from { opacity: 0; transform: translateY(24px); } }
+/* Tipp auf der Karte: Blase, deren Spitze auf einen Kreis zeigt, auf freier Karte unter dem Schild des Orts. Tippen geht hindurch */
+.spot-hint {
+  position: absolute; z-index: 450; left: 50%; top: calc(50% + 72px); translate: -50% 0; width: max-content; max-width: calc(100% - 24px); pointer-events: none;
+  animation: hint-in .45s cubic-bezier(.2, .8, .3, 1) .5s backwards;
+}
+.spot-hint.off { display: none; }
+.spot-hint p {
+  position: relative; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--accent); color: var(--accent-contrast);
+  font-size: .9375rem; font-weight: 500; line-height: 1.25; box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
+}
+.spot-hint p::after { content: ''; position: absolute; left: 60px; bottom: -8px; border: 9px solid transparent; border-bottom: 0; border-top-color: var(--accent); }
+.spot-hint i { display: block; width: 44px; height: 44px; margin: 14px 0 0 47px; border: 3px solid var(--accent); border-radius: 50%; background: rgba(255, 255, 255, .45); }
+/* flache Karte: oben links neben den Knöpfen; quer rechts vom Schild, der Kreis neben der Blase */
+@media (max-height: 620px) {
+  .spot-hint { left: calc(10px + env(safe-area-inset-left)); top: calc(env(safe-area-inset-top) + 62px); translate: none; max-width: calc(100% - 74px); }
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  .spot-hint { left: auto; right: calc(10px + env(safe-area-inset-right)); max-width: calc(50% - 70px); display: flex; align-items: center; gap: 14px; }
+  .spot-hint p::after { left: auto; right: -8px; bottom: auto; top: calc(50% - 9px); border: 9px solid transparent; border-right: 0; border-left-color: var(--accent); }
+  .spot-hint i { flex: none; margin: 0; }
+}
 
 /* =====================================================================
    Erster Start (js/first-start.js): Radar als Hintergrund, Blatt davor
@@ -1843,6 +1866,6 @@ html.layer-open { overflow: hidden; }
 .wide .toast { left: calc(50% + var(--side) / 2); bottom: 24px; }
 .start-mode .toast { left: 50%; bottom: auto; top: calc(env(safe-area-inset-top) + 70px); }
 .wide .tile-hint { left: calc(var(--side) + 16px); }
-.wide .tile-hint:not(.hint-radar) { bottom: 24px; } /* der Tipp auf der Karte hängt oben: mit beidem wäre er so hoch wie das Fenster */
+.wide .tile-hint { bottom: 24px; }
 .wide .ptr { left: calc(50% + var(--side) / 2); }
 .wide .te { max-width: 560px; }

@@ -9,7 +9,7 @@ import { cssPx } from './css-vars.js';
 const FRAME_MS = TIMELINE.frameMs; // je Bild im Abstand der Radarbilder (RV_STEP_S)
 
 /**
- * @param els  { tl (input range), now (Markierung), play (Knopf), time, where, kind (Beschriftung) }
+ * @param els  { tl (input range), now (Markierung), ends (Uhrzeit des ersten und des letzten Bildes), play (Knopf), time, where, kind (Beschriftung) }
  * @param o.show   (frame) => Promise|void – Bild auf der Karte zeigen; erfüllt, sobald es steht (beim Abspielen geht es erst
  *                 dann weiter, höchstens nach TIMELINE.waitMs, damit ein noch ladendes Bild nicht übersprungen wird)
  * @param o.label  (frame, newest) => { time, where, kind, model } – Beschriftung; where: Ort, wenn dort eine andere Uhrzeit gilt
@@ -28,7 +28,7 @@ export function createTimeline(els, { show, label, onPlay }) {
 
   /** Bild i wählen und zeigen; Promise, erfüllt, sobald es steht */
   function select(i) {
-    if (!frames.length) { els.time.textContent = '–'; els.where.textContent = ''; els.kind.textContent = ''; return Promise.resolve(); }
+    if (!frames.length) { els.time.textContent = '–'; els.where.textContent = ''; els.kind.textContent = ''; for (const e of els.ends) e.textContent = ''; return Promise.resolve(); }
     idx = Math.max(0, Math.min(frames.length - 1, i));
     els.tl.value = String(pos(idx));
     relabel();
@@ -40,6 +40,8 @@ export function createTimeline(els, { show, label, onPlay }) {
     if (!frames.length) return;
     const l = label(frames[idx], idx === nowIdx);
     els.time.textContent = l.time;
+    // unter den Enden der Leiste, in derselben Zeitzone wie die Uhrzeit darüber
+    els.ends.forEach((e, k) => { e.textContent = frames.length > 1 ? label(frames.at(-k)).time : ''; });
     els.where.textContent = l.where;
     els.kind.textContent = l.kind;
     els.kind.className = 'tl-kind ' + (l.model ? 'k-model' : 'k-measured');

@@ -133,12 +133,13 @@ export function initRadarView(el, o) {
         <div class="tl-track">
           <input type="range" class="tl" min="0" max="1" step="1" value="0" aria-label="Zeitpunkt">
           <span class="tl-now" aria-hidden="true" hidden></span>
+          <span class="tl-end" aria-hidden="true"></span><span class="tl-end r" aria-hidden="true"></span>
         </div>
       </div>
     </div>`;
   els = {
     map: root.querySelector('#map'), status: root.querySelector('.map-status'), tl: root.querySelector('.tl'),
-    time: root.querySelector('.tl-time'), where: root.querySelector('.tl-in'), kind: root.querySelector('.tl-kind'), now: root.querySelector('.tl-now'),
+    time: root.querySelector('.tl-time'), where: root.querySelector('.tl-in'), kind: root.querySelector('.tl-kind'), now: root.querySelector('.tl-now'), ends: [...root.querySelectorAll('.tl-end')],
     play: root.querySelector('.play-btn'), scale: root.querySelector('.scale'), note: root.querySelector('.layer-note'),
   };
   stat = createStatus(els.status);
@@ -303,7 +304,7 @@ function createMap() {
   });
   updateNote();
   places = createRadarPlace({
-    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), tz: () => st.tz,
+    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: () => app.now(), known: (p) => app.known(p), tz: () => st.tz,
     onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: placeChanged,
   });
   // Karte wächst oder schrumpft (breites Fenster): Mitte behalten

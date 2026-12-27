@@ -10,6 +10,7 @@ import { isPrecipCode, cloudCode } from '../js/wx.js';
 import { SNOW_CODES, WET_CODES, SLEET, DAY, wxText, isThunder } from '../js/weathercodes.js';
 import { RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, MIN_PRECIP, HIRES, STATION, MEDIAN_FROM_DAY, SNOW_CM_PER_MM, SNOW_TEMP, LONG_RAIN } from '../js/config/thresholds.js';
 import { STEP } from '../js/rain-soon.js';
+import { dayPhrase } from '../js/day-phrase.js';
 import { rules } from './rules.mjs';
 
 const mock = createRequire(import.meta.url)('./mock.cjs');
@@ -273,6 +274,27 @@ const inside = (k, [a, b]) => k >= a && k < b;
   check('Die Zufallslagen decken alle Quellen und Wetterarten ab', Object.values(seen).every((x) => x > N / 10), show(seen));
   check('Die Eingaben bleiben unverändert', !mutated, String(mutated));
   check('Ab Tag 3 behält today.data das einzelne Modell (für die Messung)', !model, String(model));
+}
+
+// ---------- Heute vor 6 Uhr: Regen im Rest der Nacht ----------
+{
+  const now = T0 - 7 * 3600; // 3 Uhr in Berlin
+  /** Vorhersage um 3 Uhr: bis 5 Uhr Regen, dazu tagsüber more(H, k) */
+  const at3 = (more = () => {}) => {
+    const f = forecast((H) => H.time.forEach((t, k) => {
+      const wet = t > now && t <= now + 2 * 3600; // Werte gelten für die Stunde davor
+      if (wet) Object.assign(H, { precipitation: H.precipitation.with(k, 0.6), weather_code: H.weather_code.with(k, 61), precipitation_probability: H.precipitation_probability.with(k, 70) });
+      more(H, k, (t - now) / 3600 + 3);
+    }), now, { weather_code: 61, precipitation: 0.2 });
+    return viewData(f, null, null, null, now).shown;
+  };
+  const real = Date.now;
+  Date.now = () => now * 1000;
+  const only = at3(), dl = only.daily;
+  check('Regen nur noch in der laufenden Nacht: Symbol, Risiko und Satz von heute nennen ihn, der nächste Tag bleibt trocken', dl.code[0] === 61 && dl.popMax[0] >= RAIN_FROM && dayPhrase(daySegments(only, 0), dl.code[0]) === 'Nur nachts Regen' && !isPrecipCode(dl.code[1]), show([dl.code.slice(0, 2), dl.popMax.slice(0, 2), dayPhrase(daySegments(only, 0), dl.code[0])]));
+  const snow = at3((H, k, h) => { if (h > 13 && h <= 17) { H.precipitation[k] = 1; H.snowfall[k] = 0.7; H.weather_code[k] = 73; H.precipitation_probability[k] = 90; } if (h > 12 && h <= 18) { H.temperature_2m[k] = -2; H.dew_point_2m[k] = -3; } });
+  check('Fällt am Tag selbst etwas, bestimmt es das Symbol, nicht der Regen der Nacht', SNOW_CODES.has(snow.daily.code[0]) && snow.daily.popMax[0] >= 90, show([snow.daily.code[0], snow.daily.popMax[0]]));
+  Date.now = real;
 }
 
 console.log(fail ? `\n${fail} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen zum Abschluss bestanden');

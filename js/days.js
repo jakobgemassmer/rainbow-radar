@@ -68,6 +68,9 @@ export function fromNow(d, idx) {
   return rest.length ? rest : idx;
 }
 
+/** Läuft der Tag day (dayHours) gerade? */
+export const isRunning = (d, day) => day.hours.some((x) => x.i === d.hourIndex);
+
 const total = (a, idx) => idx.reduce((s, i) => s + (a?.[i] || 0), 0);
 const sumPrecip = (h, idx) => total(h.precip, idx);
 /** Schneeanteil der ganzen Menge der Stunden idx */
@@ -137,21 +140,24 @@ function dryRep(d, idx) {
 /**
  * Tagessymbol passend zu den Abschnitten ab DRY_DAY_FROM Uhr (die Nacht davor zählt nicht, ihr Regen steht im Abschnitt
  * „Nacht“), heute ab jetzt: Gewitter oder Niederschlag, wenn ein Abschnitt es zeigt (dann der Code des nassesten), sonst das
- * trockene Mittel. Kommt noch Regen und fällt am Tag viel über viele Stunden, heute samt den
- * vergangenen, heißt er „Dauerregen“ (LONG_RAIN); Sonne zeigt das Regensymbol nur mit
- * genug Sonnenstunden (sunny). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
+ * trockene Mittel. Regnet es heute nur noch im Rest der laufenden Nacht, zeigt der Tag diesen Regen, ohne Sonne: Sonst stünde
+ * „Sonne und Wolken“ neben ihrem Risiko (js/rain.js: rainRisk). Kommt noch Regen und fällt am Tag viel über viele Stunden,
+ * heute samt den vergangenen, heißt er „Dauerregen“ (LONG_RAIN); Sonne zeigt das Regensymbol nur mit genug Sonnenstunden
+ * (sunny). Ohne Stundenwerte null (dann bleibt der Tageswert von Open-Meteo).
  */
 export function dayCode(d, di) {
   const day = dayHours(d)[di];
   if (!day?.hours.length) return null;
   const left = fromNow(d, day.hours.map((x) => x.i)), open = day.hours.slice(-left.length);
   const byDay = (list) => list.filter((x) => x.h >= DRY_DAY_FROM), hours = byDay(open).length ? byDay(open) : open, idx = hours.map((x) => x.i);
-  const coded = segmentHours(hours).filter((seg) => seg.length).map((seg) => ({ code: repCode(d, seg), mm: sumPrecip(d.hourly, seg) }));
+  const codes = (list) => segmentHours(list).filter((seg) => seg.length).map((seg) => ({ code: repCode(d, seg), mm: sumPrecip(d.hourly, seg) }));
+  const ofDay = codes(hours), night = hours.length < open.length && isRunning(d, day) && !ofDay.some((s) => isPrecipCode(s.code));
+  const coded = night ? codes(open) : ofDay;
   const storm = coded.filter((s) => isThunder(s.code));
   if (storm.length) return Math.max(...storm.map((s) => s.code));
   const wet = coded.filter((s) => WET_CODES.has(s.code)).sort((a, b) => b.mm - a.mm || b.code - a.code);
   if (!wet.length) return coded.find((s) => FEW_CODES.has(s.code))?.code ?? dryRep(d, idx);
-  const code = wetCode(d, idx, wet.map((s) => s.code), sunny(d, di, left) ?? false), whole = byDay(day.hours).map((x) => x.i), rain = rainOf(d.hourly, whole);
+  const code = wetCode(d, night ? left : idx, wet.map((s) => s.code), !night && (sunny(d, di, left) ?? false)), whole = byDay(day.hours).map((x) => x.i), rain = rainOf(d.hourly, whole);
   if (isFreezing(code)) return code;
   // War es erst Regen und kommt jetzt Schnee (oder umgekehrt), ist es weder „Dauerregen“ noch „Anhaltender Schneefall“
   const long = rain.mm >= LONG_RAIN.mm && rain.hours >= LONG_RAIN.hours && kindOf(shareIn(d.hourly, whole)) === codeKind(code);

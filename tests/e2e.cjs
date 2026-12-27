@@ -2866,8 +2866,23 @@ async function shortTest(browser, base, errors) {
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
     await page.goto(BASE);
-    const hint = await page.waitForSelector('.tile-hint button', { timeout: 15000 }).then(() => page.textContent('.tile-hint p'), () => '');
+    await page.waitForFunction(() => window.__atSplashEnd && document.querySelector('#tb-precip .flip-btn'), null, { timeout: 15000 }).catch(() => {});
     const early = await page.evaluate(() => window.__atSplashEnd);
+    // Der Tipp kommt erst, wenn mindestens vier der kleinen Kacheln zu sehen sind, die man umdrehen kann
+    const small = () => page.evaluate(() => {
+      const end = document.querySelector('.tabbar').getBoundingClientRect().top;
+      return [...document.querySelectorAll('#view-heute .tb:not(.tb-all)')].filter((e) => e.querySelector('.flip-btn')).filter((e) => { const r = e.getBoundingClientRect(); return r.top >= -r.height * 0.1 && r.bottom <= end + r.height * 0.1; }).length;
+    });
+    const atTop = !!(await page.$('.tile-hint'));
+    let before = 0, hinted = false;
+    for (let k = 0; k < 60 && !hinted; k++) {
+      before = await small();
+      if (before < 4) await page.evaluate(() => window.scrollBy({ top: 60, behavior: 'instant' }));
+      await page.waitForTimeout(80);
+      hinted = !!(await page.$('.tile-hint'));
+    }
+    const count = await small(), hint = hinted ? await page.textContent('.tile-hint p') : '';
+    check('Kachel-Tipp: beim Start noch nicht, erst mit vier kleinen Kacheln im Bild', !atTop && hinted && count >= 4, JSON.stringify({ atTop, hinted, before, count }));
     check('Tipp gilt hinter dem Startbild noch nicht als gesehen', !!early && !/:2/.test(early), String(early));
     await page.screenshot({ path: path.join(OUT, '80-hinweis.png') });
     await page.waitForFunction(() => /:2/.test(localStorage.getItem('rr:v1:tileHint')), null, { timeout: 8000 }).catch(() => {});
@@ -2972,10 +2987,10 @@ async function shortTest(browser, base, errors) {
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
     const pill = await page.textContent('.loc-pill');
-    const mapHint = await page.waitForSelector('.hint-radar button', { timeout: 5000 }).then(() => page.evaluate(async () => {
+    const mapHint = await page.waitForSelector('.hint-radar p', { timeout: 5000 }).then(() => page.evaluate(async () => {
       await Promise.all(document.querySelector('.hint-radar').getAnimations().map((x) => x.finished)); // erst messen, wenn er liegt
-      const b = document.querySelector('.hint-radar').getBoundingClientRect(), hits = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; };
-      return { text: document.querySelector('.hint-radar p').textContent, gap: Math.round(b.top - document.querySelector('.map-top').getBoundingClientRect().bottom), over: ['.map-panel', '.map-info', '.map-top', '.leaflet-control-zoom', '.leaflet-control-attribution', '.loc-pill'].filter((q) => document.querySelector(q) && hits(q)).join(), credit: document.querySelector('.leaflet-control-attribution').textContent };
+      const b = document.querySelector('.hint-radar').getBoundingClientRect(), dot = document.querySelector('.hint-radar i').getBoundingClientRect(), hits = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; };
+      return { text: document.querySelector('.hint-radar p').textContent, under: document.elementFromPoint(dot.left + dot.width / 2, dot.top + dot.height / 2)?.closest('.leaflet-container')?.id, over: ['.map-panel', '.map-info', '.map-top', '.leaflet-control-zoom', '.leaflet-control-attribution', '.map-side', '.loc-pill'].filter((q) => document.querySelector(q) && hits(q)).join(), credit: document.querySelector('.leaflet-control-attribution').textContent };
     }), () => ({}));
     await page.screenshot({ path: path.join(OUT, '84-radartipp.png') });
     const zoom = () => page.evaluate(() => +document.querySelector('.leaflet-proxy').style.transform.match(/scale\(([\d.]+)\)/)[1]);
@@ -2983,14 +2998,17 @@ async function shortTest(browser, base, errors) {
     const z0 = await zoom();
     await page.touchscreen.tap(cx - 70, cy - 90);
     await page.waitForTimeout(90);
+    const tipGone = !(await page.$('.hint-radar'));
     const ring = !!(await page.$('.tap-ring'));
     await page.touchscreen.tap(cx - 70, cy - 90);
     await page.waitForTimeout(900);
     const z1 = await zoom(), none = !(await page.$('.rp-spot'));
-    check('Radar: Tipp „auf die Karte tippen“ einmal, verdeckt nichts; Open-Meteo genannt (Temperatur am Schild)', /Tippe auf die Karte/.test(mapHint.text) && !mapHint.over && /Open-Meteo$/.test(mapHint.credit), JSON.stringify(mapHint));
+    check('Radar: Tipp „Karte antippen“ verdeckt nichts, der Kreis liegt auf freier Karte und lässt Tippen durch; Open-Meteo genannt (Temperatur am Schild)', mapHint.text === 'Karte antippen: Wetter an diesem Ort' && !mapHint.over && mapHint.under === 'map' && /Open-Meteo$/.test(mapHint.credit), JSON.stringify(mapHint));
     check('Radar: doppelt tippen zoomt, ohne einen Ort zu öffnen; Ring unter dem Finger', ring && z1 === z0 * 2 && none, `${z0} → ${z1}, Ring ${ring}, ohne Ort ${none}`);
     await page.click('[data-map="out"]');
     await page.waitForTimeout(500);
+    // Messwert weit über dem Modell: Die Blase zeigt trotzdem dieselbe Temperatur wie danach „Heute“
+    api.station = () => ({ weather: { timestamp: new Date().toISOString(), temperature: 30, source_id: 9 }, sources: [{ id: 9, station_name: 'POTSDAM', distance: 4000, height: 48, observation_type: 'synop' }] });
     await page.touchscreen.tap(cx + 70, cy + 80);
     await page.waitForFunction(() => document.querySelector('.rp-bubble b')?.textContent === 'Potsdam' && document.querySelectorAll('.rp-bars i').length > 10 && !/berechnet/.test(document.querySelector('.rp-text').textContent), null, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(500);
@@ -3001,7 +3019,7 @@ async function shortTest(browser, base, errors) {
         off: bars.length ? Math.abs(mid(bars[+v('.tl').value]) - mid(v('.tl-now'))) : null, z: v('.leaflet-proxy').style.transform };
     });
     await page.screenshot({ path: path.join(OUT, '84-radar-ort.png') });
-    check('Radar: Der Tipp verschwindet, sobald ein Ort offen ist', !(await page.$('.hint-radar')) && (await page.evaluate(() => /"(test|release)":1/.test(localStorage.getItem('rr:v1:mapHint')))));
+    check('Radar: Der Tipp verschwindet beim ersten Tippen auf die Karte', tipGone && !(await page.$('.hint-radar')) && (await page.evaluate(() => /"(test|release)":1/.test(localStorage.getItem('rr:v1:mapHint')))));
     check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /° · (trocken|Regen|Schnee)/.test(spot.now) && spot.head.length > 10 && !/Potsdam/.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
     await page.click('.rp-x');
     await page.waitForTimeout(500);
@@ -3011,6 +3029,12 @@ async function shortTest(browser, base, errors) {
     await page.click('.rp-go');
     const to = await page.waitForFunction(() => location.hash === '#heute' && document.querySelector('#today-title')?.textContent === 'Potsdam', null, { timeout: 5000 }).then(() => true, () => false);
     check('Radar: X senkt die Leiste, der Pfeil wechselt zum Ort in „Heute“', low < spot.panel - 60 && to, `${spot.panel} → ${low}, ${to}`);
+    const adj = await page.waitForFunction(() => /\d/.test(document.querySelector('.hero-temp')?.textContent || ''), null, { timeout: 8000 }).then(() => page.waitForTimeout(800)).then(() => page.evaluate(async () => {
+      const { peekStation } = await import(new URL('js/station.js', document.baseURI)).catch(() => ({})), S = await import(new URL('js/state.js', document.baseURI)).catch(() => null), p = S?.currentPlace();
+      return { hero: document.querySelector('.hero-temp').textContent.trim(), measured: p && peekStation ? peekStation(p.lat, p.lon)?.temp : 30 };
+    }));
+    check('Radar: Blase und „Heute“ zeigen dieselbe Temperatur, samt Messwert der Station', adj.measured === 30 && spot.now.split(' · ')[0] === adj.hero, `${spot.now} / ${JSON.stringify(adj)}`);
+    api.station = null;
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
     await ctx.close();
   }
@@ -3210,7 +3234,7 @@ async function shortTest(browser, base, errors) {
     // Radar
     await page.click('.tabbar a[data-view="radar"]');
     await page.waitForFunction(() => +document.querySelector('.tl')?.max > 10 && document.querySelector('.loc-pill svg'), null, { timeout: 15000 });
-    const clock = () => page.evaluate(() => [document.querySelector('.tl-time').textContent, document.querySelector('.tl-in').textContent]);
+    const clock = () => page.evaluate(() => [document.querySelector('.tl-time').textContent, document.querySelector('.tl-in').textContent, [...document.querySelectorAll('.tl-end')].map((e) => e.textContent).join(' ')]);
     const strip = await page.evaluate(() => { const a = document.querySelector('.leaflet-control-attribution').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect(); return [a.left - m.left, m.right - a.right, m.bottom - a.bottom, a.height].map(Math.round); });
     check('Quellen: Streifen über die ganze Breite, bündig am unteren Kartenrand, eine Zeile', strip.join() === '0,0,0,19', strip.join());
     const c0 = await clock();
@@ -3237,6 +3261,10 @@ async function shortTest(browser, base, errors) {
     await page.waitForTimeout(200);
     const c2 = await clock(), min = (x) => { const [h, m] = x[0].slice(-5).split(':').map(Number); return h * 60 + m; };
     check('Radar: Uhrzeit springt auf den angetippten Ort um („in Nachbarort“) und beim Schließen zurück', name === 'Nachbarort' && c1[1] === 'in Nachbarort' && c0[1] === '' && c2[1] === '' && c2[0] === c0[0] && (min(c0) - min(c1) + 24 * 60) % (24 * 60) === 9 * 60, JSON.stringify([c0, c1, c2, name, at]));
+    // kleine Uhrzeiten unter den Enden der Zeitleiste: dieselbe Zeitzone wie die Uhrzeit darüber, unter dem Balken und innerhalb der Leiste
+    const ends = (x) => (x[2].match(/\d\d:\d\d/g) || []).map((t) => min([t])), lag = (a, b) => (b - a + 24 * 60) % (24 * 60);
+    const fits = await page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), t = r('.tl-track'), p = r('.map-panel'); return [...document.querySelectorAll('.tl-end')].map((e) => e.getBoundingClientRect()).every((b) => b.width > 10 && b.top >= t.top + 21 && b.bottom <= p.bottom && b.left >= t.left && b.right <= t.right); });
+    check('Radar: Uhrzeiten an beiden Enden der Zeitleiste, in der Ortszeit', fits && ends(c0).length === 2 && ends(c1).length === 2 && lag(ends(c0)[0], min(c0)) === 90 && lag(min(c0), ends(c0)[1]) === 90 && lag(ends(c1)[1], ends(c0)[1]) === 9 * 60 && c2[2] === c0[2], JSON.stringify([c0, c1, c2, fits]));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Tagesdetail: ' + e));
     await ctx.close();
   }
@@ -3394,10 +3422,10 @@ async function shortTest(browser, base, errors) {
       const page = await ctx.newPage();
       const errors = []; watch(page, errors);
       await page.goto(BASE + '#radar');
-      await page.waitForSelector('.hint-radar button', { timeout: 15000 });
+      await page.waitForSelector('.hint-radar p', { timeout: 15000 });
       await page.evaluate(() => Promise.all(document.querySelector('.hint-radar').getAnimations().map((x) => x.finished))); // erst messen, wenn er liegt
       const clash = () => page.evaluate(() => {
-        const boxes = ['.map-seg', '[data-map="in"]', '[data-map="out"]', '[data-map="center"]', '.map-info', '.map-shrink', '.hint-radar', '.map-panel', '.leaflet-control-attribution']
+        const boxes = ['.map-seg', '[data-map="in"]', '[data-map="out"]', '[data-map="center"]', '.map-info', '.map-shrink', '.radar:not(.place-open) .loc-pill', '.hint-radar', '.map-panel', '.leaflet-control-attribution']
           .map((q) => [q, document.querySelector(q)]).filter(([, e]) => e && getComputedStyle(e).visibility !== 'hidden').map(([q, e]) => [q, e.getBoundingClientRect()]).filter(([, r]) => r.width);
         const out = boxes.filter(([, r]) => r.top < 0 || r.left < 0 || r.right > innerWidth).map(([q]) => `${q} außerhalb`);
         boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, s]) => { if (r.left < s.right - 1 && r.right > s.left + 1 && r.top < s.bottom - 1 && r.bottom > s.top + 1) out.push(`${a} über ${b}`); }));
@@ -3405,7 +3433,6 @@ async function shortTest(browser, base, errors) {
       });
       const hint = await page.evaluate(() => Math.round(document.querySelector('.hint-radar').getBoundingClientRect().height)), idle = await clash();
       await page.screenshot({ path: path.join(OUT, `130-radar-${w}x${h}.png`) });
-      await page.click('.hint-radar button');
       const m = await page.locator('#map').boundingBox();
       await page.mouse.click(m.x + m.width * 0.3, m.y + Math.min(m.height * 0.6, m.height - 40));
       await page.waitForSelector('.place-open');
