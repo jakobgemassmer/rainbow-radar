@@ -1,6 +1,6 @@
 # Rainbow Radar <img src="icons/icon-192.png" alt="" width="56" height="56" align="top">
 
-Wetter-App für den Browser: ohne Tracking, ohne Konto, ohne eigenen Server. Als App installierbar und offline nutzbar.
+Wetter-App ohne Tracking, ohne Konto, ohne eigenen Server. Als App installierbar und offline nutzbar.
 
 **App öffnen:** https://jakobgemassmer.github.io/rainbow-radar/
 
@@ -14,7 +14,7 @@ Wetter-App für den Browser: ohne Tracking, ohne Konto, ohne eigenen Server. Als
 
 Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhersage berechnet. Ab 1000 px Breite gibt es eine Seitenleiste und eine Übersicht.
 
-## Was die App besonders macht
+## Was Rainbow Radar besonders macht
 
 - **Viele Modelle statt eines:** Ab Tag 3 rechnet die App mit rund 160 Läufen von 5 Wetterdiensten und zeigt, wie einig sie sich sind. Heute und morgen kommen fein aufgelöste Modelle dazu.
 - **Regen in X Minuten:** Das Radar wird für den Ort hochgerechnet, in Deutschland und Umgebung mit den Daten des DWD, sonst mit RainViewer.
@@ -37,7 +37,7 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Vorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
 - **GitHub** (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung. Kontakt über GitHub: öffentlich als [Issue](https://github.com/jakobgemassmer/rainbow-radar/issues) oder [vertraulich](https://github.com/jakobgemassmer/rainbow-radar/security/advisories/new).
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker. Dort steht auch die vollständige Datenschutzerklärung.
 
 ## Datenquellen
 
@@ -65,8 +65,6 @@ npm test             # Node-Tests, ohne Installation
 node tests/e2e.cjs   # Browser-Tests, brauchen playwright
 npx eslint .         # Code-Regeln, brauchen eslint und globals
 ```
-
-GitHub-Actions testen und veröffentlichen die App (`tests.yml`), holen neue DWD-Daten in den Zweig `data` (`daten.yml`) und prüfen wöchentlich Datenquellen und Updates (`wartung.yml`).
 
 ## Lizenz
 
