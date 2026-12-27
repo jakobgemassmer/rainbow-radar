@@ -5,23 +5,16 @@ import { fetchJSON } from './api.js';
 import { staticPast } from './daten.js';
 import { inGermany } from './math.js';
 import { SUN_STATION_KM, STATION, MIN_PRECIP } from './config/thresholds.js';
-import { BRIGHTSKY_URL, KEY_DECIMALS } from './config/sources.js';
+import { KEY_DECIMALS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { HOUR_S } from './time.js';
 import { dayHours } from './days.js';
-import { coord, coordKey } from './util.js';
+import { brightskyUrl, coordKey } from './util.js';
 import { placeCache } from './place-cache.js';
 
 const MAX_DIST = SUN_STATION_KM * 1000; // m: weiter entfernte Stationen sagen über den Ort zu wenig aus
 
-export function sunObsUrl(lat, lon, from, to) {
-  const p = new URLSearchParams({
-    lat: coord(lat), lon: coord(lon),
-    date: new Date(from * 1000).toISOString(), last_date: new Date(to * 1000).toISOString(),
-    max_dist: String(MAX_DIST),
-  });
-  return `${BRIGHTSKY_URL}?${p}`;
-}
+export const sunObsUrl = (lat, lon, from, to) => brightskyUrl(lat, lon, from, to, SUN_STATION_KM);
 
 /**
  * Messwerte aus der Bright-Sky-Antwort: nur, was von einer Station stammt (nicht aus der DWD-Vorhersage) und nah genug ist –

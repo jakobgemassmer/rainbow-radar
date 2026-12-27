@@ -130,7 +130,11 @@ export const SEARCH_RANK = frozen({ unknown: 50, own: 100, word: 100, first: 5, 
 export const LOCALE = 'de-DE';
 /** h – Niederschlagskachel: Summe über so viele Stunden ab jetzt */
 export const PRECIP_SUM_H = 24;
-/** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
+/** mm – Tagesdetail: So viel in einem Tagesabschnitt füllt den Balken mindestens. Wenig Regen soll nicht wie viel aussehen */
+export const BAR_FULL_MM = 2;
+/** Kleinste Spanne der Kurven auf den Rückseiten (%, km/h, m): Wenige Prozent oder km/h sollen nicht wie ein Sprung aussehen */
+export const MIN_SPAN = frozen({ humidity: 20, wind: 20, vis: 10000 });
 /** Falsche Seitenbreite auf dem iPad (js/viewport.js): tolerance px, quarter Grad (Querformat), zoomed Abweichung vom Maßstab 1, tries je Drehung, checkMs nach Start, Drehen und Rückkehr */
 export const VIEWPORT = frozen({ tolerance: 40, quarter: 90, zoomed: 0.02, tries: 3, checkMs: [60, 400, 1200] });
+/** ms – Hinweis unten (Toast): Standard, Fehler beim Standort, Standort blockiert */
 export const TOAST_MS = frozen({ normal: 3500, geoError: 7000, geoBlocked: 5000 });

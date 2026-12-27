@@ -496,6 +496,10 @@ check('Minus einheitlich: −3° (Kachel) wie −3 °C (Bereich)', U.temp(-2.6) 
   setSetting('wind', 'ms');
   const ms = U.gustRough(47, 20, by);
   setSetting('wind', was);
+  setSetting('wind', 'mph');
+  const mph = U.windSpan(60, 70);
+  setSetting('wind', was);
+  check('Böen einer Warnung: Spanne, um, bis, über – in der gewählten Einheit', [U.windSpan(60, 70), U.windSpan(65, 65), U.windSpan(null, 85), U.windSpan(140, null), mph].join('|') === '60–70 km/h|um 65 km/h|bis 85 km/h|über 140 km/h|37–43 mph', mph);
   check('Böen weit voraus gerundet, nie unter dem Wind', kmh === '~50 km/h|~50|~30 km/h|–' && ms === '~14 m/s', `${kmh} | ${ms}`);
 }
 check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '−1,3' && U.fmtNum(-0.04, 1) === '0,0' && U.fmtNum(-0.4) === '0', `${U.fmtNum(-1.25, 1)} / ${U.fmtNum(-0.04, 1)} / ${U.fmtNum(-0.4)}`);

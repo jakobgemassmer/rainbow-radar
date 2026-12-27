@@ -239,18 +239,18 @@ export const DAY_TEXT = frozen({
 export const WIND_FX_KMH = frozen({ streaks: 3, sway: 1 });
 
 // =====================================================================================================
-// 7. UV
+// 7. UV und Sichtweite
 // =====================================================================================================
 
-/** m – Sichtweite: unter low „Sehr gering“ (Nebel), unter fair „Gering“, unter good „Mäßig“, unter veryGood „Gut“, sonst „Sehr gut“ */
-export const VIS_LEVEL = frozen({ low: 1000, fair: 4000, good: 10000, veryGood: 20000 });
 /** UV-Index-Stufen (WHO): ab moderate „Mäßig“, high „Hoch“, veryHigh „Sehr hoch“, extreme „Extrem“. Es zählt der gerundete Wert, wie er dasteht (js/units.js: uvLevel). */
 export const UV_LEVEL = frozen({ moderate: 3, high: 6, veryHigh: 8, extreme: 11 });
 /** UV-Index, ab dem die Tagesabschnitte der Vorschau ihn nennen. */
 export const UV_SHOW = 3;
+/** m – Sichtweite: unter low „Sehr gering“ (Nebel), unter fair „Gering“, unter good „Mäßig“, unter veryGood „Gut“, sonst „Sehr gut“ */
+export const VIS_LEVEL = frozen({ low: 1000, fair: 4000, good: 10000, veryGood: 20000 });
 
 // =====================================================================================================
-// 8. Luftdruck
+// 8. Luftdruck und Landschaft
 // =====================================================================================================
 
 /** Luftdruck-Tendenz: mehr als hpa Änderung in hours Stunden „steigend“ bzw. „fallend“ (sonst „konstant“). */

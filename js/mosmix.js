@@ -10,20 +10,16 @@ import { staticMosmix } from './daten.js';
 import { inGermany } from './math.js';
 import { shiftTemps } from './station.js';
 import { MOSMIX } from './config/thresholds.js';
-import { BRIGHTSKY_URL, KEY_DECIMALS, LIMITS } from './config/sources.js';
+import { KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { HOUR_S } from './time.js';
-import { coord, coordKey } from './util.js';
+import { brightskyUrl, coordKey } from './util.js';
 import { placeCache } from './place-cache.js';
 
 /** Abfrage der nächsten MOSMIX-Werte ab der Stunde von t (Unix-s) */
 export function mosmixUrl(lat, lon, t = Date.now() / 1000) {
   const from = Math.floor(t / HOUR_S) * HOUR_S;
-  const iso = (s) => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
-  const p = new URLSearchParams({
-    lat: coord(lat), lon: coord(lon), date: iso(from), last_date: iso(from + MOSMIX.endH * HOUR_S), max_dist: String(MOSMIX.maxKm * 1000),
-  });
-  return `${BRIGHTSKY_URL}?${p}`;
+  return brightskyUrl(lat, lon, from, from + MOSMIX.endH * HOUR_S, MOSMIX.maxKm);
 }
 
 /**

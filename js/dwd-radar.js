@@ -16,7 +16,7 @@ import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js
 import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
 import { RADAR_MAX_AGE_MIN, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { MIN_MS } from './time.js';
-import { EARTH_CIRCUMFERENCE_KM, px2lat, px2lon } from './math.js';
+import { KM_PER_DEG, px2lat, px2lon } from './math.js';
 
 const STEP = D.stepS;
 const POLL = Object.freeze({ ...DWD_POLL, stepS: STEP, ttl: TTL_MIN.radarList * MIN_MS });
@@ -177,7 +177,6 @@ export async function dwdFrames({ view = null, lat, lon, rv = null, rvSrc = null
   failed = false;
   return { src: dwdSource, past, at: st.at, store: st, rv: await rv, rvSrc };
 }
-const KM_PER_DEG = EARTH_CIRCUMFERENCE_KM / 360;
 
 /** Kodierte RainViewer-Kachel zur Uhrzeit t (letztes Bild davor; t = Infinity: neuestes), D.rvCoarser Stufen gröber
  *  geladen und auf Zoom z vergrößert */

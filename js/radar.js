@@ -164,8 +164,7 @@ export function initRadarView(el, o) {
   window.addEventListener('offline', () => st.visible && status('Offline – Karte und Radar sind nicht verfügbar.', 'error'));
 }
 
-/** Beim Anzeigen des Radar-Tabs aufrufen */
-/** start: erster Start (js/first-start.js) – Deutschland als laufender Hintergrund */
+/** Beim Anzeigen des Radar-Tabs aufrufen. start: erster Start (js/first-start.js) – Deutschland als laufender Hintergrund */
 export async function showRadar(p, zone, { start = false } = {}) {
   st.visible = true;
   demo = start;

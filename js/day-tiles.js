@@ -11,6 +11,7 @@ import { skyClass } from './weathercodes.js';
 import { cloudCode, precipKind } from './wx.js';
 import { mean, pick } from './stats.js';
 import { GUST_ROUGH, MIN_PRECIP, PRESSURE_LEVEL, PRESSURE_TREND, UV_LEVEL } from './config/thresholds.js';
+import { BAR_FULL_MM } from './config/display.js';
 
 /** Der Tag heute: Seine Regenangaben gelten ab jetzt (daily.left, js/days.js: rainLeft) und heißen „noch“ */
 export const isToday = (i) => i === 0; // die Tage beginnen immer mit heute (js/days.js: fromToday)
@@ -42,8 +43,6 @@ function precipText(d, i, ds) {
   return [`${U.precip(mm)}${sub && ` <span class="tile-sub">${sub}</span>`}`, foot.filter(Boolean).join('<br>')];
 }
 
-/** mm – so viel in einem Tagesabschnitt füllt die Höhe mindestens: Wenig Regen soll nicht wie viel aussehen */
-const BAR_FULL_MM = 2;
 /** Menge je Tagesabschnitt (Reihenfolge wie die vier Spalten oben), vergangene blass */
 function rainBars(segs) {
   const mm = segs.map((s) => s.agg?.precip ?? 0), top = Math.max(BAR_FULL_MM, ...mm);
@@ -79,8 +78,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   const MID = 'Tagesmittel';
 
   const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i];
-  // Bewölkung wie im Tagessymbol: die hellen Stunden (js/days.js: skyHours); den ganzen Verlauf zeigt die Rückseite
-  // heute ab jetzt, wie das Symbol darüber
+  // Bewölkung wie im Tagessymbol darüber: die hellen Stunden, heute ab jetzt (js/days.js: skyHours); den ganzen Verlauf zeigt die Rückseite
   const today = isToday(i), ahead = fromNow(d, idx), seen = skyHours(d, ahead), cover = mean(pick(h.cloud || [], seen)), uv = dl.uvMax[i], sky = cover == null ? null : cloudCode(cover);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
   // Weit voraus auch auf der Rückseite nur grob, mit Tageszeit statt Uhrzeit

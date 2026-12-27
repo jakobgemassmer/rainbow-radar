@@ -1,9 +1,14 @@
-import { COORD_DECIMALS } from './config/sources.js';
+import { COORD_DECIMALS, BRIGHTSKY_URL } from './config/sources.js';
 import { BLOB_KEEP_MS } from './config/timing.js';
 import { TOAST_MS } from './config/display.js';
 
 /** Koordinate für Abfragen (COORD_DECIMALS Nachkommastellen) */
 export const coord = (v) => (+v).toFixed(COORD_DECIMALS);
+/** Stundenwerte von Bright Sky (Messung oder Stationsvorhersage) von from bis to (Unix-s), Station höchstens maxKm entfernt */
+export function brightskyUrl(lat, lon, from, to, maxKm) {
+  const iso = (t) => new Date(t * 1000).toISOString();
+  return `${BRIGHTSKY_URL}?${new URLSearchParams({ lat: coord(lat), lon: coord(lon), date: iso(from), last_date: iso(to), max_dist: String(maxKm * 1000) })}`;
+}
 /** Schlüssel eines Ortes für Zwischenspeicher: „lat,lon“ mit decimals Nachkommastellen (KEY_DECIMALS) */
 export const coordKey = (lat, lon, decimals) => `${(+lat).toFixed(decimals)},${(+lon).toFixed(decimals)}`;
 

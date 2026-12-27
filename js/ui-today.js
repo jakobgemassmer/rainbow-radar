@@ -32,10 +32,10 @@ import { rainAnswer } from './rain-answer.js';
 import { reach, wayMarks } from './way.js';
 import { placeKey } from './state.js';
 
-// Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
-// aktualisieren per Herunterziehen (ptr.js)
 /** Ab so vielen Zeichen steht der Ortsname kleiner (css/app.css: .long) */
 const LONG_NAME = 18;
+// Aktualisieren-Knopf, sobald eine Maus/ein Trackpad da ist (auch Laptops mit Touchscreen); reine Touch-Geräte
+// aktualisieren per Herunterziehen (ptr.js)
 const finePointer = () => matchMedia('(any-pointer: fine)').matches;
 
 const head = createHero(); // der Wetterkopf

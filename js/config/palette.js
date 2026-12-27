@@ -21,6 +21,8 @@ export const TEMP_GRADIENT_STOPS = frozen({ legend: 10, line: 14, climate: 12 })
 
 // ---------------- Radar (dBZ → Farbe) ----------------
 
+/** dBZ – ab hier Gelb: Gewitterkerne (≈ 36 mm/h) */
+export const RADAR_THUNDER_DBZ = 48;
 /** Regen: nur Blau, je stärker desto dunkler; Gewitterkerne (ab 48 dBZ ≈ 36 mm/h) als einzige Ausnahme Gelb. Kein Rot
  *  oder Pink: Es bisse sich mit dem Violett des Schnees. Erster Punkt = kleinste angezeigte Stärke (darunter nichts; bei
  *  Regen und Schnee gleich).
@@ -29,8 +31,6 @@ export const TEMP_GRADIENT_STOPS = frozen({ legend: 10, line: 14, climate: 12 })
  *  kaum messbar). Darüber je Wort der Regenzeile ein eigener Farbbereich mit Stufe an der Grenze: „Leichter Regen“
  *  Hellblau, „Regen“ Mittelblau (ab RAIN_RATE.moderate 2,5 mm/h ≈ 29,4 dBZ), „Starker Regen“ Dunkelblau (ab
  *  RAIN_RATE.heavy 7,6 mm/h ≈ 37,1 dBZ); tests/nowcast.test.mjs prüft die Grenzen. */
-/** dBZ – ab hier Gelb: Gewitterkerne (≈ 36 mm/h) */
-export const RADAR_THUNDER_DBZ = 48;
 export const RADAR_RAIN = frozen([
   [3, [172, 190, 255, 0.4]], [11.9, [172, 190, 255, 0.62]],
   [12, [125, 186, 242, 0.9]], [29.3, [70, 148, 230, 1]],

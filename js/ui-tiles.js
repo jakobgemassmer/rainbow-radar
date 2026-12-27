@@ -15,15 +15,13 @@ import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
 import { isWide } from './wide.js';
 import { frozen } from './config/freeze.js';
-import { PRECIP_SUM_H } from './config/display.js';
+import { PRECIP_SUM_H, MIN_SPAN } from './config/display.js';
 import { AQI_LEVELS, PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
 
 // ---------- Verlauf und Umdrehen ----------
 
 /** h – Abstand der Zeitmarken unter dem Verlauf: 0, 6, 12, 18 */
 const MARK_H = 6;
-/** Kleinste Spanne der Kurven: Wenige Prozent oder km/h sollen nicht wie ein Sprung aussehen */
-const MIN_SPAN = frozen({ humidity: 20, wind: 20, vis: 10000 });
 /** Feste Skalen der Verläufe, Farben wie auf den Balken der Kacheln (css/app.css: .uv-bar, .aq-bar): [Wert, Farbe] */
 const UV_SCALE = frozen({ ticks: [0, UV_LEVEL.high, UV_LEVEL.extreme], colors: [[0, 'var(--lv-low)'], [0.3, 'var(--lv-mod)'], [0.55, 'var(--lv-high)'], [0.78, 'var(--lv-vhigh)'], [1, 'var(--lv-ext)']].map(([x, c]) => [x * UV_LEVEL.extreme, c]) });
 const AQ_SCALE = frozen({ ticks: [0, 50, 100], colors: AQI_LEVELS.map(([x]) => [x, `var(--aq-${x})`]) });

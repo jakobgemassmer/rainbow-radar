@@ -25,12 +25,13 @@ const GROUPS = [
  */
 export function fitTiles(scope) {
   if (!scope) return;
-  const groups = GROUPS.map((g) => {
+  // erst alles schreiben, dann messen: im Wechsel berechnete der Browser die Seite je Textart neu
+  for (const g of GROUPS) {
     scope.style.removeProperty(g.v);
     scope.classList.remove(`${g.cls}-wrap`);
     scope.classList.add(g.cls);
-    return { ...g, els: [...scope.querySelectorAll(g.sel)].filter((e) => e.textContent.trim() && e.clientWidth > 0) };
-  });
+  }
+  const groups = GROUPS.map((g) => ({ ...g, els: [...scope.querySelectorAll(g.sel)].filter((e) => e.textContent.trim() && e.clientWidth > 0) }));
   let s = 1;
   for (const g of groups) for (const e of g.els) if (e.scrollWidth > e.clientWidth) s = Math.min(s, e.clientWidth / e.scrollWidth);
   if (s >= 1) return;

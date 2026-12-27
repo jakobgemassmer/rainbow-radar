@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen. Bei gleicher Version erkennt die App neue Dateien nur an der Kennung in sw.js (tools/build-site.mjs). */
-export const APP_VERSION = '1.11.0';
+export const APP_VERSION = '1.12.0';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -25,8 +25,9 @@ export const GEO_ERROR = frozen({ denied: 1, timeout: 3 });
 
 /** Vorhersage (Stunden, Tage, Viertelstunden, „jetzt“) und Modellvergleich */
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
-/** Ensemble: viele Läufe je Modell (Vorschau: Wahrscheinlichkeit und Spanne, js/ensemble.js) */
+/** Höhen rund um den Ort (Landschaft der Sichtweite-Kachel, js/scene.js) */
 export const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
+/** Ensemble: viele Läufe je Modell (Vorschau: Wahrscheinlichkeit und Spanne, js/ensemble.js) */
 export const ENSEMBLE_URL = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 /** Ortssuche */
 export const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
