@@ -8,16 +8,13 @@ import { cssMs } from './css-vars.js';
 import { frozen } from './config/freeze.js';
 import * as S from './state.js';
 import * as U from './units.js';
-import { getCurrentMany, peekForecast, peekRuns } from './api.js';
+import { getCurrentMany, peekForecast } from './api.js';
 import { currentCode, validRain } from './rain-soon.js';
 import { esc, placeSubtitle, $ } from './util.js';
-import { viewData } from './view-data.js';
-import { peekStation, fetchStation } from './station.js';
-import { peekMosmix, fetchMosmix } from './mosmix.js';
-import { peekHires } from './hires.js';
-import { ensembleSpread } from './ensemble.js';
-import { fmtTime, MIN_MS, HOUR_S } from './time.js';
-import { TTL_MIN } from './config/timing.js';
+import { placeToday, placeWeather, SAVED_MAX_AGE } from './place-weather.js';
+import { fetchStation } from './station.js';
+import { fetchMosmix } from './mosmix.js';
+import { fmtTime, HOUR_S } from './time.js';
 import { FALLBACK } from './config/thresholds.js';
 
 const HOUR_MS = HOUR_S * 1000;
@@ -30,7 +27,7 @@ let favCurrent = {};
 let favLoadPending = false;
 let favFailed = false; // letzte Sammelabfrage gescheitert, nichts Junges gespeichert
 
-/** el: Ansicht mit #fav-list und #edit-btn; shown(place): in „Heute“ gezeigte Daten des Orts oder null */
+/** el: Ansicht mit #fav-list und #edit-btn; shown(place): in „Heute“ gezeigte Daten des Orts (viewData: today) oder null */
 export function initFavs(el, shown) {
   root = el;
   shownNow = shown;
@@ -73,13 +70,8 @@ export function savedFavs() {
   const rain = S.storage.read('rain', {}), here = S.currentPlace();
   return S.getFavorites().flatMap((p) => {
     const k = S.placeKey(p), fc = here && S.placeKey(here) === k ? null : peekForecast(p, { maxAgeMs: FAV_FC_MAX_AGE_FAILED });
-    return fc ? [{ p, k, cur: like(favView(p, fc.data, validRain(rain[k]) ? rain[k] : null)), at: fc.fetchedAt }] : [];
+    return fc ? [{ p, k, cur: placeWeather(placeToday(p, fc.data, validRain(rain[k]) ? rain[k] : null)), at: fc.fetchedAt }] : [];
   });
-}
-/** Wetter jetzt am Ort p aus seiner geladenen Vorhersage, wie „Heute“ und die Favoritenliste es zeigen: { temp, code, isDay, tz } oder null */
-export function savedNow(p) {
-  const k = S.placeKey(p), rain = S.storage.read('rain', {})[k], here = S.currentPlace();
-  return favNow(p, null, validRain(rain) ? rain : null, !!here && S.placeKey(here) === k);
 }
 const listeners = new Set();
 /** fn aufrufen, wenn die Liste neue Werte zeigt; liefert das Abmelden */
@@ -129,27 +121,21 @@ export function renderFavs() {
 
 /**
  * Aktuelles Wetter eines Favoriten wie im Hero von „Heute“: beim gewählten Ort genau dessen Daten, sonst dieselbe
- * Rechnung (js/view-data.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens TTL_MIN.favForecast
+ * Rechnung (js/place-weather.js) mit allem, was für den Ort schon gespeichert ist (Vorhersage höchstens SAVED_MAX_AGE
  * alt, beim gewählten Ort in jedem Alter). Ohne Vorhersage die Sammelabfrage für die Liste – beides mit der
  * gespeicherten Radar-Hochrechnung. Scheitert sie, genügt eine Vorhersage bis FALLBACK.afterH Stunden: deren Wert für jetzt;
  * ohne die bleibt der Platz leer.
  */
-const FAV_FC_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
 const FAV_FC_MAX_AGE_FAILED = FALLBACK.afterH * HOUR_MS;
 function favNow(p, cur, rain, active) {
   const shown = active && shownNow(p);
   if (shown) return like(shown, cur);
-  const maxAgeMs = active ? Infinity : favFailed ? FAV_FC_MAX_AGE_FAILED : FAV_FC_MAX_AGE;
+  const maxAgeMs = active ? Infinity : favFailed ? FAV_FC_MAX_AGE_FAILED : SAVED_MAX_AGE;
   const fc = peekForecast(p, { maxAgeMs }); // ältere gar nicht erst lesen
   if (!fc || Date.now() - fc.fetchedAt > maxAgeMs) return cur && { ...cur, code: currentCode(cur, rain) };
-  return like(favView(p, fc.data, rain), cur);
+  return like(placeToday(p, fc.data, rain), cur);
 }
-const like = (d, cur) => ({ ...cur, temp: d.current.temp, isDay: d.current.isDay, code: d.current.code, tz: d.tz || cur?.tz });
-function favView(p, data, rain) {
-  const runs = peekRuns(p);
-  return viewData(data, rain, runs && ensembleSpread(runs),
-    { obs: peekStation(p.lat, p.lon), mos: peekMosmix(p.lat, p.lon), hires: peekHires(p) }).today.data;
-}
+const like = (today, cur) => { const w = placeWeather(today); return { ...cur, ...w, tz: w.tz || cur?.tz }; };
 
 const favIds = (favs) => favs.map(S.placeKey).join('|');
 /** Aktuelle Werte aller Favoriten holen und die Liste neu zeichnen */

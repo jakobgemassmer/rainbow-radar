@@ -421,9 +421,10 @@ export const WARN_CONFIG = frozen({
   ],
 
   /** Glätte: Schneefall bei höchstens snowTempMax °C, oder Regen bei rainTempMin … rainTempMax °C (Boden
-   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht): Stufe level. Gefrierender
-   *  Regen/Niesel (freezingCodes) immer „Glatteis“, Stufe freezingLevel. */
-  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, level: 2, freezingCodes: [56, 57, 66, 67], freezingLevel: 3 },
+   *  friert), jeweils ab precipMin mm/h (einzelne Zehntel zählen nicht): Stufe level. Gefrierender Regen (blackIce) ab
+   *  precipMin ist „Glatteis“, Stufe blackIceLevel; gefrierender Niesel und kleinere Mengen bleiben „Glätte“. Warnt der DWD
+   *  zu dieser Zeit nicht vor Glätte (nur Deutschland, wenn er erreichbar ist), gilt auch für „Glatteis“ level. */
+  ice: { precipMin: 0.2, snowTempMax: 1, rainTempMin: -6, rainTempMax: 0, level: 2, blackIce: [66, 67], blackIceLevel: 3 },
 
   /** Starkregen: Stundenmenge (mm) oder 6-Stunden-Summe (mm).
    *  DWD: 15–25 / 1 h oder 20–35 / 6 h (Stufe 2), heftig 25–40 / 35–60 (3), extrem > 40 / > 60 (4).

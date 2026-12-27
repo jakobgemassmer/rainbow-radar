@@ -29,7 +29,7 @@ const memo = new WeakMap(); // data -> { rain, spread, obs, hires, mos, past, mi
  *                mos DWD-Stationsvorhersage (js/mosmix.js), hires Kennzahlen der Feinmodelle für heute und morgen
  *                (js/hires.js), past Messwerte der vergangenen Stunden von heute (js/sunobs.js)
  * @returns { today, shown, calc }
- *   today: { data, p } – Heute (Hero, Stundenleiste, Kacheln) und Favoriten; heute und morgen abgeschlossen, danach
+ *   today: { data, p, track } – Heute (Hero, Stundenleiste, Kacheln) und Favoriten; heute und morgen abgeschlossen, danach
  *          noch das einzelne Modell (die Stundenleiste reicht nicht so weit; die Messung vergleicht damit)
  *   shown: today.data, dazu die Tage ab MEDIAN_FROM_DAY abgeschlossen, mit dem Median der Modelle – Vorschau,
  *          Klima-Abweichung
@@ -46,7 +46,7 @@ export function viewData(data, rain, spread, extra = null, now = Date.now() / 10
   // heute und morgen: Temperatur aus MOSMIX, Messwert und am Abend von morgen dem Übergang zum Median (BLEND)
   const parts = withRain(blendRamp(withSight(withStation(withMosmix(seen, mos, now), obs, now), obs, now), spread), ens, hires, near);
   const radar = withRadar(settle(parts, data, near), rain, now);
-  const today = { data: closeSky(radar.data, near), p: radar.p };
+  const today = { data: closeSky(radar.data, near), p: radar.p, track: radar.track };
   // ab MEDIAN_FROM_DAY: Median-Temperatur
   const shown = closeSky(settle(withRain(blendForecast(today.data, spread), ens, null, far), data, far), far);
   const out = { today, shown, calc: computeWarnings(shown) };

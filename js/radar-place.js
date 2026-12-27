@@ -3,13 +3,17 @@
 // Einfach oder doppelt getippt: Nach dem ersten Tippen erscheint sofort ein Ring, der Ort öffnet erst, wenn TAP.waitMs lang kein
 // zweites folgt – das zweite zoomt wie gewohnt. Der Ring zeigt zugleich, wie genau man treffen muss: Liegt der gewählte Ort, ein
 // Favorit oder eine Stadt (je nach Zoom ab einer Größe) darin, gilt er, sonst die Gemeinde an der getippten Stelle.
+// Hier wird nur gezeichnet: Was Schild, Blase und Leiste sagen, kommt aus js/place-weather.js und js/rain-answer.js, wie in „Heute“.
 import { uiIcon, wxIcon } from './icons.js';
-import { wxIconKey, WMO, wxText } from './weathercodes.js';
-import { isPrecipCode, codeForRate, snowMajority } from './wx.js';
-import { getCurrentMany, reverseGeocode } from './api.js';
-import { nearTemp } from './mosmix.js';
-import { rainSoon, timeline, rainText, barHeight } from './rain-soon.js';
-import { dryText } from './rain-answer.js';
+import { wxIconKey } from './weathercodes.js';
+import { snowMajority } from './wx.js';
+import { getShortForecast, reverseGeocode, atNow } from './api.js';
+import { placeToday, placeWeather, placeRadar, nearPoint, savedForecast } from './place-weather.js';
+import { rainAnswer } from './rain-answer.js';
+import { rainAt, peekRain } from './extras.js';
+import { fetchMosmix } from './mosmix.js';
+import { fetchStation } from './station.js';
+import { barHeight } from './rain-soon.js';
 import { radarList } from './radar-source.js';
 import { TILE, dec, rateOf, isSnow } from './radar-tiles.js';
 import { nowcastZoom } from './nowcast.js';
@@ -18,7 +22,6 @@ import { getFavorites, placeKey } from './state.js';
 import { fmtTime } from './time.js';
 import { cssPx } from './css-vars.js';
 import { hideHint } from './hint.js';
-import { nearPoint } from './at-time.js';
 import { esc, lru, reducedMotion } from './util.js';
 import * as U from './units.js';
 import { WET_DBZ } from './config/thresholds.js';
@@ -35,15 +38,15 @@ function twoLines(name) {
   return cut == null ? name : `${name.slice(0, cut)}\n${name.slice(cut + 1)}`;
 }
 
-/** Messung am Ort je Bild der Liste: [{ t, wet, rate, cover, snow }] (nur Bilder, deren Kachel lädt) */
+/** Messung am Ort je Bild der Liste: [{ t, rate, cover, snow, sure }] (nur Bilder, deren Kachel lädt) */
 async function measured(list, { lat, lon }, times) {
   const z = nowcastZoom(NOWCAST.point.zoom), px = lon2px(lon, z), py = lat2px(lat, z);
   const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE), i = Math.floor(py - ty * TILE) * TILE + Math.floor(px - tx * TILE);
   const all = await Promise.all(list.past.filter((p) => p.time >= times[0] && p.time <= times[1]).map(async (p) => {
     const vals = await list.src.load(list, p.path, z, tx, ty, true).catch(() => null);
     if (!vals) return null;
-    const v = vals[i], wet = !!v && dec(v) >= WET_DBZ;
-    return { t: p.time, wet, rate: v ? rateOf(v) : 0, cover: 1, snow: isSnow(v), sure: true };
+    const v = vals[i];
+    return { t: p.time, rate: v ? rateOf(v) : 0, cover: v && dec(v) >= WET_DBZ ? 1 : 0, snow: isSnow(v), sure: true };
   }));
   return all.filter(Boolean);
 }
@@ -55,34 +58,41 @@ async function measured(list, { lat, lon }, times) {
  * @param o.root         Element um die Karte (ohne Leiste)
  * @param o.pad          so weit bleibt der Punkt vom Kartenrand
  * @param o.place        () => gewählter Ort oder null
- * @param o.now          (t, past) => { temp, code, isDay } des gewählten Orts oder null: jetzt (ohne t) oder zum Zeitpunkt t der
- *                       Zeitleiste; past: Radarmessungen am Ort [{ t, wet, rate, snow }], soweit schon geladen
- * @param o.known        (Ort) => { temp, code, isDay, tz } aus seiner schon geladenen Vorhersage oder null (dann fragt die Blase selbst)
+ * @param o.shown        (Ort) => { today, radar } – was „Heute“ für ihn gerade zeigt (js/app.js), null bei jedem anderen Ort
  * @param o.tz           () => Zeitzone der Karte
  * @param o.onPick       (Ort) => void – zum Ort wechseln; fehlt er, ist der Pfeil nur ein Bild
  * @param o.changed      () => void – Ort geöffnet, geschlossen oder neu gezeichnet (Quellenvermerk, Uhrzeit)
  */
-export function createRadarPlace({ map, L, tl, panel = null, root = panel?.closest('.radar'), pad = TAP.pad, place, now, known: loaded = () => null, tz, onPick, enabled, changed = () => {} }) {
+export function createRadarPlace({ map, L, tl, panel = null, root = panel?.closest('.radar'), pad = TAP.pad, place, shown, tz, onPick, enabled, changed = () => {} }) {
   const box = panel?.querySelector('.rp'), bars = panel?.querySelector('.rp-bars');
-  let pill = null, spot = null, cur = null; // cur: { place, w (Wetter jetzt), series, text (Punkte ab jetzt; null: kein Radar), run }
+  // cur: { place, named, data (Vorhersage), rain (Hochrechnung), radar (deren Stand), radarT (gerechnet für dieses Radarbild), done (Wetter geladen oder gescheitert) }
+  let pill = null, spot = null, cur = null;
   let run = 0, timer = 0, openedAt = 0, barsFor = null;
 
-  // ---------- Wetter am gewählten Ort zur gezeigten Uhrzeit ----------
-  let back = { key: '', pts: [] }; // Radarmessungen dort: erst geladen, wenn die Zeitleiste zurückgeht
+  // ---------- Wetter an einem Ort zur gezeigten Uhrzeit ----------
+  /** Daten von „Heute“ für den Ort: { today, radar }. Der gewählte ist schon berechnet, also sofort da und ohne Abruf */
+  function known(p) {
+    const own = shown(p);
+    if (own || !cur || placeKey(cur.place) !== placeKey(p)) return own;
+    if (cur.data) cur.data = atNow(cur.data);
+    return { today: placeToday(cur.place, cur.data, cur.rain), radar: cur.radar };
+  }
+  const newest = () => tl.frames[tl.nowIdx]?.t; // neuestes Radarbild; im Modus „Morgen“ keins
+  const back = lru(TAP.names); // Radarmessungen je Ort: { newest, pts }, erst geladen, wenn sie zu sehen sind
   function measuredBack(p) {
-    const first = tl.frames[0].t, newest = tl.frames[tl.nowIdx].t, key = `${placeKey(p)}|${newest}`;
-    if (back.key === key) return back.pts;
-    const mine = back = { key, pts: [] };
-    radarList(p).then((list) => (list ? measured(list, p, [first, newest]) : [])).then((pts) => { mine.pts = pts; if (back === mine) redraw(); }, () => {});
+    const key = placeKey(p), was = back.get(key), t1 = newest();
+    if (!t1) return [];
+    if (was?.newest === t1) return was.pts;
+    const mine = back.set(key, { newest: t1, pts: was?.pts ?? [] }), times = [tl.frames[0].t, t1];
+    radarList(p).then((list) => (list ? measured(list, p, times) : [])).then((pts) => { mine.pts = pts; if (back.peek(key) === mine) redraw(); }, () => {});
     return mine.pts;
   }
-  /** Schon berechnet wie in „Heute“, also sofort und ohne Abruf; am neuesten Radarbild der Wert von jetzt */
-  function placeNow(p) {
-    if (!tl.current || tl.idx === tl.nowIdx) return now();
-    return now(tl.current.t, tl.idx < tl.nowIdx ? measuredBack(p) : []);
+  /** Am neuesten Radarbild der Wert von jetzt, sonst der zum gewählten Bild. Im Modus „Morgen“ zeigt die Karte das Modell: Dann
+   *  gilt die Stunde wie in der Stundenleiste, ohne Radar */
+  function weatherOf(p, today) {
+    if (!tl.current || tl.idx === tl.nowIdx) return placeWeather(today);
+    return placeWeather(today, tl.current.t, today && tl.current.series !== 'hourly' ? placeRadar(today, tl.idx < tl.nowIdx ? measuredBack(p) : []) : []);
   }
-  /** … wenn die Blase am gewählten Ort steht; sonst null */
-  const ownNow = () => { const p = place(); return p && placeKey(p) === placeKey(cur.place) ? placeNow(p) : null; };
   const redraw = () => (cur ? draw() : drawPill());
 
   // ---------- Schild des gewählten Orts ----------
@@ -90,8 +100,8 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
   function drawPill() {
     const p = place();
     if (!p) { pill?.remove(); pill = null; pillHtml = ''; return; }
-    const w = placeNow(p);
-    const html = `<span class="loc-dot"></span><b class="loc-pill">${p.name ? `<i>${esc(twoLines(p.name))}</i>` : ''}${w ? `${wxIcon(wxIconKey(w.code, w.isDay), 'wx')}${U.temp(w.temp)}` : ''}</b>`;
+    const w = weatherOf(p, known(p)?.today);
+    const html = `<span class="loc-dot"></span><b class="loc-pill">${p.name ? `<i>${esc(twoLines(p.name))}</i>` : ''}${w?.temp != null ? `${wxIcon(wxIconKey(w.code, w.isDay), 'wx')}${U.temp(w.temp)}` : ''}</b>`;
     const icon = () => L.divIcon({ className: 'loc-pin', html: (pillHtml = html), iconSize: [TAP.dotPx, TAP.dotPx] });
     if (!pill) pill = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: icon() }).addTo(map);
     else if (html !== pillHtml) pill.setIcon(icon());
@@ -140,7 +150,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
 
   /** Ort öffnen: Punkt und Blase sofort, Name, Wetter und Regenverlauf, sobald sie da sind */
   async function open(p, r = ++run) {
-    cur = { place: (p = { ...p }), w: null, series: null, text: undefined, named: !!p.name };
+    cur = { place: (p = { ...p }), named: !!p.name, data: savedForecast(p), rain: null, radar: 'busy', done: false };
     openedAt = performance.now();
     spot?.remove();
     spot = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, zIndexOffset: TAP.zIndex,
@@ -153,6 +163,8 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
       box.inert = false;
     }
     barsFor = null;
+    const own = shown(p);
+    if (box && !own) loadRain(r);
     draw();
     changed();
     intoView();
@@ -165,36 +177,30 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
       if (live()) { Object.assign(cur.place, info || { name: 'Gewählter Punkt', admin: '', country: '', cc: '' }); cur.named = !!info; draw(); shift(); changed(); }
     };
     const weather = async () => {
-      // dieselbe Temperatur wie „Heute“, wohin der Pfeil führt: samt Messwert und Stationsvorhersage
-      let w = loaded(p) || ownNow(), late = null;
-      if (!w) {
-        w = (await getCurrentMany([p], { keep: false }).catch(() => null))?.[placeKey(p)] || null;
-        const near = w && nearTemp(w.d, p).catch(() => w.temp);
-        const temp = near && await Promise.race([near, new Promise((res) => { setTimeout(res, TAP.nearMs); })]);
-        if (temp != null) w.temp = temp;
-        else late = near;
-      }
+      // dieselbe Rechnung wie „Heute“, wohin der Pfeil führt: samt Messwert und Stationsvorhersage. Kommen die erst spät, erscheint so lange die Temperatur ohne sie
+      const near = Promise.all([fetchMosmix(p.lat, p.lon), fetchStation(p.lat, p.lon)]).catch(() => {});
+      const data = cur.data ?? await getShortForecast(p).catch(() => null);
+      if (data) await Promise.race([near, new Promise((res) => { setTimeout(res, TAP.nearMs); })]);
       if (!live()) return;
-      cur.w = w;
-      late?.then((temp) => { if (live()) { w.temp = temp; draw(); } });
-      if (cur.w?.tz) cur.place.tz = cur.w.tz;
-      cur.wDone = true;
-      barsFor = null; // auch die Uhrzeiten der Balken
+      Object.assign(cur, { data, done: true });
+      if (data) cur.place.tz = data.tz;
       draw(); shift(); changed();
+      near.then(() => { if (live()) draw(); });
     };
-    const rain = async () => {
-      const [nc, list] = await Promise.all([rainSoon(p, { urgent: true }).catch(() => undefined), radarList(p).catch(() => null)]);
-      if (!live()) return;
-      if (!nc) { cur.text = null; cur.fail = nc === undefined; draw(); return; }
-      cur.nc = nc;
-      const first = tl.frames[0]?.t ?? nc.t0, past = list ? await measured(list, p, [first, nc.t0]) : [];
-      if (!live()) return;
-      cur.series = [...past, ...(timeline(nc, nc.t0) || []).filter((x) => !past.some((y) => y.t === x.t))].sort((a, b) => a.t - b.t);
-      cur.text = timeline(nc) || [];
-      barsFor = null;
-      draw();
-    };
-    nameOf(); weather(); if (box) rain();
+    nameOf();
+    if (own) cur.done = true; else weather();
+  }
+
+  /** Hochrechnung am angetippten Ort, neu mit jedem neuen Radarbild */
+  async function loadRain(r) {
+    const c = cur, p = c.place;
+    c.radarT = newest();
+    c.rain ??= peekRain(p);
+    const nc = await rainAt(p).catch(() => undefined);
+    if (r !== run || cur !== c) return;
+    if (nc !== undefined) c.rain = nc;
+    c.radar = nc ? 'ok' : nc === null ? 'none' : 'error';
+    draw();
   }
 
   function close() {
@@ -211,49 +217,42 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
     changed();
   }
 
-  const zone = () => cur?.w?.tz || cur?.place.tz || tz();
-  /** Wert zum Bild f: derselbe Zeitpunkt, bei Zwischenbildern der nächste */
-  const at = (f) => nearPoint(cur.series, f.t);
-
   /** Blase, Kopf der Leiste und Balken nach dem Stand der Daten und dem gewählten Bild */
   function draw() {
     if (!cur) return;
-    const own = ownNow(); // der gewählte Ort: wie auf seinem Schild
-    const w = own ? { ...cur.w, temp: own.temp, code: own.code, isDay: own.isDay } : cur.w, { text } = cur, name = cur.place.name || 'Ort wird gesucht …', f = tl.current, x = f && at(f), el = spot.getElement();
-    const dry = w && !isPrecipCode(w.code) ? w.code : WMO.overcast, isDay = w ? w.isDay : true;
-    const code = x?.wet ? codeForRate(x.rate, x.snow) : cur.series ? dry : w?.code;
-    const word = x ? (x.wet ? (x.snow ? 'Schnee' : 'Regen') : 'trocken') : w && !cur.series ? wxText(w.code, isDay) : '';
-    el.querySelector('.rp-wx').innerHTML = code == null ? '' : wxIcon(wxIconKey(code, isDay), 'wx');
-    el.querySelector('b').textContent = twoLines(name);
-    el.querySelector('.rp-now').textContent = [w && U.temp(w.temp), word].filter(Boolean).join(' · ') || (cur.wDone ? 'Wetter nicht verfügbar' : 'Lädt …');
+    const p = cur.place, own = shown(p), { today, radar } = known(p), w = weatherOf(p, today), el = spot.getElement();
+    if (own) p.tz = own.today.data.tz;
+    // bis die Vorhersage da ist, spricht das Radar nicht allein: Der Satz könnte sich gleich ändern
+    const wait = !own && !cur.data && !cur.done, now = wait ? null : w;
+    el.querySelector('.rp-wx').innerHTML = now?.code == null ? '' : wxIcon(wxIconKey(now.code, now.isDay), 'wx');
+    el.querySelector('b').textContent = twoLines(p.name || 'Ort wird gesucht …');
+    el.querySelector('.rp-now').textContent = now ? [now.temp != null && U.temp(now.temp), now.word].filter(Boolean).join(' · ') : wait ? 'Lädt …' : 'Wetter nicht verfügbar';
     if (!box) { drawPill(); return; }
-    el.querySelector('.rp-go').setAttribute('aria-label', `Zu ${cur.place.name || 'diesem Ort'} wechseln`);
-    const dryTo = cur.series?.at(-1).t;
-    // erst hier in Worte fassen: Die Zeitzone des Orts kommt oft später als das Radar
-    const words = text && rainText(text, zone());
-    const say = text === undefined ? { title: 'Regen wird berechnet …', sub: '' }
-      : text === null ? { title: cur.fail ? 'Radar gerade nicht erreichbar' : 'Kein Radar', sub: cur.fail ? 'Bitte später noch einmal antippen' : 'Kein Regenradar verfügbar', code: null }
-        : !words ? (dryTo ? { ...dryText(text.length ? text : cur.series, zone()), code: dry } : { title: 'Kein Regen in Sicht', sub: '', code: dry }) : words;
+    if (!own && newest() > (cur.rain?.t0 ?? 0) && cur.radarT !== newest()) loadRain(run);
+    el.querySelector('.rp-go').setAttribute('aria-label', `Zu ${p.name || 'diesem Ort'} wechseln`);
+    const say = rainAnswer(wait ? null : today.data, wait ? null : today.p, wait ? 'busy' : radar, p.tz || tz()), isDay = now?.isDay ?? true;
     const head = `<span class="rp-ic">${say.code == null ? '' : wxIcon(wxIconKey(say.code, isDay), 'wx')}</span><div><b>${esc(say.title)}</b><span>${esc(say.sub)}</span></div>`;
     const hd = box.querySelector('.rp-text');
     if (hd.dataset.html !== head) { hd.dataset.html = head; hd.innerHTML = head; }
-    if (barsFor !== tl.frames) { barsFor = tl.frames; drawBars(); }
+    const past = measuredBack(p), of = [tl.frames, today.track ?? today.p, past, p.tz];
+    if (!barsFor || of.some((x, i) => x !== barsFor[i])) { barsFor = of; drawBars(placeRadar(today, past)); }
     const idx = String(tl.idx);
     if (bars.dataset.idx !== idx) { bars.dataset.idx = idx; [...bars.children].forEach((b, i) => b.classList.toggle('on', i === tl.idx)); }
     drawPill();
   }
 
   /** Balken genau über den Stellen des Reglers (wie die Marke „jetzt“, js/radar-timeline.js) */
-  function drawBars() {
+  function drawBars(pts) {
     const fr = tl.frames, t0 = fr[0]?.t, span = (fr.at(-1)?.t ?? 0) - t0, thumb = cssPx('--range-thumb');
     bars.dataset.idx = '';
     bars.innerHTML = span > 0 ? fr.map((f) => {
-      const x = at(f), h = x ? barHeight(x) : 0, r = (f.t - t0) / span;
-      return `<i class="${h ? (x.snow ? 'snow' : 'rain') : 'none'}${x && !x.sure ? ' unsure' : ''}" style="left:calc(${r * 100}% + ${(0.5 - r) * thumb}px);height:${h ? Math.round(h * 100) : 0}%"></i>`;
+      const x = nearPoint(pts, f.t), h = x ? barHeight(x) : 0, r = (f.t - t0) / span;
+      return `<i class="${!h ? 'none' : x.echo ? 'echo' : x.snow ? 'snow' : 'rain'}${x && !x.sure ? ' unsure' : ''}" style="left:calc(${r * 100}% + ${(0.5 - r) * thumb}px);height:${h ? Math.round(h * 100) : 0}%"></i>`;
     }).join('') : '';
     bars.style.setProperty('--n', String(Math.max(1, fr.length - 1)));
-    const wet = (cur.series || []).filter((x) => x.wet);
-    bars.setAttribute('aria-label', wet.length ? `${snowMajority(wet.filter((x) => x.snow).length, wet.length) ? 'Schnee' : 'Regen'} zwischen ${fmtTime(wet[0].t, zone())} und ${fmtTime(wet.at(-1).t, zone())}` : 'Kein Regen im gezeigten Zeitraum');
+    const wet = pts.filter((x) => x.wet), hm = (x) => fmtTime(x.t, cur.place.tz || tz());
+    bars.setAttribute('aria-label', wet.length ? `${snowMajority(wet.filter((x) => x.snow).length, wet.length) ? 'Schnee' : 'Regen'} zwischen ${hm(wet[0])} und ${hm(wet.at(-1))}`
+      : pts.some((x) => x.echo) ? 'Nur schwaches Echo, kein Regen' : 'Kein Regen im gezeigten Zeitraum');
   }
 
   /** Karte so schieben, dass Blase und Punkt frei stehen (oben Umschalter, unten die höhere Leiste) */
@@ -276,6 +275,6 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
 
   return { draw() { redraw(); changed(); }, close, get open() { return !!cur; },
     /** Zeitzone des angetippten Orts ('' ohne Ort oder solange sie unbekannt ist) und sein Name (nur ein echter) */
-    get zone() { return cur?.w?.tz || cur?.place.tz || ''; }, get name() { return cur?.named ? cur.place.name : ''; },
-    /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.w; } };
+    get zone() { return cur?.place.tz || ''; }, get name() { return cur?.named ? cur.place.name : ''; },
+    /** Schild oder Blase zeigt das Wetter am Ort (Open-Meteo) */ get weather() { return /<svg/.test(pillHtml) || !!cur?.data; } };
 }

@@ -121,25 +121,39 @@ export function modelAt(hourly) {
 }
 
 /**
- * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, rate, snow, mix, sure, later }], der erste ≤ jetzt.
+ * Punkte ab jetzt im 5-min-Raster des Radarbildes: [{ t, wet, echo, rate, cover, snow, mix, sure, model, col }], der erste ≤ jetzt.
  * Mit Modell (modelAt): keine Echos bei klarem Himmel; im unsicheren Bereich (ab RADAR_SURE_MIN) zählt Radar-
  * Niederschlag nur, wenn auch das Modell für diese Stunde Niederschlag hat. Regen oder Schnee laut Radar, solange die
- * Temperatur beides zulässt. mix: Schneeregen laut Modell (das Radar misst nur die Menge). later: Modell hat Niederschlag.
+ * Temperatur beides zulässt. mix: Schneeregen laut Modell (das Radar misst nur die Menge). model: Modell hat Niederschlag, col: dessen Stunde.
  */
-export function timeline(nc, now = Date.now() / 1000, model = null) {
+export const timeline = (nc, now = Date.now() / 1000, model = null) => radarTrack(nc, now, model)?.p ?? null;
+
+/** { track, p } – track: alle Punkte ab dem Radarbild (Balken der Radarkarte), p: die ab jetzt (timeline); null ohne brauchbares Bild */
+function radarTrack(nc, now, model) {
   const age = now - nc.t0;
   if (age < -CLOCK_SKEW_S || age > MAX_AGE) return null;
   const first = Math.max(0, Math.floor(age / 60 / STEP) * STEP);
   const byLead = new Map(nc.steps.map((s) => [s.lead, s]));
-  const out = [];
-  for (let lead = first; lead <= first + SPAN; lead += STEP) {
+  const all = [];
+  for (let lead = 0; lead <= first + SPAN; lead += STEP) {
     const s = byLead.get(lead);
-    if (!s) return null;
-    const t = nc.t0 + lead * 60, m = model?.(t), sure = lead <= SURE;
-    const clutter = m?.cloud != null && m.cloud < CLEAR_SKY;
-    out.push({ t, wet: s.cover >= WET && !clutter && (sure || m?.wet !== false), rate: s.rate, cover: s.cover, snow: snowByTemp(s.snow, m?.temp), mix: !!m?.mix, sure, model: m?.wet ?? null, col: m?.col ?? null });
+    if (s) { const t = nc.t0 + lead * 60; all.push(judge({ t, rate: s.rate, cover: s.cover, snow: s.snow, sure: lead <= SURE }, model?.(t))); } else if (lead >= first) return null;
   }
-  return out;
+  // Unsicherer Bereich: einzelne nasse 5-min-Punkte sind Rauschen der Hochrechnung
+  const track = all.map((x, k) => (x.wet && !x.sure && !all[k - 1]?.wet && !all[k + 1]?.wet ? { ...x, wet: false, echo: true } : x));
+  return { track, p: track.filter((x) => x.t >= nc.t0 + first * MIN_S) };
+}
+
+/** Was ein Radarpunkt x ({ t, cover, rate, snow, sure }) neben dem Modell m (modelAt) bedeutet. echo: Das Radar sieht etwas, es zählt aber nicht als Regen */
+function judge(x, m) {
+  const seen = x.cover >= WET, clutter = m?.cloud != null && m.cloud < CLEAR_SKY;
+  const wet = seen && !clutter && (x.sure || m?.wet !== false);
+  return { ...x, wet, echo: seen && !wet, snow: snowByTemp(x.snow, m?.temp), mix: !!m?.mix, model: m?.wet ?? null, col: m?.col ?? null };
+}
+/** Radarmessungen der letzten Stunden am Ort ({ t, cover, rate, snow, sure }) nach denselben Regeln wie die Hochrechnung */
+export function judgePast(pts, hourly) {
+  const model = modelAt(hourly);
+  return pts.map((x) => judge(x, model(x.t)));
 }
 
 const WORDS = {
@@ -187,8 +201,6 @@ function duration(min) {
  */
 export function rainText(p, tz, now = null) {
   if (!p?.length) return null;
-  // Unsicherer Bereich: einzelne nasse 5-min-Punkte sind Rauschen der Hochrechnung
-  p = p.map((x, k) => (x.wet && !x.sure && !p[k - 1]?.wet && !p[k + 1]?.wet ? { ...x, wet: false } : x));
   const hm = (t) => fmtTime(t, tz);
   const end = p.at(-1).t;
   const wets = p.filter((x) => x.wet);
@@ -282,8 +294,8 @@ function radarNow(model, rain, now) {
   // Punkte bis jetzt: ob ein Echo Störecho ist, entscheidet die Bewölkung von jetzt (wie in der Favoritenliste,
   // currentCode) – nicht die höhere der beiden Stunden, zwischen denen der Punkt liegt
   const at = modelAt(data.hourly), { cloud, temp } = data.current;
-  const p = rain ? timeline(rain, now, (t) => (t <= now ? { ...at(t), cloud, temp } : at(t))) : null;
-  return { data, p, code: nowCode(data.current, p, rain?.near) };
+  const { track = null, p = null } = (rain && radarTrack(rain, now, (t) => (t <= now ? { ...at(t), cloud, temp } : at(t)))) || {};
+  return { data, p, track, code: nowCode(data.current, p, rain?.near) };
 }
 
 /**
@@ -291,22 +303,23 @@ function radarNow(model, rain, now) {
  * Vorschau (Zeile „Heute“, Tagesdetail). Abgeglichen wird nur, was die Hochrechnung abdeckt (RADAR_SPAN_MIN):
  * „jetzt“ nach nowCode (auch als Symbol der laufenden Stunde), „Jetzt“ und die folgende Stunde nach
  * radarHours. Alle späteren Stunden bleiben, wie sie sind. Die Stunde „Jetzt“ trägt die Augenblickswerte (nowColumn).
- * @returns { data, p } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null
+ * @returns { data, p, track } – data: fc.data selbst, wenn das Radar nichts ändert; p: Zeitleiste (timeline) oder null; track: dieselbe
+ *   schon ab dem Radarbild (radarTrack)
  */
 export function withRadar(model, rain, now = Date.now() / 1000) {
-  const { data, p, code } = radarNow(model, rain, now);
+  const { data, p, track, code } = radarNow(model, rain, now);
   const i = data.hourIndex;
   let hourly = radarHours(data.hourly, i, p, now);
   // Die Stunde „Jetzt“ trägt immer das Symbol von jetzt – so zeigen Hero, Stundenleiste und Vorschau dasselbe
   const same = code === data.current.code && code === data.hourly.code[i];
   if (code !== hourly.code[i]) hourly = { ...hourly, code: hourly.code.map((c, k) => (k === i ? code : c)) };
-  if (same && hourly === data.hourly) return { data, p };
+  if (same && hourly === data.hourly) return { data, p, track };
   hourly = closeRadar(hourly, [i, i + 1]);
   const out = { ...data, current: { ...data.current, code }, hourly };
   // Tageswerte der Tage mit abgeglichenen Stunden; Böen bleiben Modell (das Radar kennt keine)
   const days = dayHours(out);
   out.daily = closeDays(out, new Set([i, i + 1].map((k) => days.findIndex((x) => x.hours.some((h) => h.i === k))).filter((di) => di >= 0)));
-  return { data: out, p };
+  return { data: out, p, track };
 }
 
 /**
@@ -319,9 +332,9 @@ export function currentCode(cur, rain, now = Date.now() / 1000) {
   return nowCode(cur, p, rain?.near);
 }
 
-/** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch zwischen RAIN_BARS.rate, js/config/display.js) */
+/** Balkenhöhe 0…1: Anteil × Stärke (logarithmisch zwischen RAIN_BARS.rate, js/config/display.js); auch für Echos, die nicht als Regen zählen */
 export function barHeight(x) {
-  if (!x.wet) return 0;
+  if (!x.wet && !x.echo) return 0;
   const { rate: [lo, hi], min, base, fullCover } = RAIN_BARS;
   const f = Math.log(Math.max(lo, x.rate) / lo) / Math.log(hi / lo);
   return Math.min(1, Math.max(min, (base + (1 - base) * Math.min(1, f)) * Math.min(1, x.cover / fullCover)));

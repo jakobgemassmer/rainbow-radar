@@ -589,7 +589,7 @@ async function shortTest(browser, base, errors) {
       const jd = await p2.evaluate(() => ({ title: document.querySelector('#rain-soon strong')?.textContent || '',
         first: document.querySelector('#rain-soon .nc-bars i')?.className, txt: document.querySelector('#hour-detail')?.textContent.replace(/\s+/g, ' ') }));
       const mm = parseFloat((jd.txt.match(/Menge\s*([\d,]+)/) || [])[1]?.replace(',', '.'));
-      check('Jetzt-Detail mit Radar abgeglichen: nass -> Menge > 0', jd.first === 'dry' || mm > 0, JSON.stringify({ ...jd, mm }));
+      check('Jetzt-Detail mit Radar abgeglichen: nass -> Menge > 0', /^(dry|echo)/.test(jd.first) || mm > 0, JSON.stringify({ ...jd, mm }));
       check('Mit Maus (Computer): Aktualisieren-Knopf vorhanden', await p2.isVisible('#view-heute [data-action="refresh"]'));
       await p2.locator('.h24-card').screenshot({ path: path.join(OUT, '03d-regen-in-x-minuten.png') });
       await p2.reload({ waitUntil: 'commit' });
@@ -3052,13 +3052,13 @@ async function shortTest(browser, base, errors) {
     await page.waitForTimeout(500);
     const spot = await page.evaluate(() => {
       const v = (q) => document.querySelector(q), r = (e) => e.getBoundingClientRect(), bars = [...document.querySelectorAll('.rp-bars i')], mid = (e) => r(e).left + r(e).width / 2;
-      return { name: v('.rp-bubble b')?.textContent, now: v('.rp-now')?.textContent, head: v('.rp-text')?.textContent, n: bars.length, legend: r(v('.scale')).height > 10, panel: r(v('.map-panel')).height,
+      return { name: v('.rp-bubble b')?.textContent, now: v('.rp-now')?.textContent, icon: v('.rp-wx use')?.getAttribute('href'), head: v('.rp-text')?.textContent, say: v('.rp-text b')?.textContent, n: bars.length, legend: r(v('.scale')).height > 10, panel: r(v('.map-panel')).height,
         // der Balken „jetzt“ steht genau über der Marke auf dem Regler
         off: bars.length ? Math.abs(mid(bars[+v('.tl').value]) - mid(v('.tl-now'))) : null, z: v('.leaflet-proxy').style.transform };
     });
     await page.screenshot({ path: path.join(OUT, '84-radar-ort.png') });
     check('Radar: Der Tipp verschwindet beim ersten Tippen auf die Karte', tipGone && !(await page.$('.hint-radar')) && (await page.evaluate(() => /"(test|release)":1/.test(localStorage.getItem('rr:v1:mapHint')))));
-    check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /° · (trocken|Regen|Schnee)/.test(spot.now) && spot.head.length > 10 && !/Potsdam/.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
+    check('Radar: Schild am gewählten Ort; einmal tippen öffnet Blase und Regenverlauf über dem Regler, die Legende bleibt', /Hamburg.*°/.test(pill) && spot.name === 'Potsdam' && /^[-−]?\d+° · [A-ZÄÖÜ]/.test(spot.now) && !!spot.icon && spot.head.length > 10 && !/Potsdam/.test(spot.head) && spot.n === 37 && spot.legend && spot.off < 1.5, JSON.stringify({ pill, ...spot }));
     await page.click('.rp-x');
     await page.waitForTimeout(500);
     const low = await page.evaluate(() => document.querySelector('.map-panel').getBoundingClientRect().height);
@@ -3069,9 +3069,11 @@ async function shortTest(browser, base, errors) {
     check('Radar: X senkt die Leiste, der Pfeil wechselt zum Ort in „Heute“', low < spot.panel - 60 && to, `${spot.panel} → ${low}, ${to}`);
     const adj = await page.waitForFunction(() => /\d/.test(document.querySelector('.hero-temp')?.textContent || ''), null, { timeout: 8000 }).then(() => page.waitForTimeout(800)).then(() => page.evaluate(async () => {
       const { peekStation } = await import('./js/station.js'), p = (await import('./js/state.js')).currentPlace();
-      return { hero: document.querySelector('.hero-temp').textContent.trim(), measured: peekStation(p.lat, p.lon)?.temp };
+      return { hero: document.querySelector('.hero-temp').textContent.trim(), icon: document.querySelector('.hourly .hr use').getAttribute('href'), say: document.querySelector('#rain-soon strong').textContent, measured: peekStation(p.lat, p.lon)?.temp };
     }));
     check('Radar: Blase und „Heute“ zeigen dieselbe Temperatur, samt Messwert der Station', adj.measured === 30 && spot.now.split(' · ')[0] === adj.hero, `${spot.now} / ${JSON.stringify(adj)}`);
+    const noTime = (t) => t.replace(/\d\d:\d\d/, ''); // ein neues Radarbild dazwischen verschiebt nur die Uhrzeit
+    check('Radar: Angetippter Ort: Symbol und Regensatz stehen danach genauso in „Heute“', spot.icon === adj.icon && noTime(spot.say) === noTime(adj.say), JSON.stringify([spot.icon, spot.say, adj]));
     // Gewählter Ort selbst (Standort mit vielen Nachkommastellen): Der Wert von „Heute“ steht sofort in der Blase, ohne Abruf
     await page.evaluate(() => { const k = 'rr:v1:selection', s = JSON.parse(localStorage.getItem(k)); Object.assign(s.place, { lat: 52.39848, lon: 13.06548 }); localStorage.setItem(k, JSON.stringify(s)); location.hash = 'radar'; });
     await page.reload();
@@ -3101,8 +3103,28 @@ async function shortTest(browser, base, errors) {
     for (const v of [0, 8, mid + 7, mid + 18, mid]) slid.push(await slide(v));
     const [s0, s1, s2, s3, sNow] = slid;
     check('Radar: Regler nennt den Abstand zu jetzt („in 35 min“), auch für Bildschirmleser', /^vor \d+ min$/.test(s0.in) && /^vor \d+ min$/.test(s1.in) && /^in (25|30|35) min$/.test(s2.in) && /^in (80|85|90) min$/.test(s3.in) && sNow.in === '' && s2.said.includes(s2.in), JSON.stringify(slid.map((x) => x.in)));
-    check('Radar: Ortsschild geht mit dem Regler mit und sagt dasselbe wie die Blase', slid.every((x) => x.bubble.startsWith(`${x.pill} · `) && (x === sNow || x.wet === /Regen|Schnee/.test(x.bubble))) && sNow.pill === at.temp && new Set(slid.map((x) => x.pill)).size > 1, JSON.stringify(slid));
+    check('Radar: Ortsschild geht mit dem Regler mit und sagt dasselbe wie die Blase', slid.every((x) => x.bubble.startsWith(`${x.pill} · `) && x.wet === /regen|schnee|niesel|gewitter|schauer/i.test(x.bubble)) && sNow.pill === at.temp && new Set(slid.map((x) => x.pill)).size > 1, JSON.stringify(slid));
     check('Radar: Blase am gewählten Ort zeigt sofort den Wert von „Heute“, ohne ihn abzurufen', own.first?.startsWith(at.temp) && own.later.startsWith(at.temp) && asked.length === 0, JSON.stringify({ ...at, ...own, asked }));
+    // Regensatz in der Leiste = Regensatz in „Heute“; Modus „Morgen“: Das Schild sagt zu jeder Stunde, was die Stundenleiste sagt
+    const say = await page.evaluate(() => [...document.querySelectorAll('.rp-text b, .rp-text span:last-child')].map((e) => e.textContent).join(' | '));
+    await page.click('.rp-x');
+    await page.click('.map-seg label:has([value="tomorrow"])');
+    await page.waitForFunction(() => /00$/.test(document.querySelector('.tl-time').textContent) && +document.querySelector('.tl').max > 12, null, { timeout: 8000 }).catch(() => {});
+    const byHour = await page.evaluate(async () => {
+      const tl = document.querySelector('.tl'), out = {}, wait = () => new Promise((ok) => { setTimeout(ok, 60); });
+      for (let v = 0; v <= 14; v++) {
+        tl.value = v; tl.dispatchEvent(new Event('input', { bubbles: true })); await wait();
+        out[document.querySelector('.tl-time').textContent.match(/(\d\d):00/)?.[1]] = `${document.querySelector('.loc-pill').textContent.match(/[-−]?\d+°/)?.[0]} ${document.querySelector('.loc-pill use')?.getAttribute('href')}`;
+      }
+      return out;
+    });
+    await page.click('.tabbar a[data-view="heute"]');
+    await page.waitForSelector('#rain-soon strong');
+    const strip = await page.evaluate(() => ({ say: [...document.querySelectorAll('#rain-soon .nc-txt > *')].map((e) => e.textContent).join(' | '),
+      hours: Object.fromEntries([...document.querySelectorAll('.hourly .hr:not(.hr-now)')].map((e) => [e.querySelector('.hr-t').textContent.match(/\d\d/)?.[0], `${e.querySelector('.hr-temp').textContent.trim()} ${e.querySelector('use').getAttribute('href')}`])) }));
+    check('Radar: Regensatz am gewählten Ort steht wortgleich in „Heute“', say.length > 10 && say === strip.say, JSON.stringify([say, strip.say]));
+    const off = Object.entries(byHour).filter(([h, x]) => strip.hours[h] !== x);
+    check('Radar „Morgen“: Ortsschild zeigt zu jeder Stunde Temperatur und Symbol der Stundenleiste', Object.keys(byHour).length === 15 && !off.length, JSON.stringify([off, byHour, strip.hours]));
     api.station = null;
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
     await ctx.close();
@@ -3317,9 +3339,11 @@ async function shortTest(browser, base, errors) {
     let weatherGo; const radarFirst = new Promise((ok) => { weatherGo = ok; });
     await page.route((u) => u.hostname === 'api.open-meteo.com' && /35\.99/.test(u.href), async (route) => { await radarFirst; await route.fallback(); });
     await page.touchscreen.tap(at[0], at[1]);
-    await page.waitForFunction(() => /\d\d:\d\d/.test(document.querySelector('.rp-text').textContent), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('.rp-bars').children.length > 10, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1500); // das Radar ist da, seine Vorhersage noch nicht
     weatherGo();
     await page.waitForFunction(() => document.querySelector('.tl-in').textContent && document.querySelector('.rp-bubble svg'), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => /\d\d:\d\d/.test(document.querySelector('.rp-text').textContent), null, { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(500); // auch nachdem sein Wetter (mit eigener Zeitzone) da ist
     const c1 = await clock(), name = await page.textContent('.rp-bubble b').catch(() => '');
     const told = await page.evaluate(() => [document.querySelector('.rp-text').textContent, document.querySelector('.rp-bars').getAttribute('aria-label') || '']);

@@ -4,6 +4,7 @@ import { WARN_CONFIG, WARN_HOURS, MIN_LEVEL, WARN_GAP_H, WARN_RAIN_SUM_H, WARN_S
 import { fetchJSON } from './api.js';
 import { inGermany } from './math.js';
 import { snowShare, precipKind } from './wx.js';
+import { DRIZZLE_CODES, isFreezing } from './weathercodes.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
 import { HOUR_S } from './time.js';
@@ -50,7 +51,10 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     ice(i) {
       const c = cfg.ice;
       const t = val(h.temp, i), p = val(h.precip, i) || 0, code = val(h.code, i);
-      if (c.freezingCodes.includes(code)) return { level: c.freezingLevel, title: 'Glatteis', peak: { type: 'temp', value: t } };
+      if (isFreezing(code)) {
+        const hard = c.blackIce.includes(code) && p >= c.precipMin;
+        return { level: hard ? c.blackIceLevel : c.level, title: hard ? 'Glatteis' : 'Glätte', peak: { type: 'temp', value: t, ...(hard ? {} : { cause: `Durch gefrierenden ${DRIZZLE_CODES.has(code) ? 'Niesel' : 'Regen'}` }) } };
+      }
       if (t == null || p < c.precipMin) return null;
       const snowing = (val(h.snow, i) || 0) > 0;
       if (snowing && t <= c.snowTempMax) return { level: c.level, title: 'Glätte', peak: { type: 'temp', value: t, cause: 'Durch Schnee' } };
@@ -123,8 +127,9 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
     }
     flush();
   }
-  return out.sort((a, b) => b.level - a.level || a.start - b.start);
+  return out.sort(byLevel);
 }
+const byLevel = (a, b) => b.level - a.level || a.start - b.start;
 
 function pickMin(list, v, peak) {
   let hit = null;
@@ -226,13 +231,17 @@ const dwdCache = placeCache('warnings', async (lat, lon) => parseDwd(await fetch
 
 const warnKey = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.warnings);
 /** Zuletzt geholte Warnungen ohne Abruf (Start, offline) */
-export const peekDwdWarnings = (lat, lon) => dwdCache.peek(warnKey(lat, lon)) ?? [];
-/** nur Warnungen, die noch gelten */
-export const inForce = (list, now = Date.now() / 1000) => list.filter((w) => w.end == null || w.end > now);
+export const peekDwdWarnings = (lat, lon) => dwdCache.peek(warnKey(lat, lon));
+/** nur Warnungen, die noch gelten (null bleibt null) */
+export const inForce = (list, now = Date.now() / 1000) => list && list.filter((w) => w.end == null || w.end > now);
 
-/** Amtliche Warnungen am Ort (nur Deutschland); wirft, wenn der Dienst nicht antwortet und nichts gespeichert ist */
+/** Antwort des DWD für einen Ort im Land cc: Der Abruf deckt nur grob Deutschland ab, auch Salzburg oder Straßburg. Keine Warnung heißt nur
+ *  in Deutschland, dass er nicht warnt, sonst null (er sagt dort nichts) */
+export const dwdSays = (cc, list) => (list?.length || cc === 'DE' ? list : null);
+
+/** Amtliche Warnungen am Ort; null außerhalb Deutschlands (dort warnt der DWD nicht); wirft, wenn der Dienst nicht antwortet und nichts gespeichert ist */
 export async function fetchDwdWarnings(lat, lon, { force = false } = {}) {
-  return inGermany(lat, lon) ? dwdCache.get(warnKey(lat, lon), { force }, lat, lon) : [];
+  return inGermany(lat, lon) ? dwdCache.get(warnKey(lat, lon), { force }, lat, lon) : null;
 }
 
 // "SCHWERES GEWITTER mit ORKANBÖEN" -> "Schweres Gewitter mit Orkanböen"
@@ -246,10 +255,15 @@ export function eventTitle(ev) {
  * Amtliche zuerst; ein berechneter Hinweis entfällt, wenn eine amtliche Warnung derselben Art (WARN_DWD_COVERS)
  * seinen Zeitraum überschneidet – eine Frostwarnung für heute Nacht ersetzt nicht den Hinweis für morgen Nacht.
  * Amtliche Warnungen ohne Beginn oder Ende gelten von jeher bzw. bis auf Weiteres.
+ * official: null, wo der DWD nichts sagt (außerhalb Deutschlands, nicht erreichbar). Eine leere Liste heißt dagegen, dass er
+ * nicht warnt: Dann ist auch „Glatteis“ nur WARN_CONFIG.ice.level.
  */
 const DWD_COVERS = new Map(Object.entries(WARN_DWD_COVERS)); // Schlüssel sind DWD-Gruppen (Daten der Quelle)
 export function mergeWarnings(official, calc) {
   const covers = (o, w) => (o.start ?? -Infinity) < w.end && w.start < (o.end ?? Infinity)
     && (o.kind || '').split(/[;,\s]+/).some((k) => DWD_COVERS.get(k)?.includes(w.kind));
-  return [...official, ...calc.filter((w) => !official.some((o) => covers(o, w)))];
+  if (!official) return calc;
+  const { level } = WARN_CONFIG.ice;
+  const own = calc.filter((w) => !official.some((o) => covers(o, w))).map((w) => (w.kind === 'ice' && w.level > level ? { ...w, level } : w));
+  return [...official, ...own.sort(byLevel)];
 }

@@ -482,28 +482,38 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   }
 }
 
+/** Vorhersage nur für heute und morgen: angetippter Ort auf der Radarkarte. Sie enthält alles, woraus „Heute“ Temperatur, Regen und
+ *  Symbol ableitet, damit beide dasselbe sagen; nichts davon wird gespeichert */
+export async function getShortForecast({ lat, lon }) {
+  const p = new URLSearchParams({
+    latitude: coord(lat), longitude: coord(lon), current: CURRENT_SHORT,
+    hourly: 'temperature_2m,precipitation,snowfall,precipitation_probability,weather_code,cloud_cover,cloud_cover_low,cloud_cover_mid,is_day,sunshine_duration',
+    daily: 'temperature_2m_max,temperature_2m_min', forecast_days: String(SHORT_DAYS), timezone: 'auto', timeformat: 'unixtime',
+  });
+  return normalizeForecast(await fetchJSON(`${FORECAST_URL}?${p}`));
+}
+
+const CURRENT_SHORT = 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid';
 const FAV_MAX_AGE = TTL_MIN.favForecast * MIN_MS;
-/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind.
- *  keep: false – nur abfragen, nichts merken (Ort auf der Radarkarte: Gespeichert bleibt die Favoritenliste); jeder Ort bringt
- *  dann in d mit, was Stationsvorhersage und Messwert zum Angleichen seiner Temperatur brauchen (js/mosmix.js: nearTemp) */
-export async function getCurrentMany(places, { signal, keep = true } = {}) {
+/** Aktuelle Kurzwerte für mehrere Orte in EINEM Aufruf (Favoritenliste); bei Fehlern die gespeicherten, solange sie jung genug sind */
+export async function getCurrentMany(places) {
   if (!places.length) return {};
   const ids = places.map(placeKey).join('|');
-  const saved = keep ? storage.read('favcur', {}) : {};
+  const saved = storage.read('favcur', {});
   const cached = saved.map && typeof saved.map === 'object' ? saved : null;
   if (cached && cached.ids === ids && Date.now() - cached.at < FORECAST_TTL) return cached.map;
   const p = new URLSearchParams({
     latitude: places.map((x) => coord(x.lat)).join(','),
     longitude: places.map((x) => coord(x.lon)).join(','),
-    current: 'temperature_2m,weather_code,is_day,precipitation,cloud_cover,cloud_cover_low,cloud_cover_mid',
-    hourly: `precipitation,snowfall${keep ? '' : ',temperature_2m'}`,
+    current: CURRENT_SHORT,
+    hourly: 'precipitation,snowfall',
     daily: 'temperature_2m_max,temperature_2m_min',
     forecast_days: String(SHORT_DAYS),
     timezone: 'auto',
     timeformat: 'unixtime',
   });
   try {
-    let res = await fetchJSON(`${FORECAST_URL}?${p}`, { signal });
+    let res = await fetchJSON(`${FORECAST_URL}?${p}`);
     if (!Array.isArray(res)) res = [res];
     const map = {};
     res.forEach((r, i) => {
@@ -513,10 +523,9 @@ export async function getCurrentMany(places, { signal, keep = true } = {}) {
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
         tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz,
-        ...(keep ? {} : { d: { elevation: r.elevation, tz, hourly, daily: { time: [], tmax: [], tmin: [] }, current: c } }),
       };
     });
-    if (keep) storage.write('favcur', { ids, at: Date.now(), map });
+    storage.write('favcur', { ids, at: Date.now(), map });
     return map;
   } catch (e) {
     if (cached && Date.now() - cached.at < FAV_MAX_AGE) return cached.map;

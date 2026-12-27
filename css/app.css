@@ -1112,6 +1112,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .rp-bars .snow { background: var(--snow); }
 .rp-bars .none { background: var(--fill2); }
 .rp-bars .unsure { opacity: .5; }
+.rp-bars .echo { background: var(--label2); opacity: .35; } /* Radar sieht etwas, es zählt aber nicht als Regen */
 .rp-bars .on::after { content: ''; position: absolute; left: 50%; bottom: 0; height: 36px; width: 1.5px; margin-left: -.75px; background: var(--label2); opacity: .55; }
 .ri-src { margin-top: 14px; font-size: 0.8125rem; color: var(--label2); }
 
@@ -1168,6 +1169,7 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .nc-bars i.dry { background: var(--fill2); }
 .nc-bars i.snow { background: var(--snow); }
 .nc-bars i.unsure { opacity: .38; }
+.nc-bars i.echo { background: var(--label2); opacity: .35; }
 .nc-ic.ui-ic { padding: 4px; color: var(--label2); }
 .nc-ic.nc-none { color: var(--notice); }
 .nc-axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--label2); margin-top: 4px; font-variant-numeric: tabular-nums; }

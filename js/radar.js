@@ -51,7 +51,7 @@ const saved = storage.read('mapLayers', {});
 Object.assign(st.layers, { rain: saved?.rain !== false, cloud: saved?.cloud === true });
 const { layers } = st;
 let L = null, map = null, places = null; // places: Schild des Orts und angetippter Ort (js/radar-place.js)
-let app = {};            // { now, onPick, onFrame } (js/app.js: placeWeather, …)
+let app = {};            // { shown, onPick, onFrame } (js/app.js)
 let demo = false;        // erster Start: Die Karte läuft als Hintergrund, ohne Bedienung
 let root = null, els = {};
 let stat = null;         // Hinweise über der Karte (js/radar-status.js)
@@ -88,7 +88,7 @@ export function loadLeaflet() {
 
 // ---------------- Öffentliche API ----------------
 
-/** o: { now: (t, past) => Wetter am gewählten Ort (js/radar-place.js), onPick: (Ort) => void, onFrame: ({ time, kind }) => void } */
+/** o: { shown: (Ort) => Daten von „Heute“, wenn er gewählt ist (js/radar-place.js), onPick: (Ort) => void, onFrame: ({ time, kind }) => void } */
 export function initRadarView(el, o) {
   root = el;
   app = o;
@@ -304,7 +304,7 @@ function createMap() {
   });
   updateNote();
   places = createRadarPlace({
-    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, now: (t, past) => app.now(t, past), known: (p) => app.known(p), tz: () => st.tz,
+    map, L, tl, panel: root.querySelector('.map-panel'), place: () => st.place, shown: (p) => app.shown(p), tz: () => st.tz,
     onPick: (p) => app.onPick(p), enabled: () => !demo && st.mode === 'radar', changed: placeChanged,
   });
   // Karte wächst oder schrumpft (breites Fenster): Mitte behalten

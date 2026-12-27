@@ -25,6 +25,14 @@ const day = (wet, code = 2) => ({ tz: 'Europe/Berlin', current: { code }, hourIn
 const say = (d, p, st = 'ok') => { const a = rainAnswer(d, p, st); return `${a.state}|${a.title}|${a.sub}`; };
 
 check('Trocken: bis wann, und für welchen Umkreis', say(day(null), radar()) === 'dry|Trocken bis mindestens 13:30|Kein Regen im Umkreis von 2 km', say(day(null), radar()));
+{
+  // Echo bei wolkenlosem Himmel zählt nicht als Regen, der Satz sagt es aber; steht in der Stundenleiste Regen, nennt er beide Quellen
+  const clear = (rate) => timeline({ t0: T0, near: 0, steps: Array.from({ length: 25 }, (_, k) => ({ lead: k * STEP, cover: k > 3 && k < 9 ? 0.8 : 0, rate, peak: 0, snow: false })) }, T0 + 60, () => ({ cloud: 0, wet: false }));
+  const got = [say(day(null), clear(1)), say(day(null), clear(5)), say(day(1), radar())];
+  check('Trocken trotz Echo: der Satz nennt es', got[0].endsWith('|Radar zeigt nur schwaches Echo') && got[1].endsWith('|Radar zeigt ein Echo, wohl kein Regen'), got.slice(0, 2).join(' / '));
+  check('Radar trocken, Stundenleiste nass: beide Quellen beim Namen', got[2] === 'dry|Laut Radar trocken bis 13:30|Vorhersage ab 13 Uhr: Leichter Regen', got[2]);
+  check('Ohne Vorhersage antwortet das Radar allein, in der Zeitzone des Orts', rainAnswer(null, radar(20, 45), 'ok', 'Europe/Berlin').title === 'Leichter Regen ab ca. 12:20' && rainAnswer(null, null, 'error').sub === 'Bitte später noch einmal versuchen');
+}
 check('Regen kommt: Satz des Radars', say(day(null), radar(20, 45)) === 'rain|Leichter Regen ab ca. 12:20|Etwa 25 Min., danach trocken', say(day(null), radar(20, 45)));
 check('Kein Radar am Ort: die Vorhersage sagt, wie lange es trocken bleibt', say(day(4), null, 'none') === 'none|Kein Regenradar verfügbar|Laut Vorhersage bis 16 Uhr trocken', say(day(4), null, 'none'));
 check('… mit „morgen“, wenn es erst am nächsten Tag regnet', say(day(20), null, 'none').endsWith('bis morgen 08 Uhr trocken'), say(day(20), null, 'none'));

@@ -5,13 +5,13 @@ import { MIN_PRECIP, RAIN_FROM, RAIN_SUN_MIN, CLOUD_CODE, ENSEMBLE, HIRES, KIND_
   DRIZZLE_MAX, LONG_RAIN, SHOWER_SUN, DRY_DAY_FROM,
   WARN_CONFIG, WARN_HOURS, WARN_RAIN_SUM_H } from '../js/config/thresholds.js';
 import { LIMITS } from '../js/config/sources.js';
-import { WET_CODES, SNOW_CODES, FEW_CODES, MIXED_CODES, DRIZZLE_CODES, DAY, isThunder, isCloudCode } from '../js/weathercodes.js';
+import { WET_CODES, SNOW_CODES, FEW_CODES, MIXED_CODES, DRIZZLE_CODES, DAY, isThunder, isCloudCode, isFreezing } from '../js/weathercodes.js';
 import { isPrecipCode, withRate, cloudCode, codeKind, precipKind } from '../js/wx.js';
 import { dayHours, daySegments, dayDrops } from '../js/days.js';
 import { daySpreads, hourBand } from '../js/spread.js';
 import { relHumidity } from '../js/math.js';
 
-const FREEZING = WARN_CONFIG.ice.freezingCodes;
+const FREEZING = [...WET_CODES].filter(isFreezing);
 const SHOWERS = new Set([80, 81, 82, 85, 86]), LONG = [...DAY.rain, ...DAY.snow], HOUR = 3600;
 const EPS = 1e-6;
 const ROUND = 0.05 + EPS; // mm: auf Zehntel gerundet

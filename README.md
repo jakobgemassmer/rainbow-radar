@@ -45,10 +45,12 @@ Wetter-Web-App ohne Framework, eigenen Server oder API-Key – als PWA installie
   - *Am Rand des DWD-Gebiets* gehen beide über 30 km ineinander über. Regen oder Schnee erkennt überall RainViewer.
   - *Ist der DWD-Radar nicht erreichbar,* zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.
   - *Farben:* Hell-, Mittel-, Dunkelblau = leichter Regen, Regen, starker Regen; Violett = Schnee; Gelb = Gewitterkern. Blasses Blau-Lila = Niesel, blasses Rosa-Lila = Griesel: unter etwa 0,2 mm/h, zählt nicht als Regen. Die Legende zeigt je vier Stufen, das Infoblatt (ⓘ) alle Farben mit Mengen.
+  - *Graue Balken:* Das Radar sieht dort etwas, das am Ort nicht als Regen zählt, etwa bei wolkenlosem Himmel.
+  - *Ortsschild und Blase* zeigen Temperatur, Wetter und Regensatz aus derselben Rechnung wie „Heute“ (`js/place-weather.js`).
   - *Wolken:* Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an 9 Punkten weitergeschoben. Nachts zählt das Wettermodell mit (zu 70 %, der stärkere Wert gilt); ab +60 Minuten geht das Bild bis +90 Minuten ganz ins Wettermodell über. Bei „Morgen“, außerhalb Europas oder ohne Bild nur das Wettermodell.
 - **Sichtweite:** Die Landschaft in der Kachel richtet sich nach dem Ort: Großstadt nach der Städteliste, Küste und Berge nach den Höhen im Umkreis von 10 km (Open-Meteo, Copernicus DEM; je Ort nur einmal abgefragt), sonst Dorf und Wald.
 - **Klima:** Mittel 1991–2020 und letztes volles Jahr aus der ERA5-Reanalyse (Copernicus C3S/ECMWF), Meerestemperatur aus Open-Meteo Marine (ab 2023).
-- **Warnungen:** amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise.
+- **Warnungen:** amtlich vom DWD (nur Deutschland), dazu aus der Vorhersage berechnete, als nicht amtlich markierte Hinweise. Glatteis gilt erst ab 0,2 mm gefrierendem Regen je Stunde als „Schwer“; warnt der DWD in Deutschland nicht vor Glätte, bleibt es bei „Markant“.
 
 ## Datenschutz
 

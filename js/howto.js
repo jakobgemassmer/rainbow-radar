@@ -15,6 +15,7 @@ import { OSM_URL, OSM_MAX_ZOOM } from './config/sources.js';
 import { RADAR_MAP as RM } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { uiIcon } from './icons.js';
+import { placeKey } from './state.js';
 import { $, $$, report } from './util.js';
 
 /** Übungen: Kennung, Überschrift, Satz davor und danach (touch: mit dem Finger, sonst mit der Maus) */
@@ -154,7 +155,7 @@ async function wireMap(box, ctx, ok) {
   map.attributionControl.setPrefix(false);
   L.tileLayer(OSM_URL, { maxZoom: OSM_MAX_ZOOM, className: 'base-tiles', attribution: `${MAP_BASE} · ${OPEN_METEO}` }).addTo(map);
   const pad = { ...MAP_PAD, top: MAP_PAD.topRem * parseFloat(getComputedStyle(document.documentElement).fontSize) };
-  const shown = createRadarPlace({ map, L, tl: { frames: [], idx: 0, current: null }, root: box, pad, place: () => place, now: () => ctx.today.data.current, tz: () => ctx.today.data.tz,
+  const shown = createRadarPlace({ map, L, tl: { frames: [], idx: 0, current: null }, root: box, pad, place: () => place, shown: (p) => (placeKey(p) === placeKey(place) ? { today: ctx.today, radar: ctx.rainState } : null), tz: () => ctx.today.data.tz,
     enabled: () => true, changed: () => { if (shown?.open) ok(); } });
   shown.draw();
   size = new ResizeObserver(() => { if (canvas.clientWidth) map?.invalidateSize({ animate: false }); });

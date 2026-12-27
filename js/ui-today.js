@@ -309,7 +309,7 @@ const NC_COUNT = RADAR_SPAN_MIN / STEP + 1;
 function rainBlock(say, p, isDay, wide) {
   const { state } = say, none = state === 'none';
   const icon = say.code == null ? uiIcon(none ? 'info' : 'radar', `ui-ic nc-ic nc-${state}`) : wxIcon(wxIconKey(say.code, isDay), 'wx nc-ic');
-  const bar = (x) => `<i class="${x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${x.wet ? Math.round(barHeight(x) * 100) : RAIN_BARS.dryPct}%"></i>`;
+  const bar = (x) => `<i class="${x.echo ? 'echo' : x.wet ? (x.snow ? 'snow' : '') : 'dry'}${x.sure ? '' : ' unsure'}" style="height:${Math.round(barHeight(x) * 100) || RAIN_BARS.dryPct}%"></i>`;
   const bars = p?.length ? p.map(bar).join('') : `<i class="dry" style="height:${RAIN_BARS.dryPct}%"></i>`.repeat(NC_COUNT);
   return `
     <div class="nc" id="rain-soon" data-state="${state}">

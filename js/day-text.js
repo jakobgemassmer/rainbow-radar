@@ -124,19 +124,19 @@ function verdict(d, di, idx, { night = false, soon = -1 } = {}) {
 }
 
 /**
- * Es regnet oder schneit gerade, das Fazit v nennt das aber nicht, weil es bald aufhört oder noch zur Nacht vor dem Tag gehört:
- * { rain: was noch fällt, text: ganzer Satz }, sonst null. end: letzte Stunde des Zeitraums, für den v gilt
+ * Es regnet oder schneit gerade oder noch in der Nacht vor dem Tag, das Fazit v nennt das aber nicht: { rain: was noch fällt,
+ * text: ganzer Satz }, sonst null. from, end: erste und letzte Stunde des Zeitraums, für den v gilt
  */
-function still(d, v, end, night) {
-  const h = d.hourly, s = d.hourIndex;
-  if (!isPrecipCode(h.code[s]) || (night && v.full)) return null;
+function still(d, v, from, end, night) {
+  const h = d.hourly, s = d.hourIndex, now = isPrecipCode(h.code[s]);
+  if (night && v.full) return null;
   const e = events(d, h.time.map((_, i) => i).filter((i) => i >= s && i <= end))[0];
-  if (e?.a !== s || v.list.some((x) => x.a < e.b)) return null;
+  if (!e || (now ? e.a !== s : e.a >= from) || v.list.some((x) => x.a < e.b)) return null;
   const idx = h.time.map((_, i) => i).filter((i) => i >= e.a && i < e.b), x = describe(d, idx, false);
   // „ein paar Tropfen“ passt zu „Vereinzelt …“, nicht zu „Leichter Regen“
-  const word = x.word === WORD_DROPS && !FEW_CODES.has(h.code[s]) ? (x.drizzle ? 'Nieselregen' : 'etwas Regen') : x.word;
+  const word = x.word === WORD_DROPS && !FEW_CODES.has(h.code[e.a]) ? (x.drizzle ? 'Nieselregen' : 'etwas Regen') : x.word;
   const then = v.rain ? v.text : v.sky;
-  return { rain: x, text: `Noch ${word}${then ? `, ${v.own ? '' : 'danach '}${then}` : ''}` };
+  return { rain: x, text: `${now ? 'Noch' : 'Nachts noch'} ${word}${then ? `, ${v.own ? '' : 'danach '}${then}` : ''}` };
 }
 
 // ---------- Zusätze ----------
@@ -198,7 +198,7 @@ export function dayText(d, now = Date.now() / 1000) {
   const day = today.length > 0 && (hour < T.halfFrom || light.length >= T.lightH), next = dayOf(ti + 1);
   const idx = day ? today : h.time.map((_, i) => i).filter((i) => i >= s && (next.length ? i < next[0] : h.time[i] < now + T.trendH * HOUR_S));
   if (!idx.length) return [];
-  const v = verdict(d, ti, idx, { night: !day, soon: s + T.soonH }), now0 = still(d, v, idx.at(-1), !day);
+  const v = verdict(d, ti, idx, { night: !day, soon: s + T.soonH }), now0 = still(d, v, idx[0], idx.at(-1), !day);
   const lead = day ? (hour < T.halfFrom ? 'Heute' : 'Heute noch') : hour >= T.nightFrom ? 'Nachts' : 'Abends';
   const more = extras(d, idx, now0?.rain.ice ? now0.rain : v.rain, { night: !day, hi: d.daily.tmax?.[ti] }), urgent = (t) => /Glätte|Stürmisch/.test(t);
   const first = now0 ? now0.text : v.own ? v.text[0].toUpperCase() + v.text.slice(1) : `${lead} ${v.text}`;

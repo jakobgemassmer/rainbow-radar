@@ -210,6 +210,10 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   const raw = views.filter((f) => /\bfc\??\.data\??\.(?!tz\b)/.test(plain(`js/${f}`)) || imports(`js/${f}`).some((m) => m === 'settle.js')
     || /\b(?:normalizeForecast|withRadar|withRain|withPast|closeSky|withStation|withMosmix|blendForecast|blendRamp)\b/.test(plain(`js/${f}`)));
   check('Keine Ansicht liest Rohdaten der Vorhersage', views.length > 5 && !raw.length, raw.join(', '));
+  // Wetter an einem Ort zu einer Zeit: nur aus js/place-weather.js und js/rain-answer.js. Radarkarte, Favoriten und Übung zeichnen bloß
+  const own = ['radar-place.js', 'radar.js', 'howto.js', 'ui-favs.js', 'ui-today.js', 'side.js', 'fav-menu.js', 'app.js']
+    .flatMap((f) => (plain(`js/${f}`).match(/\b(?:timeline|rainText|codeForRate|nowCode|weatherAt|judgePast|rainSoon)\(/g) || []).map((x) => `${f}: ${x}`));
+  check('Radarkarte und Listen rechnen kein eigenes Wetter', !own.length, own.join(', '));
 }
 
 // ---------- Jeder Konfigurationswert wird benutzt ----------

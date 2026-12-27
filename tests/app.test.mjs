@@ -30,7 +30,7 @@ import { widthFix } from '../js/viewport.js';
 import { parseMosmix, withMosmix, mosmixUrl, mosmixWeight, fetchMosmix } from '../js/mosmix.js';
 import { distKm } from '../js/math.js';
 import { rankPlaces } from '../js/typo.js';
-import { weatherAt } from '../js/at-time.js';
+import { weatherAt } from '../js/place-weather.js';
 import { gpsPlace, placeKey, cachePut, cacheGet, storage, on, setSetting, getSettings } from '../js/state.js';
 import { radarFrames, tomorrowFrames, sameFrames, nearestFrame, timelineUnit, NC_LEADS } from '../js/radar-frames.js';
 
