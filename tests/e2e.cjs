@@ -790,6 +790,12 @@ async function shortTest(browser, base, errors) {
       await page.click('label:has(input[name="pollen"][value="alder"])');
       await closeSettings(page);
       {
+        await openSettings(page);
+        const contact = await page.evaluate(() => { const box = [...document.querySelectorAll('.sheet .group-title')].find((e) => e.textContent === 'Kontakt')?.nextElementSibling; const links = (e) => [...e.querySelectorAll('a')].map((a) => a.getAttribute('href')).join();
+          return { text: box?.innerText.trim(), links: box && links(box), foot: document.querySelector('.sheet .set-foot').innerText, footLinks: links(document.querySelector('.sheet .set-foot')) }; });
+        check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gemassmer.apps@gmail.com' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
+          && contact.links === 'mailto:gemassmer.apps@gmail.com' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
+        await closeSettings(page);
         // Methodik › Radar: zwei Ebenen tief, Zurück-Geste des Browsers und Escape gehen je eine Seite zurück
         await openSettings(page, 'methodik', 'm-radar');
         const title = () => page.evaluate(() => (document.querySelector('.sheet.show') ? document.querySelector('.sheet-title').textContent : '–'));

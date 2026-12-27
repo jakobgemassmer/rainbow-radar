@@ -1,4 +1,4 @@
-// Einstellungen: ein Blatt mit Anzeige, Einheiten und „Über die App“, dahinter Unterseiten (js/sheet.js: pushSheet). Es öffnet sich
+// Einstellungen: ein Blatt mit Anzeige, Einheiten, „Über die App“ und Kontakt, dahinter Unterseiten (js/sheet.js: pushSheet). Es öffnet sich
 // über das Symbol oben rechts in „Orte“, im breiten Fenster über die Seitenleiste. Die Texte zu Methodik, Quellen und Datenschutz
 // stehen in js/ui-info.js.
 import { uiIcon } from './icons.js';
@@ -9,7 +9,7 @@ import { POLLEN, pollenSelection } from './air.js';
 import { POLLEN_MAX } from './config/display.js';
 import { canInstall } from './install.js';
 import { openSheet, pushSheet, redrawSheet } from './sheet.js';
-import { methodTopics, dataSources, licenceNotes, privacy, aboutHtml, DISCLAIMER } from './ui-info.js';
+import { methodTopics, dataSources, licenceNotes, privacy, aboutHtml, contactHtml, DISCLAIMER } from './ui-info.js';
 import { esc, $, $$ } from './util.js';
 import { howtoHtml, wireHowto, startHowto } from './howto.js';
 
@@ -35,6 +35,7 @@ function mainHtml() {
     ${group('Einheiten', Object.entries(UNIT_OPTIONS).map(([k, opts]) => choice(`u-${k}`, UNIT_LABELS[k], opts, s[k])).join(''))}
     ${group('Über die App', goRow('howto', 'Gesten ausprobieren') + goRow('methodik', 'Methodik') + goRow('quellen', 'Datenquellen') + goRow('daten', 'Datenschutz')
     + (canInstall() ? `<button type="button" class="row set-row" data-action="install"><span class="row-text"><span class="row-title">App installieren</span></span>${uiIcon('install', 'ui-ic set-ic')}</button>` : ''))}
+    ${group('Kontakt', text('', contactHtml()))}
     <p class="set-foot">${aboutHtml()}</p></div>`;
 }
 

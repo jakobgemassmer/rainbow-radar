@@ -9,6 +9,7 @@ import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FR
 import { NOWCAST, SAT_CLOUDS } from './config/tuning.js';
 
 const REPO = 'https://github.com/jakobgemassmer/rainbow-radar';
+const MAIL = 'gemassmer.apps@gmail.com';
 
 /** Methodik nach Themen: [{ id, title, text, items: [[Überschrift, Text]] }] – erst, was überall gilt, dann je Ansicht */
 export function methodTopics() {
@@ -118,5 +119,7 @@ export function privacyHtml() {
 }
 
 export const DISCLAIMER = 'Alle Angaben ohne Gewähr. Berechnete Hinweise ersetzen keine amtlichen Warnungen.';
-/** Fußzeile: Version, Urheber, Lizenz */
-export const aboutHtml = () => `Rainbow Radar · Version ${APP_VERSION}<br>© Jakob Gemassmer<br>Open Source (${link('https://www.gnu.org/licenses/agpl-3.0.de.html', 'GNU AGPL v3')}) · ${link(REPO, 'GitHub')}`;
+/** Wer die App verantwortet */
+export const contactHtml = () => `Verantwortlich: Jakob Gemassmer, <a href="mailto:${MAIL}">${MAIL}</a>`;
+/** Fußzeile: Version, Quelltext, Lizenz */
+export const aboutHtml = () => `Rainbow Radar · Version ${APP_VERSION}<br>Open-Source-Projekt auf ${link(REPO, 'GitHub')}, Lizenz: AGPL-3.0`;
