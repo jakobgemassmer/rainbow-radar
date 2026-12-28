@@ -3,7 +3,7 @@
 import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
-import { esc, placeSubtitle } from './util.js';
+import { esc, placeSubtitle, noted } from './util.js';
 import { errorCard, pickPlaceCard } from './ui-parts.js';
 import { retryAt } from './api.js';
 import { sourceLine } from './credits.js';
@@ -144,7 +144,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
     </div>`;
 
   root.innerHTML = head + '<div class="clim-col">' + seg + hero(ms, d, { oneYear, yr, cur, sea, snowy, lat: place.lat, fc, shown, tz })
-    + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">Klimadiagramm${oneYear ? ' · ' + yr : ''}</h2>
+    + `<section class="card" aria-labelledby="clim-chart-t"><h2 class="card-title" id="clim-chart-t">${noted('Klimadiagramm', oneYear && yr)}</h2>
         <div class="clim-chart" id="clim-chart"></div>${legend(ms, sea, snowy)}</section></div>`
     + table(ms, { oneYear, yr, cur, sea, snowy, seaFrom: d.sea?.from })
     + sourceLine('klima', place);
@@ -230,7 +230,7 @@ function hero(ms, d, { oneYear, yr, cur, sea, snowy, lat, fc, shown, tz }) {
   }
 
   return `<section class="card clim-hero" aria-labelledby="clim-hero-t">
-      <h2 class="card-title" id="clim-hero-t">${oneYear ? `${MONTHS[cur]} ${yr}` : `${MONTHS[cur]} · üblicherweise`}</h2>
+      <h2 class="card-title" id="clim-hero-t">${noted(MONTHS[cur], oneYear ? yr : 'üblicherweise')}</h2>
       <div class="clim-now">
         ${wxIcon(monthIcon(c, lat, cur), 'wx clim-wx', '')}
         <div><div class="clim-temps"><span style="${tempInk(c.tmax)}">${deg(c.tmax)}</span><span class="clim-sl"> / </span><span class="clim-lo" style="${tempInk(c.tmin)}">${deg(c.tmin)}</span></div>
@@ -375,7 +375,7 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
     ? `Jahr ${yr}`
     : `Mittel ${NORMAL_FROM}–${NORMAL_TO}${sea ? ` · Meer: Ø ${seaFrom}–${yr}` : ''}`;
   return `<section class="card" id="clim-table" aria-labelledby="clim-table-t">
-      <h2 class="card-title" id="clim-table-t">Klimatabelle${oneYear ? ' · ' + yr : ''}</h2>
+      <h2 class="card-title" id="clim-table-t">${noted('Klimatabelle', oneYear && yr)}</h2>
       <div class="clim-tw"><table class="clim-table">
         <thead>
           <tr><td></td>${g('Temperatur', tempCols, IC.thermo(CC.icon.tile))}${snowy ? g('Niederschlag', 2, IC.precip()) : g('Regen', 2, IC.drop(CC.icon.tile))}${g('Sonne', 1, IC.sun(CC.icon.tile))}</tr>

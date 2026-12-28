@@ -5,14 +5,14 @@ import { M15_S } from './config/sources.js';
 import { TWILIGHT_MIN, SUN_LEVEL } from './config/thresholds.js';
 import { HOUR_S } from './time.js';
 
-/** Dämmerung: so lange nach Sonnenuntergang gilt noch „Heute“ (s) */
+/** Dämmerung: so lange nach Sonnenuntergang gilt noch „heute“ (s) */
 const TWILIGHT = TWILIGHT_MIN * 60;
 
 /** Welcher Sonnentag gezeigt wird: heute, ab 30 Min. nach Sonnenuntergang der nächste */
 export function sunDay(d, ti, now) {
   const set = d.daily.sunset[ti];
-  if (set && now > set + TWILIGHT && ti + 1 < d.daily.time.length) return { i: ti + 1, label: 'Morgen' };
-  return { i: ti, label: 'Heute' };
+  if (set && now > set + TWILIGHT && ti + 1 < d.daily.time.length) return { i: ti + 1, label: 'morgen' };
+  return { i: ti, label: 'heute' };
 }
 
 /**

@@ -57,6 +57,8 @@ export function lru(max) {
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+/** Titel einer Kachel mit kleinem Zusatz, wofür sie gilt: „Wind aktuell“, „Sonne morgen“, „Klimatabelle 2025“ */
+export const noted = (name, note) => `${esc(name)}${note ? ` <span class="tt-n">${note}</span>` : ''}`;
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

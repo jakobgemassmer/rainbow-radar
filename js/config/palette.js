@@ -6,11 +6,12 @@ import { frozen } from './freeze.js';
 
 // ---------------- Temperatur ----------------
 
-/** °C → Farbe: dunkelblau (Frost) – blau – Flieder – Rosa – Orange – Rot – Dunkelrot. Dazwischen wird in OKLCH
- *  gemischt (wahrnehmungsgleich, kein grauer Übergang zwischen Blau und Orange); js/charts.js tempColor. */
+/** °C → Farbe: dunkelblau (Frost) – blau – grau (mild) – Sand – Orange – Braunrot (Hitze). Dazwischen wird in OKLCH
+ *  gemischt (wahrnehmungsgleich); 10 bis 14 °C stehen eng, sonst liefe die Mischung über Grün. js/charts.js tempColor. */
 export const TEMP_STOPS = frozen([
-  [-20, [28, 52, 150]], [-5, [40, 100, 215]], [5, [70, 150, 235]], [12, [150, 140, 220]],
-  [20, [245, 150, 60]], [28, [230, 75, 45]], [36, [170, 25, 35]], [45, [100, 10, 25]],
+  [-20, [8, 33, 79]], [-8, [11, 64, 156]], [0, [31, 111, 214]], [6, [106, 166, 234]],
+  [10, [169, 182, 198]], [12, [185, 182, 176]], [14, [205, 182, 140]], [18, [232, 168, 58]],
+  [23, [238, 138, 0]], [28, [204, 90, 0]], [34, [148, 52, 0]], [45, [90, 26, 0]],
 ]);
 /** °C – Schrittweite der vorab berechneten Farbtabelle */
 export const TEMP_STEP = 0.5;
