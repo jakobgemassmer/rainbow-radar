@@ -4000,17 +4000,18 @@ async function shortTest(browser, base, errors) {
   }
 
   // ---------- 19. Warnungen in allen Ansichten: Talwarnung zuerst, Name in der Tageszeile, Banner im Tagesdetail, Dreieck am Favoriten ----------
-  if (turn('19', 12)) {
-    const open = async (dwd, opts = {}) => {
+  if (turn('19', 20)) {
+    const open = async (dwd, opts = {}, stored = {}) => {
       api.dwd = dwd;
       const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block', ...opts });
       await routeApis(ctx);
       await seedFavs(ctx);
+      await ctx.addInitScript((s) => { for (const [k, v] of Object.entries(s)) localStorage.getItem(k) || localStorage.setItem(k, JSON.stringify(v)); }, stored);
       const page = await ctx.newPage(), errors = []; watch(page, errors);
       await page.goto(BASE + '#heute');
       await page.waitForSelector('.warn-banner');
       await splashGone(page);
-      return { ctx, page, done: async () => { allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => `Warnungen (${dwd}): ` + e)); await ctx.close(); } };
+      return { ctx, page, done: async () => { allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|429|Failed to load|ERR_FAILED/.test(e)).map((e) => `Warnungen (${dwd}): ` + e)); await ctx.close(); } };
     };
     const banner = (page) => page.$eval('#view-heute .warn-banner', (e) => ({ title: e.querySelector('strong').textContent, more: e.querySelector('.wb-more')?.textContent ?? '', cut: [...e.querySelectorAll('strong, .wb-text > span')].some((x) => x.scrollWidth > x.clientWidth) }));
     const { page, done } = await open('wind');
@@ -4033,9 +4034,12 @@ async function shortTest(browser, base, errors) {
     const day = await page.$$eval('.sheet .day-warns .warn-banner', (l) => l.map((e) => e.querySelector('.wb-text').textContent));
     check('Tagesdetail: Warnungen über den Tagesabschnitten, mit Uhrzeit und Quelle', day.length === 2 && /^Warnung: Sturmböen, 60–70 km\/h(Bis \d\d:\d\d|Ganztägig) · DWD$/.test(day[0]) && /^Warnung: Schwere Sturmböen ab 1500 m/.test(day[1])
       && await page.evaluate(() => document.querySelector('.day-warns').getBoundingClientRect().bottom <= document.querySelector('.sheet .seg-grid').getBoundingClientRect().top), day.join(' | '));
+    const windTile = () => page.$eval('.sheet .day-tiles .wind-s', (e) => ({ gust: e.querySelector('.ws-n p:last-child b').textContent, foot: e.querySelector('.tile-foot').textContent, wide: e.scrollWidth > e.clientWidth }));
+    const warned = await windTile();
+    check('Tagesdetail: Die Windkachel nennt den höchsten Wert der Warnung am Ort und woher er ist', warned.gust === '70' && warned.foot === 'Sturmwarnung (DWD)' && !warned.wide, JSON.stringify(warned));
     await page.screenshot({ path: path.join(OUT, '192-warnung-tag.png') });
     for (let k = 0; k < 3; k++) await page.click('.sheet [data-nav="1"]');
-    check('Tagesdetail: Tag ohne Warnung hat kein Banner', await page.$('.sheet .day-warns') === null);
+    check('Tagesdetail: Tag ohne Warnung hat kein Banner, die Windkachel den Wert der Vorhersage', await page.$('.sheet .day-warns') === null && !/DWD/.test((await windTile()).foot));
     await page.keyboard.press('Escape');
     await page.click('.tabbar a[data-view="orte"]');
     const marks = () => page.$$eval('#fav-list .row-title', (l) => l.map((e) => { const m = e.querySelector('.warn-mark'), n = e.querySelector('.fav-warned > span'); return { name: e.textContent, warn: !!m, beside: !m || Math.abs(m.getBoundingClientRect().top + m.getBoundingClientRect().height / 2 - n.getBoundingClientRect().top - n.getBoundingClientRect().height / 2) < 3 }; }));
@@ -4052,7 +4056,23 @@ async function shortTest(browser, base, errors) {
     await berg.page.waitForTimeout(1500);
     check('Favoriten: kein Dreieck für eine Warnung, die nur in den Bergen gilt', await berg.page.$('.warn-mark') === null);
     await berg.done();
-    api.dwd = false;
+    // Open-Meteo lehnt ab: Das Vorladen ruht, die Warnungen der Favoriten kommen trotzdem (vom DWD)
+    api.fail = '429'; api.bright = true;
+    const out = await open('wind');
+    await out.page.click('.tabbar a[data-view="orte"]');
+    await out.page.waitForFunction(() => document.querySelectorAll('#fav-list .warn-mark').length === 2, null, { timeout: 10000 }).catch(() => {});
+    const all = await out.page.$$eval('#fav-list .row-title', (l) => l.map((e) => !!e.querySelector('.warn-mark')));
+    check('Favoriten: Dreieck an jedem gewarnten Ort, auch wenn Open-Meteo ablehnt', all.length === 2 && all.every(Boolean), all.join());
+    await out.done();
+    // … und die Bergwarnung bleibt eine: Es zählt die Höhe des Orts (40 m), nicht die der Station auf dem Berg
+    const ersatz = mock.brightForecast;
+    mock.brightForecast = (t) => { const r = ersatz(t); for (const s of r.sources) s.height = 2000; return r; };
+    const hill = await open('berg', {}, { 'rr:v1:favcur': { ids: '', at: 0, map: { '52.524,13.411': { elevation: 40 } } } });
+    const far = await banner(hill.page);
+    check('Ersatz-Vorhersage einer Bergstation: Die Warnung ab 1500 m gilt nicht als Warnung am Ort', far.title === 'Schwere Sturmböen ab 1500 m', JSON.stringify(far));
+    await hill.done();
+    mock.brightForecast = ersatz;
+    api.dwd = false; api.fail = null; api.bright = false;
   }
 
   turn('Ende', 0);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
 import { fmtHMin } from '../js/time.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, dayLimit, placeArea } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, placeHeight, dayLimit, placeArea } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -120,6 +120,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const none = peekForecast(place, { maxAgeMs: -1 });
   check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
     reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
+  // Höhe des Orts für die Bergwarnungen: gespeicherte Vorhersage, sonst Sammelabfrage der Favoriten, sonst unbekannt
+  const fav = { lat: 47.829, lon: 7.945 };
+  storage.write('favcur', { ids: 'x', at: t0, map: { [placeKey(fav)]: { temp: 5, elevation: 647 } } });
+  check('Höhe des Orts: aus der Vorhersage, der Favoritenliste oder unbekannt', placeHeight(place) === 40 && placeHeight(fav) === 647 && placeHeight({ lat: 50, lon: 8 }) === null, [placeHeight(place), placeHeight(fav)].join());
   delete globalThis.localStorage;
 }
 

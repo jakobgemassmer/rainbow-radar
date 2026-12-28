@@ -16,7 +16,8 @@ export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem'
 /**
  * Berechnete Hinweise für die nächsten WARN_HOURS Stunden (js/config/thresholds.js).
  * @param d  normalisierte Vorhersage (api.normalizeForecast)
- * @returns  [{ id, source:'calc', kind, title, level, start, end, peak:{type,value} }]
+ * @returns  [{ id, source:'calc', kind, title, level, start, end, open, peak:{type,value} }] – open: Er reicht bis an den Rand der
+ *           WARN_HOURS Stunden, das wahre Ende ist nicht bekannt
  */
 export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   const h = d?.hourly;
@@ -125,6 +126,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
         flush(); // mehr als eine Stunde Pause => neuer Zeitraum
       }
     }
+    if (cur && !gap) cur.open = true;
     flush();
   }
   return out.sort(byLevel);
@@ -289,6 +291,9 @@ export function mergeWarnings(official, calc, elevation = null) {
   const own = calc.filter((w) => !here.some((o) => covers(o, w))).map((w) => (w.kind === 'ice' && w.level > level ? { ...w, level } : w));
   return [...here, ...own.sort(byLevel), ...above];
 }
+
+/** Stärkste Böe (km/h), vor der der DWD am Ort warnt („60–70“: 70), oder null */
+export const warnedGust = (list) => list.reduce((m, w) => (w.gust && !w.above ? Math.max(m, w.gust[1] ?? w.gust[0]) : m), 0) || null;
 
 /** Zeitraum des Tages i ab jetzt, für den eine Warnung zählt: [von, bis] (s); time: Tagesanfänge der Vorhersage */
 export const daySpan = (time, i, now = Date.now() / 1000) => [Math.max(time[i], now), time[i + 1] ?? time[i] + DAY_S];

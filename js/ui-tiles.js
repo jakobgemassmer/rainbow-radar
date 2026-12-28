@@ -200,14 +200,15 @@ function windWide(c) {
 }
 /**
  * Kompass und Zahlen teilen sich die Breite: Die Zahlen brechen nie um, der Kompass bekommt, was übrig bleibt.
- * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten
+ * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten,
+ * foot: Zeile darunter
  */
-export const windSmall = ({ windDir: dir, wind, gust }, { id = 't-wind', gustText = U.wind(gust, false) } = {}) => {
+export const windSmall = ({ windDir: dir, wind, gust }, { id = 't-wind', gustText = U.wind(gust, false), foot = U.beaufortText(wind) } = {}) => {
   const row = (n, what) => `<p><b>${n}</b><span>${U.windUnit()}<br>${what}</span></p>`;
   return `<section class="tile wind-s" aria-labelledby="${id}" aria-describedby="${id}-dir">
       <span class="sr-only" id="${id}-dir">${dir != null ? `Wind aus ${esc(U.compassLong(dir))}` : ''}</span><h3 class="tile-title" id="${id}">Wind</h3>
       <div class="ws">${compassRose(dir, wind, swayStyle(wind, gust), true, `${id}-clip`)}<div class="ws-n">${row(U.wind(wind, false), 'Wind')}${row(gustText, 'Böen')}</div></div>
-      <p class="tile-foot">${esc(U.beaufortText(wind))}</p>
+      <p class="tile-foot">${esc(foot)}</p>
     </section>`;
 };
 

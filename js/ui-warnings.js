@@ -21,16 +21,18 @@ function fmtRange(w, tz) {
   const now = Math.floor(Date.now() / 1000);
   const a = w.start && w.start > now ? when(w.start, tz) : 'Jetzt';
   const b = w.end ? when(w.end, tz) : 'auf Weiteres';
+  const sameDay = w.start > now && w.end && dayKey(w.start, tz) === dayKey(w.end, tz);
+  if (w.open) return `${a} bis mindestens ${sameDay ? fmtTime(w.end, tz) : b}`;
   // gleicher Tag: "Heute 14:00–20:00"
-  if (w.start > now && w.end && dayKey(w.start, tz) === dayKey(w.end, tz)) return `${a}–${fmtTime(w.end, tz)}`;
+  if (sameDay) return `${a}–${fmtTime(w.end, tz)}`;
   return `${a} – ${b}`;
 }
 
-/** Uhrzeiten einer Warnung an einem Tag: „03:00–18:00“, „ab 18:00“, „bis 06:00“; from, to: Zeitraum (js/warnings.js: daySpan) */
+/** Uhrzeiten einer Warnung an einem Tag: „03:00–18:00“, „ab 18:00“, „bis 06:00“, bei offenem Ende „mindestens bis 06:00“; from, to: Zeitraum (js/warnings.js: daySpan) */
 function dayRange(w, [from, to], today, tz) {
   const a = w.start > from && fmtTime(w.start, tz), b = w.end != null && w.end < to && fmtTime(w.end, tz);
-  if (a) return b ? `${a}–${b}` : `ab ${a}`;
-  return b ? `bis ${b}` : today ? 'ab jetzt' : 'ganztägig';
+  if (a) return b ? `${a}${w.open ? ' bis mindestens ' : '–'}${b}` : `ab ${a}`;
+  return b ? `${w.open ? 'mindestens ' : ''}bis ${b}` : today ? 'ab jetzt' : 'ganztägig';
 }
 
 /** Name der Warnung; gilt sie erst oberhalb des Orts, mit der Höhe: „Sturmböen ab 1500 m“ */

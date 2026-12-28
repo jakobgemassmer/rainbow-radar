@@ -479,6 +479,10 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   }
 }
 
+/** Höhe des Orts (m) aus dem, was gespeichert ist (Vorhersage, sonst Sammelabfrage der Favoriten), oder null. Die Ersatz-Vorhersage
+ *  (js/dwd-forecast.js) kennt nur die Höhe ihrer Station, und die steht oft auf dem Berg */
+export const placeHeight = (place) => peekForecast(place)?.data.elevation ?? storage.read('favcur', {})?.map?.[placeKey(place)]?.elevation ?? null;
+
 /** Vorhersage nur für heute und morgen: angetippter Ort auf der Radarkarte. Sie enthält alles, woraus „Heute“ Temperatur, Regen und
  *  Symbol ableitet, damit beide dasselbe sagen; nichts davon wird gespeichert */
 export async function getShortForecast({ lat, lon }) {
@@ -519,7 +523,7 @@ export async function getCurrentMany(places) {
       const hourly = hourlyFrom(r.hourly), { current: c } = nowParts({ hourly, live: r.current }, Date.now()), tz = r.timezone ? validTz(r.timezone) : '';
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
-        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz,
+        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz, elevation: r.elevation,
       };
     });
     storage.write('favcur', { ids, at: Date.now(), map });

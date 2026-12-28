@@ -1,7 +1,8 @@
 // Test der berechneten Warnungen mit simulierten Daten.  Aufruf: node tests/warnings.test.mjs
 import { createRequire } from 'node:module';
 import { normalizeForecast } from '../js/api.js';
-import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, daySpan, warningsIn } from '../js/warnings.js';
+import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, warnedGust, daySpan, warningsIn } from '../js/warnings.js';
+import { warningBanner, dayWarnings } from '../js/ui-warnings.js';
 import { SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 
 const require = createRequire(import.meta.url);
@@ -213,6 +214,7 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Tal (700 m): Talwarnung vor der stärkeren ab 1500 m', names(valley) === 'Sturmböen | Schwere Sturmböen ab 1500', names(valley));
   check('Berg (1600 m): beide gelten, die stärkere zuerst', names(top) === 'Schwere Sturmböen | Sturmböen', names(top));
   check('Höhe des Orts unbekannt: keine Warnung wird zurückgestellt', !mergeWarnings(both, []).some((w) => w.above));
+  check('Stärkste Böe, vor der gewarnt wird: der obere Wert; die für die Berge zählt im Tal nicht', warnedGust(valley) === 70 && warnedGust(top) === 100 && warnedGust([{ gust: [140, null] }, { gust: null }]) === 140 && warnedGust([{ gust: null }]) === null && warnedGust([]) === null);
   const t = Date.now() / 1000, storm = { source: 'calc', kind: 'gust', level: 2, title: 'Sturmböen', start: t, end: t + 3600 }, high = both.filter((w) => w.from);
   check('Nur eine Bergwarnung: Der berechnete Hinweis im Tal bleibt und steht davor', names(mergeWarnings(high, [storm], 700)) === 'Sturmböen | Schwere Sturmböen ab 1500' && mergeWarnings(high, [storm], 1600).length === 1);
   check('Favorit: Dreieck für die Talwarnung', warnedAt({ lat: 47.49, lon: 11.1 }, 700));
@@ -243,6 +245,16 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Endet sie um Mitternacht, gehört sie nicht mehr zum nächsten Tag', days(w(20 * 3600, D), 3600) === '100');
   check('Heute zählt nur, was noch kommt', days(w(0, 6 * 3600), 7 * 3600) === '000');
   check('Ohne Beginn und Ende: jeder Tag', days(w(null, null), 3600) === '111');
+}
+
+// Berechnete Hinweise reichen WARN_HOURS Stunden weit: Hält das Wetter an, ist ihr Ende offen
+{
+  const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const frost = (hours) => { const d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal')); for (const k of ['temp', 'feels', 'dew']) d.hourly[k] = d.hourly[k].map((_, i) => (i < d.hourIndex + hours ? -12 : 5)); return { d, list: computeWarnings(d).filter((w) => w.kind === 'frost') }; };
+  const on = frost(99), off = frost(30), days = ({ d, list }) => d.daily.time.slice(0, 4).map((_, i) => { const span = daySpan(d.daily.time, i); return text(dayWarnings(warningsIn(list, span), span, i === 0, d.tz)); });
+  check('Frost über die 48 Stunden hinaus: „bis mindestens …“', on.list[0]?.open === true && /Jetzt bis mindestens \S+ \d\d:\d\d/.test(text(warningBanner(on.list, on.d.tz))), text(warningBanner(on.list, on.d.tz)));
+  check('… endet er vorher, steht das Ende da', !off.list[0]?.open && /Jetzt – /.test(text(warningBanner(off.list, off.d.tz))), text(warningBanner(off.list, off.d.tz)));
+  check('Tagesdetail: „Mindestens bis“ nur am letzten Tag', days(on).filter((x) => /Mindestens bis/.test(x)).length === (days(on)[2] ? 1 : 0) && !days(off).some((x) => /mindestens/i.test(x)), days(on).join(' | '));
 }
 
 // Amtlich ohne Beginn oder mit ungültigem Ende: keine NaN-Zeiten; die Warnung gilt von jeher bzw. bis auf Weiteres

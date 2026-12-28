@@ -21,7 +21,7 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresho
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
-import { daySpan, warningsIn } from './warnings.js';
+import { daySpan, warnedGust, warningsIn } from './warnings.js';
 import { dayWarnings, warnName } from './ui-warnings.js';
 import { flipTile, resetFlips } from './ui-tiles.js';
 import { RAIN_WORDS, SKELETON } from './config/display.js';
@@ -248,7 +248,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
   const agg = aggregate(d, idx) || {};
   const segs = daySegments(d, i), story = dayStory(d, i);
   const code = dl.code[i];
-  const span = daySpan(dl.time, i), warns = dayWarnings(warningsIn(current.warnings, span), span, isToday(i), tz);
+  const span = daySpan(dl.time, i), warned = warningsIn(current.warnings, span), warns = dayWarnings(warned, span, isToday(i), tz);
   const waiting = current.pending && i >= MEDIAN_FROM_DAY;
   const spreadNote = waiting ? `<p class="unc-note"><span class="conf conf-wait">Vorhersage ${PENDING}</span></p>` : ds ? `<p class="unc-note"><span class="unc-head">${confBadge(ds.level, LEVEL_DETAIL[ds.level])}</span>${daySpans(dl, i, ds)}</p>` : '';
 
@@ -276,7 +276,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${openNote(d, i)}
     </section>
 
-    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000 })}`;
+    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000, warned: warnedGust(warned) })}`;
 
   body.onclick = (e) => {
     const flip = e.target.closest('.flip-btn');

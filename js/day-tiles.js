@@ -67,8 +67,8 @@ function versus(d, i) {
   return `<p class="temp-vs"><svg${down ? ' class="down"' : ''} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/>${diff ? ARROW : SAME}</svg><b>${text}</b></p><p class="temp-than">${today ? (diff ? 'wird es morgen' : 'bleibt es morgen') : `${diff ? 'als' : 'wie'} ${i === 1 ? 'heute' : 'am Vortag'}`}</p>`;
 }
 
-/** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, scene: Landschaft (js/scene.js), now (s) } */
-export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
+/** Alle Kacheln des Tages i. o: { idx: Stunden, agg: ihre Werte, segs: Tagesabschnitte, ds: Spannen der Modelle, lat, scene: Landschaft (js/scene.js), now (s), warned: Böe, vor der der DWD warnt (js/warnings.js: warnedGust) } */
+export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now, warned }) {
   const dl = d.daily, h = d.hourly;
   const tile = (id, title, big, foot, { mid = '', cls = '', fx = '', word = '' } = {}) => `<section class="tile${cls ? ` ${cls}` : ''}${fx ? ' has-fx' : ''}" aria-labelledby="d-${id}">${fx}
       <h3 class="tile-title" id="d-${id}">${title}</h3>${word ? `<div class="aq-row"><p class="tile-big">${big}</p><span class="aq-word">${word}</span></div>` : `<p class="tile-big">${big}</p>`}${mid}<p class="tile-foot">${foot}</p></section>`;
@@ -77,7 +77,8 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   const turn = (id, name, own, o) => curved(`d-${id}`, { name, own, ...o });
   const MID = 'Tagesmittel';
 
-  const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i];
+  // Warnt der DWD vor stärkeren Böen, als das Modell zeigt, gilt sein Wert: Sonst stünde unter „Sturmböen, 60–70 km/h“ eine kleinere Zahl
+  const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i], storm = warned > (gust ?? 0);
   // Bewölkung wie im Tagessymbol darüber: die hellen Stunden, heute ab jetzt (js/days.js: skyHours); den ganzen Verlauf zeigt die Rückseite
   const today = isToday(i), ahead = fromNow(d, idx), seen = skyHours(d, ahead), cover = mean(pick(h.cloud || [], seen)), uv = dl.uvMax[i], sky = cover == null ? null : cloudCode(cover);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
@@ -90,7 +91,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now }) {
   return `<div class="tiles day-tiles">
       ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: versus(d, i) })}
       ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), dayRain(d, i).kind) })}
-      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', gustText: gustText(i, gust, wind, false) }), back)}
+      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', ...(storm ? { gustText: U.wind(warned, false), foot: 'Sturmwarnung (DWD)' } : { gustText: gustText(i, gust, wind, false) }) }), back)}
       ${turn('uv', 'UV-Index', tile('uv', 'UV-Index', uv != null ? U.fmtNum(U.uvIndex(uv)) : '–', uv != null ? U.uvLevel(uv).label : '',
     { mid: uv != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (uv / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : '' }), uvBack(course, h.uv, 'd-uv-g'))}
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}

@@ -8,13 +8,13 @@ import { cssMs } from './css-vars.js';
 import { frozen } from './config/freeze.js';
 import * as S from './state.js';
 import * as U from './units.js';
-import { getCurrentMany, peekForecast } from './api.js';
+import { getCurrentMany, peekForecast, placeHeight } from './api.js';
 import { currentCode, validRain } from './rain-soon.js';
 import { esc, placeSubtitle, $ } from './util.js';
 import { placeToday, placeWeather, SAVED_MAX_AGE } from './place-weather.js';
 import { fetchStation } from './station.js';
 import { fetchMosmix } from './mosmix.js';
-import { warnedAt } from './warnings.js';
+import { fetchDwdWarnings, warnedAt } from './warnings.js';
 import { fmtTime, HOUR_S } from './time.js';
 import { FALLBACK } from './config/thresholds.js';
 
@@ -57,8 +57,8 @@ function rowSky(k, cur, fill) {
   };
 }
 
-/** Ortsname, mit Dreieck, wenn dort eine amtliche Warnung gilt – aus dem, was vorgeladen ist (js/prefetch.js), ohne eigenen Abruf */
-export const favName = (p) => (warnedAt(p, peekForecast(p)?.data.elevation)
+/** Ortsname, mit Dreieck, wenn dort eine amtliche Warnung gilt */
+export const favName = (p) => (warnedAt(p, placeHeight(p))
   ? `<span class="fav-warned"><span>${esc(p.name)}</span><span class="warn-mark">${uiIcon('warning')}<span class="sr-only"> (Warnung)</span></span></span>` : esc(p.name));
 
 /** Alle Favoriten mit ihrem Wetter jetzt, für Menü und Seitenleiste: [{ p, k, cur, active, time }] */
@@ -149,18 +149,19 @@ export async function loadFavCurrent() {
   if (!favs.length || favLoadPending) return;
   favLoadPending = true;
   const ids = favIds(favs);
+  // Vom DWD, auch wenn Open-Meteo ablehnt und das Vorladen ruht: Messwert und Stationsvorhersage (Temperatur wie in „Heute“) und
+  // Warnungen, sonst sähe ein fehlendes Dreieck aus wie „keine Warnung“. Frisch Gespeichertes lädt nicht neu
+  const dwd = Promise.allSettled(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon), fetchDwdWarnings(p.lat, p.lon)]));
   try {
-    // Messwert und Stationsvorhersage gehören zur Temperatur von „Heute“ (null außerhalb Deutschlands und bei Fehlern)
-    const station = Promise.all(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon)]));
     favCurrent = await getCurrentMany(favs);
     favFailed = false;
     renderFavs();
-    if ((await station).some(Boolean)) renderFavs();
   } catch {
     favCurrent = {}; // nichts Altes als „jetzt“ zeigen
     favFailed = true;
     renderFavs();
   } finally {
+    dwd.then((all) => { if (all.some((x) => x.value)) renderFavs(); });
     favLoadPending = false;
     // Liste hat sich während des Abrufs geändert (Favorit hinzugefügt): für die neue Liste nachladen
     if (favIds(S.getFavorites()) !== ids) loadFavCurrent();
