@@ -1,14 +1,14 @@
 // Radar-Karte (Leaflet, lokal eingebunden).
-// Modus "Radar":  Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle je
+// Modus „Aktuell“: Radar der letzten RADAR_PAST_MIN (gemessen, selbst eingefärbt: js/radar-tiles.js; Quelle je
 //                 Ausschnitt: js/radar-source.js – am und im DWD-Gebiet ab DWD_RADAR.minZoom der DWD über Bright Sky alle
 //                 5 min, am Rand mit RainViewer gemischt, sonst RainViewer alle 10 min mit Zwischenbildern aus beiden
 //                 Messungen entlang der Zugbahn, damit die Zeitachse in NOWCAST_STEP_MIN-Schritten läuft) + eigene
 //                 Radar-Hochrechnung bis +RADAR_SPAN_MIN (js/nowcast.js: Zugbahn, gerechnet im Web Worker; im
 //                 DWD-Gebiet mit der Vorhersage des DWD). Bis +RADAR_SURE_MIN „Hochrechnung“, danach „Prognose · unsicher“.
 //                 Fällt die Hochrechnung aus, zeigt die Karte das Open-Meteo-Modell.
-// Modus "Morgen": Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
+// Modus „Bis morgen“: Modell-Niederschlag bis zum Ende des nächsten Tages als weich interpoliertes Overlay.
 // Ebenen: Regen (Radar/Hochrechnung/Modell) und Wolken lassen sich unabhängig ein- und ausschalten; die Auswahl
-// bleibt gespeichert. Die Wolkenebene hat ein eigenes Modul (js/radar-clouds.js): im Modus „Radar“ das
+// bleibt gespeichert. Die Wolkenebene hat ein eigenes Modul (js/radar-clouds.js): im Modus „Aktuell“ das
 // Satellitenbild des DWD, sonst die Open-Meteo-Bedeckung.
 // Hinweis: RainViewer bietet seit 2026 im freien Zugang keinen Nowcast mehr und Kacheln nur bis Zoom 7
 // (darüber wird hochskaliert); der DWD liefert 1-km-Raster (Kacheln bis DWD_RADAR.maxZoom).
@@ -98,8 +98,8 @@ export function initRadarView(el, o) {
         <div id="map" class="map" role="application" aria-label="Niederschlagskarte"></div>
         <div class="map-top">
           <div class="seg map-seg" role="radiogroup" aria-label="Kartenmodus">
-            <label class="seg-opt"><input type="radio" name="map-mode" value="radar" checked><span>Radar</span></label>
-            <label class="seg-opt"><input type="radio" name="map-mode" value="tomorrow"><span>Morgen</span></label>
+            <label class="seg-opt"><input type="radio" name="map-mode" value="radar" checked><span>Aktuell</span></label>
+            <label class="seg-opt"><input type="radio" name="map-mode" value="tomorrow"><span>Bis morgen</span></label>
           </div>
         </div>
         <button type="button" class="map-btn map-grow" data-action="radar-grow" aria-label="Radar vergrößern">${uiIcon('expand')}</button>
@@ -219,7 +219,7 @@ export function radarFlyTo(p) {
 }
 /** Neue Wetterdaten: Schild am Ort nachführen */
 export function refreshRadarPlace() { if (st.visible && places) { places.draw(); tl.relabel(); } }
-/** Übersicht im breiten Fenster: Dort fehlt der Umschalter „Morgen“ */
+/** Übersicht im breiten Fenster: Dort fehlt der Umschalter „Bis morgen“ */
 export function radarModeNow() {
   const r = root.querySelector('[name="map-mode"][value="radar"]');
   if (!r.checked) { r.checked = true; setMode('radar'); }
@@ -386,7 +386,7 @@ const listDue = (q = mapQuery()) => !st.rv || st.rv.src.due(st.rv) || !radarList
 const needList = async (q) => { if (listDue(q)) await (listPromise ||= loadRadarList(q).finally(() => { listPromise = null; })); };
 
 let attr = '', attrId = '';
-/** Quellenangabe: gezeigte Radarquelle id, dazu Modell (Regen nach der Hochrechnung, „Morgen“) und Wolken */
+/** Quellenangabe: gezeigte Radarquelle id, dazu Modell (Regen nach der Hochrechnung, „Bis morgen“) und Wolken */
 function setAttribution(id) {
   attrId = id;
   updateAttribution();
@@ -510,7 +510,7 @@ function frameLabel(f, newest) {
   const time = clock(tz);
   // Ort in einer anderen Zeitzone als der gewählte oder das Gerät: Ortsname neben der Uhrzeit
   const zone = places?.zone && (time !== clock(st.tz) || time !== clock()) ? places.name || 'Ortszeit' : '';
-  // Modus „Radar“: wie weit das Bild von jetzt entfernt ist (beim neuesten steht es darunter; „Morgen“ nennt den Tag)
+  // Modus „Aktuell“: wie weit das Bild von jetzt entfernt ist (beim neuesten steht es darunter; „Bis morgen“ nennt den Tag)
   const min = newest || st.mode !== 'radar' ? 0 : Math.round((f.t - now) / 60 / NOWCAST_STEP_MIN) * NOWCAST_STEP_MIN;
   const gap = min ? `${min < 0 ? 'vor' : 'in'} ${Math.abs(min)} min` : '';
   const where = gap && zone ? `${gap} · ${zone}` : gap || (places?.name && zone ? `in ${zone}` : zone);

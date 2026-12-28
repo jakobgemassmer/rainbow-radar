@@ -1,4 +1,4 @@
-// Modellniederschlag (Open-Meteo-Punktraster) im Radar-Look darstellen – Modus "Morgen" –
+// Modellniederschlag (Open-Meteo-Punktraster) im Radar-Look darstellen – Modus „Bis morgen“ –
 // und die Wolkenebene (Gesamtbedeckung) als weichen Schleier.
 //
 // Das Modell liefert nur Werte an einzelnen Rasterpunkten. Weich ineinander geblendet wirkten sie

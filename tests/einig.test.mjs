@@ -98,7 +98,7 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
   const WHEN = /\b(?:eher )?(ganztags|tagsüber|immer wieder|weiterhin|bis (?:(?:in den|zum) )?\w+|(?:ab dem|ab) (?:späten )?\w+|(?:morgens|vormittags|mittags|nachmittags|abends|spätabends)(?: und \w+)?)/gi;
   const whenIn = (s) => [...s.matchAll(WHEN)].map((m) => m[1].toLowerCase()).join(), strong = (s) => /teils stark|starke Gewitter/i.test(s);
   const SKY = /^(sonnig|heiter|wolkig|stark bewölkt|bedeckt)$/i;
-  const N = Math.round((+process.argv[2] || 600) / 2), broken = new Map(), seen = { risiko: 0, nachts: 0, art: 0, boeen: 0, grob: 0, uv: 0, himmel: 0, regen: 0, noch: 0, sturm: 0, gleich: 0, schauer: 0, schnee: 0, morgen: 0, morgenHimmel: 0, ganztags: 0, stark: 0, schauerZeile: 0, offen: 0, zeit: 0, risikoWort: 0, moeglich: 0, wolken: 0, uebergang: 0 };
+  const N = Math.round((+process.argv[2] || 600) / 2), broken = new Map(), seen = { ohneRadar: 0, ohneRadarSchauer: 0, risiko: 0, nachts: 0, art: 0, boeen: 0, grob: 0, uv: 0, himmel: 0, regen: 0, noch: 0, sturm: 0, gleich: 0, schauer: 0, schnee: 0, morgen: 0, morgenHimmel: 0, ganztags: 0, stark: 0, schauerZeile: 0, offen: 0, zeit: 0, risikoWort: 0, moeglich: 0, wolken: 0, uebergang: 0 };
   for (const { n, nowTs, d, rain, spread, hires, mos, obs, seenHours } of lagen(N, (+process.argv[3] || 20261227) + 1)) {
     Date.now = () => nowTs * 1000;
     const test = (rule, key, ok, info) => { seen[key]++; if (ok) return; const b = broken.get(rule); if (b) b.n++; else broken.set(rule, { n: 1, info: `#${n} ${info}` }); };
@@ -144,6 +144,10 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
       // Risiko in der Zeile gegen „trocken“ im Fazit
       const pop = +(plain(dayRow(shown, 0, null, false)).match(/(\d+) %/)?.[1] ?? 0), maybe = maybeStorm(today.hourly, dayStory(shown, 0).idx, daily.code[0]);
       if (!wet && /trocken|möglich/.test(first)) test('„trocken“, „meist trocken“, „Schauer möglich“ passend zum Risiko der Zeile', 'risikoWort', /möglich/.test(first) ? pop >= DAY_TEXT.showerPop : /meist trocken/.test(first) ? pop >= SHOW_POP && pop < DAY_TEXT.showerPop : !pop, `${both} ${pop} %`);
+      // Ohne Radar: Der Regensatz sagt nicht „trocken“, wo das Fazit Schauer für möglich hält
+      const alone = rainAnswer(today, null, 'error').sub;
+      if (!wet && /Stunden trocken$/.test(alone)) test('Regensatz ohne Radar „trocken“: Das Fazit auch', 'ohneRadar', !/meist trocken|(?:Schauer|schauer) möglich/.test(first), `${first} / ${alone}`);
+      if (/möglich\.$/.test(first) && !maybe) test('Fazit „Schauer möglich“: Der Regensatz ohne Radar nicht „trocken“', 'ohneRadarSchauer', /möglich$|jetzt: |bis /.test(alone), `${first} / ${alone}`);
       if (maybe && !/gewitter/i.test(first)) test('„Gewitter möglich“: Das Fazit sagt es immer und nie „trocken“', 'moeglich', text.includes('Gewitter möglich.') && !/trocken/.test(first), text.join(' '));
     }
     // Nennt das Fazit den ganzen Regen des Tages in einem Satz, ist es dieselbe Art; „Schauer“ genau dann, wenn das Symbol sie zeigt

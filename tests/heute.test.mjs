@@ -128,4 +128,16 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   check('Neben Augsburg getippt: weit draußen gilt Augsburg, nah dran Gersthofen', Math.abs(a.lat - 48.37) < 0.02 && Math.abs(a.lon - 10.9) < 0.02 && Math.abs(g.lat - 48.42) < 0.02 && Math.abs(g.lon - 10.87) < 0.02, JSON.stringify([a, g]));
   check('Nichts im Umkreis: null', nearest([{ lat: 0, lon: 0 }], { lat: 10, lon: 10 }, 50) === null);
 }
+// ---------- Kacheln: wofür ihr Wert gilt ----------
+{
+  const { tilesOf } = await import('../js/ui-tiles.js'), plain = (h) => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const noon = Math.floor(Date.UTC(2026, 5, 15, 10) / 1000), d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', noon), noon * 1000);
+  const at = (now) => tilesOf(d, 0, { place: { lat: 52.52, lon: 13.41 } }, now), eve = at(d.daily.sunset[0] + 31 * 60), day = at(noon);
+  const uv = (t) => { const h = t.uv(false); return [h.match(/tile-title"[^>]*>(.*?)<\/h3>/)[1], h.match(/bk-t">(.*?)<\/p>/)[1], h.match(/tile-foot">(.*?)<\/p>/)[1]].map(plain).join(' | '); };
+  check('UV: tagsüber „aktuell“ mit „Heute max.“, Rückseite „Heute“', /^UV aktuell \| UV · Heute \| Heute max\. \d+ – /.test(uv(day)), uv(day));
+  check('UV: ab 30 min nach Sonnenuntergang vorn und hinten „Morgen“', /^UV · Morgen \| UV · Morgen \| Höchstwert – /.test(uv(eve)), uv(eve));
+  check('Niederschlag: Die Rückseite sagt, dass sie heute meint', / (Spitze heute \d+ Uhr|Heute 0 mm)$/.test(plain(day.precip(false))), plain(day.precip(false)));
+  check('Wind, Sichtweite, Feuchte und Druck sagen „aktuell“', ['wind', 'vis', 'humidity', 'pressure'].every((k) => plain(day[k](false)).includes('aktuell')) && /aktuell/.test(plain(day.wind(true))), plain(day.humidity(false)));
+}
+
 process.exit(fail ? 1 : 0);

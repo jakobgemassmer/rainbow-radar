@@ -129,7 +129,7 @@ export function createPreload(st, { nc, query, listDue, needList }) {
    * Radar für den gewählten Ort bereitlegen, solange das Radar zu ist: Bildliste, Hochrechnung samt aller Bilder und die
    * Kacheln der Messungen (-RADAR_PAST_MIN … +RADAR_SPAN_MIN). Öffnet man das Radar danach, läuft Abspielen sofort.
    * Mehrfach aufrufbar (js/app.js: bei Ortswechsel und regelmäßig): tut nur etwas, wenn ein neues Bild fällig ist
-   * oder der Ort gewechselt hat. Kein Vorladen offline, mit Datensparmodus oder im Modus „Morgen“.
+   * oder der Ort gewechselt hat. Kein Vorladen offline, mit Datensparmodus oder im Modus „Bis morgen“.
    * ncAfter: () => Promise – die Hochrechnung erst danach anstoßen (js/app.js: erst „Regen in X Minuten“ für Heute)
    */
   function prepare(p, { ncAfter = null } = {}) {

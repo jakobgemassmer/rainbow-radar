@@ -5,14 +5,16 @@
 //   busy  wird gerade berechnet
 // Reine Funktionen (ohne Browser testbar).
 import { rainText } from './rain-soon.js';
-import { isPrecipCode } from './wx.js';
+import { isPrecipCode, precipKind } from './wx.js';
 import { WMO, SNOW_CODES, isThunder, isCloudCode, wxText } from './weathercodes.js';
-import { isRainHour } from './days.js';
+import { dayRain, isRainHour, todayIndex } from './days.js';
+import { dryWord } from './day-story.js';
+import { max } from './stats.js';
 import { fmtTime, fmtHour, dayKey } from './time.js';
 import { fmtNum } from './units.js';
 import { HOUR_COUNT } from './config/display.js';
 import { NOWCAST } from './config/tuning.js';
-import { RAIN_RATE } from './config/thresholds.js';
+import { RAIN_RATE, DAY_TEXT } from './config/thresholds.js';
 
 /** Trocken laut Radar; d: Daten von „Heute“, p: Punkte der Hochrechnung (timeline) */
 function dryText(d, p) {
@@ -32,15 +34,19 @@ function dryText(d, p) {
     sub: echo.length ? (echo.some((x) => x.rate >= RAIN_RATE.moderate) ? 'Radar zeigt ein Echo, wohl kein Regen' : 'Radar zeigt nur schwaches Echo') : p.some((x) => x.cover > 0) ? 'Regen nur in der Nähe' : `Kein Regen im Umkreis von ${fmtNum(NOWCAST.point.radiusKm)} km` };
 }
 
-/** Ohne Radar: was die Vorhersage der nächsten Stunden sagt */
+/** Ohne Radar: was die Vorhersage der nächsten Stunden sagt. Ohne Regensymbol entscheidet das Risiko, mit denselben Grenzen und Wörtern
+ *  wie im Fazit (js/day-story.js: dryWord): Neben „Schauer möglich“ steht nicht „trocken“ */
 function forecastSays(d) {
-  const { time, code } = d.hourly, from = d.hourIndex, end = Math.min(time.length, from + HOUR_COUNT);
+  const h = d.hourly, { time, code } = h, from = d.hourIndex, end = Math.min(time.length, from + HOUR_COUNT);
+  const clock = (i) => `${dayKey(time[i], d.tz) === dayKey(time[from], d.tz) ? '' : 'morgen '}${fmtHour(time[i], d.tz)}`;
   if (isRainHour(d, from)) return `Laut Vorhersage jetzt: ${wxText(code[from])}`;
-  for (let i = from + 1; i < end; i++) if (isRainHour(d, i)) {
-    const next = dayKey(time[i], d.tz) === dayKey(time[from], d.tz) ? '' : 'morgen ';
-    return `Laut Vorhersage bis ${next}${fmtHour(time[i], d.tz)} trocken`;
-  }
-  return `Laut Vorhersage ${end - from - 1} Stunden trocken`;
+  for (let i = from + 1; i < end; i++) if (isRainHour(d, i)) return `Laut Vorhersage bis ${clock(i)} trocken`;
+  const pop = (h.pop ?? []).slice(from, end), at = pop.findIndex((x) => x >= DAY_TEXT.showerPop), k = from + at;
+  if (at >= 0) return `Laut Vorhersage ${at ? `ab ${clock(k)} ` : ''}${dryWord(pop[at], precipKind(h.precip[k], h.snow[k], code[k], h.temp?.[k]))}`;
+  // Das Risiko des Tages liegt über dem jeder einzelnen Stunde: Dann ist offen, wann
+  const ti = todayIndex(d, time[from]), risk = d.daily?.popMax?.[ti] ?? 0;
+  if (risk >= DAY_TEXT.showerPop) return `Laut Vorhersage heute ${dryWord(risk, dayRain(d, ti).kind)}`;
+  return `Laut Vorhersage ${end - from - 1} Stunden ${dryWord(Math.max(risk, max(pop.filter((x) => x != null)) ?? 0)) ?? 'trocken'}`;
 }
 
 /** Vorhersage fehlt noch oder ist nicht erreichbar: Das Radar allein kann trotzdem antworten */

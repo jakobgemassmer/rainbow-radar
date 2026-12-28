@@ -11,6 +11,7 @@ import { canInstall } from './install.js';
 import { openSheet, pushSheet, redrawSheet } from './sheet.js';
 import { methodTopics, dataSources, licenceNotes, privacy, aboutHtml, contactHtml, DISCLAIMER } from './ui-info.js';
 import { esc, $, $$ } from './util.js';
+import { tilesInfoHtml } from './tiles-info.js';
 import { howtoHtml, wireHowto, startHowto } from './howto.js';
 
 const chev = uiIcon('chevron', 'ui-ic pl-chev');
@@ -33,7 +34,7 @@ function mainHtml() {
   return `<div class="set">
     ${group('Anzeige', choice('theme', 'Modus', THEME_OPTIONS, s.theme || 'auto') + goRow('pollen', 'Pollen', pollen.map((p) => p.name).join(', ') || 'Keine'))}
     ${group('Einheiten', Object.entries(UNIT_OPTIONS).map(([k, opts]) => choice(`u-${k}`, UNIT_LABELS[k], opts, s[k])).join(''))}
-    ${group('Über die App', goRow('howto', 'Gesten ausprobieren') + goRow('methodik', 'Methodik') + goRow('quellen', 'Datenquellen') + goRow('daten', 'Datenschutz')
+    ${group('Über die App', goRow('howto', 'Gesten ausprobieren') + goRow('kacheln', 'Was die Kacheln zeigen') + goRow('methodik', 'Methodik') + goRow('quellen', 'Datenquellen') + goRow('daten', 'Datenschutz')
     + (canInstall() ? `<button type="button" class="row set-row" data-action="install"><span class="row-text"><span class="row-title">App installieren</span></span>${uiIcon('install', 'ui-ic set-ic')}</button>` : ''))}
     ${group('Kontakt', text('', contactHtml()))}
     <p class="set-foot">${aboutHtml()}</p></div>`;
@@ -78,7 +79,7 @@ function privacySheet() {
 function pageOf(id) {
   const t = methodTopics().find((x) => x.id === id);
   if (t) return { title: t.title, html: () => topicHtml(methodTopics().find((x) => x.id === id)) };
-  return { howto: { title: 'Gesten ausprobieren', html: howtoHtml, wire: wireHowto }, pollen: { title: 'Pollen', html: pollenHtml }, methodik: { title: 'Methodik', html: methodHtml }, quellen: { title: 'Datenquellen', html: sourcesHtml }, daten: { title: 'Datenschutz', html: privacySheet } }[id];
+  return { howto: { title: 'Gesten ausprobieren', html: howtoHtml, wire: wireHowto }, kacheln: { title: 'Kacheln', html: () => tilesInfoHtml() }, pollen: { title: 'Pollen', html: pollenHtml }, methodik: { title: 'Methodik', html: methodHtml }, quellen: { title: 'Datenquellen', html: sourcesHtml }, daten: { title: 'Datenschutz', html: privacySheet } }[id];
 }
 
 const page = ({ title, html, wire = () => {} }) => ({ title, render: (body) => { body.innerHTML = html(); wire(body); body.onclick = onClick; body.onchange = onChange; } });

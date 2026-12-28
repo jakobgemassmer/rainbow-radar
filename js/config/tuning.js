@@ -44,7 +44,7 @@ export const NOISE = frozen({ octaves: [10, 5, 2.5, 1.25], decay: 0.55 });
 /** Bezugszoom des Modell-Rasters (Weltpixel) – Gitter, Rauschen und Windversatz rechnen hierin */
 export const MODEL_ZOOM = 7;
 
-/** Modellbild (Niederschlag aus Vorhersagewerten, wo es kein Radar gibt, z. B. „Morgen“) */
+/** Modellbild (Niederschlag aus Vorhersagewerten, wo es kein Radar gibt, z. B. „Bis morgen“) */
 export const MODEL_IMG = frozen({
   noiseSize: 512,       // Rauschfeld in Zellen (gespiegelt fortgesetzt)
   noiseCell: 4,         // Weltpixel je Rauschzelle (~4 km)

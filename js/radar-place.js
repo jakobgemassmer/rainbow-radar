@@ -77,7 +77,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
     if (cur.data) cur.data = atNow(cur.data);
     return { today: placeToday(cur.place, cur.data, cur.rain), radar: cur.radar };
   }
-  const newest = () => tl.frames[tl.nowIdx]?.t; // neuestes Radarbild; im Modus „Morgen“ keins
+  const newest = () => tl.frames[tl.nowIdx]?.t; // neuestes Radarbild; im Modus „Bis morgen“ keins
   const back = lru(TAP.names); // Radarmessungen je Ort: { newest, pts }, erst geladen, wenn sie zu sehen sind
   function measuredBack(p) {
     const key = placeKey(p), was = back.get(key), t1 = newest();
@@ -87,7 +87,7 @@ export function createRadarPlace({ map, L, tl, panel = null, root = panel?.close
     radarList(p).then((list) => (list ? measured(list, p, times) : [])).then((pts) => { mine.pts = pts; if (back.peek(key) === mine) redraw(); }, () => {});
     return mine.pts;
   }
-  /** Am neuesten Radarbild der Wert von jetzt, sonst der zum gewählten Bild. Im Modus „Morgen“ zeigt die Karte das Modell: Dann
+  /** Am neuesten Radarbild der Wert von jetzt, sonst der zum gewählten Bild. Im Modus „Bis morgen“ zeigt die Karte das Modell: Dann
    *  gilt die Stunde wie in der Stundenleiste, ohne Radar */
   function weatherOf(p, today) {
     if (!tl.current || tl.idx === tl.nowIdx) return placeWeather(today);

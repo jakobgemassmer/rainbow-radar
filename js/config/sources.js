@@ -4,14 +4,14 @@
 //
 // Hängt zusammen (prüft tests/config.test.mjs):
 // - Jeder Host hier steht in der Content-Security-Policy von index.html (sonst blockiert der Browser).
-// - M15_AHEAD_H deckt den Modus „Morgen“ des Radars (bis Ende morgen) ab, MODEL_AHEAD_H ebenso.
+// - M15_AHEAD_H deckt den Modus „Bis morgen“ des Radars (bis Ende morgen) ab, MODEL_AHEAD_H ebenso.
 // - MODEL_M15_AHEAD (Viertelstunden) reicht über die Radar-Reichweite (RADAR_SPAN_MIN).
 
 import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen. Bei gleicher Version erkennt die App neue Dateien nur an der Kennung in sw.js (tools/build-site.mjs). */
-export const APP_VERSION = '1.12.1';
+export const APP_VERSION = '1.12.2';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -40,7 +40,7 @@ export const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
 
 /** Tage der Vorschau (Diagramm, Tagesliste, Modellvergleich) */
 export const FORECAST_DAYS = 14;
-/** h – Viertelstundenwerte (Sonnenschein, Radarkarte „Morgen“): so weit zurück (heute ab Sonnenaufgang) … */
+/** h – Viertelstundenwerte (Sonnenschein, Radarkarte „Bis morgen“): so weit zurück (heute ab Sonnenaufgang) … */
 export const M15_PAST_H = 18;
 /** h – … und so weit voraus (bis Ende morgen) */
 export const M15_AHEAD_H = 48;

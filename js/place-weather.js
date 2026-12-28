@@ -53,7 +53,7 @@ export function nearPoint(pts, t) {
  * Wetter am Ort: { temp, code, isDay, word, tz } oder null.
  * @param today  Daten des Orts (viewData: today, placeToday) oder null
  * @param t      Zeitpunkt (s); null: jetzt, genau wie im Kopf von „Heute“
- * @param pts    Radar am Ort (placeRadar). Leer, wo das Modell zu sehen ist (Radarkarte, Modus „Morgen“): Dann gilt die Stunde
+ * @param pts    Radar am Ort (placeRadar). Leer, wo das Modell zu sehen ist (Radarkarte, Modus „Bis morgen“): Dann gilt die Stunde
  *               wie in der Stundenleiste
  */
 export function placeWeather(today, t = null, pts = []) {

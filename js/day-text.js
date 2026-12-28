@@ -13,6 +13,7 @@ import { describe, dayStory, dryWord, events, isDrizzle, partOf, rainStory, rain
 import { CLOUD_CODES, DAY, FEW_CODES, TO_STEADY, isFog, skyWord } from './weathercodes.js';
 import { codeSort, isPrecipCode } from './wx.js';
 import { RAIN_WORDS } from './config/display.js';
+import { warningsIn, windWarning } from './warnings.js';
 import { UV_LEVEL, DAY_LIGHT_H, DAY_TEXT as T } from './config/thresholds.js';
 
 /** Zahl und Einheit nicht trennen */
@@ -124,9 +125,10 @@ function still(d, v, from, end, night) {
 
 /** Was am Zeitraum idx sonst auffällt, das Wichtigste zuerst. rain: was von jetzt an fällt (describe), Böen zählen ebenso ab jetzt:
  *  Der Hinweis „Sturmböen“ darüber wartet auch nicht auf den Morgen. ti: der Tag, für den das Fazit gilt; null: die Nacht.
+ *  storm: Sturmwarnung des DWD in dieser Zeit (js/warnings.js: windWarning); ist sie stärker als die Vorhersage, gilt ihr Wert wie im Hinweis darüber.
  *  said: der erste Satz; Glatteis oder Glätte, die er schon nennt, stehen hier nicht noch einmal.
  *  Frost und Hitze zählen gerundet, wie die Zahl daneben: „Dauerfrost“ nicht neben 0°. Ergebnis: [{ text, urgent }] */
-function extras(d, idx, rain, ti, maybe, said) {
+function extras(d, idx, rain, ti, maybe, said, storm) {
   const h = d.hourly, out = [], gust = max(h.gust.slice(d.hourIndex, idx.at(-1) + 1).filter((v) => v != null)) || 0, lo = min(pick(h.temp, idx)), night = ti == null, hi = night ? null : d.daily.tmax?.[ti];
   // am Tag dieselbe Schneehöhe wie in der Kachel „Niederschlag“ des Tagesdetails
   const cm = night ? rain.reduce((s, x) => s + x.cm, 0) : d.daily.left[ti].cm, deep = cm >= T.snowCm;
@@ -134,7 +136,8 @@ function extras(d, idx, rain, ti, maybe, said) {
   if (deep) say(`Rund ${U.snowDepth(cm, 0)} Neuschnee${again ? '' : `, ${slip}`}.`, true);
   else if (!again && rain.some((x) => x.icy)) say(slip === RAIN_WORDS.blackIce ? `${slip}.` : `${slip} möglich.`, true);
   if (maybe && !rain.some((x) => x.storm)) say('Gewitter möglich.', true);
-  if (gust >= T.gustKmh) say(`Böen um ${U.wind(Math.round(gust / T.gustStep) * T.gustStep)}.`, gust >= T.stormKmh);
+  if (storm?.kmh > gust) say(`Böen bis ${U.wind(storm.kmh)}.`, true);
+  else if (gust >= T.gustKmh) say(`Böen um ${U.wind(Math.round(gust / T.gustStep) * T.gustStep)}.`, gust >= T.stormKmh);
   if (night) {
     if (lo != null && U.tempBelow(lo, T.frostC)) say(`Frost bis ${U.temp(lo)}.`);
     else if (lo != null && !U.tempBelow(lo, T.warmNightC)) say(`Warm, kaum unter ${U.temp(lo)}.`);
@@ -178,8 +181,9 @@ const showTomorrow = (d, ti, now, hour) => hour >= T.tomorrowFrom || (d.daily.su
  * Einbruch der Dunkelheit der Nacht.
  * @param d   Daten von „Heute“ (ctx.today.data)
  * @param now Zeit (s)
+ * @param warnings Warnungen am Ort (ctx.warnings)
  */
-export function dayText(d, now = Date.now() / 1000) {
+export function dayText(d, now = Date.now() / 1000, warnings = []) {
   const h = d.hourly, s = d.hourIndex, ti = todayIndex(d, now), days = dayHours(d), hour = localParts(now, d.tz).h;
   const dayOf = (di) => byDay(days[di]?.hours || []).map((x) => x.i);
   const today = dayOf(ti).filter((i) => i >= s), light = today.filter((i) => h.isDay[i] === 1);
@@ -191,7 +195,8 @@ export function dayText(d, now = Date.now() / 1000) {
   const v = verdict(d, idx, { day: day ? dayStory(d, ti) : null, soon: wetNow ? Math.min(s + T.soonH, run.b) : -1 }), now0 = still(d, v, idx[0], idx.at(-1), !day);
   const lead = day ? (hour < T.halfFrom ? 'Heute' : 'Heute noch') : hour >= T.nightFrom ? 'Nachts' : 'Abends';
   const first = now0 ? now0.text : v.own ? v.text[0].toUpperCase() + v.text.slice(1) : `${lead} ${v.text}`;
-  const more = extras(d, idx, [now0?.rain, v.rain].filter(Boolean), day ? ti : null, v.maybe, first), of = (urgent) => more.filter((x) => x.urgent === urgent).map((x) => x.text);
+  const storm = windWarning(warningsIn(warnings, [now, h.time[idx.at(-1)] + HOUR_S]));
+  const more = extras(d, idx, [now0?.rain, v.rain].filter(Boolean), day ? ti : null, v.maybe, first, storm), of = (urgent) => more.filter((x) => x.urgent === urgent).map((x) => x.text);
   return [`${first}.`, ...of(true), showTomorrow(d, ti, now, hour) && tomorrow(d, ti), ...of(false)].filter(Boolean).map(glue);
 }
 

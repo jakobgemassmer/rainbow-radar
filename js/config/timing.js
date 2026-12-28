@@ -96,7 +96,7 @@ export const RV_POLL = frozen({
  *  Wie RV_POLL; failMin: nach einem Fehler so lange RainViewer, dann neu versuchen. */
 export const DWD_POLL = frozen({ grace: 270, retryMs: 20000, late: 15 * 60, safety: 2, failMin: 10 });
 /** ms – Radarkarte, solange sie offen ist: so oft prüfen, ob ein neues Bild fällig ist (check; lädt nur
- *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Morgen“) */
+ *  dann), und spätestens so oft alles auffrischen (rebuild; auch im Modus „Bis morgen“) */
 export const RADAR_REFRESH_MS = frozen({ check: 10000, rebuild: 60000 });
 /** ms – Satellitenbild der Wolken (js/radar-satellite.js): caps – so lange gilt die bekannte neueste Uhrzeit;
  *  wind – Höhenwind je Gegend; retry – nach einem Fehler so lange das Modell zeigen; maxAge – älteres Bild nicht zeigen */

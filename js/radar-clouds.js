@@ -1,6 +1,6 @@
-// Wolkenebene der Radarkarte, mit eigenem Zustand (aus js/radar.js gelöst). Im Modus „Radar“ im Gebiet des Satelliten
+// Wolkenebene der Radarkarte, mit eigenem Zustand (aus js/radar.js gelöst). Im Modus „Aktuell“ im Gebiet des Satelliten
 // das Satellitenbild des DWD (js/radar-satellite.js): mit dem Höhenwind mitgezogen, nachts und ab
-// +SAT_CLOUDS.blendFromMin mit dem Modell gemischt. Sonst, bei „Morgen“, außerhalb Europas oder wenn das Bild nicht zu
+// +SAT_CLOUDS.blendFromMin mit dem Modell gemischt. Sonst, bei „Bis morgen“, außerhalb Europas oder wenn das Bild nicht zu
 // haben ist, die Bedeckung des Modells (js/radar-model.js, stündlich, zeitlich interpoliert).
 // radar.js gibt Karte, Modell-Raster und Zeitleiste herein und nutzt nur show(f), stale(f), source und note; Hinweis neben
 // den Ebenen und Quellenangabe setzt radar.js daraus zusammen (changed).
@@ -21,7 +21,7 @@ const BLEND_STEPS = 10; // Anteil des Modells im Schlüssel der Bilder: auf Zehn
  * @param o.model      { get(), covers(need), load(what, need) } – das Modell-Raster der Karte
  * @param o.frame      () => gezeigtes Bild der Zeitleiste
  * @param o.span       () => [erste, letzte Zeit] der Zeitleiste (s)
- * @param o.radarMode  () => Modus „Radar“ (sonst „Morgen“)
+ * @param o.radarMode  () => Modus „Aktuell“ (sonst „Bis morgen“)
  * @param o.on         () => Wolkenebene eingeschaltet
  * @param o.tz         () => Zeitzone des Orts
  * @param o.busy       (delta) => Ladeanzeige

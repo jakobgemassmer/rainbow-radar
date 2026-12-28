@@ -44,20 +44,20 @@ export function methodTopics() {
         HIRES.on && ['Heute und morgen', `Zu ${pct(1 - HIRES.weight)} die Läufe der Ensembles, zu ${pct(HIRES.weight)} fein aufgelöste Wettermodelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, wird aus dem Regensymbol ein Gewitter; ab ${pct(HIRES.stormShare)} Regenrisiko heißt es „Gewitter möglich“.`],
         ['Temperatur', `Gewichteter Median der Läufe; die Spanne umfasst die mittleren ${pct(hi - lo)}.`],
         ['Niederschlag', `Dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag.`],
-        ['Böen', `Ab Tag ${GUST_ROUGH.fromDay + 1} nur gerundet („~70“). Warnt der DWD vor stärkeren Böen, steht in „Heute“ und im Tagesdetail sein höchster Wert, auf der Rückseite der Windkachel gestrichelt.`],
+        ['Böen', `Ab Tag ${GUST_ROUGH.fromDay + 1} nur gerundet („~70“). Warnt der DWD vor stärkeren Böen, steht im Fazit und im Tagesdetail sein höchster Wert, auf der Rückseite der Windkachel gestrichelt.`],
         ['Einigkeit (●●● bis ●○○)', `Temperatur bis ${SPREAD_LEVEL.sure}\u00a0°C Spanne einig, ab ${SPREAD_LEVEL.unsure}\u00a0°C uneinig; ein Regenrisiko zwischen ${SPREAD_LEVEL.rainSplit[0] * 100} und ${pct(SPREAD_LEVEL.rainSplit[1])} senkt das Urteil. An Regentagen zählt auch die Menge, wenn sie mind. ${U.precip(SPREAD_LEVEL.gapMm)} auseinanderliegt: ab dem ${SPREAD_LEVEL.factor[0]}-Fachen höchstens „weitgehend einig“, ab dem ${SPREAD_LEVEL.factor[1]}-Fachen eine Stufe schlechter.`],
         ['Ohne Ensemble', `Dieselbe Rechnung aus ${SPREAD_MODELS.length} einzelnen Wettermodellen, Regen nur, wo mindestens ${SPREAD_RAIN_MODELS} so weit reichen.`],
       ].filter(Boolean),
     },
     {
       id: 'm-radar', title: 'Radar',
-      text: `Letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). Die Ansicht „Morgen“ zeigt ein einzelnes Wettermodell.`,
+      text: `Letzte ${RADAR_SPAN_MIN} Minuten gemessen, nächste ${RADAR_SPAN_MIN} Minuten hochgerechnet (ab ${RADAR_SURE_MIN} Minuten „unsicher“). Die Ansicht „Bis morgen“ zeigt ein einzelnes Wettermodell.`,
       items: [
         ['Deutschland und Umgebung', `Radar und Hochrechnung des DWD (über Bright Sky), alle ${DWD_RADAR.stepS / 60} Minuten, 1\u00a0km genau.`],
         ['Übrige Welt', `RainViewer, alle ${RV_STEP_S / 60} Minuten; die App schiebt das neueste Bild in Zugrichtung weiter.`],
         ['Am Rand des DWD-Gebiets', `Gehen beide über ${DWD_RADAR.bandKm}\u00a0km ineinander über. Regen oder Schnee erkennt überall RainViewer.`],
         ['Ist das DWD-Radar nicht erreichbar', `Zeigt die Karte RainViewer und daneben „DWD-Radar nicht erreichbar“.`],
-        ['Wolken', `Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an ${SAT_CLOUDS.windGrid ** 2} Punkten weitergeschoben. Nachts zählt das Wettermodell zu ${pct(SAT_CLOUDS.modelShare)} mit; ab +${SAT_CLOUDS.blendFromMin} Minuten geht das Bild bis +${SAT_CLOUDS.blendToMin} Minuten ganz ins Wettermodell über. In der Ansicht „Morgen“, außerhalb Europas oder ohne Satellitenbild nur das Wettermodell.`],
+        ['Wolken', `Meteosat-Bild des DWD (alle 3 Stunden, Europa), mit dem Höhenwind an ${SAT_CLOUDS.windGrid ** 2} Punkten weitergeschoben. Nachts zählt das Wettermodell zu ${pct(SAT_CLOUDS.modelShare)} mit; ab +${SAT_CLOUDS.blendFromMin} Minuten geht das Bild bis +${SAT_CLOUDS.blendToMin} Minuten ganz ins Wettermodell über. In der Ansicht „Bis morgen“, außerhalb Europas oder ohne Satellitenbild nur das Wettermodell.`],
       ],
     },
     {
