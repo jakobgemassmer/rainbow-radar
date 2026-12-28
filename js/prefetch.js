@@ -47,7 +47,7 @@ const STEPS = [
   (p) => getHires(p),                                      // Heute/morgen: Feinmodelle (nur mit HIRES.on)
   (p) => fetchMosmix(p.lat, p.lon),                        // Heute und Favoriten: Stationsvorhersage (nur Deutschland)
   (p) => fetchStation(p.lat, p.lon),                       // Heute und Favoriten: Messwert der Station (nur Deutschland)
-  (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute: amtliche Warnungen
+  (p) => fetchDwdWarnings(p.lat, p.lon),                   // Heute, Vorschau und Favoriten: amtliche Warnungen
   preloadRain,                                             // Heute: Regen in X Minuten (Radar)
   () => app.favsReady(),                                   // Favoriten: alles für „Jetzt“ ist da
   climateStep,                                             // Klima (oberste Favoriten, gewählter Ort)

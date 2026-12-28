@@ -79,6 +79,12 @@ export function wind(kmh, withUnit = true) {
   const v = windValue(kmh);
   return num(v, getSettings().wind === 'ms' && v < 10 ? 1 : 0) + (withUnit ? ' ' + windUnit() : '');
 }
+/** Spanne in km/h: „60–70 km/h“; gleiche Werte „um 65 km/h“, nach oben offen (hi null) „über 140 km/h“, nach unten „bis 85 km/h“ */
+export function windSpan(lo, hi) {
+  if (lo == null) return `bis ${wind(hi)}`;
+  if (hi == null) return `über ${wind(lo)}`;
+  return lo === hi ? `um ${wind(lo)}` : `${wind(lo, false)}–${wind(hi)}`;
+}
 
 /**
  * Böen weit voraus, in der eingestellten Einheit auf step gerundet: „~70 km/h“. Nie unter dem Wind, der daneben steht

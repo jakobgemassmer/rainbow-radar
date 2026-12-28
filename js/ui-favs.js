@@ -8,12 +8,13 @@ import { cssMs } from './css-vars.js';
 import { frozen } from './config/freeze.js';
 import * as S from './state.js';
 import * as U from './units.js';
-import { getCurrentMany, peekForecast } from './api.js';
+import { getCurrentMany, peekForecast, placeHeight } from './api.js';
 import { currentCode, validRain } from './rain-soon.js';
 import { esc, placeSubtitle, $ } from './util.js';
 import { placeToday, placeWeather, SAVED_MAX_AGE } from './place-weather.js';
 import { fetchStation } from './station.js';
 import { fetchMosmix } from './mosmix.js';
+import { fetchDwdWarnings, warnedAt } from './warnings.js';
 import { fmtTime, HOUR_S } from './time.js';
 import { FALLBACK } from './config/thresholds.js';
 
@@ -55,6 +56,10 @@ function rowSky(k, cur, fill) {
     html: `<span class="row-sky" data-own="sky-${cur.code}-${cur.isDay ? 'd' : 'n'}">${heroFx(cur.code, cur.isDay)}</span>`,
   };
 }
+
+/** Ortsname, mit Dreieck, wenn dort eine amtliche Warnung gilt */
+export const favName = (p) => (warnedAt(p, placeHeight(p))
+  ? `<span class="fav-warned"><span>${esc(p.name)}</span><span class="warn-mark">${uiIcon('warning')}<span class="sr-only"> (Warnung)</span></span></span>` : esc(p.name));
 
 /** Alle Favoriten mit ihrem Wetter jetzt, für Menü und Seitenleiste: [{ p, k, cur, active, time }] */
 export function favRows() {
@@ -105,7 +110,7 @@ export function renderFavs() {
       ${editMode ? `<button type="button" class="icon-btn row-del" data-action="remove" data-i="${i}" aria-label="${esc(p.name)} entfernen">${uiIcon('minus')}</button>` : ''}
       <button type="button" class="row row-main" data-action="pick-fav" data-i="${i}" ${active ? 'aria-current="true"' : ''} ${editMode ? 'tabindex="-1" aria-hidden="true"' : ''}>
         <span class="row-text">
-          <span class="row-title">${esc(p.name)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
+          <span class="row-title">${favName(p)}${active ? ` <span class="sr-only">(ausgewählt)</span>` : ''}</span>
           <span class="row-sub">${esc(placeSubtitle(p))}${time ? ` · ${time}` : ''}</span>
         </span>
         ${editMode ? '' : `<span class="row-wx">${wx}</span>`}
@@ -144,18 +149,19 @@ export async function loadFavCurrent() {
   if (!favs.length || favLoadPending) return;
   favLoadPending = true;
   const ids = favIds(favs);
+  // Vom DWD, auch wenn Open-Meteo ablehnt und das Vorladen ruht: Messwert und Stationsvorhersage (Temperatur wie in „Heute“) und
+  // Warnungen, sonst sähe ein fehlendes Dreieck aus wie „keine Warnung“. Frisch Gespeichertes lädt nicht neu
+  const dwd = Promise.allSettled(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon), fetchDwdWarnings(p.lat, p.lon)]));
   try {
-    // Messwert und Stationsvorhersage gehören zur Temperatur von „Heute“ (null außerhalb Deutschlands und bei Fehlern)
-    const station = Promise.all(favs.flatMap((p) => [fetchStation(p.lat, p.lon), fetchMosmix(p.lat, p.lon)]));
     favCurrent = await getCurrentMany(favs);
     favFailed = false;
     renderFavs();
-    if ((await station).some(Boolean)) renderFavs();
   } catch {
     favCurrent = {}; // nichts Altes als „jetzt“ zeigen
     favFailed = true;
     renderFavs();
   } finally {
+    dwd.then((all) => { if (all.some((x) => x.value)) renderFavs(); });
     favLoadPending = false;
     // Liste hat sich während des Abrufs geändert (Favorit hinzugefügt): für die neue Liste nachladen
     if (favIds(S.getFavorites()) !== ids) loadFavCurrent();

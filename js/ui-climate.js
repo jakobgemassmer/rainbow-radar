@@ -226,7 +226,7 @@ function hero(ms, d, { oneYear, yr, cur, sea, snowy, lat, fc, shown, tz }) {
     const amount = oneYear ? f1(r) : String(r);
     const what = r === 0 ? 'so warm wie' : `Ø <b>${amount}° ${v > 0 ? 'wärmer' : 'kälter'}</b> als`;
     const txt = oneYear ? `${yr} war ${what} ${NORMAL_FROM}–${NORMAL_TO}` : `Nächste ${CLIMATE_ANOMALY.days} Tage: ${r === 0 ? '<b>so warm wie üblich</b>' : what + ' üblich'}`;
-    line = `<p class="clim-line"><i style="background:${tempColor(anomaly > 0 ? CLIMATE_TEMP.warm : anomaly < 0 ? CLIMATE_TEMP.cold : CLIMATE_TEMP.normal)}"></i><span>${txt}</span></p>`;
+    line = `<p class="clim-line"><i style="background:${tempColor(r === 0 ? CLIMATE_TEMP.normal : v > 0 ? CLIMATE_TEMP.warm : CLIMATE_TEMP.cold)}"></i><span>${txt}</span></p>`;
   }
 
   return `<section class="card clim-hero" aria-labelledby="clim-hero-t">

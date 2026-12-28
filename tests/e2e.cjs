@@ -1063,10 +1063,11 @@ async function shortTest(browser, base, errors) {
   // ---------- 3. GPS: erlaubt + verweigert ----------
   if (turn('3', 10)) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE',
-      permissions: ['geolocation'], geolocation: { latitude: 52.39, longitude: 13.06 } });
+      permissions: ['geolocation'], geolocation: { latitude: 52.39041, longitude: 13.06038 } }); // gespeichert und verschickt auf rund 100 m gerundet
     await routeApis(ctx);
     const page = await ctx.newPage();
     const errors = []; watch(page, errors);
+    const exact = []; page.on('request', (r) => { if (/52\.3904|13\.0604/.test(r.url())) exact.push(r.url()); });
     await page.goto(BASE);
     await page.waitForFunction(() => /RainViewer|Wetterdienst/.test(document.querySelector('.leaflet-control-attribution')?.textContent), null, { timeout: 10000 }).catch(() => {});
     await splashGone(page);
@@ -1085,12 +1086,13 @@ async function shortTest(browser, base, errors) {
     await page.screenshot({ path: path.join(OUT, '20-gps.png') });
     // Neustart mit GPS-Zittern (~160 m, andere 3. Nachkommastelle): derselbe Ort, nichts für die neue Position laden
     const jitterReqs = [];
-    page.on('request', (r) => { if (/open-meteo\.com/.test(r.url()) && new URL(r.url()).searchParams.get('latitude')?.startsWith('52.3912')) jitterReqs.push(r.url()); });
+    page.on('request', (r) => { if (/open-meteo\.com/.test(r.url()) && new URL(r.url()).searchParams.get('latitude')?.startsWith('52.391')) jitterReqs.push(r.url()); });
     await ctx.setGeolocation({ latitude: 52.3912, longitude: 13.0612 });
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#today-title')?.textContent === 'Potsdam');
     await page.waitForTimeout(2500);
     const selJ = await page.evaluate(() => JSON.parse(localStorage.getItem('rr:v1:selection')));
+    check('Standort verlässt das Gerät nur gerundet (rund 100 m)', selJ.place.lon === 13.06 && !exact.length, exact.join(' '));
     check('GPS-Zittern (~160 m): Ort und Koordinaten bleiben, keine Abrufe für die neue Position',
       selJ.type === 'gps' && selJ.place.lat === 52.39 && selJ.place.name === 'Potsdam' && jitterReqs.length === 0, `${selJ.place.lat} · ${jitterReqs.length} Abrufe`);
     // Neustart: GPS wird neu bestimmt (neue Position)
@@ -2044,8 +2046,8 @@ async function shortTest(browser, base, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d. Lückenhafte Vorhersage (fehlende Werte, kein „jetzt“, nur drei Tage): alle Ansichten bleiben bedienbar ----------
-  if (turn('5d', 3)) {
+  // ---------- 5c1. Lückenhafte Vorhersage (fehlende Werte, kein „jetzt“, nur drei Tage): alle Ansichten bleiben bedienbar ----------
+  if (turn('5c1', 3)) {
     api.scenario = 'gaps';
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
@@ -2374,8 +2376,8 @@ async function shortTest(browser, base, errors) {
     await ctx.close();
   }
 
-  // ---------- 5d. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
-  if (turn('5d', 85)) {
+  // ---------- 5f. App bleibt offen: gesteuerte Uhr über Mitternacht, erst ohne, dann mit Netz ----------
+  if (turn('5f', 85)) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
     await routeApis(ctx);
     await ctx.addInitScript(() => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place: { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' } })));
@@ -2423,8 +2425,8 @@ async function shortTest(browser, base, errors) {
     await ctx.close();
   }
 
-  // ---------- 5e. Startbild, Ziehen zum Aktualisieren, Aufbau von Diagramm und Favoritenliste ----------
-  if (turn('5e', 25)) {
+  // ---------- 5g. Startbild, Ziehen zum Aktualisieren, Aufbau von Diagramm und Favoritenliste ----------
+  if (turn('5g', 25)) {
     const place = (id, name, lat, lon, cc) => ({ id, name, admin: '', country: '', cc, lat, lon, tz: 'Europe/Berlin' });
     const favs = [place(2950159, 'Berlin', 52.52437, 13.41053, 'DE'), place(2, 'Madrid', 40.4, -3.7, 'ES'), place(3, 'Oslo', 59.91, 10.75, 'NO')];
     const open = async (opts = {}) => {
@@ -3995,6 +3997,86 @@ async function shortTest(browser, base, errors) {
     check('Tagesdetail: anderer Tag zeigt wieder die Vorderseiten', f0 === 1 && f1 === 0 && await turned() === 0, `${f0} ${f1}`);
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Computer: ' + e));
     await ctx.close();
+  }
+
+  // ---------- 19. Warnungen in allen Ansichten: Talwarnung zuerst, Name in der Tageszeile, Banner im Tagesdetail, Dreieck am Favoriten ----------
+  if (turn('19', 20)) {
+    const open = async (dwd, opts = {}, stored = {}) => {
+      api.dwd = dwd;
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block', ...opts });
+      await routeApis(ctx);
+      await seedFavs(ctx);
+      await ctx.addInitScript((s) => { for (const [k, v] of Object.entries(s)) localStorage.getItem(k) || localStorage.setItem(k, JSON.stringify(v)); }, stored);
+      const page = await ctx.newPage(), errors = []; watch(page, errors);
+      await page.goto(BASE + '#heute');
+      await page.waitForSelector('.warn-banner');
+      await splashGone(page);
+      return { ctx, page, done: async () => { allErrors.push(...errors.filter((e) => !/Service Worker registration blocked|429|Failed to load|ERR_FAILED/.test(e)).map((e) => `Warnungen (${dwd}): ` + e)); await ctx.close(); } };
+    };
+    const banner = (page) => page.$eval('#view-heute .warn-banner', (e) => ({ title: e.querySelector('strong').textContent, more: e.querySelector('.wb-more')?.textContent ?? '', cut: [...e.querySelectorAll('strong, .wb-text > span')].some((x) => x.scrollWidth > x.clientWidth) }));
+    const { page, done } = await open('wind');
+    const top = await banner(page);
+    check('Warnung am Ort zuerst, mit Stärke; die für die Berge hinter „+1“', top.title === 'Sturmböen, 60–70 km/h' && top.more === '+1' && !top.cut, JSON.stringify(top));
+    await page.screenshot({ path: path.join(OUT, '190-warnung-heute.png') });
+    await page.click('.warn-banner');
+    await page.waitForSelector('.sheet.show .warn-item');
+    const items = await page.$$eval('.warn-item h3', (l) => l.map((e) => e.textContent));
+    check('Blatt: die Bergwarnung nennt ihre Höhe', items.join(' | ') === 'Sturmböen, 60–70 km/h | Schwere Sturmböen ab 1500 m', items.join(' | '));
+    await page.keyboard.press('Escape');
+    await page.click('.tabbar a[data-view="vorschau"]');
+    await page.waitForSelector('.day-row .dr-warn');
+    const rows = await page.$$eval('.day-row', (l) => l.map((e) => ({ warn: e.querySelector('.dr-warn')?.textContent ?? '', aria: /Warnung Sturmböen/.test(e.getAttribute('aria-label')), wide: e.scrollWidth > e.clientWidth })));
+    check('Vorschau: Warnung in der Zeile von heute und morgen, danach keine', rows[0].warn === 'Sturmböen' && rows[1].warn === 'Sturmböen' && rows.slice(3).every((r) => !r.warn && !r.aria) && rows[0].aria && !rows.some((r) => r.wide), JSON.stringify(rows.slice(0, 4)));
+    await page.screenshot({ path: path.join(OUT, '191-warnung-vorschau.png') });
+    await page.click('.day-row >> nth=1');
+    await page.waitForSelector('.sheet.show .day-warns');
+    await page.waitForTimeout(500);
+    const day = await page.$$eval('.sheet .day-warns .warn-banner', (l) => l.map((e) => e.querySelector('.wb-text').textContent));
+    check('Tagesdetail: Warnungen über den Tagesabschnitten, mit Uhrzeit und Quelle', day.length === 2 && /^Warnung: Sturmböen, 60–70 km\/h(Bis \d\d:\d\d|Ganztägig) · DWD$/.test(day[0]) && /^Warnung: Schwere Sturmböen ab 1500 m/.test(day[1])
+      && await page.evaluate(() => document.querySelector('.day-warns').getBoundingClientRect().bottom <= document.querySelector('.sheet .seg-grid').getBoundingClientRect().top), day.join(' | '));
+    const windTile = () => page.$eval('.sheet .day-tiles .wind-s', (e) => ({ gust: e.querySelector('.ws-n p:last-child b').textContent, foot: e.querySelector('.tile-foot').textContent, wide: e.scrollWidth > e.clientWidth }));
+    const warned = await windTile();
+    check('Tagesdetail: Die Windkachel nennt den höchsten Wert der Warnung am Ort und woher er ist', warned.gust === '70' && warned.foot === 'Sturmwarnung (DWD)' && !warned.wide, JSON.stringify(warned));
+    const segGusts = await page.$$eval('.sheet .sc-gust', (l) => l.map((e) => e.textContent));
+    check('Tagesabschnitte: der Wert der Warnung, solange sie gilt', segGusts[0] === 'Böen 70', segGusts.join(' | '));
+    const back = await page.$eval('[data-flip="d-wind"]', (e) => { const l = e.querySelector('.cv-limit'); return { text: e.querySelector('.bk-f').textContent, line: l?.getAttribute('class') ?? '', dash: l ? getComputedStyle(l).strokeDasharray : '' }; });
+    check('Rückseite der Windkachel: Wert der Warnung gestrichelt in ihrer Farbe', back.text === 'Bis 70 km/h laut DWD' && back.line === 'cv-limit lvl-2' && /\d/.test(back.dash), JSON.stringify(back));
+    await page.screenshot({ path: path.join(OUT, '192-warnung-tag.png') });
+    for (let k = 0; k < 3; k++) await page.click('.sheet [data-nav="1"]');
+    check('Tagesdetail: Tag ohne Warnung hat kein Banner, die Windkachel den Wert der Vorhersage', await page.$('.sheet .day-warns') === null && !/DWD/.test((await windTile()).foot));
+    await page.keyboard.press('Escape');
+    await page.click('.tabbar a[data-view="orte"]');
+    const marks = () => page.$$eval('#fav-list .row-title', (l) => l.map((e) => { const m = e.querySelector('.warn-mark'), n = e.querySelector('.fav-warned > span'); return { name: e.textContent, warn: !!m, beside: !m || Math.abs(m.getBoundingClientRect().top + m.getBoundingClientRect().height / 2 - n.getBoundingClientRect().top - n.getBoundingClientRect().height / 2) < 3 }; }));
+    await page.waitForFunction(() => document.querySelectorAll('#fav-list .warn-mark').length >= 1, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    const fav = await marks();
+    check('Favoriten: Dreieck am Ortsnamen, wo der DWD warnt', fav.some((f) => f.warn) && fav.every((f) => f.beside), JSON.stringify(fav));
+    await page.screenshot({ path: path.join(OUT, '193-warnung-favoriten.png') });
+    await done();
+    const berg = await open('berg', { colorScheme: 'dark' });
+    const only = await banner(berg.page);
+    check('Nur in den Bergen: Der Titel nennt die Höhe', only.title === 'Schwere Sturmböen ab 1500 m' && !only.more && !only.cut, JSON.stringify(only));
+    await berg.page.click('.tabbar a[data-view="orte"]');
+    await berg.page.waitForTimeout(1500);
+    check('Favoriten: kein Dreieck für eine Warnung, die nur in den Bergen gilt', await berg.page.$('.warn-mark') === null);
+    await berg.done();
+    // Open-Meteo lehnt ab: Das Vorladen ruht, die Warnungen der Favoriten kommen trotzdem (vom DWD)
+    api.fail = '429'; api.bright = true;
+    const out = await open('wind');
+    await out.page.click('.tabbar a[data-view="orte"]');
+    await out.page.waitForFunction(() => document.querySelectorAll('#fav-list .warn-mark').length === 2, null, { timeout: 10000 }).catch(() => {});
+    const all = await out.page.$$eval('#fav-list .row-title', (l) => l.map((e) => !!e.querySelector('.warn-mark')));
+    check('Favoriten: Dreieck an jedem gewarnten Ort, auch wenn Open-Meteo ablehnt', all.length === 2 && all.every(Boolean), all.join());
+    await out.done();
+    // … und die Bergwarnung bleibt eine: Es zählt die Höhe des Orts (40 m), nicht die der Station auf dem Berg
+    const ersatz = mock.brightForecast;
+    mock.brightForecast = (t) => { const r = ersatz(t); for (const s of r.sources) s.height = 2000; return r; };
+    const hill = await open('berg', {}, { 'rr:v1:favcur': { ids: '', at: 0, map: { '52.524,13.411': { elevation: 40 } } } });
+    const far = await banner(hill.page);
+    check('Ersatz-Vorhersage einer Bergstation: Die Warnung ab 1500 m gilt nicht als Warnung am Ort', far.title === 'Schwere Sturmböen ab 1500 m', JSON.stringify(far));
+    await hill.done();
+    mock.brightForecast = ersatz;
+    api.dwd = false; api.fail = null; api.bright = false;
   }
 
   turn('Ende', 0);

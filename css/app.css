@@ -405,6 +405,14 @@ button.row:active { background: var(--fill); }
 .row-static { cursor: default; }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row-title { font-size: 1.0625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Ortsname mit Warnung: Ein langer Name wird gekürzt, das Dreieck bleibt */
+.fav-warned { display: flex; align-items: center; gap: 7px; }
+.fav-warned > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.warn-mark { flex: none; color: var(--warn); }
+.warn-mark .ui-ic { width: 0.9em; height: 0.9em; }
+/* auf dem Himmel: nachts heller, am Tag dunkel mit hellem Ausrufezeichen */
+.on-night .warn-mark { color: #ffb35c; }
+.on-day .warn-mark { color: #7d2c00; --warn-fg: #fff; }
 .row-sub { font-size: 0.875rem; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-area { font-weight: 600; color: var(--label); }
 .row-note { white-space: normal; text-wrap: balance; }
@@ -738,6 +746,8 @@ button.row:active { background: var(--fill); }
 .dr-date { color: var(--label2); font-size: 0.8125rem; line-height: 1.25; }
 .dr-ic { width: 32px; height: 32px; }
 .dr-say { font-size: 0.9375rem; line-height: 1.25; text-wrap: balance; }
+.dr-warn { display: flex; align-items: baseline; gap: 5px; font-size: 0.875rem; font-weight: 600; line-height: 1.35; color: var(--notice); }
+.dr-warn .ui-ic { flex: none; align-self: flex-start; width: 0.95em; height: 0.95em; margin-top: 0.15em; color: var(--warn); }
 .dr-more { display: flex; align-items: center; gap: 8px; min-height: 1.35em; font-size: 0.8125rem; color: var(--label2); font-variant-numeric: tabular-nums; }
 .dr-more .conf { margin-left: 0; }
 .dr-pop { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 600; color: var(--rain-text); white-space: nowrap; }
@@ -853,7 +863,8 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
   padding: 10px 12px; border: 0; border-radius: 14px; text-align: left;
   background: var(--wb-bg); color: var(--label); border-left: 5px solid var(--wb-c);
 }
-.warn-banner:active { opacity: .8; }
+button.warn-banner:active { opacity: .8; }
+.day-warns { margin-bottom: 10px; }
 .lvl-1 { --wb-c: #e6b800; --wb-bg: #fff6d6; }
 .lvl-2 { --wb-c: #f07c00; --wb-bg: #ffe9d1; }
 .lvl-3 { --wb-c: #d81b1b; --wb-bg: #ffe0de; }
@@ -866,8 +877,8 @@ html.sheet-open, body.sheet-open { overflow: hidden; }
 .wb-icon { flex: none; color: var(--wb-c); --warn-fg: var(--wb-bg); }
 .wb-icon .ui-ic { width: 26px; height: 26px; }
 .wb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.wb-text strong { font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-text span { font-size: 0.8125rem; color: var(--label2); }
+.wb-text strong { font-size: 0.9375rem; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
+.wb-text > span { font-size: 0.8125rem; color: var(--label2); }
 .wb-more { font-size: 0.8125rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--fill2); }
 .wb-chev { width: 14px; height: 14px; color: var(--label2); flex: none; }
 .warn-item {
@@ -1542,6 +1553,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .cv-svg path { vector-effect: non-scaling-stroke; }
 .cv-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-2 { stroke-width: 1.5; opacity: .5; }
+/* Wert der Warnung, in der Farbe ihrer Stufe (.lvl-…) */
+.cv-limit { fill: none; stroke: var(--wb-c); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .cv-area { opacity: .16; }
 .cv-base, .cv-grid { stroke: var(--sep); stroke-width: 1; }
 .cv-grid { opacity: .4; }

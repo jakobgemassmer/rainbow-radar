@@ -7,23 +7,20 @@ import { inGermany, sunElevation, relHumidity } from './math.js';
 import { cloudCode } from './wx.js';
 import { WMO, SLEET } from './weathercodes.js';
 import { dayKey, HOUR_S, DAY_S, MIN_S, MIN_MS } from './time.js';
-import { coord, clampText, finite } from './util.js';
-import { BRIGHTSKY_URL, LIMITS } from './config/sources.js';
+import { brightskyUrl, clampText, finite } from './util.js';
+import { LIMITS } from './config/sources.js';
 import { FALLBACK, SNOW_CM_PER_MM, MIN_PRECIP } from './config/thresholds.js';
 
 const ZONE = 'Europe/Berlin';
 const HOUR_MS = 60 * MIN_MS;
 
 function forecastAddr(lat, lon, now = Date.now() / 1000) {
-  const iso = (t) => new Date(Math.floor(t / HOUR_S) * HOUR_S * 1000).toISOString();
-  const p = new URLSearchParams({
-    lat: coord(lat), lon: coord(lon), date: iso(now - DAY_S), last_date: iso(now + FALLBACK.days * DAY_S), max_dist: String(FALLBACK.maxKm * 1000),
-  });
-  return `${BRIGHTSKY_URL}?${p}`;
+  const hour = Math.floor(now / HOUR_S) * HOUR_S;
+  return brightskyUrl(lat, lon, hour - DAY_S, hour + FALLBACK.days * DAY_S, FALLBACK.maxKm);
 }
 
 /** Wetterzustand von Bright Sky -> WMO-Code [bei Niederschlag, Schneeanteil der Menge] */
-const WET = { rain: [WMO.lightRain, 0], sleet: [SLEET, 0.5], snow: [71, 1], hail: [WMO.lightRain, 0], thunderstorm: [WMO.thunder, 0] };
+const WET = { rain: [WMO.lightRain, 0], sleet: [SLEET, 0.5], snow: [WMO.lightSnow, 1], hail: [WMO.lightRain, 0], thunderstorm: [WMO.thunder, 0] };
 function codeOf(w) {
   if (w.condition === 'thunderstorm') return WMO.thunder;
   if (w.precipitation >= MIN_PRECIP) return (WET[w.condition] ?? WET.rain)[0];

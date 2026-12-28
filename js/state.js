@@ -200,6 +200,10 @@ export function setSetting(key, value) {
 // Auswahl: { type: 'place', place } | { type: 'gps', place|null }
 
 export const placeKey = (p) => coordKey(p.lat, p.lon, KEY_DECIMALS.place);
+/** Koordinate des eigenen Standorts, auf rund 100 m gerundet: Genauer braucht sie keine Vorhersage, und genauer verlässt sie das Gerät nicht */
+export const gpsCoord = (v) => +(+v).toFixed(KEY_DECIMALS.place);
+/** Gespeicherter Standort: Ältere App-Versionen behielten ihn genauer */
+const gpsStored = (p) => ({ ...p, lat: gpsCoord(p.lat), lon: gpsCoord(p.lon) });
 
 /** Ort aus dem Speicher brauchbar? (Koordinaten als Zahlen) */
 const validPlace = (p) => !!p && typeof p === 'object' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
@@ -237,6 +241,7 @@ function slim(p) {
 let selection = read('selection', null);
 if (selection && (typeof selection !== 'object' || (selection.place != null && !validPlace(selection.place))
   || (selection.type === 'place' && !selection.place))) selection = null;
+if (selection?.type === 'gps' && selection.place) selection.place = gpsStored(selection.place);
 export const getSelection = () => selection;
 export function selectPlace(p) {
   selection = { type: 'place', place: slim(p) };
@@ -275,7 +280,7 @@ export function gpsPlace(prev, lat, lon, sameM = GPS_SAME_M) {
 export const lastGpsPlace = () => {
   if (selection?.type === 'gps' && selection.place) return selection.place;
   const p = read('gpsLast', null);
-  return validPlace(p) ? p : null;
+  return validPlace(p) ? gpsStored(p) : null;
 };
 export const currentPlace = () => selection?.place || null;
 

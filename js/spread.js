@@ -13,8 +13,8 @@ import { dayHours, dayDrops } from './days.js';
 import { withTemps, copyDayTemps, setDayTemp, widenDay } from './temps.js';
 import { SPREAD_MODELS } from './config/sources.js';
 import { coord, finite as num } from './util.js';
-import { HOUR_S } from './time.js';
-import { fromHourStart, validTimes } from './runs.js';
+import { HOUR_S, validTimes } from './time.js';
+import { fromHourStart } from './runs.js';
 import { reduceFamilies, ensembleSpread, levelFor } from './ensemble.js';
 
 export function spreadUrl(base, lat, lon, days) {

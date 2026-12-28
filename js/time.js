@@ -2,6 +2,7 @@
 // immer in der Zeitzone des Ortes (IANA-Name aus Open-Meteo, timezone=auto).
 
 import { LOCALE } from './config/display.js';
+import { LIMITS } from './config/sources.js';
 
 /** ms je Minute – zum Umrechnen der Angaben in Minuten (TTL_MIN, RATE_RETRY_MIN …) */
 export const MIN_MS = 60 * 1000;
@@ -15,6 +16,11 @@ export function isZone(tz) {
   if (typeof tz !== 'string' || !tz) return false;
   try { new Intl.DateTimeFormat(LOCALE, { timeZone: tz }); return true; } catch { return false; }
 }
+
+/** Zeitzone aus einer fremden Antwort: nur gültige übernehmen, sonst UTC */
+export const validTz = (tz) => (isZone(tz) && tz.length <= LIMITS.tz ? tz : 'UTC');
+/** Zeitachse einer Antwort brauchbar? (höchstens max Zeitpunkte) */
+export const validTimes = (t, max = LIMITS.hours) => Array.isArray(t) && t.length > 0 && t.length <= max && t.every(Number.isFinite);
 
 const cache = new Map();
 function fmt(tz, opts) {

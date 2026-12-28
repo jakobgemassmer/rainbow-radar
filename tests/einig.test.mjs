@@ -124,8 +124,8 @@ const realNow = Date.now, HOUR = 3600, MIN5 = 300;
           if (sort === 'mix' && !/regen und schnee/i.test(say)) test('„Regen, abends Schnee“ nur bei einem Übergang', 'uebergang', /^(\S.*?)?(regen|schnee).*, .*(regen|schnee)/i.test(say), at);
         }
         test('„Eher …“ genau, wenn die Uhrzeit unsicher ist', 'offen', daily.timeOpen[i] ? /^(Eher|Ganztags|Immer wieder|Regen|Schnee|Teils)/.test(say) : !/^Eher/.test(say), at);
-        const from = say.match(/^Ab (?:dem )?(mittags|vormittags|nachmittags|Abend|späten Abend|Morgen)/)?.[1], hour0 = localParts(hl.time[wetH[0]], shown.tz).h, start = { Morgen: [6, 9], vormittags: [9, 12], mittags: [12, 14], nachmittags: [14, 18], Abend: [18, 21], 'späten Abend': [21, 24] }[from];
-        if (start) test('„Ab …“ nennt die Tageszeit der ersten nassen Stunde', 'zeit', hour0 >= start[0] && hour0 < start[1], `${at}, ab ${hour0} Uhr`);
+        const from = say.match(/^Ab (?:dem )?(mittags|vormittags|nachmittags|Abend|späten Abend|Morgen)/)?.[1], main = wetH.filter((k) => !FEW_CODES.has(hl.code[k])), only = is && main.length && main.every((k) => is(hl.code[k])), hour0 = localParts(hl.time[(only ? main : wetH)[0]], shown.tz).h, start = { Morgen: [6, 9], vormittags: [9, 12], mittags: [12, 14], nachmittags: [14, 18], Abend: [18, 21], 'späten Abend': [21, 24] }[from];
+        if (start) test('„Ab …“ nennt die Tageszeit der ersten nassen Stunde (fällt sonst nur Gewitter oder Eis: ohne einzelne Tropfen davor)', 'zeit', hour0 >= start[0] && hour0 < start[1], `${at}, ab ${hour0} Uhr`);
       }
       const cover = tiles.match(/Bewölkung (\d+) %/)?.[1], ahead = st.idx.filter((k) => !isRainHour(shown, k) && !isFog(hl.code[k]));
       if (cover != null && isCloudCode(daily.code[i]) && ahead.length === st.idx.length && st.idx.length > 1 && [-1, 0, 1].every((x) => cloudCode(+cover + x) === cloudCode(+cover)) && (i > 0 || hour >= DRY_DAY_FROM)) test('Bewölkung: Kachel = Symbol', 'wolken', cloudCode(+cover) === daily.code[i], `${at} / ${cover} %`);

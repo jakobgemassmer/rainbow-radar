@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname, posix } from 'node:path';
 import { ensembleUrl } from '../js/ensemble.js';
 import { fmtHMin } from '../js/time.js';
-import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, dayLimit, placeArea } from '../js/api.js';
+import { normalizeForecast, atNow, isFresh, FORECAST_TTL, toHourStart, getSpread, cachedRaw, getForecast, searchPlaces, backgroundPaused, quotaError, quotaUsed, quotaToday, minuteWait, callWeight, fetchJSON, forecastUrl, peekForecast, limitScope, retryAt, errorText, placeHeight, dayLimit, placeArea } from '../js/api.js';
 import { initPreload, preload } from '../js/preload.js';
 import { computeWarnings } from '../js/warnings.js';
 import { daySegments, dayHours, dayDrops, nowColumn, fromToday, todayIndex } from '../js/days.js';
@@ -120,6 +120,10 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
   const none = peekForecast(place, { maxAgeMs: -1 });
   check('Gespeicherte Vorhersage: unverändert -> nicht erneut aus dem Speicher gelesen, zu alt -> gar nicht gelesen',
     reads === 0 && d1.data === c.data && d2.fetchedAt === t0 + 1 && none === null, `${reads} Lesevorgänge`);
+  // Höhe des Orts für die Bergwarnungen: gespeicherte Vorhersage, sonst Sammelabfrage der Favoriten, sonst unbekannt
+  const fav = { lat: 47.829, lon: 7.945 };
+  storage.write('favcur', { ids: 'x', at: t0, map: { [placeKey(fav)]: { temp: 5, elevation: 647 } } });
+  check('Höhe des Orts: aus der Vorhersage, der Favoritenliste oder unbekannt', placeHeight(place) === 40 && placeHeight(fav) === 647 && placeHeight({ lat: 50, lon: 8 }) === null, [placeHeight(place), placeHeight(fav)].join());
   delete globalThis.localStorage;
 }
 
@@ -496,6 +500,10 @@ check('Minus einheitlich: −3° (Kachel) wie −3 °C (Bereich)', U.temp(-2.6) 
   setSetting('wind', 'ms');
   const ms = U.gustRough(47, 20, by);
   setSetting('wind', was);
+  setSetting('wind', 'mph');
+  const mph = U.windSpan(60, 70);
+  setSetting('wind', was);
+  check('Böen einer Warnung: Spanne, um, bis, über – in der gewählten Einheit', [U.windSpan(60, 70), U.windSpan(65, 65), U.windSpan(null, 85), U.windSpan(140, null), mph].join('|') === '60–70 km/h|um 65 km/h|bis 85 km/h|über 140 km/h|37–43 mph', mph);
   check('Böen weit voraus gerundet, nie unter dem Wind', kmh === '~50 km/h|~50|~30 km/h|–' && ms === '~14 m/s', `${kmh} | ${ms}`);
 }
 check('Minus auch bei Kommazahlen, keine „−0“', U.fmtNum(-1.25, 1) === '−1,3' && U.fmtNum(-0.04, 1) === '0,0' && U.fmtNum(-0.4) === '0', `${U.fmtNum(-1.25, 1)} / ${U.fmtNum(-0.04, 1)} / ${U.fmtNum(-0.4)}`);

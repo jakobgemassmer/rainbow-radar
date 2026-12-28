@@ -9,10 +9,10 @@ import { placeKey } from './state.js';
 import { HIRES } from './config/thresholds.js';
 import { FORECAST_URL, HIRES_MODELS } from './config/sources.js';
 import { TTL_MIN } from './config/timing.js';
-import { MIN_MS, HOUR_S, isZone } from './time.js';
+import { MIN_MS, HOUR_S, validTz, validTimes } from './time.js';
 import { coord, finite as num } from './util.js';
 import { median } from './spread.js';
-import { reduceRuns, fromHourStart, validTimes, r2 } from './runs.js';
+import { reduceRuns, fromHourStart, r2 } from './runs.js';
 
 const VARS = ['precipitation', 'cape', 'lightning_potential'];
 const TTL = TTL_MIN.hires * MIN_MS;
@@ -47,7 +47,7 @@ export function reduceHires(raw, models) {
   const per = models.map((id) => ({ precip: col('precipitation', id), cape: col('cape', id), lpi: col('lightning_potential', id) }))
     .filter((m) => m.precip?.some((v) => v != null));
   if (!per.length) return null;
-  const { hours, days } = reduceRuns(per.map((m) => ({ runs: [{ precip: fromHourStart(m.precip, t) }] })), t, isZone(raw.timezone) ? raw.timezone : 'UTC', { hourMm: HIRES.wetMm });
+  const { hours, days } = reduceRuns(per.map((m) => ({ runs: [{ precip: fromHourStart(m.precip, t) }] })), t, validTz(raw.timezone), { hourMm: HIRES.wetMm });
   const at = (key, i) => per.map((m) => (m[key] ? span(m[key], i) : null)).filter((v) => v != null);
   return {
     time: t, ...hours, days,

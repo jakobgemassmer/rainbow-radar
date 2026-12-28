@@ -2,7 +2,7 @@
 // Vorladen: js/prefetch.js, Standort: js/geo.js.
 import { injectSprite } from './icons.js';
 import * as S from './state.js';
-import { peekForecast, atNow, isFresh, retryAt, dayLimit, FORECAST_TTL } from './api.js';
+import { peekForecast, placeHeight, atNow, isFresh, retryAt, dayLimit, FORECAST_TTL } from './api.js';
 import { loadForecast } from './dwd-forecast.js';
 import { extrasFor, forceWarnings, initExtras, stampOf, startRain, rainDone } from './extras.js';
 import { initPrefetch, preloadAll, preloadSelected, prepRadar } from './prefetch.js';
@@ -132,7 +132,7 @@ function render() {
   // Eine Datenbasis für alle Ansichten und die berechneten Hinweise (js/view-data.js): Radarabgleich der
   // nächsten RADAR_SPAN_MIN Minuten, ab MEDIAN_FROM_DAY Median der Modelle
   const vd = x && viewData(fc.data, x.rain, x.spread, x);
-  st.warnings = x ? mergeWarnings(x.official, vd.calc) : [];
+  st.warnings = x ? mergeWarnings(x.official, vd.calc, fc.simple ? placeHeight(ctx.place) : fc.data.elevation) : [];
   lastData = { ...ctx, fc, today: vd?.today ?? null, shown: vd?.shown ?? null, loading: st.loading || gpsBusy(), error: st.error,
     warnings: st.warnings, spread: x?.spread ?? null, spreadPending: !!x?.spreadPending, rain: x?.rain ?? null, rainState: x?.rainState ?? 'busy', air: x?.air ?? null, scene: x?.scene ?? null };
   for (const name in RENDERERS) dirty.add(name);

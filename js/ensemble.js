@@ -8,9 +8,9 @@
 import { ENSEMBLE_MODELS, LIMITS } from './config/sources.js';
 import { ENSEMBLE, SPREAD_LEVEL } from './config/thresholds.js';
 import { SEGMENTS } from './days.js';
-import { isZone } from './time.js';
+import { validTz, validTimes } from './time.js';
 import { coord, finite as num } from './util.js';
-import { reduceRuns, fromHourStart, validTimes, wQuantile } from './runs.js';
+import { reduceRuns, fromHourStart, wQuantile } from './runs.js';
 
 export { wQuantile }; // gelesen vom Repo „Rainbow Radar Messung“
 
@@ -44,7 +44,7 @@ function families(h) {
 /** Je Dienst seine Läufe -> Kennzahlen { tz, hours, days } (js/runs.js: reduceRuns); null, wenn nichts Brauchbares drin ist */
 export function reduceFamilies(fams, raw) {
   const time = raw?.hourly?.time;
-  const tz = typeof raw?.timezone === 'string' && raw.timezone.length <= LIMITS.tz && isZone(raw.timezone) ? raw.timezone : 'UTC';
+  const tz = validTz(raw?.timezone);
   if (!fams.length) return null;
   const { hours, days } = reduceRuns(fams, time, tz, { fadeH: ENSEMBLE.fadeH });
   return days.length ? { tz, hours: { time, ...hours }, days } : null;

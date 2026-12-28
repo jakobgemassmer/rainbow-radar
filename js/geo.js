@@ -58,7 +58,7 @@ export function locate({ userInitiated = true } = {}) {
   getPosition().then(
     async (pos) => {
       busy = false;
-      const { latitude: lat, longitude: lon } = pos.coords;
+      const lat = S.gpsCoord(pos.coords.latitude), lon = S.gpsCoord(pos.coords.longitude);
       // innerhalb von GPS_SAME_M (js/config/thresholds.js) bleibt der bisherige GPS-Ort (gleiche Daten, kein Neuladen)
       const { place, moved } = S.gpsPlace(S.lastGpsPlace(), lat, lon);
       if (S.getSelection()?.type !== 'gps') S.selectGps(place);

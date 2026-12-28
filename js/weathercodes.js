@@ -4,7 +4,7 @@
 export const FEW = { drizzle: 151, rain: 161, snow: 171 };
 
 /** Einzelne WMO-Codes beim Namen, wo Regeln sie brauchen */
-export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, drizzle: 51, freezingDrizzle: 56, lightRain: 61, freezingRain: 66, snowGrains: 77, thunder: 95, thunderMax: 99 };
+export const WMO = { clear: 0, mostlyClear: 1, partly: 2, overcast: 3, fog: 45, rimeFog: 48, drizzle: 51, freezingDrizzle: 56, lightRain: 61, freezingRain: 66, lightSnow: 71, snowGrains: 77, thunder: 95, thunderMax: 99 };
 /** Eigener Code „Stark bewölkt“ (nicht WMO: dort liegt zwischen 2 und 3 keine Stufe) */
 export const MOSTLY_CLOUDY = 102;
 /** Regen und Schnee zugleich: eine Stunde „Schneeregen“ (WMO 68, das Modell meldet ihn nicht) */

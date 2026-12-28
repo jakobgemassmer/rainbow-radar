@@ -19,7 +19,7 @@ const USED = {
   'ensemble.js': ['ensembleSpread', 'ensembleUrl', 'reduceEnsemble', 'wQuantile'],
   'api.js': ['getForecast'], 'view-data.js': ['viewData'], 'station.js': ['fetchStation'], 'mosmix.js': ['fetchMosmix'],
   'rain-soon.js': ['timeline', 'rainSoon'], 'radar-source.js': ['radarList'], 'nowcast.js': ['nowcastZoom'],
-  'radar-tiles.js': ['TILE', 'dec', 'dbzToRate'], 'math.js': ['lon2px', 'lat2px', 'kmPerPx'],
+  'dwd-radar.js': ['radarUrl', 'parseRadar'], 'radar-tiles.js': ['TILE', 'dec', 'dbzToRate'], 'math.js': ['lon2px', 'lat2px', 'kmPerPx'],
 };
 const missing = [];
 for (const [file, names] of Object.entries(USED)) {

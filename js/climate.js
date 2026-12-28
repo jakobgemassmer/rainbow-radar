@@ -29,8 +29,6 @@ const MONTH_MID_DAY = frozen([15.5, 45, 74.5, 105, 135.5, 166, 196.5, 227.5, 258
 
 const DAILY = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'snowfall_sum', 'sunshine_duration'];
 
-// Tage mit Niederschlag ab WET_DAY_MM, Schnee als eigene Spalte ab SNOW_DAYS_MIN Schneetagen (js/config/thresholds.js)
-
 export function archiveUrl(lat, lon, from, to) {
   const q = new URLSearchParams({
     latitude: coord(lat), longitude: coord(lon),

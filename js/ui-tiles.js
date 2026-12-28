@@ -6,6 +6,7 @@ import { esc } from './util.js';
 import { fmtHourShort, fmtTime, fmtHMin } from './time.js';
 import { dayHours, SEGMENTS } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
+import { daySpan, warningsIn, windWarning } from './warnings.js';
 import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
 import { sceneSvg } from './scene.js';
 import { skyClass, isFog } from './weathercodes.js';
@@ -15,15 +16,13 @@ import { sunDay, sunRuns } from './sun.js';
 import { getSettings } from './state.js';
 import { isWide } from './wide.js';
 import { frozen } from './config/freeze.js';
-import { PRECIP_SUM_H } from './config/display.js';
+import { PRECIP_SUM_H, MIN_SPAN } from './config/display.js';
 import { AQI_LEVELS, PRESSURE_LEVEL, PRESSURE_TREND, SKY_GLOW_MIN, TWILIGHT_MIN, UV_LEVEL } from './config/thresholds.js';
 
 // ---------- Verlauf und Umdrehen ----------
 
 /** h – Abstand der Zeitmarken unter dem Verlauf: 0, 6, 12, 18 */
 const MARK_H = 6;
-/** Kleinste Spanne der Kurven: Wenige Prozent oder km/h sollen nicht wie ein Sprung aussehen */
-const MIN_SPAN = frozen({ humidity: 20, wind: 20, vis: 10000 });
 /** Feste Skalen der Verläufe, Farben wie auf den Balken der Kacheln (css/app.css: .uv-bar, .aq-bar): [Wert, Farbe] */
 const UV_SCALE = frozen({ ticks: [0, UV_LEVEL.high, UV_LEVEL.extreme], colors: [[0, 'var(--lv-low)'], [0.3, 'var(--lv-mod)'], [0.55, 'var(--lv-high)'], [0.78, 'var(--lv-vhigh)'], [1, 'var(--lv-ext)']].map(([x, c]) => [x * UV_LEVEL.extreme, c]) });
 const AQ_SCALE = frozen({ ticks: [0, 50, 100], colors: AQI_LEVELS.map(([x]) => [x, `var(--aq-${x})`]) });
@@ -106,10 +105,11 @@ export function visBack(t, series) {
   const v = t.of(series), lo = peaks(t.own(v))?.lo;
   return lo ? { unit: U.visUnit(), curve: t.chart(v.map((x) => (x == null ? x : U.visValue(x))), { zero: true, minSpan: U.visValue(MIN_SPAN.vis) }), back: `Ab ${U.visibility(lo.x)} ${t.when(lo.i)}` } : {};
 }
-/** Böen, dünn darunter der Wind; say: Satz zur stärksten Böe (km/h) und ihrer Stelle */
-export function windBack(t, h, say = (gust, k) => `Böen ${U.wind(gust)} ${t.when(k)}`) {
-  const of = (series) => t.of(series).map((x) => (x == null ? x : U.windValue(x))), hi = peaks(t.own(t.of(h.gust)))?.hi;
-  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: say(hi.x, hi.i) } : {};
+/** Böen, dünn darunter der Wind, gestrichelt der Wert der Warnung; say: Satz zur stärksten Böe (km/h) und ihrer Stelle, storm: js/warnings.js: windWarning */
+export function windBack(t, h, storm = null, say = (gust, k) => `Böen ${U.wind(gust)} ${t.when(k)}`) {
+  const own = (v) => v.map((x) => (x == null ? x : U.windValue(x))), of = (series) => own(t.of(series)), hi = peaks(t.own(t.of(h.gust)))?.hi;
+  const limit = storm && { v: own(t.of(h.time).map((x) => (x == null ? x : storm.at(x)))), cls: `lvl-${storm.level}` };
+  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind), limit }), back: storm?.kmh > hi.x ? `Bis ${U.wind(storm.kmh)} laut DWD` : say(hi.x, hi.i) } : {};
 }
 
 // ---------- Alle Kacheln ----------
@@ -119,7 +119,7 @@ const NO_VALUE = 'Gerade keine Angabe';
 const empty = (tid, name, title = name) => flat({ name, title, tid, left: '<p class="tile-big">–</p>', foot: NO_VALUE }, false);
 
 /** { id: (breit) => HTML }, '' nur, wo es den Wert nie gibt (Pollen außerhalb Europas); short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
-export function tilesOf(d, ti, { air, scene, place }, now) {
+export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
 
@@ -160,7 +160,7 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
     curve: aqP && chart(aq, { scale: AQ_SCALE, id: 'aq-g' }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
 
   // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen
-  const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h) };
+  const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h, windWarning(warningsIn(warnings, daySpan(d.daily.time, ti, now)))) };
 
   const make = (key, t) => (big) => curved(key, t, big);
   const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, pollenHere = !!place && inPollenDomain(place.lat, place.lon), sunS = d.daily.sunshine?.[day.i];
@@ -202,14 +202,15 @@ function windWide(c) {
 }
 /**
  * Kompass und Zahlen teilen sich die Breite: Die Zahlen brechen nie um, der Kompass bekommt, was übrig bleibt.
- * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten
+ * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten,
+ * foot: Zeile darunter
  */
-export const windSmall = ({ windDir: dir, wind, gust }, { id = 't-wind', gustText = U.wind(gust, false) } = {}) => {
+export const windSmall = ({ windDir: dir, wind, gust }, { id = 't-wind', gustText = U.wind(gust, false), foot = U.beaufortText(wind) } = {}) => {
   const row = (n, what) => `<p><b>${n}</b><span>${U.windUnit()}<br>${what}</span></p>`;
   return `<section class="tile wind-s" aria-labelledby="${id}" aria-describedby="${id}-dir">
       <span class="sr-only" id="${id}-dir">${dir != null ? `Wind aus ${esc(U.compassLong(dir))}` : ''}</span><h3 class="tile-title" id="${id}">Wind</h3>
       <div class="ws">${compassRose(dir, wind, swayStyle(wind, gust), true, `${id}-clip`)}<div class="ws-n">${row(U.wind(wind, false), 'Wind')}${row(gustText, 'Böen')}</div></div>
-      <p class="tile-foot">${esc(U.beaufortText(wind))}</p>
+      <p class="tile-foot">${esc(foot)}</p>
     </section>`;
 };
 

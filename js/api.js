@@ -12,7 +12,7 @@ import {
   APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, GEO_FETCH, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, VIS_NEAR_H, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
-import { MIN_MS, isZone, HOUR_S, DAY_S } from './time.js';
+import { MIN_MS, validTz, validTimes, HOUR_S, DAY_S } from './time.js';
 import { SEARCH_MIN_CHARS, LOCALE } from './config/display.js';
 import { needsVariants, typoVariants, rankTypos, rankPlaces } from './typo.js';
 
@@ -284,20 +284,17 @@ function fillDaily(daily, hourly) {
   return daily;
 }
 
-const isTimes = (t, max) => Array.isArray(t) && t.length > 0 && t.length <= max && t.every(Number.isFinite);
 /** Grobe Form der Open-Meteo-Antwort prüfen, bevor sie verwendet oder gespeichert wird */
 function validForecast(raw) {
-  return !!raw && typeof raw === 'object' && isTimes(raw.hourly?.time, LIMITS.hours)
-    && (raw.daily == null || isTimes(raw.daily.time, LIMITS.days));
+  return !!raw && typeof raw === 'object' && validTimes(raw.hourly?.time, LIMITS.hours)
+    && (raw.daily == null || validTimes(raw.daily.time, LIMITS.days));
 }
 /** Viertelstundenwerte übernehmen, wenn vollständig in sich stimmig; sonst null (Stundenwerte genügen) */
 function quarters(m) {
   const time = m?.time, sun = m?.sunshine_duration;
-  if (!isTimes(time, LIMITS.quarters) || !Array.isArray(sun) || sun.length !== time.length) return null;
+  if (!validTimes(time, LIMITS.quarters) || !Array.isArray(sun) || sun.length !== time.length) return null;
   return { time, sunshine: sun };
 }
-/** Nur gültige IANA-Zeitzonen übernehmen (ungültige würden Intl werfen lassen) */
-const validTz = (tz) => (typeof tz === 'string' && tz.length <= LIMITS.tz && isZone(tz) ? tz : 'UTC');
 
 // Zeitbasis: Open-Meteo liefert Niederschlag, Schnee, Regenrisiko, Böen und den Niederschlagsteil des
 // Wetter-Codes für die VORHERGEHENDE Stunde (Wert um 10:00 = 9–10 Uhr; Doku „Preceding hour sum“). Die App
@@ -482,6 +479,10 @@ export function peekForecast(place, { maxAgeMs = Infinity } = {}) {
   }
 }
 
+/** Höhe des Orts (m) aus dem, was gespeichert ist (Vorhersage, sonst Sammelabfrage der Favoriten), oder null. Die Ersatz-Vorhersage
+ *  (js/dwd-forecast.js) kennt nur die Höhe ihrer Station, und die steht oft auf dem Berg */
+export const placeHeight = (place) => peekForecast(place)?.data.elevation ?? storage.read('favcur', {})?.map?.[placeKey(place)]?.elevation ?? null;
+
 /** Vorhersage nur für heute und morgen: angetippter Ort auf der Radarkarte. Sie enthält alles, woraus „Heute“ Temperatur, Regen und
  *  Symbol ableitet, damit beide dasselbe sagen; nichts davon wird gespeichert */
 export async function getShortForecast({ lat, lon }) {
@@ -522,7 +523,7 @@ export async function getCurrentMany(places) {
       const hourly = hourlyFrom(r.hourly), { current: c } = nowParts({ hourly, live: r.current }, Date.now()), tz = r.timezone ? validTz(r.timezone) : '';
       map[placeKey(places[i])] = {
         temp: c.temp, code: c.code, isDay: c.isDay, cloud: c.cloud,
-        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz,
+        tmax: r.daily?.temperature_2m_max?.[0], tmin: r.daily?.temperature_2m_min?.[0], tz, elevation: r.elevation,
       };
     });
     storage.write('favcur', { ids, at: Date.now(), map });

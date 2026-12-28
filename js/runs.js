@@ -36,9 +36,6 @@ const MEDIAN = (BAND_LO + BAND_HI) / 2;
 /** [unten, Median, oben] gewichtet */
 const trio = (pairs) => [BAND_LO, MEDIAN, BAND_HI].map((q) => r2(wQuantile(pairs, q)));
 
-/** Zeitachse einer Antwort brauchbar? */
-export const validTimes = (t) => Array.isArray(t) && t.length > 0 && t.length <= LIMITS.hours && t.every(Number.isFinite);
-
 /**
  * Niederschlag auf „Stunde ab Zeitpunkt“ umgestellt wie die Vorhersage (js/api.js: toHourStart): Bei Open-Meteo steht er
  * am Ende der Stunde, für Stunde i gilt der Wert bei i + 1. Die allerletzte Stunde hat keinen Folgewert, dort gilt die

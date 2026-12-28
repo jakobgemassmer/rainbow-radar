@@ -7,8 +7,8 @@ import { snowShare, precipKind, isBlackIce } from './wx.js';
 import { DRIZZLE_CODES, isFreezing } from './weathercodes.js';
 import { DWD_URL, DWD_LAYER, KEY_DECIMALS, LIMITS } from './config/sources.js';
 import { TTL_MIN, TIMEOUT_MS } from './config/timing.js';
-import { HOUR_S } from './time.js';
-import { coord, coordKey, clampText } from './util.js';
+import { HOUR_S, DAY_S } from './time.js';
+import { coord, coordKey, clampText, finite } from './util.js';
 import { placeCache } from './place-cache.js';
 
 export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem' };
@@ -16,7 +16,8 @@ export const LEVEL_NAMES = { 1: 'Gering', 2: 'Markant', 3: 'Schwer', 4: 'Extrem'
 /**
  * Berechnete Hinweise für die nächsten WARN_HOURS Stunden (js/config/thresholds.js).
  * @param d  normalisierte Vorhersage (api.normalizeForecast)
- * @returns  [{ id, source:'calc', kind, title, level, start, end, peak:{type,value} }]
+ * @returns  [{ id, source:'calc', kind, title, level, start, end, open, peak:{type,value} }] – open: Er reicht bis an den Rand der
+ *           WARN_HOURS Stunden, das wahre Ende ist nicht bekannt
  */
 export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
   const h = d?.hourly;
@@ -125,6 +126,7 @@ export function computeWarnings(d, cfg = WARN_CONFIG, hours = WARN_HOURS) {
         flush(); // mehr als eine Stunde Pause => neuer Zeitraum
       }
     }
+    if (cur && !gap) cur.open = true;
     flush();
   }
   return out.sort(byLevel);
@@ -179,7 +181,7 @@ function mergePeak(a, b) {
 // ---------------- Amtliche Warnungen: DWD ----------------
 
 export const DWD_FIELDS = ['IDENTIFIER', 'EVENT', 'SEVERITY', 'ONSET', 'EXPIRES', 'HEADLINE', 'DESCRIPTION', 'INSTRUCTION',
-  'SENDERNAME', 'EC_GROUP', 'STATUS', 'MSGTYPE'];
+  'SENDERNAME', 'EC_GROUP', 'STATUS', 'MSGTYPE', 'ALTITUDE', 'PARAMETERNAME', 'PARAMETERVALUE'];
 export const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
 const severity = (s) => (typeof s === 'string' && Object.hasOwn(SEVERITY, s) ? SEVERITY[s] : 1);
 /** Text aus der DWD-Antwort: nur Strings, Länge begrenzt */
@@ -187,6 +189,19 @@ const txt = (v, max = LIMITS.warnText) => clampText(v, max);
 const short = (v) => txt(v, LIMITS.warnShort);
 /** Zeitangabe (ISO) in Sekunden; fehlt sie oder ist sie ungültig: null */
 const seconds = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t / 1000 : null; };
+
+/** Untergrenze der Warnung in m über dem Meer: Der DWD nennt sie in Fuß (4921,26 = 1500 m), 0: ganze Gemeinde */
+const M_PER_FT = 0.3048;
+const lowest = (ft) => Math.round((finite(ft) ?? 0) * M_PER_FT);
+/** Böen einer Windwarnung [von, bis] in km/h: „60-70 [km/h]“, „~65“ (gleiche Werte), „<85“ (von: null), „>140“ (bis: null); sonst null */
+function gusts(q) {
+  if (short(q.EC_GROUP).toLowerCase() !== 'wind') return null;
+  const v = txt(q.PARAMETERVALUE).split(';')[txt(q.PARAMETERNAME).split(';').indexOf('gusts')];
+  const m = v?.match(/^([<>~]?)\s*(\d+)(?:-(\d+))? \[km\/h\]$/);
+  if (!m) return null;
+  const [, sign, a, b = a] = m;
+  return [sign === '<' ? null : +a, sign === '>' ? null : +b];
+}
 
 /** WFS-Abfrage der Warnungen für einen Punkt */
 export function dwdUrl(lat, lon) {
@@ -212,14 +227,14 @@ function parseDwd(res) {
     // fehlende oder ungültige Zeit: null (gilt von jeher bzw. bis auf Weiteres, s. mergeWarnings) – nie NaN
     const start = seconds(q.ONSET), end = seconds(q.EXPIRES);
     if (end != null && end < now) continue;
-    const k = `${q.EVENT}|${q.ONSET}|${q.EXPIRES}`;
+    const from = lowest(q.ALTITUDE), k = `${q.EVENT}|${q.ONSET}|${q.EXPIRES}|${from}`;
     if (severity(q.SEVERITY) < MIN_LEVEL) continue; // "gering" (Minor) wie bei den berechneten weglassen
     if (seen.has(k)) continue;
     seen.add(k);
     list.push({
       id: 'dwd-' + (short(q.IDENTIFIER) || k), source: 'dwd', kind: short(q.EC_GROUP).toLowerCase(),
       title: eventTitle(short(q.EVENT)) || short(q.HEADLINE) || 'Amtliche Warnung', headline: short(q.HEADLINE), event: short(q.EVENT),
-      level: severity(q.SEVERITY), start, end,
+      level: severity(q.SEVERITY), start, end, from, gust: gusts(q),
       description: txt(q.DESCRIPTION), instruction: txt(q.INSTRUCTION), sender: short(q.SENDERNAME) || 'Deutscher Wetterdienst',
     });
   }
@@ -234,6 +249,11 @@ const warnKey = (lat, lon) => coordKey(lat, lon, KEY_DECIMALS.warnings);
 export const peekDwdWarnings = (lat, lon) => dwdCache.peek(warnKey(lat, lon));
 /** nur Warnungen, die noch gelten (null bleibt null) */
 export const inForce = (list, now = Date.now() / 1000) => list && list.filter((w) => w.end == null || w.end > now);
+
+/** Gilt die amtliche Warnung erst oberhalb des Orts? elevation: seine Höhe (m); unbekannt: nein, lieber einmal zu viel warnen */
+const isAbove = (w, elevation) => Number.isFinite(elevation) && w.from > elevation;
+/** Amtliche Warnung, die am Ort jetzt oder später gilt, aus dem, was auf dem Gerät liegt (Favoriten) */
+export const warnedAt = ({ lat, lon }, elevation) => !!inForce(peekDwdWarnings(lat, lon))?.some((w) => !isAbove(w, elevation));
 
 /** Antwort des DWD für einen Ort im Land cc: Der Abruf deckt nur grob Deutschland ab, auch Salzburg oder Straßburg. Keine Warnung heißt nur
  *  in Deutschland, dass er nicht warnt, sonst null (er sagt dort nichts) */
@@ -252,18 +272,36 @@ export function eventTitle(ev) {
 }
 
 /**
- * Amtliche zuerst; ein berechneter Hinweis entfällt, wenn eine amtliche Warnung derselben Art (WARN_DWD_COVERS)
+ * Zuerst, was am Ort gilt: amtliche Warnungen, dann berechnete Hinweise. Danach amtliche, die erst oberhalb gelten (above: true;
+ * elevation: Höhe des Orts in m) – im Tal ersetzen sie auch keinen Hinweis.
+ * Ein berechneter Hinweis entfällt, wenn eine amtliche Warnung derselben Art (WARN_DWD_COVERS)
  * seinen Zeitraum überschneidet – eine Frostwarnung für heute Nacht ersetzt nicht den Hinweis für morgen Nacht.
  * Amtliche Warnungen ohne Beginn oder Ende gelten von jeher bzw. bis auf Weiteres.
  * official: null, wo der DWD nichts sagt (außerhalb Deutschlands, nicht erreichbar). Eine leere Liste heißt dagegen, dass er
  * nicht warnt: Dann ist auch „Glatteis“ nur WARN_CONFIG.ice.level.
  */
 const DWD_COVERS = new Map(Object.entries(WARN_DWD_COVERS)); // Schlüssel sind DWD-Gruppen (Daten der Quelle)
-export function mergeWarnings(official, calc) {
+export function mergeWarnings(official, calc, elevation = null) {
   const covers = (o, w) => (o.start ?? -Infinity) < w.end && w.start < (o.end ?? Infinity)
     && (o.kind || '').split(/[;,\s]+/).some((k) => DWD_COVERS.get(k)?.includes(w.kind));
   if (!official) return calc;
   const { level } = WARN_CONFIG.ice;
-  const own = calc.filter((w) => !official.some((o) => covers(o, w))).map((w) => (w.kind === 'ice' && w.level > level ? { ...w, level } : w));
-  return [...official, ...own.sort(byLevel)];
+  const here = official.filter((w) => !isAbove(w, elevation));
+  const above = official.filter((w) => isAbove(w, elevation)).map((w) => ({ ...w, above: true }));
+  const own = calc.filter((w) => !here.some((o) => covers(o, w))).map((w) => (w.kind === 'ice' && w.level > level ? { ...w, level } : w));
+  return [...here, ...own.sort(byLevel), ...above];
 }
+
+/** Stärkste Böe (km/h), vor der der DWD am Ort warnt („60–70“: 70), oder null */
+const gustOf = (w) => (w.gust && !w.above ? w.gust[1] ?? w.gust[0] : 0);
+export const warnedGust = (list) => Math.max(0, ...list.map(gustOf)) || null;
+/** Windwarnung des DWD am Ort aus list (mergeWarnings) oder null: { kmh: stärkste Böe, level: ihre Stufe, at(t): Böe, vor der zur Zeit t gewarnt wird, oder null } */
+export function windWarning(list) {
+  const kmh = warnedGust(list);
+  return kmh && { kmh, level: list.find((w) => gustOf(w) === kmh).level, at: (t) => warnedGust(list.filter((w) => (w.start ?? -Infinity) <= t && (w.end ?? Infinity) >= t)) };
+}
+
+/** Zeitraum des Tages i ab jetzt, für den eine Warnung zählt: [von, bis] (s); time: Tagesanfänge der Vorhersage */
+export const daySpan = (time, i, now = Date.now() / 1000) => [Math.max(time[i], now), time[i + 1] ?? time[i] + DAY_S];
+/** Warnungen aus list (mergeWarnings), die im Zeitraum [von, bis] gelten */
+export const warningsIn = (list, [from, to]) => list.filter((w) => (w.start ?? -Infinity) < to && (w.end ?? Infinity) > from);
