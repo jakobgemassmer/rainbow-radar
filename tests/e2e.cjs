@@ -796,6 +796,24 @@ async function shortTest(browser, base, errors) {
         check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gemassmer.apps@gmail.com' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
           && contact.links === 'mailto:gemassmer.apps@gmail.com' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
         await closeSettings(page);
+        // Was die Kacheln zeigen: ein Balken je Zeitraum, alle in der Leiste, Titel ganz lesbar
+        await openSettings(page, 'kacheln');
+        const ti = await page.evaluate(() => {
+          const box = (e) => e.getBoundingClientRect(), t = document.querySelector('.sheet-title');
+          const rows = [...document.querySelectorAll('.ti-row')], out = [...document.querySelectorAll('.ti-track i')].filter((i) => { const b = box(i), p = box(i.parentElement); return b.left < p.left - 5 || b.right > p.right + 5 || b.top < p.top || b.bottom > p.bottom; });
+          const now = box(document.querySelector('.ti-axis b')), line = box(rows[0].querySelector('.ti-track')), at = new Date();
+          return { rows: rows.length, two: document.querySelectorAll('.ti-two').length, eve: document.querySelectorAll('.ti-track .ti-eve').length, out: out.length, title: t.textContent, cut: t.scrollWidth > t.clientWidth,
+            wide: document.querySelector('.ti-fig').scrollWidth > document.querySelector('.ti').clientWidth, wind: rows.find((r) => /^Wind/.test(r.textContent)).querySelector('span').textContent,
+            off: Math.round((now.left + now.right) / 2 - line.left - line.width * (at.getHours() + at.getMinutes() / 60) / 48) };
+        });
+        check('Einstellungen: „Was die Kacheln zeigen“ mit Balken je Kachel, „Jetzt“ bei der Uhrzeit', ti.rows === 14 && ti.two === 6 && ti.eve === 3 && !ti.out && !ti.cut && !ti.wide && Math.abs(ti.off) <= 2 && ti.title === 'Kacheln' && ti.wind === 'Wind: jetzt, Rückseite heute von 0 bis 24 Uhr', JSON.stringify(ti));
+        // Schmaler Bildschirm: Das Bild schrumpft als Ganzes, nichts bricht um oder läuft in die Balken
+        const size = page.viewportSize(), shape = () => page.evaluate(() => { const f = document.querySelector('.ti-fig'), w = f.offsetWidth; return { ratio: f.offsetHeight / w, w, hit: [...document.querySelectorAll('.ti-row')].some((r) => { const g = document.createRange(); g.selectNode(r.querySelector('.ti-name').firstChild); return g.getBoundingClientRect().right > r.querySelector('.ti-track').getBoundingClientRect().left; }) }; });
+        const shapes = [];
+        for (const width of [390, 360, 320]) { await page.setViewportSize({ width, height: size.height }); await page.waitForTimeout(150); shapes.push(await shape()); }
+        await page.setViewportSize(size);
+        check('„Was die Kacheln zeigen“: auf kleinen Bildschirmen schrumpft das Bild, statt umzubrechen', shapes.every((x) => !x.hit && Math.abs(x.ratio - shapes[0].ratio) < 0.03) && shapes[2].w < shapes[0].w, JSON.stringify(shapes));
+        await closeSettings(page);
         // Methodik › Radar: zwei Ebenen tief, Zurück-Geste des Browsers und Escape gehen je eine Seite zurück
         await openSettings(page, 'methodik', 'm-radar');
         const title = () => page.evaluate(() => (document.querySelector('.sheet.show') ? document.querySelector('.sheet-title').textContent : '–'));
