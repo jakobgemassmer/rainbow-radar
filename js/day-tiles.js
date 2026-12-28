@@ -4,7 +4,7 @@ import * as U from './units.js';
 import { heroFx, precipFx } from './fx.js';
 import { tempInk } from './charts.js';
 import { isRoomy } from './wide.js';
-import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhBack, peaks, range, pressureTrend } from './ui-tiles.js';
+import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, stormGust, uvBack, visBack, windBack, rhBack, peaks, range, pressureTrend } from './ui-tiles.js';
 import { moonTile } from './ui-moon.js';
 import { DAY_MID, isRainHour, dayRain, fromNow, skyHours } from './days.js';
 import { skyClass } from './weathercodes.js';
@@ -77,8 +77,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now, storm = nu
   const turn = (id, name, own, o) => curved(`d-${id}`, { name, own, ...o });
   const MID = 'Tagesmittel';
 
-  // Warnt der DWD vor stärkeren Böen, als das Modell zeigt, gilt sein Wert: Sonst stünde unter „Sturmböen, 60–70 km/h“ eine kleinere Zahl
-  const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i], higher = storm?.kmh > (gust ?? 0);
+  const wind = dl.windMax[i], gust = dl.gustMax[i], dir = dl.windDir[i];
   // Bewölkung wie im Tagessymbol darüber: die hellen Stunden, heute ab jetzt (js/days.js: skyHours); den ganzen Verlauf zeigt die Rückseite
   const today = isToday(i), ahead = fromNow(d, idx), seen = skyHours(d, ahead), cover = mean(pick(h.cloud || [], seen)), uv = dl.uvMax[i], sky = cover == null ? null : cloudCode(cover);
   const vis = pick(h.vis || [], idx), visMid = mean(vis), left = dl.left[i], dew = mean(pick(h.dew || [], idx));
@@ -91,7 +90,7 @@ export function dayTiles(d, i, { idx, agg, segs, ds, lat, scene, now, storm = nu
   return `<div class="tiles day-tiles">
       ${tile('temp', 'Temperatur', `${deg(dl.tmax[i])} <span class="tile-sub">/</span> ${deg(dl.tmin[i])}`, `Gefühlt ${U.temp(dl.feelsMax[i])} / ${U.temp(dl.feelsMin[i])}`, { mid: versus(d, i) })}
       ${tile('regen', 'Niederschlag', ...precipText(d, i, ds), { mid: rainBars(segs), fx: precipFx(U.precipShown(left.mm), dayRain(d, i).kind) })}
-      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', ...(higher ? { gustText: U.wind(storm.kmh, false), foot: 'Sturmwarnung (DWD)' } : { gustText: gustText(i, gust, wind, false) }) }), back)}
+      ${turn('wind', 'Wind', windSmall({ windDir: dir, wind, gust }, { id: 'd-wind', ...(stormGust(storm, gust) ?? { gustText: gustText(i, gust, wind, false) }) }), back)}
       ${turn('uv', 'UV-Index', tile('uv', 'UV-Index', uv != null ? U.fmtNum(U.uvIndex(uv)) : '–', uv != null ? U.uvLevel(uv).label : '',
     { mid: uv != null ? `<div class="uv-bar" aria-hidden="true"><i style="left:${Math.min(100, (uv / UV_LEVEL.extreme) * 100).toFixed(0)}%"></i></div>` : '' }), uvBack(course, h.uv, 'd-uv-g'))}
       ${sunCard(d, i, { id: 'd-sun', title: 'Sonne', now: isToday(i) ? now : null, phase: isToday(i) ? skyPhase(now, rise, set, d.current.isDay) : 'day' })}

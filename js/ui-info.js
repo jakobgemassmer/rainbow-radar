@@ -44,7 +44,7 @@ export function methodTopics() {
         HIRES.on && ['Heute und morgen', `Zu ${pct(1 - HIRES.weight)} die Läufe der Ensembles, zu ${pct(HIRES.weight)} fein aufgelöste Wettermodelle (1–5\u00a0km; Europa, Nordamerika, Japan). Zeigen diese labile Luft oder Blitzgefahr, wird aus dem Regensymbol ein Gewitter; ab ${pct(HIRES.stormShare)} Regenrisiko heißt es „Gewitter möglich“.`],
         ['Temperatur', `Gewichteter Median der Läufe; die Spanne umfasst die mittleren ${pct(hi - lo)}.`],
         ['Niederschlag', `Dieselbe Regel wie heute und morgen, aus allen Läufen. Weil der Zeitpunkt so weit voraus offen ist, bekommen die Regenstunden zusammen das Mittel für den ganzen Tag.`],
-        ['Böen', `Ab Tag ${GUST_ROUGH.fromDay + 1} nur gerundet („~70“). Warnt der DWD vor stärkeren Böen, steht im Tagesdetail sein höchster Wert, auf der Rückseite der Windkachel gestrichelt.`],
+        ['Böen', `Ab Tag ${GUST_ROUGH.fromDay + 1} nur gerundet („~70“). Warnt der DWD vor stärkeren Böen, steht in „Heute“ und im Tagesdetail sein höchster Wert, auf der Rückseite der Windkachel gestrichelt.`],
         ['Einigkeit (●●● bis ●○○)', `Temperatur bis ${SPREAD_LEVEL.sure}\u00a0°C Spanne einig, ab ${SPREAD_LEVEL.unsure}\u00a0°C uneinig; ein Regenrisiko zwischen ${SPREAD_LEVEL.rainSplit[0] * 100} und ${pct(SPREAD_LEVEL.rainSplit[1])} senkt das Urteil. An Regentagen zählt auch die Menge, wenn sie mind. ${U.precip(SPREAD_LEVEL.gapMm)} auseinanderliegt: ab dem ${SPREAD_LEVEL.factor[0]}-Fachen höchstens „weitgehend einig“, ab dem ${SPREAD_LEVEL.factor[1]}-Fachen eine Stufe schlechter.`],
         ['Ohne Ensemble', `Dieselbe Rechnung aus ${SPREAD_MODELS.length} einzelnen Wettermodellen, Regen nur, wo mindestens ${SPREAD_RAIN_MODELS} so weit reichen.`],
       ].filter(Boolean),

@@ -257,6 +257,25 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Heute, Rückseite Wind: Wert der Warnung von heute, nicht der von morgen', back(now - 60, next + 3600) === 'Bis 70 km/h laut DWD' && /^Böen /.test(back(next + 3600, next + 7200)), `${back(now - 60, next + 3600)} | ${back(next + 3600, next + 7200)}`);
 }
 
+// … und Vorderseite: dieselben Böen wie das Tagesdetail, schmal, breit und in „Weitere Werte“
+{
+  const now = Math.floor(Date.now() / 1000), d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', now)), next = d.daily.time[1];
+  Object.assign(d.current, { wind: 29, gust: 49 });
+  const show = (gustMax, warnings) => {
+    d.daily.gustMax[0] = gustMax;
+    const t = tilesOf(d, 0, { place: { lat: 52.52, lon: 13.41 }, warnings }, now), small = t.wind(false), big = t.wind(true), foot = (html) => html.match(/<p class="tile-foot">([^<]*)/)[1];
+    return [small.match(/<b>([^<]*)<\/b><span>[^<]*<br>Böen/)[1], foot(small), [...big.matchAll(/<span class="tile-big">([^<]*)/g)][1][1], foot(big), t.short.wind].join(' | ');
+  };
+  const w = (o = {}) => [{ source: 'dwd', gust: [60, 70], level: 2, start: now - 60, end: next, ...o }], calm = '49 | Frische Brise | 49 | Frische Brise | 29 km/h, Böen 49';
+  const is = (name, got, want) => check(`Heute, Windkachel: ${name}`, got === want, got);
+  is('ohne Warnung die Böen von jetzt', show(52, []), calm);
+  is('Warnt der DWD vor stärkeren, gilt sein Wert', show(52, w()), '70 | Sturmwarnung (DWD) | 70 | Sturmwarnung (DWD) | 29 km/h, Böen 70');
+  is('Ist die Vorhersage für heute stärker, gilt sie, wie im Tagesdetail', show(80, w()), '80 | Stärkste Böe heute | 80 | Stärkste Böe heute | 29 km/h, Böen 80');
+  is('Die Warnung für morgen zählt nicht', show(52, w({ start: next + 3600, end: next + 7200 })), calm);
+  is('Die abgelaufene zählt nicht', show(52, w({ start: now - 7200, end: now - 3600 })), calm);
+  is('Die für die Berge zählt nicht', show(52, w({ above: true })), calm);
+}
+
 // Berechnete Hinweise reichen WARN_HOURS Stunden weit: Hält das Wetter an, ist ihr Ende offen
 {
   const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

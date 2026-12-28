@@ -112,6 +112,12 @@ export function windBack(t, h, storm = null, say = (gust, k) => `Böen ${U.wind(
   return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind), limit }), back: storm?.kmh > hi.x ? `Bis ${U.wind(storm.kmh)} laut DWD` : say(hi.x, hi.i) } : {};
 }
 
+/**
+ * Böen der Windkachel, wenn der DWD an dem Tag vor stärkeren warnt, als die Vorhersage zeigt (gustMax, km/h), sonst null: Sonst stünde unter
+ * „Sturmböen, 60–70 km/h“ eine kleinere Zahl. Für „Heute“ und das Tagesdetail, damit beide dieselbe nennen; storm: js/warnings.js: windWarning
+ */
+export const stormGust = (storm, gustMax) => (storm?.kmh > (gustMax ?? 0) ? { gustText: U.wind(storm.kmh, false), foot: 'Sturmwarnung (DWD)' } : null);
+
 // ---------- Alle Kacheln ----------
 
 const NO_VALUE = 'Gerade keine Angabe';
@@ -159,14 +165,17 @@ export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
     extra: `<div class="aq-bar" aria-hidden="true"><i style="left:${Math.min(100, Math.max(0, aqi.value))}%"></i></div>`, foot: esc(aqi.main ? `Vor allem ${aqi.main}` : 'Saubere Luft'),
     curve: aqP && chart(aq, { scale: AQ_SCALE, id: 'aq-g' }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
 
-  // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen
-  const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h, windWarning(warningsIn(warnings, daySpan(d.daily.time, ti, now)))) };
+  // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen. Warnt der DWD heute noch vor Sturm, stehen hier
+  // die Böen des Tages wie im Tagesdetail statt der von jetzt: sein Wert oder, wenn sie stärker ist, die stärkste Böe der Vorhersage
+  const storm = windWarning(warningsIn(warnings, daySpan(d.daily.time, ti, now))), gustMax = d.daily.gustMax[ti];
+  const gusts = storm ? stormGust(storm, gustMax) ?? { gustText: U.wind(gustMax, false), foot: 'Stärkste Böe heute' } : { gustText: U.wind(c.gust, false), foot: U.beaufortText(c.wind) };
+  const wind = { name: 'Wind', own: windSmall(c, gusts), ...windBack(today, h, storm) };
 
   const make = (key, t) => (big) => curved(key, t, big);
   const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, pollenHere = !!place && inPollenDomain(place.lat, place.lon), sunS = d.daily.sunshine?.[day.i];
   const short = {
     sun: sunS != null ? `${fmtHMin(sunS)}${tomorrow ? ' morgen' : ''}` : '',
-    wind: c.wind != null ? words(U.wind(c.wind), c.gust != null && `Böen ${U.wind(c.gust, false)}`) : '',
+    wind: c.wind != null ? words(U.wind(c.wind), (storm || c.gust != null) && `Böen ${gusts.gustText}`) : '',
     precip: `${U.precip(sum24)} in ${PRECIP_SUM_H} Stunden`,
     uv: uvMax != null ? `${tomorrow ? 'morgen bis' : 'bis'} ${U.fmtNum(U.uvIndex(uvMax))}, ${uvLabel}` : '',
     aqi: aqi ? words(aqi.value, aqi.label.toLowerCase()) : NO_VALUE, vis: c.vis != null ? words(U.visibility(c.vis), U.visWord(c.vis, isFog(c.code)).replace(/^[^N]/, (x) => x.toLowerCase())) : NO_VALUE,
@@ -176,7 +185,7 @@ export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
   return {
     short,
     sun: (big) => sunTile(d, day, now, big),
-    wind: (big) => (big ? windWide(c) : curved('wind', wind, false)),
+    wind: (big) => (big ? windWide(c, gusts) : curved('wind', wind, false)),
     humidity: make('humidity', humidity), uv: make('uv', uv), aqi: airTile ? make('aqi', airTile) : () => empty('t-aqi', 'Luftqualität'), precip: make('precip', precip), vis: view, pressure,
     pollen: () => (plants || !pollenHere ? pollenTile(plants, day.label) : empty('t-pollen', 'Pollen', `Pollen · ${day.label}`)),
   };
@@ -185,7 +194,7 @@ export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
 // ---------- Wind ----------
 
 const windDir = (c) => `<span class="sr-only" id="t-wind-dir">${c.windDir != null ? `Wind aus ${esc(U.compassLong(c.windDir))}` : ''}</span>`;
-function windWide(c) {
+function windWide(c, { gustText, foot }) {
   return `
     <section class="card wind-card" aria-labelledby="t-wind" aria-describedby="t-wind-dir">
       ${windDir(c)}
@@ -193,8 +202,8 @@ function windWide(c) {
       <div class="wind-wrap">
         <div class="wind-rows">
           <div class="wind-row"><span class="tile-big">${U.wind(c.wind, false)}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Wind</span></span></div>
-          <div class="wind-row"><span class="tile-big">${U.wind(c.gust, false)}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Böen</span></span></div>
-          <p class="tile-foot">${esc(U.beaufortText(c.wind))}</p>
+          <div class="wind-row"><span class="tile-big">${gustText}</span><span class="wind-unit">${U.windUnit()}<br><span class="muted">Böen</span></span></div>
+          <p class="tile-foot">${esc(foot)}</p>
         </div>
         ${compassRose(c.windDir, c.wind, swayStyle(c.wind, c.gust))}
       </div>
@@ -202,7 +211,7 @@ function windWide(c) {
 }
 /**
  * Kompass und Zahlen teilen sich die Breite: Die Zahlen brechen nie um, der Kompass bekommt, was übrig bleibt.
- * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten,
+ * id: Anfang der ids (eindeutig je Kachel auf der Seite), gustText: Böen als Text, wenn sie nur grob gelten oder der DWD vor stärkeren warnt,
  * foot: Zeile darunter
  */
 export const windSmall = ({ windDir: dir, wind, gust }, { id = 't-wind', gustText = U.wind(gust, false), foot = U.beaufortText(wind) } = {}) => {
