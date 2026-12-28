@@ -24,7 +24,7 @@ const radar = (from = 0, to = 0) => {
 /** Tagesdaten mit Regen ab Stunde wet (null: trocken); code: Wetter jetzt */
 const day = (wet, code = 2) => ({ tz: 'Europe/Berlin', current: { code }, hourIndex: 0, hourly: {
   time: Array.from({ length: 48 }, (_, i) => T0 + i * 3600), code: Array.from({ length: 48 }, (_, i) => (wet != null && i >= wet ? 61 : 2)),
-  precip: Array.from({ length: 48 }, (_, i) => (wet != null && i >= wet ? 1 : 0)), snow: Array(48).fill(0), pop: Array(48).fill(0) } });
+  precip: Array.from({ length: 48 }, (_, i) => (wet != null && i >= wet ? 1 : 0)), snow: Array(48).fill(0), pop: Array(48).fill(0) }, daily: { time: [T0 - 12 * 3600, T0 + 12 * 3600], popMax: [0, 0] } });
 const say = (d, p, st = 'ok') => { const a = rainAnswer(d, p, st); return `${a.state}|${a.title}|${a.sub}`; };
 
 check('Trocken: bis wann, und für welchen Umkreis', say(day(null), radar()) === 'dry|Trocken bis mindestens 13:30|Kein Regen im Umkreis von 2 km', say(day(null), radar()));
@@ -41,6 +41,19 @@ check('Kein Radar am Ort: die Vorhersage sagt, wie lange es trocken bleibt', say
 check('… mit „morgen“, wenn es erst am nächsten Tag regnet', say(day(20), null, 'none').endsWith('bis morgen 08 Uhr trocken'), say(day(20), null, 'none'));
 check('Radar nicht erreichbar, es regnet laut Vorhersage', /^none\|Radar gerade nicht erreichbar\|Laut Vorhersage jetzt: .*Regen/.test(say(day(0, 61), null, 'error')), say(day(0, 61), null, 'error'));
 check('Ohne Regen in Sicht: Zahl der Stunden', /^none\|.*\|Laut Vorhersage \d+ Stunden trocken$/.test(say(day(null), null, 'error')), say(day(null), null, 'error'));
+{
+  // Kein Regensymbol, aber ein Risiko: dieselben Grenzen und Wörter wie im Fazit; pops: { Stunde ab jetzt: Risiko }, today: Risiko des Tages
+  const risk = (pops, today = 0, more = () => {}) => { const d = day(null); for (const [k, v] of Object.entries(pops)) d.hourly.pop[k] = v; d.daily.popMax[0] = today; more(d); return say(d, null, 'error').split('|')[2].replace('Laut Vorhersage ', ''); };
+  const is = (name, got, want) => check(`Ohne Radar, Risiko: ${name}`, got === want, got);
+  is('unter 20 % trocken', risk({ 5: 19 }, 19), '24 Stunden trocken');
+  is('ab 20 % meist trocken', risk({ 5: 20 }), '24 Stunden meist trocken');
+  is('ab 40 % Schauer möglich, mit der ersten Stunde', risk({ 5: 30, 9: 40, 10: 60 }), 'ab 21 Uhr Schauer möglich');
+  is('… morgen', risk({ 20: 45 }), 'ab morgen 08 Uhr Schauer möglich');
+  is('… schon jetzt', risk({ 0: 45 }), 'Schauer möglich');
+  is('… bei Frost Schneeschauer', risk({ 9: 45 }, 0, (d) => { d.hourly.temp = Array(48).fill(-5); d.hourly.snow[9] = 0.05; d.hourly.precip[9] = 0.05; }), 'ab 21 Uhr Schneeschauer möglich');
+  is('nur der ganze Tag über 20 %', risk({ 5: 10 }, 25), '24 Stunden meist trocken');
+  is('nach 24 Stunden zählt nicht', risk({ 30: 90 }), '24 Stunden trocken');
+}
 check('Wird berechnet', say(day(null), null, 'busy').startsWith('busy|Regen wird berechnet'));
 
 // ---------- Satz je Tag ----------
