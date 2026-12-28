@@ -134,10 +134,14 @@ function moonFrom() { return ((Date.UTC(2026, 11, 1) - Date.UTC(2000, 0, 6)) / 8
   const noon = Math.floor(Date.UTC(2026, 5, 15, 10) / 1000), d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', noon), noon * 1000);
   const at = (now) => tilesOf(d, 0, { place: { lat: 52.52, lon: 13.41 } }, now), eve = at(d.daily.sunset[0] + 31 * 60), day = at(noon);
   const uv = (t) => { const h = t.uv(false); return [h.match(/tile-title"[^>]*>(.*?)<\/h3>/)[1], h.match(/bk-t">(.*?)<\/p>/)[1], h.match(/tile-foot">(.*?)<\/p>/)[1]].map(plain).join(' | '); };
-  check('UV: tagsüber „aktuell“ mit „Heute max.“, Rückseite „Heute“', /^UV aktuell \| UV · Heute \| Heute max\. \d+ – /.test(uv(day)), uv(day));
-  check('UV: ab 30 min nach Sonnenuntergang vorn und hinten „Morgen“', /^UV · Morgen \| UV · Morgen \| Höchstwert – /.test(uv(eve)), uv(eve));
+  check('UV: tagsüber „aktuell“ mit „Heute max.“, Rückseite „heute“', /^UV aktuell \| UV heute \| Heute max\. \d+ – /.test(uv(day)), uv(day));
+  check('UV: ab 30 min nach Sonnenuntergang vorn und hinten „morgen“', /^UV morgen \| UV morgen \| Höchstwert – /.test(uv(eve)), uv(eve));
   check('Niederschlag: Die Rückseite sagt, dass sie heute meint', / (Spitze heute \d+ Uhr|Heute 0 mm)$/.test(plain(day.precip(false))), plain(day.precip(false)));
   check('Wind, Sichtweite, Feuchte und Druck sagen „aktuell“', ['wind', 'vis', 'humidity', 'pressure'].every((k) => plain(day[k](false)).includes('aktuell')) && /aktuell/.test(plain(day.wind(true))), plain(day.humidity(false)));
+  // Zusätze stehen klein hinter dem Titel (.tt-n), nie mit Punkt davor
+  const titles = (t) => ['sun', 'wind', 'humidity', 'uv', 'aqi', 'precip', 'vis', 'pressure', 'pollen'].flatMap((k) => [false, true].flatMap((big) => [...t[k](big).matchAll(/class="(?:tile-title|card-title|bk-t)"[^>]*>(.*?)<\/(?:h2|h3|p)>/g)].map((m) => m[1])));
+  const all = [...titles(day), ...titles(eve)], loud = all.filter((x) => /·/.test(x) || /aktuell|heute|morgen/i.test(x.replace(/<span class="tt-n">(aktuell|heute|morgen)<\/span>/, '')));
+  check('Kacheltitel: Zusatz immer klein und ohne Punkt', all.length > 20 && !loud.length && ['Sonne', 'Pollen', 'UV'].every((n) => all.some((x) => plain(x) === `${n} morgen`)), loud.join(' | ') || all.map(plain).join(' | '));
 }
 
 process.exit(fail ? 1 : 0);

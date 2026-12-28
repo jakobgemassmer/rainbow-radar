@@ -13,7 +13,7 @@ const check = (name, ok, info = '') => { console.log(`${ok ? '✔' : '✘'} ${na
 {
   const d = { daily: { time: [0, 86400], sunset: [60000, 146400] } };
   const sw = [sunDay(d, 0, 61800).label, sunDay(d, 0, 61801).label, sunDay(d, 1, 200000).label];
-  check('„Heute“ bis 30 Min. nach Untergang, dann „Morgen“', sw.join() === 'Heute,Morgen,Heute', sw.join());
+  check('„heute“ bis 30 Min. nach Untergang, dann „morgen“', sw.join() === 'heute,morgen,heute', sw.join());
 }
 
 // ---------- Sonnenanteil (Testdaten wie im Browser-Test) ----------

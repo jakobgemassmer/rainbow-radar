@@ -2,7 +2,7 @@
 // Verlauf des Tages (0 bis 24 Uhr), schmale drehen sich beim Antippen um und zeigen ihn dann, auch wenn er den ganzen Tag bei 0 bleibt.
 // Das Tagesdetail der Vorschau (js/day-tiles.js) nutzt dieselben Bausteine.
 import * as U from './units.js';
-import { esc } from './util.js';
+import { esc, noted } from './util.js';
 import { fmtHourShort, fmtTime, fmtHMin } from './time.js';
 import { dayHours, SEGMENTS } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
@@ -27,8 +27,6 @@ const MARK_H = 6;
 const UV_SCALE = frozen({ ticks: [0, UV_LEVEL.high, UV_LEVEL.extreme], colors: [[0, 'var(--lv-low)'], [0.3, 'var(--lv-mod)'], [0.55, 'var(--lv-high)'], [0.78, 'var(--lv-vhigh)'], [1, 'var(--lv-ext)']].map(([x, c]) => [x * UV_LEVEL.extreme, c]) });
 const AQ_SCALE = frozen({ ticks: [0, 50, 100], colors: AQI_LEVELS.map(([x]) => [x, `var(--aq-${x})`]) });
 const flipped = new Set(); // umgedrehte Kacheln
-/** Titel mit Zusatz, wofür der Wert gilt: „Wind aktuell“, „Luftdruck im Mittel“ */
-const noted = (name, note) => `${esc(name)}${note ? ` <span class="tt-n">${note}</span>` : ''}`;
 /** Alle wieder mit der Vorderseite zeigen, deren Kennung mit start beginnt */
 export const resetFlips = (start = '') => { for (const id of flipped) if (id.startsWith(start)) flipped.delete(id); };
 
@@ -65,8 +63,8 @@ export function dayCourse(d, i, now) {
 }
 
 /**
- * Kachel in beiden Größen: { id, name, unit, title, note, backTitle, left, extra, foot, wideFoot, back, curve, fx, own }.
- * note: Zusatz zum Titel (noted), backTitle: Titel der Rückseite, wenn er nicht name ist,
+ * Kachel in beiden Größen: { id, name, unit, title, note, backNote, left, extra, foot, wideFoot, back, curve, fx, own }.
+ * title: kurzer Titel, wenn er nicht name ist, note: Zusatz dazu (js/util.js: noted), backNote: Zusatz auf der Rückseite,
  * left: Wert (und Wort), extra: nur schmal (Skala), back: Satz unter dem Verlauf, unit: Einheit seiner Achse,
  * zeroAll: den ganzen Tag 0 – nur auf der Rückseite gezeigt, nicht in der breiten Kachel, own: eigene schmale Vorderseite
  */
@@ -81,8 +79,8 @@ export function curved(key, t, big = false) {
   if (!t.curve || big) return front;
   const on = flipped.has(key);
   return `<div class="flip${on ? ' on' : ''}" data-flip="${key}">${front.replace('<section ', `<section aria-hidden="${on}" `)}
-      <div class="tile-back" aria-hidden="${!on}"><p class="bk-t">${esc(t.backTitle || t.name)}${t.unit ? ` <span>${t.unit}</span>` : ''}</p>${t.curve}<p class="bk-f">${t.back}</p></div>
-      <button type="button" class="flip-btn" aria-pressed="${on}" aria-label="${esc(t.backTitle || t.name)}: Verlauf des Tages, ${esc(t.back)}"></button>
+      <div class="tile-back" aria-hidden="${!on}"><p class="bk-t">${noted(t.title || t.name, t.backNote)}${t.unit ? ` <span>${t.unit}</span>` : ''}</p>${t.curve}<p class="bk-f">${t.back}</p></div>
+      <button type="button" class="flip-btn" aria-pressed="${on}" aria-label="${esc(t.name)}${t.backNote ? ` ${t.backNote}` : ''}: Verlauf des Tages, ${esc(t.back)}"></button>
     </div>`;
 }
 
@@ -122,15 +120,15 @@ export function windBack(t, h, storm = null, say = (gust, k) => `Böen ${U.wind(
 const NOW = 'aktuell';
 const NO_VALUE = 'Gerade keine Angabe';
 /** Kachel, deren Wert gerade fehlt: Sie bleibt an ihrem Platz und sagt es */
-const empty = (tid, name, title = name) => flat({ name, title, tid, left: '<p class="tile-big">–</p>', foot: NO_VALUE }, false);
+const empty = (tid, name, note = '') => flat({ name, note, tid, left: '<p class="tile-big">–</p>', foot: NO_VALUE }, false);
 
 /** { id: (breit) => HTML }, '' nur, wo es den Wert nie gibt (Pollen außerhalb Europas); short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
 export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, clock, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
 
-  // UV und Pollen: Heute bzw. ab 30 Min. nach Sonnenuntergang Morgen – wie die Sonnenkachel
-  const day = sunDay(d, ti, now), tomorrow = day.label === 'Morgen';
+  // UV und Pollen: heute bzw. ab 30 Min. nach Sonnenuntergang morgen – wie die Sonnenkachel
+  const day = sunDay(d, ti, now), tomorrow = day.label === 'morgen';
 
   // Luftfeuchtigkeit: Der Titel ist zu lang für den Zusatz, er steht neben dem Wert wie im Tagesdetail
   const humidity = { name: 'Luftfeuchtigkeit', tid: 't-luftfeuchtigkeit', left: `<p class="tile-big">${U.percent(c.rh)}${c.rh == null ? '' : ` <span class="tile-sub">${NOW}</span>`}</p>`, foot: c.dew != null ? `Taupunkt ${U.temp(c.dew)}` : '', ...rhBack(today, h.rh) };
@@ -141,7 +139,7 @@ export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
   const uvPos = Math.min(100, ((uvShown || 0) / UV_LEVEL.extreme) * 100);
   const uvBig = uvShown != null ? U.fmtNum(U.uvIndex(uvShown)) : tomorrow ? '–' : '0';
   const uvLabel = uvMax != null ? U.uvLevel(uvMax).label.toLowerCase() : '';
-  const uv = { name: 'UV-Index', title: tomorrow ? 'UV · Morgen' : 'UV', note: tomorrow ? '' : NOW, backTitle: `UV · ${day.label}`, tid: 't-uv', left: `<p class="tile-big">${uvBig}</p>`, extra: `<div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>`,
+  const uv = { name: 'UV-Index', title: 'UV', note: tomorrow ? day.label : NOW, backNote: day.label, tid: 't-uv', left: `<p class="tile-big">${uvBig}</p>`, extra: `<div class="uv-bar" aria-hidden="true"><i style="left:${uvPos}%"></i></div>`,
     foot: esc(uvMax == null ? '' : tomorrow ? `Höchstwert – ${uvLabel}` : `Heute max. ${U.fmtNum(U.uvIndex(uvMax))} – ${uvLabel}`), ...uvBack(tomorrow ? dayCourse(d, day.i, now) : today, h.uv, 'uv-g') };
 
   // Niederschlag: Menge der laufenden Stunde mit Radarabgleich – dieselbe Zahl wie „Jetzt“ in der Stundenleiste
@@ -186,7 +184,7 @@ export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
     sun: (big) => sunTile(d, day, now, big),
     wind: (big) => (big ? windWide(c) : curved('wind', wind, false)),
     humidity: make('humidity', humidity), uv: make('uv', uv), aqi: airTile ? make('aqi', airTile) : () => empty('t-aqi', 'Luftqualität'), precip: make('precip', precip), vis: view, pressure,
-    pollen: () => (plants || !pollenHere ? pollenTile(plants, day.label) : empty('t-pollen', 'Pollen', `Pollen · ${day.label}`)),
+    pollen: () => (plants || !pollenHere ? pollenTile(plants, day.label) : empty('t-pollen', 'Pollen', day.label)),
   };
 }
 
@@ -255,7 +253,7 @@ export function sunCard(d, i, { id, title, now, phase, big = false }) {
       <div class="sun-row">${mark(true, rise)}${mark(false, set)}</div>
     </section>`;
 }
-const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: `Sonne · ${day.label}`, now, big, phase: skyPhase(now, d.daily.sunrise[day.i], d.daily.sunset[day.i], d.current.isDay) });
+const sunTile = (d, day, now, big) => sunCard(d, day.i, { id: 't-sun', title: noted('Sonne', day.label), now, big, phase: skyPhase(now, d.daily.sunrise[day.i], d.daily.sunset[day.i], d.current.isDay) });
 
 // ---------- Übrige ----------
 
@@ -296,11 +294,11 @@ function pollenHead(pollen, rows = pollenRows(pollen)) {
   const top = rows.reduce((a, r) => (r.lv != null && r.lv > (a?.lv ?? 0) ? r : a), null);
   return top ? `${top.p.name} ${POLLEN_LEVELS[top.lv]}` : !rows.length ? 'Keine Art gewählt' : rows.some((r) => r.lv != null) ? 'Kein Pollenflug' : 'Keine Angabe';
 }
-function pollenTile(pollen, label = 'Heute') {
+function pollenTile(pollen, note) {
   if (!pollen) return '';
   const rows = pollenRows(pollen), head = pollenHead(pollen, rows);
   return `<section class="tile" id="pollen-tile" aria-labelledby="t-pollen">
-      <h3 class="tile-title" id="t-pollen">Pollen · ${label}</h3>
+      <h3 class="tile-title" id="t-pollen">${noted('Pollen', note)}</h3>
       <p class="pl-head">${esc(head)}</p>
       ${rows.length ? `<ul class="pl-rows">${rows.map(({ p, lv }) => `
         <li aria-label="${esc(p.name)}: ${lv == null ? 'keine Angabe' : POLLEN_LEVELS[lv]}">

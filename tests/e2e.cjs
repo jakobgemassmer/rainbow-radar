@@ -463,7 +463,7 @@ async function shortTest(browser, base, errors) {
         const segs = [...document.querySelectorAll('.sun-card .sa-seg')].map((e) => e.getAttribute('class'));
         return { title: document.querySelector('#t-sun').textContent, segs };
       });
-      check('Sonne: Titel mit Tag', /^Sonne · (Heute|Morgen)$/.test(sun.title), sun.title);
+      check('Sonne: Titel mit Tag', /^Sonne (heute|morgen)$/.test(sun.title), sun.title);
       check('Sonne: Bogen eingefärbt (sonnig/teils/bewölkt), gleiche Stufen zusammengefasst', sun.segs.length >= 3
         && sun.segs.every((c) => /lv-(sun|part|cloud)/.test(c)) && new Set(sun.segs).size >= 2
         && sun.segs.filter((c) => c.includes('sa-end')).length === 2, sun.segs.join(' | '));
@@ -518,9 +518,9 @@ async function shortTest(browser, base, errors) {
       check('Luftqualität: Index, Stufe und Hauptschadstoff', /46\s*Mäßig/.test(air.aqi) && air.aqi.includes('Ozon') && api.air >= 1, air.aqi);
       check('Pollen: drei voreingestellte Arten mit Stufe', air.head === 'Gräser mittel' && air.rows.join() === 'Gräser: mittel,Birke: gering,Erle: keine', JSON.stringify(air));
       const days = await page.evaluate(() => [document.querySelector('#t-sun').textContent, document.querySelector('#t-pollen').textContent]);
-      check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
+      check('Pollen: heute/morgen wie die Sonnenkachel', /^Pollen (heute|morgen)$/.test(days[1]) && days[0].split(' ')[1] === days[1].split(' ')[1], days.join(' | '));
       const uvT = await page.textContent('#t-uv');
-      check('UV: tagsüber „aktuell“, abends „Morgen“ wie die Sonnenkachel', uvT === (/Morgen$/.test(days[0]) ? 'UV · Morgen' : 'UV aktuell'), `${uvT} | ${days[0]}`);
+      check('UV: tagsüber „aktuell“, abends „morgen“ wie die Sonnenkachel', uvT === (/morgen$/.test(days[0]) ? 'UV morgen' : 'UV aktuell'), `${uvT} | ${days[0]}`);
       check('Kacheln: Grundordnung der kleinen Kacheln', air.order.slice(-6).join() === 't-niederschlag,t-uv,aqi-tile,vis-tile,pollen-tile,moon-t', air.order.join());
       check('Mond: Neumond und Vollmond als saubere Liste (nur Name und Datum)', await page.$$eval('.moon-next > div', (d) => d.length === 2 && d.every((e) => [...e.children].map((c) => c.tagName).join() === 'DT,DD')));
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
@@ -2745,7 +2745,7 @@ async function shortTest(browser, base, errors) {
     const b = await page.evaluate(climState);
     check('Klima Berlin: Kopf mit Ort und Zeitraum-Schalter', b.title === 'Klima' && (await page.textContent('#view-klima .lt-sub')).includes('Berlin') &&
       (await page.textContent('.clim-seg')).includes('1991–2020') && (await page.textContent('.clim-seg')).includes(year), JSON.stringify(b));
-    check('Klima Berlin: Monatskachel „üblicherweise“ mit Regen, Schnee, Sonne (kein Meer)', /· üblicherweise$/.test(b.hero) && b.tiles === 'Regen,Schnee,Sonne', `${b.hero} | ${b.tiles}`);
+    check('Klima Berlin: Monatskachel „üblicherweise“ mit Regen, Schnee, Sonne (kein Meer)', /^\S+ üblicherweise$/.test(b.hero) && b.tiles === 'Regen,Schnee,Sonne', `${b.hero} | ${b.tiles}`);
     check('Klima Berlin: Vergleich mit den nächsten 7 Tagen', /^Nächste 7 Tage: /.test(b.line), b.line);
     check('Klima Berlin: Diagramm mit 12 Monaten, Regen und Schnee gestapelt, ohne Wasser', b.bars === 12 && b.snowBars > 0 && b.water === 0, JSON.stringify(b));
     check('Klima Berlin: Legende „Temperatur“ und „Tage mit Regen / Schnee“', /Temperatur(?! \()/.test(b.legend) && /Tage mit Regen \/ Schnee/.test(b.legend) && !/Wasser/.test(b.legend), b.legend);
@@ -3183,7 +3183,7 @@ async function shortTest(browser, base, errors) {
     const axes = await page.evaluate(() => [...document.querySelectorAll('.tiles-today .cv')].map((e) => {
       const xs = [...e.querySelectorAll('.cv-ax span:not(.cv-uhr)')], ys = [...e.querySelectorAll('.cv-y span')], num = ys.map((x) => +x.textContent.replace('.', '').replace(',', '.')), d = e.querySelector('.cv-dot');
       const scale = { uv: '0,6,11', aqi: '0,50,100' }[e.closest('.tb').dataset.tile]; // UV und Luftqualität: immer die ganze Skala
-      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: e.closest('.tb').dataset.tile === 'precip', tomorrow: /Morgen/.test(e.closest('.tb').querySelector('.tile-title').textContent) };
+      return { x: xs.map((x) => x.textContent).join(), at: xs.map((x) => Math.round(parseFloat(x.style.left))).join(), y: scale ? num.join() === scale && ys.at(-1).style.top === '0%' : num.length > 1 && num.length < 5 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - (num[1] - num[0])) < 0.01 && v > num[i - 1]), dot: d ? parseFloat(d.style.left) : null, bars: e.closest('.tb').dataset.tile === 'precip', tomorrow: /morgen/.test(e.closest('.tb').querySelector('.tile-title').textContent) };
     }));
     const dayShare = await page.evaluate(() => { const [h, m] = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date()).split(':').map(Number); return ((h * 60 + m) / 1440) * 100; });
     check('Verlauf: 0 bis 24 Uhr mit Marken bei 0, 6, 12, 18, gleichmäßige Werte-Achse (UV 0–11, Luftqualität 0–100), Punkt auf jetzt', axes.length >= 5 && axes.every((a) => a.x === '0,6,12,18' && a.at === '0,25,50,75' && a.y && (a.bars || (a.tomorrow ? a.dot === null : Math.abs(a.dot - dayShare) < 1))), JSON.stringify([dayShare, axes]));
