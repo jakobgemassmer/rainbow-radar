@@ -3,7 +3,7 @@ import { wxIcon, uiIcon, popIcon } from './icons.js';
 import { fitTiles } from './fit.js';
 import { wxText, wxIconKey, skyClass } from './weathercodes.js';
 import * as U from './units.js';
-import { fmtWeekday, fmtWeekdayShort, fmtDateLong, fmtDay } from './time.js';
+import { fmtWeekday, fmtWeekdayShort, fmtDateLong, fmtDay, HOUR_S } from './time.js';
 import { dayChart, hourChart, autoResize, precipLegend, tempInk } from './charts.js';
 import { dayPhrase } from './day-phrase.js';
 import { dayStory, rainWord } from './day-story.js';
@@ -21,7 +21,7 @@ import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresho
 import { LEVEL_TEXT, LEVEL_DETAIL, daySpreads, hourBand } from './spread.js';
 import { dayTiles, isToday, gustText, mmSpan, moonTime } from './day-tiles.js';
 import { openMoon } from './ui-moon.js';
-import { daySpan, warnedGust, warningsIn } from './warnings.js';
+import { daySpan, warnedGust, warningsIn, windWarning } from './warnings.js';
 import { dayWarnings, warnName } from './ui-warnings.js';
 import { flipTile, resetFlips } from './ui-tiles.js';
 import { RAIN_WORDS, SKELETON } from './config/display.js';
@@ -140,8 +140,8 @@ export function dayRow(d, i, ds, pending, warns = []) {
 /** So viele Zeichen Temperaturspanne passen in einen Abschnitt; längere („−17 bis −10 °C“) kleiner */
 const RANGE_FITS = 12;
 
-/** Ein Tagesabschnitt im Tagesdetail; day: Index des Tages, range: Spanne der Modelle */
-function segCell(s, day, range = null) {
+/** Ein Tagesabschnitt im Tagesdetail; day: Index des Tages, range: Spanne der Modelle, warned: Böe, vor der der DWD in dieser Zeit warnt */
+function segCell(s, day, range = null, warned = null) {
   const a = s.agg;
   if (!a) return `<span class="seg-cell empty"></span>`;
   const temp = s.key === 'night' ? a.tmin : a.tmax;
@@ -158,7 +158,7 @@ function segCell(s, day, range = null) {
     <span class="sc-rain${kind === 'snow' ? ' is-snow' : ''}">${showRain ? `${popIcon(kind)}${a.pop != null ? Math.round(a.pop) + ' %' : ''}` : ''}</span>
     <span class="sc-mm">${a.precip >= MIN_PRECIP ? U.precip(a.precip) : '–'}</span>
     <span class="sc-wind">${windArrow(a.windDir)}${U.wind(a.wind, false)}<small> ${U.windUnit()}</small></span>
-    <span class="sc-gust">Böen ${gustText(day, a.gust, a.wind, false)}</span>
+    <span class="sc-gust">Böen ${warned > (a.gust ?? 0) ? U.wind(warned, false) : gustText(day, a.gust, a.wind, false)}</span>
     <span class="sc-uv">${uv != null ? `<i class="uv-badge ${U.uvLevel(uv).cls}">UV ${uv}</i>` : ''}</span>
   </span>`;
 }
@@ -263,7 +263,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
     ${spreadNote}
     ${warns ? `<div class="day-warns">${warns}</div>` : ''}
 
-    <div class="seg-grid">${segs.map((s) => segCell(s, i, ds ? segRange(d, sp, ds, s) : null)).join('')}</div>
+    <div class="seg-grid">${segs.map((s) => segCell(s, i, ds ? segRange(d, sp, ds, s) : null, s.idx.length ? warnedGust(warningsIn(warned, [d.hourly.time[s.idx[0]], d.hourly.time[s.idx.at(-1)] + HOUR_S])) : null)).join('')}</div>
 
     <section class="card sheet-card legend-host">
       <h3 class="card-title">Stündlicher Verlauf</h3>
@@ -276,7 +276,7 @@ function renderDayBody(body, d, i, sp = null, ds = null) {
       ${openNote(d, i)}
     </section>
 
-    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000, warned: warnedGust(warned) })}`;
+    ${dayTiles(d, i, { idx, agg, segs, ds, lat: current.lat, scene: current.scene, now: Date.now() / 1000, storm: windWarning(warned) })}`;
 
   body.onclick = (e) => {
     const flip = e.target.closest('.flip-btn');

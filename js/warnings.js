@@ -293,7 +293,13 @@ export function mergeWarnings(official, calc, elevation = null) {
 }
 
 /** Stärkste Böe (km/h), vor der der DWD am Ort warnt („60–70“: 70), oder null */
-export const warnedGust = (list) => list.reduce((m, w) => (w.gust && !w.above ? Math.max(m, w.gust[1] ?? w.gust[0]) : m), 0) || null;
+const gustOf = (w) => (w.gust && !w.above ? w.gust[1] ?? w.gust[0] : 0);
+export const warnedGust = (list) => Math.max(0, ...list.map(gustOf)) || null;
+/** Windwarnung des DWD am Ort aus list (mergeWarnings) oder null: { kmh: stärkste Böe, level: ihre Stufe, at(t): Böe, vor der zur Zeit t gewarnt wird, oder null } */
+export function windWarning(list) {
+  const kmh = warnedGust(list);
+  return kmh && { kmh, level: list.find((w) => gustOf(w) === kmh).level, at: (t) => warnedGust(list.filter((w) => (w.start ?? -Infinity) <= t && (w.end ?? Infinity) >= t)) };
+}
 
 /** Zeitraum des Tages i ab jetzt, für den eine Warnung zählt: [von, bis] (s); time: Tagesanfänge der Vorhersage */
 export const daySpan = (time, i, now = Date.now() / 1000) => [Math.max(time[i], now), time[i + 1] ?? time[i] + DAY_S];

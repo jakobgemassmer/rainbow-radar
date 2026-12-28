@@ -4037,6 +4037,10 @@ async function shortTest(browser, base, errors) {
     const windTile = () => page.$eval('.sheet .day-tiles .wind-s', (e) => ({ gust: e.querySelector('.ws-n p:last-child b').textContent, foot: e.querySelector('.tile-foot').textContent, wide: e.scrollWidth > e.clientWidth }));
     const warned = await windTile();
     check('Tagesdetail: Die Windkachel nennt den höchsten Wert der Warnung am Ort und woher er ist', warned.gust === '70' && warned.foot === 'Sturmwarnung (DWD)' && !warned.wide, JSON.stringify(warned));
+    const segGusts = await page.$$eval('.sheet .sc-gust', (l) => l.map((e) => e.textContent));
+    check('Tagesabschnitte: der Wert der Warnung, solange sie gilt', segGusts[0] === 'Böen 70', segGusts.join(' | '));
+    const back = await page.$eval('[data-flip="d-wind"]', (e) => { const l = e.querySelector('.cv-limit'); return { text: e.querySelector('.bk-f').textContent, line: l?.getAttribute('class') ?? '', dash: l ? getComputedStyle(l).strokeDasharray : '' }; });
+    check('Rückseite der Windkachel: Wert der Warnung gestrichelt in ihrer Farbe', back.text === 'Bis 70 km/h laut DWD' && back.line === 'cv-limit lvl-2' && /\d/.test(back.dash), JSON.stringify(back));
     await page.screenshot({ path: path.join(OUT, '192-warnung-tag.png') });
     for (let k = 0; k < 3; k++) await page.click('.sheet [data-nav="1"]');
     check('Tagesdetail: Tag ohne Warnung hat kein Banner, die Windkachel den Wert der Vorhersage', await page.$('.sheet .day-warns') === null && !/DWD/.test((await windTile()).foot));

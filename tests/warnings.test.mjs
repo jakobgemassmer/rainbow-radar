@@ -1,8 +1,9 @@
 // Test der berechneten Warnungen mit simulierten Daten.  Aufruf: node tests/warnings.test.mjs
 import { createRequire } from 'node:module';
 import { normalizeForecast } from '../js/api.js';
-import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, warnedGust, daySpan, warningsIn } from '../js/warnings.js';
+import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, warnedGust, windWarning, daySpan, warningsIn } from '../js/warnings.js';
 import { warningBanner, dayWarnings } from '../js/ui-warnings.js';
+import { tilesOf } from '../js/ui-tiles.js';
 import { SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 
 const require = createRequire(import.meta.url);
@@ -215,6 +216,8 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Berg (1600 m): beide gelten, die stärkere zuerst', names(top) === 'Schwere Sturmböen | Sturmböen', names(top));
   check('Höhe des Orts unbekannt: keine Warnung wird zurückgestellt', !mergeWarnings(both, []).some((w) => w.above));
   check('Stärkste Böe, vor der gewarnt wird: der obere Wert; die für die Berge zählt im Tal nicht', warnedGust(valley) === 70 && warnedGust(top) === 100 && warnedGust([{ gust: [140, null] }, { gust: null }]) === 140 && warnedGust([{ gust: null }]) === null && warnedGust([]) === null);
+  const wind = windWarning([{ gust: [60, 70], level: 2, start: 100, end: 200 }, { gust: [90, 100], level: 3, start: 180, end: 300 }, { gust: [120, 130], level: 4, above: true }]);
+  check('Windwarnung: stärkste Böe mit ihrer Stufe, je Zeit die gültige, davor und danach keine', wind.kmh === 100 && wind.level === 3 && [99, 100, 190, 300, 301].map(wind.at).join() === ',70,100,100,' && windWarning([]) === null);
   const t = Date.now() / 1000, storm = { source: 'calc', kind: 'gust', level: 2, title: 'Sturmböen', start: t, end: t + 3600 }, high = both.filter((w) => w.from);
   check('Nur eine Bergwarnung: Der berechnete Hinweis im Tal bleibt und steht davor', names(mergeWarnings(high, [storm], 700)) === 'Sturmböen | Schwere Sturmböen ab 1500' && mergeWarnings(high, [storm], 1600).length === 1);
   check('Favorit: Dreieck für die Talwarnung', warnedAt({ lat: 47.49, lon: 11.1 }, 700));
@@ -245,6 +248,13 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Endet sie um Mitternacht, gehört sie nicht mehr zum nächsten Tag', days(w(20 * 3600, D), 3600) === '100');
   check('Heute zählt nur, was noch kommt', days(w(0, 6 * 3600), 7 * 3600) === '000');
   check('Ohne Beginn und Ende: jeder Tag', days(w(null, null), 3600) === '111');
+}
+
+// Windkachel in „Heute“: Rückseite mit dem Wert der Warnung, solange sie heute noch gilt
+{
+  const now = Math.floor(Date.now() / 1000), d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', now)), next = d.daily.time[1];
+  const back = (start, end) => tilesOf(d, 0, { place: { lat: 52.52, lon: 13.41 }, warnings: [{ source: 'dwd', gust: [60, 70], level: 2, start, end }] }, now).wind(false).match(/<p class="bk-f">([^<]*)/)[1];
+  check('Heute, Rückseite Wind: Wert der Warnung von heute, nicht der von morgen', back(now - 60, next + 3600) === 'Bis 70 km/h laut DWD' && /^Böen /.test(back(next + 3600, next + 7200)), `${back(now - 60, next + 3600)} | ${back(next + 3600, next + 7200)}`);
 }
 
 // Berechnete Hinweise reichen WARN_HOURS Stunden weit: Hält das Wetter an, ist ihr Ende offen

@@ -6,6 +6,7 @@ import { esc } from './util.js';
 import { fmtHourShort, fmtTime, fmtHMin } from './time.js';
 import { dayHours, SEGMENTS } from './days.js';
 import { precipFx, swayStyle } from './fx.js';
+import { daySpan, warningsIn, windWarning } from './warnings.js';
 import { sunArc, sunMark, sunDot, compassRose, dayCurve, barometer } from './dials.js';
 import { sceneSvg } from './scene.js';
 import { skyClass, isFog } from './weathercodes.js';
@@ -104,10 +105,11 @@ export function visBack(t, series) {
   const v = t.of(series), lo = peaks(t.own(v))?.lo;
   return lo ? { unit: U.visUnit(), curve: t.chart(v.map((x) => (x == null ? x : U.visValue(x))), { zero: true, minSpan: U.visValue(MIN_SPAN.vis) }), back: `Ab ${U.visibility(lo.x)} ${t.when(lo.i)}` } : {};
 }
-/** Böen, dünn darunter der Wind; say: Satz zur stärksten Böe (km/h) und ihrer Stelle */
-export function windBack(t, h, say = (gust, k) => `Böen ${U.wind(gust)} ${t.when(k)}`) {
-  const of = (series) => t.of(series).map((x) => (x == null ? x : U.windValue(x))), hi = peaks(t.own(t.of(h.gust)))?.hi;
-  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind) }), back: say(hi.x, hi.i) } : {};
+/** Böen, dünn darunter der Wind, gestrichelt der Wert der Warnung; say: Satz zur stärksten Böe (km/h) und ihrer Stelle, storm: js/warnings.js: windWarning */
+export function windBack(t, h, storm = null, say = (gust, k) => `Böen ${U.wind(gust)} ${t.when(k)}`) {
+  const own = (v) => v.map((x) => (x == null ? x : U.windValue(x))), of = (series) => own(t.of(series)), hi = peaks(t.own(t.of(h.gust)))?.hi;
+  const limit = storm && { v: own(t.of(h.time).map((x) => (x == null ? x : storm.at(x)))), cls: `lvl-${storm.level}` };
+  return hi ? { unit: U.windUnit(), curve: t.chart(of(h.gust), { zero: true, minSpan: U.windValue(MIN_SPAN.wind), second: of(h.wind), limit }), back: storm?.kmh > hi.x ? `Bis ${U.wind(storm.kmh)} laut DWD` : say(hi.x, hi.i) } : {};
 }
 
 // ---------- Alle Kacheln ----------
@@ -117,7 +119,7 @@ const NO_VALUE = 'Gerade keine Angabe';
 const empty = (tid, name, title = name) => flat({ name, title, tid, left: '<p class="tile-big">–</p>', foot: NO_VALUE }, false);
 
 /** { id: (breit) => HTML }, '' nur, wo es den Wert nie gibt (Pollen außerhalb Europas); short: { id: Text } für die Zeilen unter „Weitere Werte“. ti: heutiger Tag, now: Zeit (s) */
-export function tilesOf(d, ti, { air, scene, place }, now) {
+export function tilesOf(d, ti, { air, scene, place, warnings = [] }, now) {
   const c = d.current, h = d.hourly, s = d.hourIndex, today = dayCourse(d, ti, now), { of, when, chart } = today;
   const from = (arr) => (arr || []).slice(s, s + PRECIP_SUM_H);
 
@@ -158,7 +160,7 @@ export function tilesOf(d, ti, { air, scene, place }, now) {
     curve: aqP && chart(aq, { scale: AQ_SCALE, id: 'aq-g' }), back: aqP && `Max. ${U.fmtNum(Math.round(aqP.hi.x))} ${when(aqP.hi.i)}` };
 
   // Wind: breit mit großem Kompass, schmal mit kleinem; Rückseite mit Wind und Böen
-  const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h) };
+  const wind = { name: 'Wind', own: windSmall(c), ...windBack(today, h, windWarning(warningsIn(warnings, daySpan(d.daily.time, ti, now)))) };
 
   const make = (key, t) => (big) => curved(key, t, big);
   const words = (...list) => list.filter(Boolean).join(', '), plants = tomorrow ? air?.pollenTomorrow : air?.pollen, pollenHere = !!place && inPollenDomain(place.lat, place.lon), sunS = d.daily.sunshine?.[day.i];

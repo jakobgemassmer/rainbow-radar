@@ -88,8 +88,8 @@ function colorAt(scale, x) {
  * Kurve, scale: feste Skala ab 0 { colors: [[Wert, Farbe], …] aufsteigend, ticks: beschriftete Werte }: Die Achse zeigt immer die
  * ganze Skala (nur Werte darüber verlängern sie), die Kurve trägt an jeder Stelle die Farbe ihres Werts; id: dafür eindeutig
  */
-export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, scale = null, id = '' }) {
-  const have = [...v, ...(second || [])].filter((x) => x != null);
+export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 0, top = Infinity, bars = null, second = null, scale = null, id = '', limit = null }) {
+  const have = [...v, ...(second || []), ...(limit?.v || [])].filter((x) => x != null);
   if (v.filter((x) => x != null).length < 2) return '';
   const hi0 = Math.max(...have), lo0 = zero ? 0 : Math.min(...have), room = Math.max(0, minSpan - (hi0 - lo0));
   const colors = scale?.colors;
@@ -105,7 +105,7 @@ export function dayCurve(v, { marks, now = null, label, zero = false, minSpan = 
   } else {
     const line = (a) => a.map((x, i) => (x == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${px(i, a.length).toFixed(1)} ${y(x)}`)).join('');
     const first = v.findIndex((x) => x != null), last = v.findLastIndex((x) => x != null);
-    body = `<path class="cv-area" fill="${paint}" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" stroke="${paint}" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" stroke="currentColor" d="${line(second)}"/>` : ''}`;
+    body = `<path class="cv-area" fill="${paint}" d="${line(v)}L${px(last, v.length).toFixed(1)} ${h}L${px(first, v.length).toFixed(1)} ${h}Z"/><path class="cv-line" stroke="${paint}" d="${line(v)}"/>${second ? `<path class="cv-line cv-2" stroke="currentColor" d="${line(second)}"/>` : ''}${limit ? `<path class="cv-limit ${limit.cls}" d="${line(limit.v)}"/>` : ''}`;
     if (now != null) {
       const at = now * (v.length - 1), i = Math.min(v.length - 2, Math.floor(at)), p = v[i], q = v[i + 1];
       if (p != null && q != null) { const x = p + (q - p) * (at - i); dot = `<i class="cv-dot" style="left:${(now * 100).toFixed(1)}%;top:${(up(x) * 100).toFixed(1)}%${scale ? `;color:${colorAt(colors, x)}` : ''}"></i>`; }

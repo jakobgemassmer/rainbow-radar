@@ -1553,6 +1553,8 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
 .cv-svg path { vector-effect: non-scaling-stroke; }
 .cv-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-2 { stroke-width: 1.5; opacity: .5; }
+/* Wert der Warnung, in der Farbe ihrer Stufe (.lvl-…) */
+.cv-limit { fill: none; stroke: var(--wb-c); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .cv-area { opacity: .16; }
 .cv-base, .cv-grid { stroke: var(--sep); stroke-width: 1; }
 .cv-grid { opacity: .4; }
