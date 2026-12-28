@@ -77,9 +77,8 @@ export function precipLegend(hourly, start, count) {
 
 let gradId = 0;
 
-// Temperatur-Farbskala (°C, js/config/palette.js): dunkelblau (Frost) – blau – Flieder – Rosa – Orange – Rot – Dunkelrot.
-// Interpoliert in OKLCH (wahrnehmungsgleich), damit es keinen grauen oder harten Übergang
-// zwischen Blau und Orange gibt. Einmalig als Tabelle in TEMP_STEP-Schritten berechnet.
+// Temperatur-Farbskala (°C, js/config/palette.js): dunkelblau (Frost) – blau – grau (mild) – Sand – Orange – Braunrot (Hitze).
+// Interpoliert in OKLCH (wahrnehmungsgleich), damit es keinen harten Übergang gibt. Einmalig als Tabelle in TEMP_STEP-Schritten berechnet.
 const T_MIN = TEMP_STOPS[0][0], T_MAX = TEMP_STOPS[TEMP_STOPS.length - 1][0];
 const TEMP_LUT = (() => {
   const lch = TEMP_STOPS.map(([t, c]) => [t, rgbToLch(c)]);
@@ -99,7 +98,7 @@ export function tempColor(c) {
   return TEMP_LUT[i];
 }
 /** Dieselbe Farbe als Schrift (Stil-Angabe; css/app.css wählt nach Design): je Farbe nur so weit abgedunkelt (hell) oder
- *  aufgehellt (dunkel), dass sie sich gut lesen lässt – Rosa und Orange brauchen im hellen Design viel, Blau im dunklen */
+ *  aufgehellt (dunkel), dass sie sich gut lesen lässt – Grau und Orange brauchen im hellen Design viel, Dunkelblau und Braunrot im dunklen */
 const INK = { contrast: 4.6, step: 0.02, light: { bg: [255, 255, 255], to: 0 }, dark: { bg: [44, 44, 46], to: 255 } };
 /** Leuchtdichte nach WCAG 2 */
 const WCAG = { linear: 0.04045, low: 12.92, off: 0.055, gamma: 2.4, rgb: [0.2126, 0.7152, 0.0722], flare: 0.05 };

@@ -2469,7 +2469,7 @@ async function shortTest(browser, base, errors) {
     check('Startbild: beim Öffnen zu sehen, Leiste im selben Blau', start.on && await bar() === '#0f1d3f', JSON.stringify(start));
     await splashGone(page);
     const goneAt = await page.evaluate(() => performance.now());
-    check('Startbild: nach höchstens 3,25 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3250 && await page.isVisible('.hero-temp') && await bar() === '#f2f2f7', `${Math.round(goneAt)} ms, ${await bar()}`);
+    check('Startbild: nach höchstens 3,25 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3250 && await page.isVisible('.hero-temp') && await bar() === '#eceef1', `${Math.round(goneAt)} ms, ${await bar()}`);
     // Favoriten: Sammelabfrage erst nach „Regen in X Minuten“
     for (let i = 0; i < 60 && !requests.some((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)); i++) await page.waitForTimeout(100);
     const bulk = requests.find((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));

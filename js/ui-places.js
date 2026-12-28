@@ -72,7 +72,7 @@ export function renderGps() {
   const p = active ? sel.place : null;
   $('#gps-group', root).innerHTML = `
     <button type="button" class="row" data-action="gps" ${active ? 'aria-current="true"' : ''} ${st.busy ? 'aria-busy="true"' : ''}>
-      <span class="row-icon row-icon-blue">${uiIcon(active ? 'location-fill' : 'location')}</span>
+      <span class="row-icon row-icon-accent">${uiIcon(active ? 'location-fill' : 'location')}</span>
       <span class="row-text">
         <span class="row-title">Aktueller Standort</span>
         <span class="row-sub">${st.busy ? 'Standort wird bestimmt …' : p?.name ? esc(p.name) : 'Per GPS bestimmen'}</span>
