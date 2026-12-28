@@ -140,7 +140,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   // Offene Stunde: Der Kopf zeigt sie weiter; ist sie vorbei, geht es zurück auf jetzt
   const k = openHour == null ? 0 : openHour - d.hourIndex;
   if (k < 0 || k >= HOUR_COUNT) openHour = null;
-  const hero = head.html(d, nowSec, openHour == null ? 0 : k);
+  const hero = head.html(d, nowSec, openHour == null ? 0 : k, ctx.warnings);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
   // im breiten Fenster stehen die Einstellungen in der Seitenleiste (js/side.js)
   const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen') + (wide ? '' : pageBtn('settings', 'gear', 'Einstellungen')), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';

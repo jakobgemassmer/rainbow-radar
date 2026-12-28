@@ -347,6 +347,7 @@ main { outline: none; }
 .sun-s .sun-t { gap: 2px; }
 .sun-s .sun-t b { font-size: 0.9375rem; font-weight: 500; }
 .sun-s .sun-mark { width: 17px; height: 17px; }
+.tt-n { font-weight: 500; text-transform: none; letter-spacing: 0; }
 .fit-title .tiles .tile .tile-title, .fit-big .tiles .tile .tile-big, .fit-foot .tiles .tile .tile-foot { white-space: nowrap; }
 .fit-title-wrap .tiles .tile .tile-title, .fit-big-wrap .tiles .tile .tile-big, .fit-foot-wrap .tiles .tile .tile-foot { white-space: normal; }
 .sun-row .tile-big { margin-top: 0; font-weight: 400; }

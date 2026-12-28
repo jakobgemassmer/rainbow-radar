@@ -32,7 +32,7 @@ export const RAIN_WORDS = frozen({ storm: 'Gewitter', heavyStorm: 'starke Gewitt
   snow: 'Schnee', snowfall: 'Schneefall', snowShowers: 'Schneeschauer', rain: 'Regen', drizzle: 'Nieselregen', showers: 'Schauer', heavy: 'teils stark' });
 /** h – Mitte eines Tagesabschnitts (Symbol im Tagesdiagramm) */
 export const DAY_MID_H = 3;
-/** h – Radarkarte, Modus „Morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
+/** h – Radarkarte, Modus „Bis morgen“: stündlich bis Ende morgen, höchstens so viele Bilder */
 export const RADAR_TOMORROW_MAX_H = 48;
 
 /** Platzhalter beim ersten Laden: Stunden in der Stundenleiste, Textbreiten im Wetterkopf, Zeilen der Vorschau,

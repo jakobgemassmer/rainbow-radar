@@ -51,16 +51,16 @@ function way(d, at) {
   };
   return `<div class="hero-way" style="--at:${at.toFixed(3)}" aria-hidden="true">${rain}<i class="hw-knob"></i>${wayMarks(d).map(mark).join('')}</div>`;
 }
-const nowInner = (d, now) => inner(d, now, d.current, dayText(d, now).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
+const nowInner = (d, now, warnings) => inner(d, now, d.current, dayText(d, now, warnings).map((t) => `<span class="ht">${esc(t)}</span>`).join(' '));
 const skyOf = (x) => `hero hero-now ${skyClass(x.code, x.isDay)}`;
 const fxKey = (x) => `${x.code}|${!!x.isDay}`;
 
 /** Nach vorn das Risiko, zurück die Menge: beides „Niederschlag“ zu nennen, hieße zwei Dinge gleich */
 const RISK = frozen({ rain: 'Regenrisiko', mix: 'Niederschlagsrisiko', snow: 'Schneerisiko' });
 
-/** Werte und Inhalt für Stunde k ab jetzt (0: jetzt, mit Fazit) */
-function hourOf(d, now, k) {
-  if (!k) return { x: d.current, html: nowInner(d, now) };
+/** Werte und Inhalt für Stunde k ab jetzt (0: jetzt, mit Fazit); warnings: Warnungen am Ort für das Fazit */
+function hourOf(d, now, k, warnings) {
+  if (!k) return { x: d.current, html: nowInner(d, now, warnings) };
   const h = d.hourly, i = d.hourIndex + k, x = { temp: h.temp[i], feels: h.feels[i], code: h.code[i], isDay: h.isDay[i] === 1 };
   const day = dayKey(h.time[i], d.tz) === dayKey(now, d.tz) ? 'Heute' : 'Morgen';
   const text = `<b>${day}, ${fmtHour(h.time[i], d.tz)}</b><br>${[k < 0 ? h.precip[i] != null && `Niederschlag ${U.precip(h.precip[i])}` : h.pop[i] != null && `${RISK[precipKind(h.precip[i], h.snow[i], h.code[i], h.temp[i])]} ${U.percent(h.pop[i])}`, h.wind[i] != null && `Wind ${U.wind(h.wind[i])}`].filter(Boolean).join(' · ')}`;
@@ -109,10 +109,12 @@ const SCRUB = frozen({ lockPx: 9, hourPx: 10, backMs: 28, wayPx: 8, wheelMs: 260
 /** Ein Wetterkopf mit eigenem Stand (in „Heute“ und zum Üben in js/howto.js): { html, hold, watch } */
 export function createHero() {
   let hour = 0, held = 0, raf = 0; // gezeigte und festgehaltene Stunde ab jetzt (negativ: vorher)
+  let warned = []; // Warnungen am Ort, gelten bis zum nächsten html()
 
-  /** k: festgehaltene Stunde ab jetzt */
-  function html(d, now, k = 0) {
-    const { x, html: body } = hourOf(d, now, k);
+  /** k: festgehaltene Stunde ab jetzt, warnings: Warnungen am Ort */
+  function html(d, now, k = 0, warnings = []) {
+    warned = warnings;
+    const { x, html: body } = hourOf(d, now, k, warned);
     hour = held = k;
     cancelAnimationFrame(raf);
     return `<section class="${skyOf(x)}" data-fx="${fxKey(x)}" aria-labelledby="today-title">
@@ -127,7 +129,7 @@ export function createHero() {
     if (!el || k === hour) return;
     // Bei sehr großer Schrift ist der Kopf so hoch wie sein Text: beim Wischen nicht schrumpfen, sonst springt alles darunter
     if (!hour) el.style.minHeight = `${el.offsetHeight}px`;
-    const { x, html: next } = hourOf(d, now, k), is = fxKey(x);
+    const { x, html: next } = hourOf(d, now, k, warned), is = fxKey(x);
     hour = k;
     const fx = el.querySelector('.hero-fx'), fxHtml = is === el.dataset.fx ? fx.innerHTML : heroFx(x.code, x.isDay);
     el.dataset.fx = is;

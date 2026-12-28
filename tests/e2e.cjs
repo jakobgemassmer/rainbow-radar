@@ -520,7 +520,7 @@ async function shortTest(browser, base, errors) {
       const days = await page.evaluate(() => [document.querySelector('#t-sun').textContent, document.querySelector('#t-pollen').textContent]);
       check('Pollen: Heute/Morgen wie die Sonnenkachel', /^Pollen · (Heute|Morgen)$/.test(days[1]) && days[0].split(' · ')[1] === days[1].split(' · ')[1], days.join(' | '));
       const uvT = await page.textContent('#t-uv');
-      check('UV: Heute/Morgen wie die Sonnenkachel', /^UV · (Heute|Morgen)$/.test(uvT) && uvT.split(' · ')[1] === days[0].split(' · ')[1], `${uvT} | ${days[0]}`);
+      check('UV: tagsüber „aktuell“, abends „Morgen“ wie die Sonnenkachel', uvT === (/Morgen$/.test(days[0]) ? 'UV · Morgen' : 'UV aktuell'), `${uvT} | ${days[0]}`);
       check('Kacheln: Grundordnung der kleinen Kacheln', air.order.slice(-6).join() === 't-niederschlag,t-uv,aqi-tile,vis-tile,pollen-tile,moon-t', air.order.join());
       check('Mond: Neumond und Vollmond als saubere Liste (nur Name und Datum)', await page.$$eval('.moon-next > div', (d) => d.length === 2 && d.every((e) => [...e.children].map((c) => c.tagName).join() === 'DT,DD')));
       const vis = await page.$eval('#vis-tile', (e) => e.innerText.replace(/\s+/g, ' '));
@@ -1714,12 +1714,13 @@ async function shortTest(browser, base, errors) {
     await page.evaluate(() => { const r = document.querySelector('.tl'); r.value = 30; r.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(500);
     const tlMax = await page.evaluate(() => +document.querySelector('.tl').max);
+    check(`${label}: Umschalter „Aktuell“ und „Bis morgen“`, (await page.$$eval('.map-seg .seg-opt', (l) => l.map((e) => e.textContent.trim()).join())) === 'Aktuell,Bis morgen');
     check(`${label}: Morgen-Modus bis Ende des nächsten Tages`, tlMax >= 23 && tlMax <= 47, tlMax);
     await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForTimeout(200);
     check(`${label}: letztes Bild 23 Uhr morgen`, /23:00/.test(await page.textContent('.tl-time').catch(() => '')), await page.textContent('.tl-time').catch(() => ''));
     const mk = await page.$eval('.tl-kind', (e) => ({ text: e.textContent, cut: e.scrollWidth > e.clientWidth }));
-    check(`${label}: „Morgen“ nennt das einzelne Modell, Text nicht abgeschnitten`, mk.text === 'Ein Modell von vielen' && !mk.cut, JSON.stringify(mk));
+    check(`${label}: „Bis morgen“ nennt das einzelne Modell, Text nicht abgeschnitten`, mk.text === 'Ein Modell von vielen' && !mk.cut, JSON.stringify(mk));
     await page.screenshot({ path: path.join(OUT, `44${tag}-radar-morgen.png`) });
     // Modell unterscheidet Regen und Schnee (Testdaten: südlich von 50,3° Schnee)
     await page.evaluate(() => { const s = document.querySelector('.tl'); s.value = 0; s.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -3113,7 +3114,7 @@ async function shortTest(browser, base, errors) {
     check('Radar: Regler nennt den Abstand zu jetzt („in 35 min“), auch für Bildschirmleser', /^vor \d+ min$/.test(s0.in) && /^vor \d+ min$/.test(s1.in) && /^in (25|30|35) min$/.test(s2.in) && /^in (80|85|90) min$/.test(s3.in) && sNow.in === '' && s2.said.includes(s2.in), JSON.stringify(slid.map((x) => x.in)));
     check('Radar: Ortsschild geht mit dem Regler mit und sagt dasselbe wie die Blase', slid.every((x) => x.bubble.startsWith(`${x.pill} · `) && x.wet === /regen|schnee|niesel|gewitter|schauer/i.test(x.bubble)) && sNow.pill === at.temp && new Set(slid.map((x) => x.pill)).size > 1, JSON.stringify(slid));
     check('Radar: Blase am gewählten Ort zeigt sofort den Wert von „Heute“, ohne ihn abzurufen', own.first?.startsWith(at.temp) && own.later.startsWith(at.temp) && asked.length === 0, JSON.stringify({ ...at, ...own, asked }));
-    // Regensatz in der Leiste = Regensatz in „Heute“; Modus „Morgen“: Das Schild sagt zu jeder Stunde, was die Stundenleiste sagt
+    // Regensatz in der Leiste = Regensatz in „Heute“; Modus „Bis morgen“: Das Schild sagt zu jeder Stunde, was die Stundenleiste sagt
     const say = await page.evaluate(() => [...document.querySelectorAll('.rp-text b, .rp-text span:last-child')].map((e) => e.textContent).join(' | '));
     await page.click('.rp-x');
     await page.click('.map-seg label:has([value="tomorrow"])');
@@ -3132,7 +3133,7 @@ async function shortTest(browser, base, errors) {
       hours: Object.fromEntries([...document.querySelectorAll('.hourly .hr:not(.hr-now)')].map((e) => [e.querySelector('.hr-t').textContent.match(/\d\d/)?.[0], `${e.querySelector('.hr-temp').textContent.trim()} ${e.querySelector('use').getAttribute('href')}`])) }));
     check('Radar: Regensatz am gewählten Ort steht wortgleich in „Heute“', say.length > 10 && say === strip.say, JSON.stringify([say, strip.say]));
     const off = Object.entries(byHour).filter(([h, x]) => strip.hours[h] !== x);
-    check('Radar „Morgen“: Ortsschild zeigt zu jeder Stunde Temperatur und Symbol der Stundenleiste', Object.keys(byHour).length === 15 && !off.length, JSON.stringify([off, byHour, strip.hours]));
+    check('Radar „Bis morgen“: Ortsschild zeigt zu jeder Stunde Temperatur und Symbol der Stundenleiste', Object.keys(byHour).length === 15 && !off.length, JSON.stringify([off, byHour, strip.hours]));
     api.station = null;
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Neues: ' + e));
     await ctx.close();
@@ -3312,9 +3313,9 @@ async function shortTest(browser, base, errors) {
     const say = (a, b) => (a === b ? 'Gleich' : `${Math.abs(b - a)}° ${b > a ? 'wärmer' : 'kälter'}`);
     check('Tagesdetail: Temperatur gegen den Vortag, heute gegen morgen – passend zu den gezeigten Werten, zweite Zeile bündig mit der Zahl', d1.vs === say(d0.max, d1.max) && d2.vs === say(d1.max, d2.max) && d0.vs === d1.vs
       && /^(als|wie) heute$/.test(d1.foot) && /^(als|wie) am Vortag$/.test(d2.foot) && /^(wird|bleibt) es morgen$/.test(d0.foot) && [d0, d1, d2].every((x) => x.flush), JSON.stringify([d0, d1, d2]));
-    check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck' && t.pairs && !t.out, JSON.stringify(t));
+    check('Tagesdetail: Kacheln in der gewünschten Ordnung, je zwei nebeneinander, nichts ragt hinaus', t.names === 'Temperatur,Niederschlag,Wind max.,UV-Index,Sonne,Mond,Bewölkung,Sichtweite,Luftfeuchtigkeit,Luftdruck im Mittel' && t.pairs && !t.out, JSON.stringify(t));
     check('Tagesdetail: Temperaturen in ihren Farben, Sonnenstunden („4 Std. 18 Min.“) im Bogen und schlanker als die Uhrzeiten, Himmel, Landschaft, Barometer, Verläufe, Balken',
-      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^(\d+ Std\.)?( ?\d+ Min\.)?$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis,d-rh' && !t.press && /^Luftdruck \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
+      t.temps.length === 2 && t.temps[0] !== t.temps[1] && /^(\d+ Std\.)?( ?\d+ Min\.)?$/.test(t.sun) && t.weight && t.inArc && t.sky && t.hills && t.word && /^Taupunkt −?\d+°$/.test(t.dew) && t.flips === 'd-wind,d-uv,d-cloud,d-vis,d-rh' && !t.press && /^Luftdruck im Mittel \d+ hPa (Tiefdruck|Normal|Hochdruck), (steigt|fällt|konstant)$/i.test(t.baro) && t.bars === 4, JSON.stringify(t));
     const layers = () => page.evaluate(() => `${!!document.querySelector('.layer')},${!!document.querySelector('.sheet.show')}`);
     const seen = [];
     for (const shut of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
@@ -3746,7 +3747,7 @@ async function shortTest(browser, base, errors) {
     const ids = () => page.$$eval('#view-heute .flip', (e) => e.map((x) => x.dataset.flip));
     const zero = async (id) => page.evaluate((k) => { const f = document.querySelector(`#view-heute [data-flip="${k}"]`); return f && [f.querySelector('.bk-f').textContent, f.querySelectorAll('.cv-ax span').length, f.querySelector('.tile-back').scrollWidth <= f.querySelector('.tile-back').clientWidth].join(); }, id);
     const z = [await zero('uv'), await zero('precip')];
-    check('Umdrehen: UV und Niederschlag haben auch bei 0 eine Rückseite', /^Bleibt bei 0,5,true\|Bleibt bei 0\smm,5,true$/.test(z.join('|')), JSON.stringify(z));
+    check('Umdrehen: UV und Niederschlag haben auch bei 0 eine Rückseite', /^Bleibt bei 0,5,true\|Heute 0\smm,5,true$/.test(z.join('|')), JSON.stringify(z));
     /** jede Kachel viermal, an verschiedenen Stellen */
     const tapAll = async () => {
       const bad = [], list = await ids();
@@ -4019,9 +4020,11 @@ async function shortTest(browser, base, errors) {
     check('Warnung am Ort zuerst, mit Stärke; die für die Berge hinter „+1“', top.title === 'Sturmböen, 60–70 km/h' && top.more === '+1' && !top.cut, JSON.stringify(top));
     await page.screenshot({ path: path.join(OUT, '190-warnung-heute.png') });
     // schmal (.wind-s) oder breit (.wind-card)
-    const windIn = (root, p = page) => p.$eval(`${root} :is(.wind-s, .wind-card)`, (e) => ({ gust: e.querySelector('.ws-n p:last-child b, .wind-row:nth-child(2) .tile-big').textContent, foot: e.querySelector('.tile-foot').textContent, wide: e.scrollWidth > e.clientWidth, small: e.matches('.wind-s') }));
+    const windIn = (root, p = page) => p.$eval(`${root} :is(.wind-s, .wind-card)`, (e) => ({ gust: e.querySelector('.ws-n p:last-child b, .wind-row:nth-child(2) .tile-big').textContent, foot: e.querySelector('.tile-foot').textContent, title: e.querySelector('.tile-title, .card-title').textContent, wide: e.scrollWidth > e.clientWidth, small: e.matches('.wind-s') }));
     const now = await windIn('#view-heute');
-    check('Heute: Die Windkachel nennt den höchsten Wert der Warnung am Ort und woher er ist', now.gust === '70' && now.foot === 'Sturmwarnung (DWD)' && !now.wide, JSON.stringify(now));
+    check('Heute: Die Windkachel zeigt trotz Warnung die Werte von jetzt und sagt es', now.title === 'Wind aktuell' && +now.gust < 70 && !/DWD/.test(now.foot) && !now.wide, JSON.stringify(now));
+    const verdict = (await page.textContent('#view-heute .hero-text')).replaceAll('\u00a0', ' ');
+    check('Heute: Das Fazit nennt den höchsten Wert der Warnung', /Böen bis 70 km\/h\./.test(verdict) && !/Böen um/.test(verdict), verdict);
     await page.locator('#tb-wind').screenshot({ path: path.join(OUT, '190-warnung-heute-wind.png') });
     await page.click('.warn-banner');
     await page.waitForSelector('.sheet.show .warn-item');
@@ -4036,7 +4039,7 @@ async function shortTest(browser, base, errors) {
     await page.click('.day-row >> nth=0');
     await page.waitForSelector('.sheet.show .day-warns');
     const same = await windIn('.sheet .day-tiles');
-    check('Tagesdetail von heute: dieselben Böen wie die Windkachel in „Heute“', same.gust === now.gust && same.foot === now.foot, JSON.stringify([now, same]));
+    check('Tagesdetail von heute: höchste Böen des Tages, bei Warnung ihr Wert und woher er ist', same.title === 'Wind max.' && same.gust === '70' && same.foot === 'Sturmwarnung (DWD)', JSON.stringify(same));
     await page.click('.sheet [data-nav="1"]');
     await page.waitForTimeout(500);
     const day = await page.$$eval('.sheet .day-warns .warn-banner', (l) => l.map((e) => e.querySelector('.wb-text').textContent));
@@ -4062,7 +4065,9 @@ async function shortTest(browser, base, errors) {
     await done();
     const small = await open('wind', {}, { 'rr:v1:tiles': { order: ['hours', 'chart', 'sun', 'precip', 'uv', 'wind', 'aqi', 'vis', 'pollen', 'moon', 'humidity', 'pressure'], hidden: [] } });
     const tight = await windIn('#view-heute', small.page);
-    check('Heute, schmale Windkachel: derselbe Wert, und er passt hinein', tight.small && tight.gust === '70' && tight.foot === 'Sturmwarnung (DWD)' && !tight.wide, JSON.stringify(tight));
+    check('Heute, schmale Windkachel: ebenso, und alles passt hinein', tight.small && tight.title === 'Wind aktuell' && tight.gust === now.gust && !/DWD/.test(tight.foot) && !tight.wide, JSON.stringify([now, tight]));
+    const heads = await small.page.$$eval('.tiles-today .tb:not(.tb-all) .tile-title', (l) => l.map((e) => ({ text: e.textContent, lines: Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)), cut: e.scrollWidth > e.clientWidth })));
+    check('Heute, schmale Kacheln: „aktuell“ im Titel, jeder in einer Zeile', ['Wind aktuell', 'Luftqualität aktuell', 'Sichtweite aktuell', 'Luftdruck aktuell'].every((x) => heads.some((h) => h.text === x)) && heads.every((h) => h.lines <= 1 && !h.cut), JSON.stringify(heads));
     await small.page.locator('#tb-wind').screenshot({ path: path.join(OUT, '190-warnung-heute-wind-schmal.png') });
     await small.done();
     const berg = await open('berg', { colorScheme: 'dark' });

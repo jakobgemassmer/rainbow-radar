@@ -4,6 +4,8 @@ import { normalizeForecast } from '../js/api.js';
 import { computeWarnings, mergeWarnings, eventTitle, fetchDwdWarnings, warnedAt, warnedGust, windWarning, daySpan, warningsIn } from '../js/warnings.js';
 import { warningBanner, dayWarnings } from '../js/ui-warnings.js';
 import { tilesOf } from '../js/ui-tiles.js';
+import { dayText } from '../js/day-text.js';
+import { viewData } from '../js/view-data.js';
 import { SNOW_CM_PER_MM } from '../js/config/thresholds.js';
 
 const require = createRequire(import.meta.url);
@@ -257,7 +259,7 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   check('Heute, Rückseite Wind: Wert der Warnung von heute, nicht der von morgen', back(now - 60, next + 3600) === 'Bis 70 km/h laut DWD' && /^Böen /.test(back(next + 3600, next + 7200)), `${back(now - 60, next + 3600)} | ${back(next + 3600, next + 7200)}`);
 }
 
-// … und Vorderseite: dieselben Böen wie das Tagesdetail, schmal, breit und in „Weitere Werte“
+// … und Vorderseite: auch bei Warnung die Werte von jetzt, schmal, breit und in „Weitere Werte“; den Wert der Warnung nennt das Fazit
 {
   const now = Math.floor(Date.now() / 1000), d = normalizeForecast(mock.forecast(52.52, 13.41, 'normal', now)), next = d.daily.time[1];
   Object.assign(d.current, { wind: 29, gust: 49 });
@@ -269,11 +271,16 @@ check('Leere Daten: keine Ausnahme', computeWarnings({ hourly: { time: [] } }).l
   const w = (o = {}) => [{ source: 'dwd', gust: [60, 70], level: 2, start: now - 60, end: next, ...o }], calm = '49 | Frische Brise | 49 | Frische Brise | 29 km/h, Böen 49';
   const is = (name, got, want) => check(`Heute, Windkachel: ${name}`, got === want, got);
   is('ohne Warnung die Böen von jetzt', show(52, []), calm);
-  is('Warnt der DWD vor stärkeren, gilt sein Wert', show(52, w()), '70 | Sturmwarnung (DWD) | 70 | Sturmwarnung (DWD) | 29 km/h, Böen 70');
-  is('Ist die Vorhersage für heute stärker, gilt sie, wie im Tagesdetail', show(80, w()), '80 | Stärkste Böe heute | 80 | Stärkste Böe heute | 29 km/h, Böen 80');
-  is('Die Warnung für morgen zählt nicht', show(52, w({ start: next + 3600, end: next + 7200 })), calm);
-  is('Die abgelaufene zählt nicht', show(52, w({ start: now - 7200, end: now - 3600 })), calm);
-  is('Die für die Berge zählt nicht', show(52, w({ above: true })), calm);
+  is('mit Warnung auch', show(52, w()), calm);
+  d.hourly.gust = d.hourly.gust.map(() => 52);
+  const shown = viewData(d, null, null, null, now).today.data, gusts = (warnings) => dayText(shown, now, warnings).filter((x) => /^Böen/.test(x)).join(' ').replaceAll('\u00a0', ' ');
+  const says = (name, warnings, want) => check(`Fazit: ${name}`, gusts(warnings) === want, gusts(warnings));
+  says('ohne Warnung die Böen der Vorhersage', [], 'Böen um 50 km/h.');
+  says('Warnt der DWD vor stärkeren, gilt sein Wert', w(), 'Böen bis 70 km/h.');
+  says('Ist die Vorhersage stärker, gilt sie', w({ gust: [40, 50] }), 'Böen um 50 km/h.');
+  says('Die Warnung für übermorgen zählt nicht', w({ start: d.daily.time[2], end: d.daily.time[2] + 3600 }), 'Böen um 50 km/h.');
+  says('Die abgelaufene zählt nicht', w({ start: now - 7200, end: now - 3600 }), 'Böen um 50 km/h.');
+  says('Die für die Berge zählt nicht', w({ above: true }), 'Böen um 50 km/h.');
 }
 
 // Berechnete Hinweise reichen WARN_HOURS Stunden weit: Hält das Wetter an, ist ihr Ende offen

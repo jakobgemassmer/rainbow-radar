@@ -1,6 +1,6 @@
 // Modell-Raster der Radarkarte (Open-Meteo, ein Aufruf mit Mehrfachkoordinaten): Punktdaten mit
 // Zwischenspeicher (nur fehlende Gitterpunkte werden abgefragt) und die Bilder daraus – Niederschlag im
-// Radar-Look (Modus „Morgen“ und Rückfall ohne Hochrechnung) und Wolken (Ebene „Wolken“).
+// Radar-Look (Modus „Bis morgen“ und Rückfall ohne Hochrechnung) und Wolken (Ebene „Wolken“).
 import { fetchJSON, backgroundPaused, quotaError } from './api.js';
 import { snowMask } from './nowcast.js';
 import { lon2px, lat2px } from './math.js';
