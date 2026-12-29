@@ -137,6 +137,9 @@ export const QUOTA = frozen({ minute: 600, hour: 5000, day: 10000, brake: 0.6, p
 
 /** Namensraum im localStorage (js/state.js; js/theme-boot.js liest die Einstellungen mit eigener Kopie) */
 export const STORAGE_NS = 'rr:v1:';
+/** So beginnen alle Caches der App: rr-shell-v… (sw.js), SAT_STORE und TILE_STORE (sources.js). Alle Apps unter
+ *  einer github.io-Adresse teilen sich den Speicher; am Anfang des Namens erkennt wipeDevice (js/state.js) die eigenen */
+export const CACHE_NS = 'rr-';
 /** Worker für Radarkacheln (js/tile-worker.js) und Hochrechnung (js/nowcast-worker.js): tilePool Worker, wenn das Gerät außerdem spareCores Kerne hat
  *  (Hauptthread, Hochrechnung); tileJobs Aufgaben zugleich je Worker (eine wartet schon, während er die andere rechnet;
  *  mehr nicht, sonst entschiede er statt der App, was zuerst dran ist); nach strikes Ausfällen (Fehler, Zeitlimit) rechnet der

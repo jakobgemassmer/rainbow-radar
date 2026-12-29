@@ -54,6 +54,8 @@ let appBroken = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
+  // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
+  if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
   if (swFail && u.pathname === PREFIX + 'sw.js') { res.writeHead(503); return res.end('unavailable'); }
   let p = path.join(SITE, decodeURIComponent(u.pathname.slice(PREFIX.length)));
@@ -2184,7 +2186,7 @@ async function shortTest(browser, base, errors) {
 
   // ---------- 5d1. Info → Datenschutz: Daten auf diesem Gerät löschen ----------
   if (turn('5d1', 2)) {
-    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
     await routeApis(ctx);
     await ctx.addInitScript(() => {
       if (sessionStorage.getItem('seeded')) return; // nach dem Neustart nicht wieder befüllen
@@ -2196,6 +2198,18 @@ async function shortTest(browser, base, errors) {
     const errors = []; watch(page, errors);
     await page.goto(BASE + '#orte');
     await page.waitForSelector('[data-action="pick-fav"]');
+    // Eine andere App unter derselben Adresse (…github.io/andere-app/) teilt sich mit dieser alle Speicher des Browsers
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      localStorage.setItem('andere-app', 'bleibt');
+      await new Promise((ok, no) => { const q = indexedDB.open('andere-app'); q.onsuccess = () => { q.result.close(); ok(); }; q.onerror = no; });
+      for (const c of ['andere-app-v1', 'rr-sat', 'rr-radar-tiles']) await (await caches.open(c)).put('./marke', new Response('x'));
+      await navigator.serviceWorker.register('/andere-app/sw.js');
+    });
+    const stores = () => page.evaluate(async () => ({ ls: localStorage.getItem('andere-app'), idb: (await indexedDB.databases()).map((d) => d.name).sort(),
+      marks: (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).match('./marke')) && k))).filter(Boolean).sort(),
+      caches: (await caches.keys()).sort(), sw: (await navigator.serviceWorker.getRegistrations()).map((x) => new URL(x.scope).pathname).sort() }));
+    const full = await stores();
     const favBefore = (await page.$$('[data-action="pick-fav"]')).length;
     await openSettings(page, 'daten');
     await page.click('[data-action="wipe-ask"]');
@@ -2209,6 +2223,14 @@ async function shortTest(browser, base, errors) {
       favKey: localStorage.getItem('rr:v1:favorites'), theme: (JSON.parse(localStorage.getItem('rr:v1:settings') || '{}').theme) || 'system' }));
     check('Datenschutz: „Daten auf diesem Gerät löschen“ fragt nach, Abbrechen geht zurück, Löschen leert Favoriten und Einstellungen',
       favBefore === 1 && asking && back && after.favs === 0 && !after.favKey && after.theme !== 'dark', JSON.stringify({ favBefore, asking, back, ...after }));
+    const kept = await stores(); // nach dem Neustart legt die App ihre eigenen Speicher neu an
+    // ohne Neustart: Was bleibt übrig?
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; await (await import('./js/state.js')).wipeDevice(); });
+    const left = await stores();
+    check('Datenschutz: Löschen entfernt nur Rainbow Radar, eine andere App unter derselben Adresse behält alles',
+      full.marks.join() === 'andere-app-v1,rr-radar-tiles,rr-sat' && full.sw.join() === '/andere-app/,/rainbow-radar/' && full.idb.includes('rr:v1:daten')
+      && kept.ls === 'bleibt' && kept.marks.join() === 'andere-app-v1' && kept.sw.includes('/andere-app/')
+      && left.ls === 'bleibt' && left.idb.join() === 'andere-app' && left.caches.join() === 'andere-app-v1' && left.sw.join() === '/andere-app/', JSON.stringify({ full, kept, left }));
     allErrors.push(...errors.filter((e) => !/Service Worker registration blocked/.test(e)).map((e) => 'Löschen: ' + e));
     await ctx.close();
   }

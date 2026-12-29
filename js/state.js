@@ -6,7 +6,7 @@
 import { GPS_SAME_M } from './config/thresholds.js';
 import { KEY_DECIMALS } from './config/sources.js';
 import { DEFAULT_SETTINGS } from './config/display.js';
-import { STORE, STORAGE_NS } from './config/tuning.js';
+import { STORE, STORAGE_NS, CACHE_NS } from './config/tuning.js';
 import { TIMEOUT_MS } from './config/timing.js';
 import { distKm } from './math.js';
 import { coordKey, report } from './util.js';
@@ -156,6 +156,7 @@ function dropOrphans() {
 /**
  * Alles löschen, was die App auf diesem Gerät gespeichert hat (Info → Datenschutz): Einstellungen und Favoriten
  * (localStorage), Datenspeicher (IndexedDB), App-Dateien und Radarbilder (Cache) und Service Worker. Danach lädt der Aufrufer neu.
+ * Nur Eigenes: Andere Apps unter derselben Adresse (…github.io/andere-app/) teilen sich diesen Speicher und behalten ihre Daten.
  * Einzelne Fehler (gesperrt, nicht vorhanden) halten den Rest nicht auf.
  */
 export async function wipeDevice() {
@@ -166,8 +167,11 @@ export async function wipeDevice() {
   await new Promise((done) => {
     try { const r = indexedDB.deleteDatabase(NS + 'daten'); r.onsuccess = r.onerror = r.onblocked = () => done(); } catch { done(); }
   });
-  try { await Promise.all((await caches.keys()).map((k) => caches.delete(k))); } catch { /* kein Cache */ }
-  try { await Promise.all((await navigator.serviceWorker.getRegistrations()).map((r) => r.unregister())); } catch { /* kein Service Worker */ }
+  try { await Promise.all((await caches.keys()).filter((k) => k.startsWith(CACHE_NS)).map((k) => caches.delete(k))); } catch { /* kein Cache */ }
+  try {
+    const own = new URL('./', location.href).href; // Geltungsbereich der eigenen sw.js (js/app-update.js)
+    await Promise.all((await navigator.serviceWorker.getRegistrations()).filter((r) => r.scope === own).map((r) => r.unregister()));
+  } catch { /* kein Service Worker */ }
 }
 
 /** Erfüllt, sobald der Datenspeicher bereit ist (nie abgelehnt: notfalls bleibt es bei localStorage) */
