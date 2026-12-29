@@ -108,6 +108,7 @@
   color-scheme: dark;
   --bg: #000000;
   --card: #15181d;
+  --tip: #1c1f24;           /* Hinweise in Diagrammen; so dunkel, dass Temperaturen darauf lesbar sind */
   --label: #ffffff;
   --notice: #ffb340;
   --warn: #ffb35c;

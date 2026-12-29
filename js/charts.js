@@ -7,13 +7,13 @@ import { dayDrops, DAY_MID } from './days.js';
 import { snowToMm, codeKind, snowMostly } from './wx.js';
 import { WAY, fitMarks } from './way.js';
 import { LEGEND_MM, MIN_PRECIP, RAIN_RATE, SNOW_RATE } from './config/thresholds.js';
-import { TEMP_STOPS, TEMP_STEP, TEMP_GRADIENT_STOPS } from './config/palette.js';
+import { TEMP_GRADIENT_STOPS } from './config/palette.js';
 import { HOUR_COUNT, LOCALE } from './config/display.js';
 import { frozen } from './config/freeze.js';
 import { cssPx, growOf } from './css-vars.js';
-import { sum } from './stats.js';
 import { FORECAST_DAYS } from './config/sources.js';
-import { smoothPath, bandPath, rgbToLch, lchToRgb, mixLch } from './math.js';
+import { smoothPath, bandPath } from './math.js';
+import { tempColor, tempInk } from './temp-color.js';
 
 /** Stundendiagramm: Maße in px (Höhe: --hour-chart-h in css/tokens.css) */
 const HOUR_CHART = frozen({
@@ -77,48 +77,6 @@ export function precipLegend(hourly, start, count) {
 
 let gradId = 0;
 
-// Temperatur-Farbskala (°C, js/config/palette.js): dunkelblau (Frost) – blau – grau (mild) – Sand – Orange – Braunrot (Hitze).
-// Interpoliert in OKLCH (wahrnehmungsgleich), damit es keinen harten Übergang gibt. Einmalig als Tabelle in TEMP_STEP-Schritten berechnet.
-const T_MIN = TEMP_STOPS[0][0], T_MAX = TEMP_STOPS[TEMP_STOPS.length - 1][0];
-const TEMP_LUT = (() => {
-  const lch = TEMP_STOPS.map(([t, c]) => [t, rgbToLch(c)]);
-  const out = [];
-  for (let t = T_MIN; t <= T_MAX; t += TEMP_STEP) {
-    let i = 1;
-    while (i < lch.length - 1 && t > lch[i][0]) i++;
-    const [t0, a] = lch[i - 1], [t1, b] = lch[i];
-    const f = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
-    out.push(`rgb(${lchToRgb(mixLch(a, b, f)).join(',')})`);
-  }
-  return out;
-})();
-/** Farbe für eine Temperatur in °C */
-export function tempColor(c) {
-  const i = Math.round((Math.max(T_MIN, Math.min(T_MAX, +c || 0)) - T_MIN) / TEMP_STEP);
-  return TEMP_LUT[i];
-}
-/** Dieselbe Farbe als Schrift (Stil-Angabe; css/app.css wählt nach Design): je Farbe nur so weit abgedunkelt (hell) oder
- *  aufgehellt (dunkel), dass sie sich gut lesen lässt – Grau und Orange brauchen im hellen Design viel, Dunkelblau und Braunrot im dunklen */
-const INK = { contrast: 4.6, step: 0.02, light: { bg: [255, 255, 255], to: 0 }, dark: { bg: [44, 44, 46], to: 255 } };
-/** Leuchtdichte nach WCAG 2 */
-const WCAG = { linear: 0.04045, low: 12.92, off: 0.055, gamma: 2.4, rgb: [0.2126, 0.7152, 0.0722], flare: 0.05 };
-const inks = new Map();
-export function tempInk(c) {
-  const color = tempColor(c);
-  if (!inks.has(color)) {
-    const rgb = color.match(/\d+/g).map(Number);
-    const ink = ({ bg, to }) => {
-      let part = 0, out = rgb;
-      while (contrast(out, bg) < INK.contrast && part < 1) { part += INK.step; out = rgb.map((v) => Math.round(v + (to - v) * part)); }
-      return `rgb(${out.join()})`;
-    };
-    inks.set(color, `--ink-l:${ink(INK.light)};--ink-d:${ink(INK.dark)}`);
-  }
-  return inks.get(color);
-}
-const luminance = (rgb) => sum(rgb.map((v) => v / 255).map((x, i) => WCAG.rgb[i] * (x <= WCAG.linear ? x / WCAG.low : ((x + WCAG.off) / (1 + WCAG.off)) ** WCAG.gamma)));
-/** Kontrast zweier Farben nach WCAG */
-function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + WCAG.flare) / (Math.min(x, y) + WCAG.flare); }
 /** Waagerechter CSS-Verlauf von tMinC (links) bis tMaxC (rechts) – Legende passend zur gezeigten Linie */
 function tempRangeGradient(tMinC, tMaxC) {
   const n = TEMP_GRADIENT_STOPS.legend;
@@ -131,7 +89,7 @@ function tempGradient(id, yTop, yBot, tMaxC, tMinC, opacity = 1) {
   let stops = '';
   for (let i = 0; i < n; i++) {
     const f = i / (n - 1);
-    stops += `<stop offset="${f.toFixed(2)}" stop-color="${tempColor(tMaxC - (tMaxC - tMinC) * f)}" stop-opacity="${opacity}"/>`;
+    stops += `<stop offset="${f.toFixed(2)}" style="stop-color:${tempColor(tMaxC - (tMaxC - tMinC) * f)}" stop-opacity="${opacity}"/>`;
   }
   return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${yTop.toFixed(1)}" y2="${yBot.toFixed(1)}">${stops}</linearGradient>`;
 }

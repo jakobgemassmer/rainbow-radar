@@ -8,7 +8,7 @@ self.RR_FILES = {
   start: [
     'js/app.js', 'js/extras.js', 'js/prefetch.js', 'js/selected.js', 'js/geo.js', 'js/place-cache.js', 'js/daten.js', 'js/dwd-forecast.js', 'js/icons.js', 'js/state.js', 'js/api.js', 'js/spread.js', 'js/ensemble.js', 'js/wx.js', 'js/ui-today.js', 'js/ui-tiles.js', 'js/hero.js', 'js/way.js', 'js/roll.js', 'js/hint.js', 'js/fit.js',
     'js/weathercodes.js', 'js/units.js', 'js/install.js', 'js/sheet.js', 'js/util.js', 'js/share.js', 'js/logo-mark.js',
-    'js/fx.js', 'js/time.js', 'js/charts.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js', 'js/place-weather.js', 'js/rain-answer.js',
+    'js/fx.js', 'js/time.js', 'js/charts.js', 'js/temp-color.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js', 'js/place-weather.js', 'js/rain-answer.js',
     'js/view-data.js', 'js/rain.js', 'js/runs.js', 'js/settle.js', 'js/temps.js', 'js/stats.js', 'js/morph.js', 'js/app-update.js', 'js/radar-tiles.js', 'js/nowcast.js',
     'js/radar-source.js', 'js/dwd-radar.js', 'js/dwd-grid.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
     'js/radar.js', 'js/radar-state.js', 'js/radar-nowcast.js', 'js/radar-preload.js', 'js/radar-show.js', 'js/radar-status.js', 'js/snowfall.js', 'js/model-render.js', 'js/radar-frames.js', 'js/radar-timeline.js', 'js/radar-place.js', 'js/radar-info.js', 'js/radar-satellite.js', 'js/radar-clouds.js',

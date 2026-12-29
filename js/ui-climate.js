@@ -7,7 +7,8 @@ import { esc, placeSubtitle, noted } from './util.js';
 import { errorCard, pickPlaceCard } from './ui-parts.js';
 import { retryAt } from './api.js';
 import { sourceLine } from './credits.js';
-import { tempColor, tempInk, autoResize } from './charts.js';
+import { autoResize } from './charts.js';
+import { tempColor, tempInk, tempRgb } from './temp-color.js';
 import { smoothPath } from './math.js';
 import { mean } from './stats.js';
 import { MONTHS, MONTHS_SHORT, localParts, MIN_MS } from './time.js';
@@ -83,7 +84,6 @@ const cmPerDay = (cm) => `${U.snowDepth(cm)}/Tag`;
 const precipSum = (mm) => (inch() ? U.fmtNum(U.mmToIn(mm), 1) : String(Math.round(mm)));
 /** Temperaturdifferenz in der eingestellten Einheit */
 const diffValue = (d) => (getSettings().temp === 'f' ? U.cToFDiff(d) : d);
-const rgbVar = (c) => tempColor(c).replace(/rgb\((\d+),(\d+),(\d+)\)/, '$1 $2 $3');
 
 // kleine Symbole (Tropfen, Sonne, Mond, Welle, Schneeflocke, Thermometer)
 const ico = (inner, color, size = CC.icon.tile, vb = '0 0 64 64', w = size) =>
@@ -275,7 +275,7 @@ function chart(ms, { cur, sea, snowy, w, grow = 0, sel = null }) {
   let stops = '';
   for (let i = 0; i <= n; i++) {
     const t = tmax - ((tmax - tmin) * i) / n;
-    stops += `<stop offset="${(i / n).toFixed(3)}" stop-color="${tempColor(getSettings().temp === 'f' ? U.fToC(t) : t)}"/>`;
+    stops += `<stop offset="${(i / n).toFixed(3)}" style="stop-color:${tempColor(getSettings().temp === 'f' ? U.fToC(t) : t)}"/>`;
   }
   let s = `<svg class="clim-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Klimadiagramm: Temperatur und Tage mit Niederschlag je Monat"><defs><linearGradient id="clim-g" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(tmax)}" y2="${y(tmin)}">${stops}</linearGradient></defs>`;
   const hl = CC.highlight;
@@ -303,7 +303,7 @@ function chart(ms, { cur, sea, snowy, w, grow = 0, sel = null }) {
   if (sea && sea.every((v) => v != null)) s += `<path class="clim-water" d="${smoothPath(sea.map((v, i) => [x(i), y(tv(v))]))}" fill="none" style="stroke:${WATER}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`;
   ms.forEach((_, i) => { s += `<text x="${x(i)}" y="${H - CC.text.month}" text-anchor="middle" class="clim-ax${i === sel ? ' clim-ax-sel' : i === cur ? ' clim-ax-cur' : ''}">${MONTHS_SHORT[i][0]}</text>`; });
   if (sel != null) {
-    const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" fill="${tempColor(m[k])}" class="clim-dot ${c}"/>`;
+    const m = ms[sel], dot = (k, c) => `<circle cx="${x(sel)}" cy="${y(tv(m[k]))}" r="4.5" style="fill:${tempColor(m[k])}" class="clim-dot ${c}"/>`;
     s += dot('tmin', 'clim-dot-lo') + dot('tmax', 'clim-dot-hi');
   }
   // Tippflächen je Monat (ganze Spaltenhöhe)
@@ -356,7 +356,7 @@ function table(ms, { oneYear, yr, cur, sea, snowy, seaFrom }) {
   const g = (t, span, icon = '') => `<th colspan="${span}" scope="colgroup" class="clim-g"><span>${icon}${t}</span></th>`;
   const h = (t, icon = '', label = t) => `<th scope="col" class="clim-h" aria-label="${esc(label)}"><span>${t}${icon}</span></th>`;
   const td = (v, cls = '', style = '') => `<td${cls ? ` class="${cls}"` : ''}${style ? ` style="${style}"` : ''}>${v}</td>`;
-  const tcell = (c) => (c == null ? td('–') : td(deg(c), 'clim-t', `--c:${rgbVar(c)}`));
+  const tcell = (c) => (c == null ? td('–') : td(deg(c), 'clim-t', `--c:${tempRgb(c)}`));
   const dayCell = (m) => {
     const n = wet(m), sd = snowy ? m.snowDays || 0 : 0, all = (m.rainDays || 0) + sd;
     const p = all ? Math.round((sd / all) * 100) : 0;

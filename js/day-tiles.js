@@ -2,7 +2,7 @@
 // Sichtweite und Luftdruck sehen aus wie in „Heute“ (js/ui-tiles.js, js/ui-moon.js), die Bewölkung trägt den Himmel aus dem Wetterkopf.
 import * as U from './units.js';
 import { heroFx, precipFx } from './fx.js';
-import { tempInk } from './charts.js';
+import { tempInk } from './temp-color.js';
 import { isRoomy } from './wide.js';
 import { visTile, pressureTile, sunCard, skyPhase, dayCourse, curved, windSmall, uvBack, visBack, windBack, rhBack, peaks, range, pressureTrend } from './ui-tiles.js';
 import { moonTile } from './ui-moon.js';

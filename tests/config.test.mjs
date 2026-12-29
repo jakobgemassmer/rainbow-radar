@@ -12,6 +12,8 @@ import * as PAL from '../js/config/palette.js';
 import * as TUN from '../js/config/tuning.js';
 import { FX } from '../js/fx.js';
 import { SNOWFALL } from '../js/snowfall.js';
+import { TEMP_COLORS } from '../js/temp-color.js';
+import { rgbToLab, luminance } from '../js/math.js';
 import { CLOUD_CODES, skyClass, skyWord, wxIconKey, wxText } from '../js/weathercodes.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,7 +45,8 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
     ascending(TH.BEAUFORT_KMH) && ascending(Object.values(TH.UV_LEVEL)) && ascending(Object.values(TH.CLOUD_CODE))
     && ascending(TH.AQI_LEVELS.map(([v]) => v)));
   check('Klima-Farbpunkte aufsteigend', ascending(Object.values(PAL.CLIMATE_TEMP)));
-  check('Temperaturfarben aufsteigend', ascending(PAL.TEMP_STOPS.map(([t]) => t)));
+  check('Temperaturfarben aufsteigend, hell und dunkel für denselben Bereich', Object.values(PAL.TEMP_STOPS).every((s) => ascending(s.map(([t]) => t)))
+    && PAL.TEMP_STOPS.light[0][0] === PAL.TEMP_STOPS.dark[0][0] && PAL.TEMP_STOPS.light.at(-1)[0] === PAL.TEMP_STOPS.dark.at(-1)[0]);
   check('Radarfarben: Regen und Schnee beginnen bei derselben Stärke', PAL.RADAR_SNOW[0][0] === PAL.RADAR_RAIN[0][0]);
   check('Radarfarben aufsteigend', ascending(PAL.RADAR_RAIN.map(([d]) => d)) && ascending(PAL.RADAR_SNOW.map(([d]) => d)));
   check('Tagesabschnitte decken 0–24 Uhr lückenlos', DSP.DAY_SEGMENTS[0].from === 0 && DSP.DAY_SEGMENTS.at(-1).to === 24
@@ -54,6 +57,27 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
   check('Pollen-Voreinstellung passt in die Kachel', DSP.DEFAULT_SETTINGS.pollen.length <= DSP.POLLEN_MAX);
   check('Effekte: Bereiche [von, bis] aufsteigend', [FX.particle.dur, FX.cloud.dur, FX.star.dur, FX.streaks.dur,
     FX.sway.dur, SNOWFALL.speed, SNOWFALL.sway].every(([a, b]) => a < b));
+}
+
+// ---------- Temperaturfarben ----------
+// Wärmeres darf nie heller, blasser oder weniger rot sein als Kühleres (ab 18 °C), Kälteres nie heller (bis 8 °C); Schrift bleibt lesbar
+{
+  const t0 = PAL.TEMP_STOPS.light[0][0], bad = [], tokens = read('css/tokens.css').split(':root[data-theme="dark"] {');
+  const rgb = (css, name) => new RegExp(`--${name}: #([0-9a-f]{6});`).exec(css)[1].match(/../g).map((h) => parseInt(h, 16));
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const [name, { fill, ink }] of Object.entries(TEMP_COLORS)) {
+    const css = tokens[name === 'dark' ? 1 : 0], grounds = name === 'dark' ? [rgb(css, 'card'), rgb(css, 'tip')] : [rgb(css, 'card')];
+    ink.forEach((c, i) => { if (grounds.some((g) => contrast(c, g) < 4.5)) bad.push(`${name} ${t0 + i}°: Kontrast`); });
+    for (const [kind, colors] of Object.entries({ fill, ink })) {
+      const lab = colors.map((c) => { const [l, a, b] = rgbToLab(c); return { l, y: luminance(c), c: Math.hypot(a, b), h: Math.atan2(b, a) }; }), at = (t) => lab[t - t0];
+      for (let b = 19; b < t0 + lab.length; b++) for (let a = 18; a < b; a++) {
+        const x = at(a), y = at(b), why = y.y > x.y * 1.05 ? 'heller' : y.h > x.h + 0.02 ? 'weniger rot' : y.l > 0.5 && y.c < x.c - 0.02 ? 'blasser' : '';
+        if (why) bad.push(`${name} ${kind}: ${b}° ${why} als ${a}°`);
+      }
+      for (let t = t0 + 1; t <= 8; t++) if (at(t - 1).y > at(t).y * 1.05) bad.push(`${name} ${kind}: ${t - 1}° heller als ${t}°`);
+    }
+  }
+  check('Temperaturfarben: Wärmeres nie heller, blasser oder weniger rot, Kälteres nie heller, Schrift mit Kontrast ab 4,5', !bad.length, bad.slice(0, 8).join(' | '));
 }
 
 // ---------- Eine Quelle für gleiche Aussagen ----------

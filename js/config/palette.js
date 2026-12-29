@@ -6,15 +6,14 @@ import { frozen } from './freeze.js';
 
 // ---------------- Temperatur ----------------
 
-/** °C → Farbe: dunkelblau (Frost) – blau – grau (mild) – Sand – Orange – Braunrot (Hitze). Dazwischen wird in OKLCH
- *  gemischt (wahrnehmungsgleich); 10 bis 14 °C stehen eng, sonst liefe die Mischung über Grün. js/charts.js tempColor. */
-export const TEMP_STOPS = frozen([
-  [-20, [8, 33, 79]], [-8, [11, 64, 156]], [0, [31, 111, 214]], [6, [106, 166, 234]],
-  [10, [169, 182, 198]], [12, [185, 182, 176]], [14, [205, 182, 140]], [18, [232, 168, 58]],
-  [23, [238, 138, 0]], [28, [204, 90, 0]], [34, [148, 52, 0]], [45, [90, 26, 0]],
-]);
-/** °C – Schrittweite der vorab berechneten Farbtabelle */
-export const TEMP_STEP = 0.5;
+/** °C → Farbe, je Design eine eigene Skala: Blau (Frost) – Hellblau – Gelb – Orange – Rot (Hitze). Unter dem ersten und über
+ *  dem letzten Punkt bleibt die Farbe gleich. Hell: zu den Enden dunkler, bis Tiefblau und verbranntes Rot. Dunkel: Dunkle
+ *  Farben wären dort nicht lesbar, deshalb leuchten die Enden. In beiden gilt: Wärmeres ist nie heller, blasser oder weniger
+ *  rot als Kühleres (prüft tests/config.test.mjs). js/temp-color.js mischt dazwischen. */
+export const TEMP_STOPS = frozen({
+  light: [[-10, [5, 36, 130]], [0, [24, 108, 206]], [10, [120, 179, 214]], [20, [232, 166, 40]], [28, [212, 80, 3]], [35, [123, 8, 9]]],
+  dark: [[-10, [75, 129, 254]], [0, [95, 174, 245]], [10, [176, 216, 236]], [20, [248, 193, 67]], [28, [255, 126, 45]], [35, [255, 53, 52]]],
+});
 /** °C – Klima: Farbpunkte der Legende und der Abweichung vom Mittel (kälter / wie üblich / wärmer) */
 export const CLIMATE_TEMP = frozen({ cold: 0, normal: 12, warm: 22, hot: 30 });
 /** Farbverläufe der Temperatur: Stufen der waagerechten Legende und des senkrechten Linienverlaufs */
