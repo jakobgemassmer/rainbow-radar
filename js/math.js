@@ -104,24 +104,22 @@ export function smoothPath(pts) {
 /** Fläche zwischen Ober- und Unterkante (beide von links nach rechts) */
 export const bandPath = (up, dn) => `${smoothPath(up)}L${smoothPath([...dn].reverse()).slice(1)}Z`;
 
-// ---------------- Farbe: sRGB ↔ OKLCH ----------------
+// ---------------- Farbe: sRGB ↔ OKLab ----------------
 
 const toLin = (c) => (c /= 255, c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toSrgb = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
-/** [r, g, b] (0…255) → [L, C, H°] */
-export function rgbToLch([r, g, b]) {
+/** [r, g, b] (0…255) → [L, a, b] */
+export function rgbToLab([r, g, b]) {
   r = toLin(r); g = toLin(g); b = toLin(b);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q;
-  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q;
-  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q;
-  return [L, Math.hypot(A, B), Math.atan2(B, A) / RAD];
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q];
 }
-/** [L, C, H°] → [r, g, b] (0…255) */
-export function lchToRgb([L, C, H]) {
-  const A = C * Math.cos(H * RAD), B = C * Math.sin(H * RAD);
+/** [L, a, b] → [r, g, b] (0…255) */
+export function labToRgb([L, A, B]) {
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
   const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
   const q = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
@@ -129,12 +127,8 @@ export function lchToRgb([L, C, H]) {
     toSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q),
     toSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q)];
 }
-/** Zwischen zwei OKLCH-Farben (Farbton auf dem kürzeren Weg) */
-export function mixLch(a, b, f) {
-  let dh = b[2] - a[2];
-  if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + dh * f];
-}
+/** Leuchtdichte (0…1) nach WCAG 2 */
+export const luminance = ([r, g, b]) => 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
 
 // ---------------- Zufall (reproduzierbar) ----------------
 
