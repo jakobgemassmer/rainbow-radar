@@ -155,7 +155,7 @@ function dropOrphans() {
 }
 /**
  * Alles löschen, was die App auf diesem Gerät gespeichert hat (Info → Datenschutz): Einstellungen und Favoriten
- * (localStorage), Datenspeicher (IndexedDB), App-Dateien und Radarbilder (Cache) und Service Worker. Danach lädt der Aufrufer neu.
+ * (localStorage), Datenspeicher (IndexedDB), App-Dateien und Radarbilder (Cache), Service Worker und die Anmeldung des Geräts. Danach lädt der Aufrufer neu.
  * Nur Eigenes: Andere Apps unter derselben Adresse (…github.io/andere-app/) teilen sich diesen Speicher und behalten ihre Daten.
  * Einzelne Fehler (gesperrt, nicht vorhanden) halten den Rest nicht auf.
  */
@@ -172,6 +172,8 @@ export async function wipeDevice() {
     const own = new URL('./', location.href).href; // Geltungsbereich der eigenen sw.js (js/app-update.js)
     await Promise.all((await navigator.serviceWorker.getRegistrations()).filter((r) => r.scope === own).map((r) => r.unregister()));
   } catch { /* kein Service Worker */ }
+  // Gerät abmelden: Server und Cookie (cloudflare/router.js). Offline bleibt es angemeldet
+  try { await fetch('./zugang/abmelden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch { /* offline */ }
 }
 
 /** Erfüllt, sobald der Datenspeicher bereit ist (nie abgelehnt: notfalls bleibt es bei localStorage) */

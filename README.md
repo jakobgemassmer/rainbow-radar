@@ -1,8 +1,8 @@
 # Rainbow Radar <img src="icons/icon-192.png" alt="" width="56" height="56" align="top">
 
-Wetter-App ohne Tracking, ohne Konto, ohne eigenen Server. Als App installierbar und offline nutzbar.
+Wetter-App ohne Tracking und ohne Konto. Als App installierbar und offline nutzbar.
 
-**App öffnen:** https://jakobgemassmer.github.io/rainbow-radar/
+Die App ist privat und nur mit Einladung nutzbar. Der Quelltext ist offen.
 
 ## Ansichten
 
@@ -26,7 +26,7 @@ Wie die App rechnet, steht in der App unter Orte → Einstellungen → Methodik.
 
 ## Datenschutz
 
-Keine Tracker, keine Cookies, kein Konto, kein eigener Server. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Browser.
+Keine Tracker, kein Konto. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Browser. Auf dem Server steht nur, welches Gerät eingeladen ist (Prüfwert einer Zufallskennung aus einem technisch erforderlichen Cookie, Einladung, ungefährer Monat der letzten Nutzung).
 
 Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordinaten des Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
 
@@ -35,9 +35,10 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort und an einer angetippten Stelle der Karte (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen
 - **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Vorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
-- **GitHub** (GitHub Inc., USA): Auslieferung der App; aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
+- **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung, ohne Ort
+- **GitHub** (GitHub Inc., USA): aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar; andere Apps unter derselben Adresse behalten ihre Daten. Dort steht auch die vollständige Datenschutzerklärung.
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab; andere Apps unter derselben Adresse behalten ihre Daten. Dort steht auch die vollständige Datenschutzerklärung.
 
 ## Datenquellen
 
@@ -58,7 +59,7 @@ Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence an
 
 ## Entwicklung
 
-JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`.
+JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/` ([Einrichtung und Bedienung](cloudflare/README.md)); `umzug/` ist der Hinweis unter der alten Adresse.
 
 ```
 npm test             # Node-Tests, ohne Installation

@@ -56,6 +56,8 @@ const server = http.createServer((req, res) => {
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
+  // Zugang (cloudflare/router.js): hier immer eingeladen; die Regeln selbst prüft tests/zugang.test.mjs
+  if (u.pathname.startsWith(PREFIX + 'zugang/')) { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end('{}'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
   if (swFail && u.pathname === PREFIX + 'sw.js') { res.writeHead(503); return res.end('unavailable'); }
   let p = path.join(SITE, decodeURIComponent(u.pathname.slice(PREFIX.length)));
@@ -353,11 +355,11 @@ async function shortTest(browser, base, errors) {
     check('Erststart: Karte und Blatt mit beiden Wegen zum Ort', await page.evaluate(() => location.hash === '#start' && document.querySelectorAll('.start-sheet .btn').length === 2));
     const oneLine = await page.evaluate(() => ['.start-sheet h1', '.start-sub'].map((q) => { const e = document.querySelector(q); return Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)); }).join());
     check('Erststart: Überschrift und Satz darunter je in einer Zeile', oneLine === '1,1', oneLine);
-    // Vorschau für geteilte Links: Bild liegt unter demselben Pfad wie in og:image angegeben
-    const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((m) => [m.getAttribute('property'), m.content])));
-    const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
+    // Vorschau für geteilte Links: steht in der Startseite für Gäste (cloudflare/router.js setzt %ADRESSE% ein), das Bild gibt es
+    const og = Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'cloudflare/seiten/start.html'), 'utf8').matchAll(/<meta property="(og:[\w:]+)" content="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    const ogImg = await page.request.get(BASE + og['og:image'].replace('%ADRESSE%/', ''));
     check('Link-Vorschau: Titel, Beschreibung, Bild (JPEG, unter 300 KB)', og['og:title'] && og['og:description'] && ogImg.ok()
-      && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024 && og['og:url'] === new URL(og['og:image']).origin + PREFIX, JSON.stringify(og));
+      && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024, JSON.stringify(og));
     await page.waitForSelector('.start .leaflet-control-attribution, #map .leaflet-control-attribution');
     await page.screenshot({ path: path.join(OUT, '01-erststart-android-hell.png') });
     await page.click('[data-start="search"]');
@@ -2713,7 +2715,7 @@ async function shortTest(browser, base, errors) {
       await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
       await p.waitForTimeout(400);
       const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
-      const url = 'https://jakobgemassmer.github.io/rainbow-radar/';
+      const url = BASE;
       check(`${label}: teilt nur den App-Link (ohne Ort), genau einmal (auch nach zweimal Öffnen), Blatt danach zu`,
         (sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast)) && !out.open && out.acts === 1, JSON.stringify(out));
       allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));

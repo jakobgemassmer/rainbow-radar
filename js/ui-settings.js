@@ -64,7 +64,7 @@ function privacySheet() {
     ${group(p.device[0], `${text('', p.device[1])}<div class="wipe">
       <button type="button" class="row set-row wipe-ask" data-action="wipe-ask">Daten auf diesem Gerät löschen</button>
       <div class="wipe-confirm" hidden>
-        <p>Favoriten, Einstellungen und gespeicherte Wetterdaten werden gelöscht. Die App startet danach neu.</p>
+        <p>Favoriten, Einstellungen und gespeicherte Wetterdaten werden gelöscht und das Gerät wird abgemeldet. Danach brauchst du deine Einladung erneut.</p>
         <div class="wipe-btns">
           <button type="button" class="btn wipe-cancel" data-action="wipe-cancel">Abbrechen</button>
           <button type="button" class="btn btn-danger" data-action="wipe">Löschen</button>

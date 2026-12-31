@@ -3,3 +3,5 @@ node_modules
 .DS_Store
 _site/
 coverage/
+.wrangler/
+.dev.vars

@@ -1,0 +1,15 @@
+// Cloudflare Worker: liefert die App nur an eingeladene Geräte aus. Veröffentlicht wird er von .github/workflows/tests.yml,
+// Einrichtung und Bedienung: cloudflare/README.md
+{
+  "name": "rainbow-radar",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }, // keine Protokolle der Aufrufe
+  // Jede Anfrage geht zuerst durch worker.js; ohne run_worker_first wären die Dateien der App für alle offen
+  "assets": { "directory": "../_site", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
+  // Einladungen: eine kleine Datenbank, die Cloudflare beim ersten Veröffentlichen selbst anlegt
+  "durable_objects": { "bindings": [{ "name": "EINLADUNGEN", "class_name": "Einladungen" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Einladungen"] }]
+}

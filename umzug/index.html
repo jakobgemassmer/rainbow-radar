@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Rainbow Radar ist umgezogen</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { max-width: 30rem; margin: 0 auto; padding: 3rem 1rem; font: 17px/1.5 system-ui, sans-serif; }
+    button { min-height: 44px; padding: 0.5rem 1rem; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>Rainbow Radar ist umgezogen</h1>
+  <p>Die App ist jetzt privat und nur noch mit Einladung nutzbar. Hast du sie installiert, lösche sie bitte und öffne deinen Einladungslink.</p>
+  <p>In diesem Browser können noch Favoriten und Wetterdaten der alten App liegen.</p>
+  <button type="button" id="wipe">Alte Daten löschen</button>
+  <p id="done" role="status"></p>
+  <p>Kontakt: Jakob Gemassmer, <a href="mailto:gemassmer.apps@gmail.com">gemassmer.apps@gmail.com</a>. Diese Seite liegt bei <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> und ruft keine anderen Dienste ab.</p>
+  <script>
+    document.getElementById('wipe').addEventListener('click', async () => {
+      // nur Eigenes: Andere Apps unter derselben Adresse teilen sich den Speicher
+      for (const k of Object.keys(localStorage)) if (k.startsWith('rr:')) localStorage.removeItem(k);
+      indexedDB.deleteDatabase('rr:v1:daten');
+      for (const k of await caches.keys()) if (k.startsWith('rr-')) await caches.delete(k);
+      document.getElementById('done').textContent = 'Gelöscht.';
+    });
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// Seite für GitHub Pages zusammenstellen: nur die App (ohne tests/, tools/, Testdaten), JavaScript gebündelt, CSS und
+// Seite für die Veröffentlichung zusammenstellen: nur die App (ohne tests/, tools/, Testdaten), JavaScript gebündelt, CSS und
 // klassische Skripte minimiert. Variablennamen bleiben wie im Quelltext (lesbare Fehlermeldungen).
 //   js/app.js                  alle Module der App in einer Datei; TEST_MODULES gibt sie als Export weiter
 //   js/config/sources.js       eigene Datei: Hier fragen laufende Apps – auch ältere – nach einer neuen Version (js/app-update.js)
@@ -6,6 +6,7 @@
 //   js/splash.js               eigene Datei: das Startbild läuft, bevor app.js geladen ist
 //   js/nowcast-worker.js, js/tile-worker.js   je ein Bündel (eigener Kontext)
 //   js/files.js                Liste der Dateien entsprechend gekürzt
+//   zugang/                    Startseite und Verwaltung der Einladungen (cloudflare/seiten)
 // Danach prüft das Skript, dass jede Datei der Offline-Liste da ist und kein Bündel eine fehlende Datei importiert.
 // Die E2E-Tests laufen in CI gegen genau diesen Stand (E2E_SITE), der Quelltext im Repository bleibt unverändert.
 // Aufruf: node tools/build-site.mjs [Ziel, Vorgabe _site]   (braucht esbuild: npm install --no-save esbuild@0.25.12)
@@ -29,6 +30,7 @@ const TEST_MODULES = { state: 'state', sheet: 'sheet', charts: 'charts', 'rain-s
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 for (const f of PARTS) cpSync(f, `${OUT}/${f}`, { recursive: true });
+cpSync('cloudflare/seiten', `${OUT}/zugang`, { recursive: true });
 
 const shell = (file) => { const ctx = { self: {} }; vm.runInNewContext(readFileSync(file, 'utf8'), ctx); return ctx.self.RR_FILES; };
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : [p]; });

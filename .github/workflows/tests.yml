@@ -1,9 +1,9 @@
 # Tests bei jedem Push und Pull Request: Rechenkerne (Node) und die ganze App im Browser
 # (Playwright, Chromium, simulierte Datenquellen).
-# Veröffentlichen auf GitHub Pages nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
+# Veröffentlichen bei Cloudflare nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
 # bleibt die bisherige Version online. Automatisch bei jedem Push auf main; einen anderen Branch
 # (zum Ausprobieren) per Actions → Tests → „Run workflow“ mit diesem Branch.
-# Voraussetzung: Settings → Pages → Source „GitHub Actions“.
+# Voraussetzung: drei Secrets, siehe cloudflare/README.md. Auf GitHub Pages liegt nur noch der Umzugshinweis (umzug/).
 name: Tests
 
 on:
@@ -78,29 +78,55 @@ jobs:
     steps:
       - run: test "${{ needs.e2e-teil.result }}" = success
 
-  # Seite zusammenstellen und hochladen. Ein eigener Job vor „deploy“: Im selben Job findet deploy-pages
-  # das eben hochgeladene Artefakt manchmal noch nicht („No artifacts named github-pages“,
-  # actions/deploy-pages#451), und ein Re-run scheitert dann an zwei gleichnamigen Artefakten.
-  pages:
+  # App bei Cloudflare veröffentlichen, nur für eingeladene Geräte abrufbar (cloudflare/router.js)
+  cloudflare:
     needs: [unit, e2e]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: # nie zwei Veröffentlichungen zugleich, auch nicht aus verschiedenen Branches
+      group: cloudflare
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      # Nur die App veröffentlichen (ohne tests/, tools/, Testdaten), JavaScript gebündelt – derselbe Stand,
-      # gegen den „e2e“ geprüft hat (tools/build-site.mjs, gleiche esbuild-Version)
+      - name: Secrets vorhanden?
+        run: |
+          for n in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ADMIN_KEY; do
+            [ -n "${!n}" ] || { echo "::error::Secret $n fehlt, siehe cloudflare/README.md"; exit 1; }
+          done
+          [ "${#ADMIN_KEY}" -ge 20 ] || { echo "::error::ADMIN_KEY braucht mindestens 20 Zeichen"; exit 1; }
+      # Derselbe Stand, gegen den „e2e“ geprüft hat (tools/build-site.mjs, gleiche esbuild-Version)
       - name: Seite zusammenstellen
         run: |
           npm install --no-save --no-package-lock esbuild@0.25.12
           node tools/build-site.mjs _site
+      - name: Veröffentlichen
+        run: |
+          umask 077
+          node -e 'process.stdout.write(JSON.stringify({ ADMIN_KEY: process.env.ADMIN_KEY }))' > "$RUNNER_TEMP/secrets.json"
+          npx --yes wrangler@4.177.0 deploy --config cloudflare/wrangler.jsonc --secrets-file "$RUNNER_TEMP/secrets.json"
+
+  # Umzugshinweis auf GitHub Pages, erst wenn die App bei Cloudflare liegt und nur von main. Ein eigener Job vor „deploy“: Im selben Job findet deploy-pages
+  # das eben hochgeladene Artefakt manchmal noch nicht („No artifacts named github-pages“,
+  # actions/deploy-pages#451), und ein Re-run scheitert dann an zwei gleichnamigen Artefakten.
+  pages:
+    needs: cloudflare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: _site
-          include-hidden-files: true # .nojekyll wie bisher mitnehmen (ab v5 sonst ausgelassen)
+          path: umzug
 
   deploy:
     needs: pages
