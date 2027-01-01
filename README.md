@@ -59,7 +59,7 @@ Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence an
 
 ## Entwicklung
 
-JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/` ([Einrichtung und Bedienung](cloudflare/README.md)); `umzug/` ist der Hinweis unter der alten Adresse.
+JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`; `umzug/` ist der Hinweis unter der alten Adresse.
 
 ```
 npm test             # Node-Tests, ohne Installation

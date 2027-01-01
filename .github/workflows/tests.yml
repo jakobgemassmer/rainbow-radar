@@ -3,7 +3,7 @@
 # Veröffentlichen bei Cloudflare nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
 # bleibt die bisherige Version online. Automatisch bei jedem Push auf main; einen anderen Branch
 # (zum Ausprobieren) per Actions → Tests → „Run workflow“ mit diesem Branch.
-# Voraussetzung: drei Secrets, siehe cloudflare/README.md. Auf GitHub Pages liegt nur noch der Umzugshinweis (umzug/).
+# Voraussetzung: die Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID und ADMIN_KEY. Auf GitHub Pages liegt nur noch der Umzugshinweis (umzug/).
 name: Tests
 
 on:
@@ -100,7 +100,7 @@ jobs:
       - name: Secrets vorhanden?
         run: |
           for n in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ADMIN_KEY; do
-            [ -n "${!n}" ] || { echo "::error::Secret $n fehlt, siehe cloudflare/README.md"; exit 1; }
+            [ -n "${!n}" ] || { echo "::error::Secret $n fehlt (Settings → Secrets and variables → Actions)"; exit 1; }
           done
           [ "${#ADMIN_KEY}" -ge 20 ] || { echo "::error::ADMIN_KEY braucht mindestens 20 Zeichen"; exit 1; }
       # Derselbe Stand, gegen den „e2e“ geprüft hat (tools/build-site.mjs, gleiche esbuild-Version)

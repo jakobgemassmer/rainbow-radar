@@ -1,5 +1,4 @@
-// Cloudflare Worker: liefert die App nur an eingeladene Geräte aus. Veröffentlicht wird er von .github/workflows/tests.yml,
-// Einrichtung und Bedienung: cloudflare/README.md
+// Cloudflare Worker: liefert die App nur an eingeladene Geräte aus. Veröffentlicht wird er von .github/workflows/tests.yml
 {
   "name": "rainbow-radar",
   "main": "worker.js",
