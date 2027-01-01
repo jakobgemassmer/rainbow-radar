@@ -2633,6 +2633,11 @@ async function shortTest(browser, base, errors) {
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
     check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
       (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,Einstellungen,App installieren');
+    const hint = await page.evaluate(() => { const h = document.querySelector('#view-heute .install-hint'), r = h?.getBoundingClientRect();
+      return h && { above: r.bottom <= document.querySelector('.hero').getBoundingClientRect().top, fits: h.scrollWidth <= h.clientWidth, lines: Math.round(h.querySelector('b').offsetHeight / parseFloat(getComputedStyle(h.querySelector('b')).lineHeight)) }; });
+    check('Android: Hinweis zum Installieren oben in Heute, passt in die Breite', hint?.above && hint.fits && hint.lines === 1, JSON.stringify(hint));
+    await page.click('[data-action="install-hide"]');
+    check('Hinweis geschlossen: weg und gemerkt, der Knopf am Seitenende bleibt', await page.evaluate(() => !document.querySelector('.install-hint') && !!document.querySelector('#view-heute .tiles-edit-btn[data-action="install"]') && localStorage.getItem('rr:v1:installHintOff') === 'true'));
     await openSettings(page);
     check('Android: Installieren auch in den Einstellungen', await page.isVisible('.sheet [data-action="install"]'));
     await closeSettings(page);
@@ -2660,6 +2665,10 @@ async function shortTest(browser, base, errors) {
     await p2.click('.install-ok');
     await p2.waitForTimeout(400);
     check('iPhone: Anleitung schließt', !(await p2.$('.sheet.show')));
+    await p2.click('[data-action="install-hide"]');
+    await p2.reload();
+    await p2.waitForSelector('.hero-temp');
+    check('iPhone: geschlossener Hinweis kommt nach dem Neuladen nicht wieder', !(await p2.$('.install-hint')) && !!(await p2.$('#view-heute [data-action="install"]')));
     allErrors.push(...e2.map((e) => 'Installieren iPhone: ' + e));
     await ctx2.close();
 
