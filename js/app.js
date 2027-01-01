@@ -31,7 +31,6 @@ import { firstStart, startBusy, startFrame, startLeave, startNote } from './firs
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
-import { openShare } from './share.js';
 import { $, $$, toast, isOffline, report } from './util.js';
 import { errorCard } from './ui-parts.js';
 import { initTheme } from './theme.js';
@@ -260,7 +259,6 @@ function wireGlobalActions() {
         if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
         load({ force: true });
         break;
-      case 'share': openShare(); break;
       case 'goto-places': go('orte', { focusSearch: !S.currentPlace() }); break;
       case 'fav-menu': openFavMenu(btn, { onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search }); break;
       case 'radar-grow': go('radar'); break;

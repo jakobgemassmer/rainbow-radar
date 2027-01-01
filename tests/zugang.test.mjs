@@ -131,6 +131,7 @@ const guest = client(), admin = client();
   check('App fragt nach der Sperre und meldet das Gerät beim Löschen ab', read('js/app-update.js').includes('./zugang/status?probe=') && read('js/state.js').includes('./zugang/abmelden'));
   const cfg = read('cloudflare/wrangler.jsonc');
   check('Cloudflare prüft jede Anfrage, keine offenen Vorschau-Adressen, keine Protokolle', /"run_worker_first": true/.test(cfg) && /"preview_urls": false/.test(cfg) && /"observability": \{ "enabled": false \}/.test(cfg));
+  check('Veröffentlicht wird nur von main', /\n  cloudflare:\n    needs: \[unit, e2e\]\n    if: github\.ref == 'refs\/heads\/main'/.test(read('.github/workflows/tests.yml')));
   check('GitHub Pages bekommt nur den Umzugshinweis', /path: umzug/.test(read('.github/workflows/tests.yml')) && !/path: _site/.test(read('.github/workflows/tests.yml')) && existsSync(new URL('../umzug/sw.js', import.meta.url)));
 }
 

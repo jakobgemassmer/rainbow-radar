@@ -8,8 +8,7 @@ import { hintDue } from './hint.js';
 import { watchTileHint } from './tile-hint.js';
 import { wxText, wxIconKey } from './weathercodes.js';
 import * as U from './units.js';
-import { canInstall, installHint, standalone } from './install.js';
-import { shareIconKey } from './share.js';
+import { canInstall, installHint } from './install.js';
 import { LOGO_MARK } from './logo-mark.js';
 import { HOUR_COUNT, SKELETON, RAIN_BARS } from './config/display.js';
 import { fmtHour, fmtTime, fmtAgo } from './time.js';
@@ -78,7 +77,6 @@ export function renderToday(root, ctx, layout = 'heute') {
       </button>
       <div class="hdr-actions">
         ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${isFav}" aria-label="${isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(isFav ? 'star-fill' : 'star')}</button>` : ''}
-        ${standalone() ? `<button type="button" class="icon-btn" data-action="share" aria-label="App teilen">${uiIcon(shareIconKey())}</button>` : ''}
         ${!finePointer() ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
       </div>
     </header>

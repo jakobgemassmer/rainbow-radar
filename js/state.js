@@ -156,7 +156,7 @@ function dropOrphans() {
 /**
  * Alles löschen, was die App auf diesem Gerät gespeichert hat (Info → Datenschutz): Einstellungen und Favoriten
  * (localStorage), Datenspeicher (IndexedDB), App-Dateien und Radarbilder (Cache), Service Worker und die Anmeldung des Geräts. Danach lädt der Aufrufer neu.
- * Nur Eigenes: Andere Apps unter derselben Adresse (…github.io/andere-app/) teilen sich diesen Speicher und behalten ihre Daten.
+ * Nur Eigenes: Was nicht von der App stammt, bleibt liegen.
  * Einzelne Fehler (gesperrt, nicht vorhanden) halten den Rest nicht auf.
  */
 export async function wipeDevice() {

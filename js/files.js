@@ -7,7 +7,7 @@ self.RR_FILES = {
   // Startpfad: parallel vorgeladen (modulepreload) statt Import für Import
   start: [
     'js/app.js', 'js/extras.js', 'js/prefetch.js', 'js/selected.js', 'js/geo.js', 'js/place-cache.js', 'js/daten.js', 'js/dwd-forecast.js', 'js/icons.js', 'js/state.js', 'js/api.js', 'js/spread.js', 'js/ensemble.js', 'js/wx.js', 'js/ui-today.js', 'js/ui-tiles.js', 'js/hero.js', 'js/way.js', 'js/roll.js', 'js/hint.js', 'js/fit.js',
-    'js/weathercodes.js', 'js/units.js', 'js/install.js', 'js/sheet.js', 'js/util.js', 'js/share.js', 'js/logo-mark.js',
+    'js/weathercodes.js', 'js/units.js', 'js/install.js', 'js/sheet.js', 'js/util.js', 'js/logo-mark.js',
     'js/fx.js', 'js/time.js', 'js/charts.js', 'js/temp-color.js', 'js/days.js', 'js/ui-warnings.js', 'js/ui-parts.js', 'js/warnings.js', 'js/rain-soon.js', 'js/place-weather.js', 'js/rain-answer.js',
     'js/view-data.js', 'js/rain.js', 'js/runs.js', 'js/settle.js', 'js/temps.js', 'js/stats.js', 'js/morph.js', 'js/app-update.js', 'js/radar-tiles.js', 'js/nowcast.js',
     'js/radar-source.js', 'js/dwd-radar.js', 'js/dwd-grid.js', 'js/air.js', 'js/sun.js', 'js/ui-forecast.js', 'js/ui-climate.js', 'js/climate.js',
@@ -25,7 +25,7 @@ self.RR_FILES = {
     'js/files.js', 'js/theme-boot.js', 'js/start-guard.js', 'js/splash.js', 'js/nowcast-worker.js', 'js/tile-worker.js', 'js/dwd-coverage.js', 'js/cities.js',
     'vendor/leaflet-1.9.4/leaflet.js', 'vendor/leaflet-1.9.4/leaflet.css',
     'icons/favicon.svg', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png',
-    'icons/icon-maskable-192.png', 'icons/apple-touch-icon.png', 'icons/og-image.jpg',
+    'icons/icon-maskable-192.png', 'icons/apple-touch-icon.png',
   ],
 };
 

@@ -1,8 +1,8 @@
 # Tests bei jedem Push und Pull Request: Rechenkerne (Node) und die ganze App im Browser
 # (Playwright, Chromium, simulierte Datenquellen).
 # Veröffentlichen bei Cloudflare nur, wenn beide Testjobs grün sind – schlägt ein Test fehl,
-# bleibt die bisherige Version online. Automatisch bei jedem Push auf main; einen anderen Branch
-# (zum Ausprobieren) per Actions → Tests → „Run workflow“ mit diesem Branch.
+# bleibt die bisherige Version online. Nur von main: automatisch bei jedem Push, von Hand per
+# Actions → Tests → „Run workflow“.
 # Voraussetzung: die Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID und ADMIN_KEY. Auf GitHub Pages liegt nur noch der Umzugshinweis (umzug/).
 name: Tests
 
@@ -81,7 +81,7 @@ jobs:
   # App bei Cloudflare veröffentlichen, nur für eingeladene Geräte abrufbar (cloudflare/router.js)
   cloudflare:
     needs: [unit, e2e]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.ref == 'refs/heads/main' # Push oder „Run workflow“, nie ein anderer Branch: Die Adresse nutzen alle Eingeladenen
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: # nie zwei Veröffentlichungen zugleich, auch nicht aus verschiedenen Branches

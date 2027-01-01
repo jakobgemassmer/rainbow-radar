@@ -38,7 +38,7 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung, ohne Ort
 - **GitHub** (GitHub Inc., USA): aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab; andere Apps unter derselben Adresse behalten ihre Daten. Dort steht auch die vollständige Datenschutzerklärung.
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab. Dort steht auch die vollständige Datenschutzerklärung.
 
 ## Datenquellen
 
@@ -59,7 +59,7 @@ Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence an
 
 ## Entwicklung
 
-JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`
+JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`.
 
 ```
 npm test             # Node-Tests, ohne Installation

@@ -68,6 +68,7 @@ async function install() {
             <li><span class="is-num">2</span><span><b>Zum Home-Bildschirm</b> wählen</span></li>
             <li><span class="is-num">3</span><span>Oben rechts auf <b>Hinzufügen</b> tippen</span></li>
           </ol>
+          <p class="install-note">Halte deinen Einladungscode bereit: Die installierte App kann ihn noch einmal abfragen.</p>
           <button type="button" class="btn btn-primary install-ok">Verstanden</button>`;
         body.querySelector('.install-ok').addEventListener('click', () => backSheet());
       },

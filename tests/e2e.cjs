@@ -2686,7 +2686,7 @@ async function shortTest(browser, base, errors) {
     await p2.waitForSelector('#view-heute [data-action="install"]');
     await p2.click('#view-heute [data-action="install"]');
     await p2.waitForSelector('.sheet.show .install-steps');
-    check('iPhone: Anleitung „Zum Home-Bildschirm“', (await p2.textContent('.sheet')).includes('Zum Home-Bildschirm'));
+    check('iPhone: Anleitung „Zum Home-Bildschirm“, mit Hinweis auf den Einladungscode', /Zum Home-Bildschirm[^]*Einladungscode bereit/.test(await p2.textContent('.sheet')));
     await p2.waitForTimeout(400);
     await p2.screenshot({ path: path.join(OUT, '51-installieren-iphone.png') });
     await p2.click('.install-ok');
@@ -2708,55 +2708,8 @@ async function shortTest(browser, base, errors) {
     await p3.goto(BASE);
     await p3.waitForSelector('.hero-temp');
     check('Installierte App: kein Installieren-Knopf', (await p3.$('#view-heute [data-action="install"]')) == null && (await openSettings(p3), await p3.$('.sheet [data-action="install"]')) == null);
+    check('Installierte App: im Kopf nur der Stern', (await p3.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav');
     await ctx3.close();
-
-    // Installierte App: Teilen statt Aktualisieren. iPhone mit System-Teilen, Android ohne (→ Link kopieren)
-    for (const [label, dev, sys] of [['iPhone', 'iPhone 13', true], ['Android', 'Pixel 7', false]]) {
-      const c = await browser.newContext({ ...devices[dev], locale: 'de-DE' });
-      await routeApis(c);
-      await c.addInitScript(sel);
-      await c.addInitScript((sys) => {
-        Object.defineProperty(navigator, 'standalone', { get: () => true });
-        window.__shared = null; window.__copied = null;
-        window.__acts = 0;
-        if (sys) navigator.share = async (d) => { window.__shared = d; window.__acts++; };
-        else delete Navigator.prototype.share;
-        Object.defineProperty(navigator, 'clipboard', { get: () => ({ writeText: async (t) => { window.__copied = t; window.__acts++; } }) });
-      }, sys);
-      const p = await c.newPage();
-      const e4 = []; watch(p, e4);
-      await p.goto(BASE);
-      await p.waitForSelector('.hero-temp');
-      const hdr = await p.evaluate(() => ({ acts: [...document.querySelectorAll('#view-heute .hdr-actions > *')].map((e) => e.dataset.action).join(),
-        icon: document.querySelector('[data-action="share"] use')?.getAttribute('href') }));
-      check(`${label} installiert: Stern und Teilen (Symbol der Plattform), kein Aktualisieren`,
-        hdr.acts === 'toggle-fav,share' && hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), JSON.stringify(hdr));
-      await p.screenshot({ path: path.join(OUT, `52-teilen-${label.toLowerCase()}-kopf.png`) });
-      // erst einmal öffnen und schließen: beim zweiten Öffnen darf der Knopf trotzdem nur einmal wirken
-      await p.click('[data-action="share"]');
-      await p.waitForSelector('.sheet.show .share-preview');
-      await p.keyboard.press('Escape');
-      await p.waitForFunction(() => !document.querySelector('.sheet.show'));
-      await p.waitForTimeout(400);
-      await p.click('[data-action="share"]');
-      await p.waitForSelector('.sheet.show .share-preview');
-      await p.waitForFunction(() => document.querySelector('.share-preview').naturalWidth > 0);
-      await p.waitForTimeout(350);
-      const sh = await p.evaluate(() => ({ title: document.querySelector('.sheet.show .sheet-title').textContent,
-        btns: [...document.querySelectorAll('.sheet.show [data-share]')].map((b) => b.dataset.share).join(),
-        noUrl: !/github\.io|https?:/.test(document.querySelector('.sheet.show .sheet-body').textContent) }));
-      check(`${label}: Teilen-Blatt mit Vorschaubild und Knöpfen passend zum Gerät, ohne Adresse im Text`,
-        sh.title === 'Rainbow Radar teilen' && sh.noUrl && sh.btns === (sys ? 'system,copy' : 'copy'), JSON.stringify(sh));
-      await p.screenshot({ path: path.join(OUT, `53-teilen-${label.toLowerCase()}-blatt.png`) });
-      await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
-      await p.waitForTimeout(400);
-      const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
-      const url = BASE;
-      check(`${label}: teilt nur den App-Link (ohne Ort), genau einmal (auch nach zweimal Öffnen), Blatt danach zu`,
-        (sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast)) && !out.open && out.acts === 1, JSON.stringify(out));
-      allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
-      await c.close();
-    }
   }
 
   // ---------- 7. Klima: Normalwerte 1991–2020, letztes Jahr, Meer, Schnee, Fehler, Cache ----------
