@@ -1,4 +1,4 @@
-/* Startseite für Gäste: wie der erste Start der App (css/app.css: .start), nur mit einem gespeicherten Radarfoto dahinter. */
+/* Startseite für Gäste: wie der erste Start der App (css/app.css: .start), nur mit einem gespeicherten Radarfilm dahinter. */
 :root { --card: #fff; --field: #eceef1; }
 @media (prefers-color-scheme: dark) { :root { --card: #15181d; --field: #23272e; --accent: #00c8c8; } }
 .photo img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }

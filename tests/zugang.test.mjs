@@ -50,6 +50,13 @@ const guest = client(), admin = client();
   delete guest.jar['__Host-rr'];
 }
 
+{
+  const html = readFileSync(new URL('../cloudflare/seiten/start.html', import.meta.url), 'utf8');
+  const files = [...html.matchAll(/(?:src|srcset|href)="(\/zugang\/[^"]+)"/g)].map((m) => m[1]), lack = [];
+  for (const f of files) if (!existsSync(new URL(`../cloudflare/seiten/${f.slice(8)}`, import.meta.url)) || (await guest.get(f)).status !== 200) lack.push(f);
+  check('Startseite: alle Bilder und Dateien da und ohne Einladung abrufbar', files.length > 8 && !lack.length, lack.join(', '));
+}
+
 // ---------- Verwaltung ----------
 {
   check('Verwaltung: ohne Anmeldung keine Liste und keine Änderung', (await guest.get('/verwaltung/liste')).status === 403 && (await guest.post('/verwaltung/anlegen', { name: 'X' })).status === 403);
