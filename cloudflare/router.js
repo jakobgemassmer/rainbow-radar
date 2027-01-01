@@ -4,7 +4,7 @@ import { ADMIN_DAYS, DEVICE_DAYS } from './einladungen.js';
 
 const DEVICE = '__Host-rr', ADMIN = '__Host-rr-verwaltung';
 const DAY_S = 86400;
-/** Ohne Ziffern und Buchstaben, die man verwechselt (I, L, O, U) */
+/** Ohne Buchstaben, die man verwechselt (I, L, O, U). Genau 32 Zeichen: Die unteren 5 Bit eines Zufallsbytes wählen eines aus, alle gleich oft */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 12; // 60 Bit: nicht zu erraten
 const MIN_ADMIN_KEY = 20;
@@ -21,7 +21,7 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const newToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-const newCode = () => [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))].map((b) => ALPHABET[b % ALPHABET.length]).join('');
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))].map((b) => ALPHABET[b & (ALPHABET.length - 1)]).join('');
 
 /** Eingetippten Code vereinheitlichen: Trennzeichen weg, Verwechslungen (O, I, L) berichtigen */
 export const cleanCode = (s) => String(s).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
