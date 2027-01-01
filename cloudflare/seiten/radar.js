@@ -1,5 +1,6 @@
-// Startseite: das Regenradar des DWD über der gespeicherten Karte, die letzten 90 Minuten als Film bis jetzt. Die Bilder kommen vom
-// eigenen Server (/zugang/radar, cloudflare/router.js). Zuerst erscheint das neueste, die älteren folgen; wer weniger Bewegung oder
+// Startseite: das Regenradar des DWD über der gespeicherten Karte, als Film von 90 Minuten zurück bis
+// 90 Minuten voraus (Vorhersage des DWD), wie beim ersten Start der App. Die Bilder kommen vom
+// eigenen Server (/zugang/radar, cloudflare/router.js). Zuerst erscheint das neueste, die übrigen folgen; wer weniger Bewegung oder
 // Datensparen eingestellt hat, sieht nur das neueste. Rechnung und Farben wie in der App.
 import { toGrid, unpack, coverageDist, distAt } from '../../js/dwd-grid.js';
 import { DWD_COVERAGE } from '../../js/dwd-coverage.js';
@@ -12,8 +13,9 @@ const MAPS = {
   hoch: { z: 6, x: 33, y: 22, left: 9.265106201171875, top: 379.027099609375, size: 215.62429809570312, w: 390, h: 844, scale: 1.25 },
   breit: { z: 6, x: 33, y: 21, left: 524.8883056640625, top: 243.02703857421875, size: 320.6954345703125, w: 1600, h: 1000, scale: 0.75 },
 };
-const STEP_S = 600, BACK_S = 5400;       // Abstand und Länge des Films
-const GRID_S = 300, TRIES = 5;           // neuestes Bild: in 5-Minuten-Schritten zurück suchen
+const STEP_S = 600, SPAN_S = 5400;       // Abstand der Bilder, Länge des Films in beide Richtungen
+const LOADS = 3;                         // so viele Bilder zugleich laden
+const GRID_S = 300, TRIES = 6;           // neuestes Bild: in 5-Minuten-Schritten zurück suchen
 const FRAME_MS = 420, HOLD_MS = 1800, DRAW_MS = 40;
 const EDGE_KM = 30;                      // zum Rand des Radargebiets hin ausblenden
 const MM_H = 0.01 * 12;                  // Wert des DWD (1/100 mm in 5 min) -> mm/h
@@ -22,11 +24,10 @@ const BOX = { top: 0, left: 0, bottom: DWD_GRID.h - 1, right: DWD_GRID.w - 1 };
 const canvas = document.getElementById('radar'), live = document.getElementById('live'), label = document.getElementById('radar-time'), ctx = canvas.getContext('2d');
 const wide = matchMedia('(min-width: 520px)'), calm = matchMedia('(prefers-reduced-motion: reduce)');
 const clock = (t) => new Date(t * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-/** Uhrzeit oder Hinweis oben rechts */
+/** Uhrzeit oder Hinweis oben rechts; grauer statt rotem Punkt: keine Messung */
 const say = (text, off = false) => { if (label.textContent !== text) label.textContent = text; live.classList.toggle('off', off); live.hidden = false; };
-const pause = () => new Promise((done) => { setTimeout(done); }); // der Seite zwischen zwei Bildern Luft lassen
 
-let frames = [];  // [{ t, bitmap }], ältestes zuerst
+let frames = [];  // [{ t, ahead, bitmap }], ältestes zuerst
 let run = 0;      // zählt hoch, wenn der Ausschnitt wechselt: laufende Abrufe verfallen
 
 /** Für jeden Bildpunkt die Zelle im Raster des DWD (-1: außerhalb) und das Gewicht am Rand */
@@ -45,10 +46,10 @@ function project(map) {
   return { W, H, cell, weight };
 }
 
-/** Radarbild zur Uhrzeit t, null, wenn es (noch) keines gibt */
-async function load(t, { W, H, cell, weight }) {
+/** Radarbild zur Uhrzeit t (ahead: Vorhersage statt Messung), null, wenn es (noch) keines gibt */
+async function load(t, { W, H, cell, weight }, ahead = false) {
   const res = await fetch(`/zugang/radar?t=${t}`);
-  if (!res.ok) return null;
+  if (!res.ok || (res.headers.get('X-Gemessen') === '0') !== ahead) return null;
   const frame = await unpack(await res.text(), BOX);
   if (!frame) return null;
   const v = frame.vals, w = DWD_GRID.w, out = new Uint8Array(W * H);
@@ -59,7 +60,7 @@ async function load(t, { W, H, cell, weight }) {
     const sum = v[k - w - 1] + v[k - w] + v[k - w + 1] + v[k - 1] + v[k] + v[k + 1] + v[k + w - 1] + v[k + w] + v[k + w + 1];
     if (sum) out[i] = enc(rateToDbz(sum / 9 * MM_H * weight[i]));
   }
-  return { t, bitmap: await createImageBitmap(new ImageData(paintSmooth(out, W, H), W, H)) };
+  return { t, ahead, bitmap: await createImageBitmap(new ImageData(paintSmooth(out, W, H), W, H)) };
 }
 
 /** Bild i, zum Anteil mix schon in das nächste übergeblendet */
@@ -70,7 +71,8 @@ function draw(i, mix = 0) {
   ctx.globalAlpha = b ? 1 - mix : 1;
   ctx.drawImage(a.bitmap, 0, 0);
   if (b && mix) { ctx.globalAlpha = mix; ctx.drawImage(b.bitmap, 0, 0); }
-  say(`${clock((b && mix > 0.5 ? b : a).t)} Uhr`);
+  const now = b && mix > 0.5 ? b : a;
+  say(`${clock(now.t)} Uhr`, now.ahead);
 }
 
 function play(mine) {
@@ -98,15 +100,17 @@ async function start() {
   frames = [newest];
   draw(0);
   if (calm.matches || navigator.connection?.saveData) return;
-  const older = [];
-  for (let t = newest.t - STEP_S; t >= newest.t - BACK_S; t -= STEP_S) {
-    const f = await load(t, view).catch(() => null);
-    if (mine !== run) return;
-    if (f) older.unshift(f);
-    await pause();
-  }
-  if (!older.length) return;
-  frames = [...older, newest];
+  const times = [], more = [];
+  for (let d = STEP_S; d <= SPAN_S; d += STEP_S) times.push(newest.t - d, newest.t + d);
+  const loader = async () => {
+    while (times.length && mine === run) {
+      const t = times.shift(), f = await load(t, view, t > newest.t).catch(() => null);
+      if (f) more.push(f);
+    }
+  };
+  await Promise.all(Array.from({ length: LOADS }, loader));
+  if (mine !== run || !more.length) return;
+  frames = [newest, ...more].sort((a, b) => a.t - b.t);
   play(mine);
 }
 

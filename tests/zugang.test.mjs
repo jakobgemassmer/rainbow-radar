@@ -127,20 +127,28 @@ const guest = client(), admin = client();
 // ---------- Radar der Startseite ----------
 {
   const real = Date.now, at = Date.parse('2026-06-15T10:02:00Z'), t = Date.parse('2026-06-15T10:00:00Z') / 1000, asked = [];
-  Date.now = () => at;
-  let answer = () => Response.json({ radar: [{ precipitation_5: 'eF7T' }] });
+  let clock = at;
+  Date.now = () => clock;
+  const frame = (run) => () => Response.json({ radar: [{ precipitation_5: 'eF7T', source: `RADARCOMP::RV::${new Date(run * 1000).toISOString()}` }] });
+  let answer = frame(t);
   const e = { ...env, fetch: async (url, o) => { asked.push([url, o]); return answer(); } };
   const get = (q) => guest.get(`/zugang/radar${q}`, { e });
   const a = await get(`?t=${t}`), b = await get(`?t=${t}`);
   check('Radar: Gäste bekommen das Bild vom eigenen Server, abgerufen nur einmal', a.status === 200 && a.text === 'eF7T' && b.text === 'eF7T' && asked.length === 1 && asked[0][0].startsWith('https://api.brightsky.dev/radar?date=2026-06-15T10:00:00.000Z&'), asked[0]?.[0]);
-  check('Radar: nichts über den Gast geht weiter, der Service Worker legt es nicht ab', Object.keys(asked[0][1]).join() === 'signal' && a.headers.get('X-Zugang') === 'radar');
-  const bad = await Promise.all(['', '?t=abc', `?t=${t + 1}`, `?t=${t + 300}`, `?t=${t - 9000}`].map(get));
-  check('Radar: nur glatte Uhrzeiten der letzten zwei Stunden', bad.every((r) => r.status === 400) && asked.length === 1, bad.map((r) => r.status).join());
+  check('Radar: nichts über den Gast geht weiter, der Service Worker legt es nicht ab', Object.keys(asked[0][1]).join() === 'signal' && a.headers.get('X-Zugang') === 'radar' && a.headers.get('X-Gemessen') === '1');
+  const bad = await Promise.all(['', '?t=abc', `?t=${t + 1}`, `?t=${t + 5700}`, `?t=${t - 9000}`].map(get));
+  check('Radar: nur glatte Uhrzeiten, zwei Stunden zurück bis 90 Minuten voraus', bad.every((r) => r.status === 400) && asked.length === 1, bad.map((r) => r.status).join());
   answer = () => Response.json({ radar: [] });
   const none = await get(`?t=${t - 300}`);
   answer = () => { throw new Error('aus'); };
   const down = await get(`?t=${t - 300}`);
   check('Radar: fehlendes Bild und Ausfall werden nicht gemerkt', none.status === 404 && down.status === 502 && none.headers.get('Cache-Control') === 'no-store');
+  answer = frame(t);
+  const ahead = await get(`?t=${t + 300}`);
+  clock = at + 301000; // inzwischen gemessen
+  answer = frame(t + 300);
+  const later = await get(`?t=${t + 300}`);
+  check('Radar: Vorhersage ist gekennzeichnet und macht nach fünf Minuten der Messung Platz', ahead.headers.get('X-Gemessen') === '0' && ahead.headers.get('Cache-Control') === 'private, max-age=300' && later.headers.get('X-Gemessen') === '1');
   Date.now = real;
 }
 
