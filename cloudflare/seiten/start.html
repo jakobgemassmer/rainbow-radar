@@ -23,24 +23,21 @@
   <link rel="stylesheet" href="/zugang/zugang.css">
   <link rel="stylesheet" href="/zugang/start.css">
   <script src="/zugang/start.js" defer></script>
+  <script src="/zugang/radar.js" type="module"></script>
 </head>
 <body>
-  <!-- Karte und darüber der Regen (180 Minuten als Film); wer weniger Bewegung eingestellt hat, sieht das letzte Bild -->
+  <!-- Karte, darüber zeichnet radar.js das aktuelle Regenradar -->
   <picture class="photo">
     <source media="(min-width: 520px) and (prefers-color-scheme: dark)" srcset="/zugang/karte-breit-dunkel.webp">
     <source media="(min-width: 520px)" srcset="/zugang/karte-breit-hell.webp">
     <source media="(prefers-color-scheme: dark)" srcset="/zugang/karte-hoch-dunkel.webp">
     <img src="/zugang/karte-hoch-hell.webp" alt="Karte von Deutschland">
   </picture>
-  <picture class="photo">
-    <source media="(min-width: 520px) and (prefers-reduced-motion: reduce)" srcset="/zugang/regen-breit-bild.webp">
-    <source media="(min-width: 520px)" srcset="/zugang/regen-breit-film.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="/zugang/regen-hoch-bild.webp">
-    <img src="/zugang/regen-hoch-film.webp" alt="Radarfilm: Ein Regengebiet zieht von Westen über Deutschland">
-  </picture>
+  <canvas id="radar" class="photo" role="img" aria-label="Regenradar mit Vorhersage"></canvas>
   <p class="brand"><img src="/icons/icon-192.png" alt="" width="38" height="38">Rainbow Radar</p>
+  <p class="live" id="live" hidden><i></i><span id="radar-time"></span></p>
   <main>
-    <p class="credit">Radar vom 1. Januar 2027 · ©&nbsp;<a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap</a>, <a href="https://www.dwd.de/" rel="noreferrer">Deutscher Wetterdienst</a></p>
+    <p class="credit">©&nbsp;<a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap</a>, <a href="https://www.dwd.de/" rel="noreferrer">Deutscher Wetterdienst</a></p>
     <div class="sheet">
       <h1>Schirm oder Sonnenbrille?</h1>
       <p class="lead">Wetter, Regenradar und Klima für deinen Ort</p>
@@ -55,13 +52,13 @@
       <details class="small">
         <summary>Datenschutz und Kontakt</summary>
         <h2>Diese Seite</h2>
-        <p>Sie ruft keine Wetterdienste ab und setzt keine Cookies; der Radarfilm ist eine gespeicherte Aufnahme. Ausgeliefert wird sie von Cloudflare (Cloudflare Inc., USA), dabei wird deine IP-Adresse verarbeitet (Art. 6 Abs. 1 lit. f DSGVO: Auslieferung und Schutz der Seite). <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noreferrer">Datenschutz bei Cloudflare</a></p>
+        <p>Sie setzt keine Cookies. Das Radar des Deutschen Wetterdienstes holt der Server über Bright Sky; deine IP-Adresse geht nicht dorthin. Ausgeliefert wird sie von Cloudflare (Cloudflare Inc., USA), dabei wird deine IP-Adresse verarbeitet (Art. 6 Abs. 1 lit. f DSGVO: Auslieferung und Schutz der Seite). <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noreferrer">Datenschutz bei Cloudflare</a></p>
         <h2>Nach „Rainbow Radar öffnen“</h2>
         <p>Ein technisch erforderliches Cookie (§ 25 Abs. 2 TDDDG) merkt sich dein Gerät. Gespeichert werden ein Prüfwert seiner Zufallskennung, die Einladung und der ungefähre Monat der letzten Nutzung, bis rund 400 Tage danach. Die App ruft Wetterdienste direkt ab; welche, steht dort unter „Datenschutz“.</p>
         <h2>Deine Rechte</h2>
         <p>Auskunft, Berichtigung, Löschung, Einschränkung und Widerspruch, außerdem Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p>
         <h2>Verantwortlich</h2>
-        <p>Jakob Gemassmer, <a href="mailto:gemassmer.apps@gmail.com">gemassmer.apps@gmail.com</a></p>
+        <p>Jakob Gemassmer, <a href="mailto:gem-apps@proton.me">gem-apps@proton.me</a></p>
       </details>
     </div>
   </main>

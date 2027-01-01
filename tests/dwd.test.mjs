@@ -1,8 +1,8 @@
 // DWD-Radar über Bright Sky (js/dwd-grid.js, js/dwd-radar.js) und das Einmischen der DWD-Vorhersage in die
 // Hochrechnung (js/nowcast.js), ohne Browser. Aufruf: node tests/dwd.test.mjs
 import { deflateSync } from 'node:zlib';
-import { toGrid, gridBox, boxCells, coverageDist, weightAt, distAt, mixRegion, upscaleTile, fullyDwd, anyCovered } from '../js/dwd-grid.js';
-import { radarUrl, parseRadar, unpack, dwdSource, dwdCoverage, dwdDue, dwdWants } from '../js/dwd-radar.js';
+import { unpack, toGrid, gridBox, boxCells, coverageDist, weightAt, distAt, mixRegion, upscaleTile, fullyDwd, anyCovered } from '../js/dwd-grid.js';
+import { radarUrl, parseRadar, dwdSource, dwdCoverage, dwdDue, dwdWants } from '../js/dwd-radar.js';
 import { pickPairs, mixCoded } from '../js/nowcast.js';
 import { enc, rateToDbz, rateOf, SNOW, TILE } from '../js/radar-tiles.js';
 import { px2lat, px2lon, lon2px, lat2px } from '../js/math.js';

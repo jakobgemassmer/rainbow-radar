@@ -9,7 +9,7 @@ import { APP_VERSION, ENSEMBLE_MODELS, SPREAD_MODELS, MODEL_PROVIDERS, NORMAL_FR
 import { NOWCAST, SAT_CLOUDS } from './config/tuning.js';
 
 const REPO = 'https://github.com/jakobgemassmer/rainbow-radar';
-const MAIL = 'gemassmer.apps@gmail.com';
+const MAIL = 'gem-apps@proton.me';
 
 /** Methodik nach Themen: [{ id, title, text, items: [[Überschrift, Text]] }] – erst, was überall gilt, dann je Ansicht */
 export function methodTopics() {

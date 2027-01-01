@@ -5,7 +5,19 @@ import { errorText, dayLimit } from './api.js';
 import { savedFavs } from './ui-favs.js';
 import { wxIconKey, wxText } from './weathercodes.js';
 import * as U from './units.js';
+import { isFavorite } from './state.js';
+import { isWide } from './wide.js';
 import { dayKey, fmtAgo, DAY_S } from './time.js';
+
+/** Knöpfe rechts im Kopf von Heute, Vorschau und Klima: Favorit und Einstellungen (im breiten Fenster stehen die in der Seitenleiste) */
+export function headActions(place, more = '') {
+  const fav = !!place && isFavorite(place);
+  return `<div class="hdr-actions">
+        ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${fav}" aria-label="${fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(fav ? 'star-fill' : 'star')}</button>` : ''}
+        ${isWide() ? '' : `<button type="button" class="icon-btn" data-action="settings" aria-label="Einstellungen" aria-haspopup="dialog">${uiIcon('gear')}</button>`}
+        ${more}
+      </div>`;
+}
 
 /** Tageslimit: Neu versuchen hilft nicht. Stattdessen, wann es weitergeht und was bis dahin geht: Radar und gespeicherte Orte */
 function limitCard(at, what, places) {

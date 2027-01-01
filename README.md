@@ -22,7 +22,7 @@ Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhe
 - **Überall dieselbe Aussage:** Symbol, Text, Risiko und Uhrzeit stammen in allen Ansichten aus derselben Rechnung.
 - **Fällt ein Dienst aus,** springt wenn möglich ein anderer ein, und die App sagt es.
 
-Wie die App rechnet, steht in der App unter Orte → Einstellungen → Methodik.
+Wie die App rechnet, steht in der App unter Einstellungen → Methodik.
 
 ## Datenschutz
 
@@ -35,10 +35,10 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort und an einer angetippten Stelle der Karte (Nominatim)
 - **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen
 - **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Vorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
-- **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung, ohne Ort
+- **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung, ohne Ort. Das Radar der Startseite holt der Server bei Bright Sky, ohne IP-Adresse der Gäste
 - **GitHub** (GitHub Inc., USA): aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab; andere Apps unter derselben Adresse behalten ihre Daten. Dort steht auch die vollständige Datenschutzerklärung.
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab. Dort steht auch die vollständige Datenschutzerklärung.
 
 ## Datenquellen
 
@@ -59,7 +59,7 @@ Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence an
 
 ## Entwicklung
 
-JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`
+JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`.
 
 ```
 npm test             # Node-Tests, ohne Installation

@@ -31,7 +31,6 @@ import { firstStart, startBusy, startFrame, startLeave, startNote } from './firs
 import { initPullToRefresh } from './ptr.js';
 import { initSwipeNav } from './swipe.js';
 import { initInstall } from './install.js';
-import { openShare } from './share.js';
 import { $, $$, toast, isOffline, report } from './util.js';
 import { errorCard } from './ui-parts.js';
 import { initTheme } from './theme.js';
@@ -69,7 +68,6 @@ function placeCtx() {
   return {
     place,
     isGps: sel?.type === 'gps',
-    isFav: sel?.type === 'place' && S.isFavorite(place),
   };
 }
 
@@ -260,7 +258,6 @@ function wireGlobalActions() {
         if (S.getSelection()?.type === 'gps') locate({ userInitiated: false });
         load({ force: true });
         break;
-      case 'share': openShare(); break;
       case 'goto-places': go('orte', { focusSearch: !S.currentPlace() }); break;
       case 'fav-menu': openFavMenu(btn, { onPick: (p) => pickPlace(p, { stay: true }), onGps: () => locate({ userInitiated: true }), onSearch: search }); break;
       case 'radar-grow': go('radar'); break;
@@ -270,12 +267,12 @@ function wireGlobalActions() {
       case 'settings': openSettings(); break;
       case 'warnings': if (st.warnings?.length) openWarnings(st.warnings, st.fc?.data?.tz || 'UTC'); break;
       case 'toggle-fav': {
-        const p = S.currentPlace();
+        const p = S.currentPlace(), box = btn.closest('.view'); // vor dem Speichern: Das zeichnet neu, der Knopf ist dann ein anderer
         if (!p) break;
         if (S.isFavorite(p)) { S.removeFavorite(p); toast(`${p.name} aus Favoriten entfernt`); }
         else { S.addFavorite(p); toast(`${p.name} zu Favoriten hinzugefügt`); }
         render();
-        $('[data-action="toggle-fav"]')?.focus();
+        $('[data-action="toggle-fav"]', box)?.focus();
         break;
       }
     }

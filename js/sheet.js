@@ -105,7 +105,8 @@ export function openSheet({ title, extra = '', render, onClose, onSwipe, tall = 
   requestAnimationFrame(() => {
     backdrop.classList.add('show');
     el.classList.add('show');
-    setTimeout(() => el.querySelector('.sheet-close').focus({ preventScroll: true }), reducedMotion() ? 0 : cssMs('--sheet-fade-ms'));
+    // inzwischen schon wieder geschlossen: Der Fokus bleibt, wo er ist
+    setTimeout(() => { if (openState) el.querySelector('.sheet-close').focus({ preventScroll: true }); }, reducedMotion() ? 0 : cssMs('--sheet-fade-ms'));
   });
   return el;
 }

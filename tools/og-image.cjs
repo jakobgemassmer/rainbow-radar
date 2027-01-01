@@ -15,7 +15,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 // Was die App von anderen Wetter-Apps abhebt (die Zeile darüber nennt schon Wetter, Vorschau, Radar, Klimadiagramm)
 // Punkte in Regenbogenfarben aus dem Logo (tools/logo-gen.cjs), gleichmäßig verteilt in Regenbogen-Reihenfolge
 const DOTS = ['#ff9500', '#ffcc00', '#34c759', '#007aff', '#af52de'];
-const FEATURES = ['Zeigt, wie sicher die Vorhersage ist', 'Anzeige von Sonnenstand und -stunden', 'Klimadiagramm 1991–2020 und letztes Jahr', 'Pollenbelastung', 'Kein Konto, keine Werbung, kein Tracking'];
+const FEATURES = ['Zeigt, wie sicher die Vorhersage ist', 'Regen in X Minuten für deinen Ort', 'Warnungen, UV, Pollen und Luftqualität', 'Klimadiagramm 1991–2020 und letztes Jahr', 'Keine Werbung, kein Tracking'];
 
 const html = `<!doctype html><meta charset="utf-8"><style>
   * { margin: 0; box-sizing: border-box; }

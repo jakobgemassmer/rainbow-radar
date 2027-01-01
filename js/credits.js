@@ -1,6 +1,5 @@
 // Quellenangaben mit Link: Quellenzeile der Ansichten, Vermerk auf der Karte (js/radar.js), Bausteine für die Einstellungen (js/ui-info.js).
 import { inGermany } from './math.js';
-import { isWide } from './wide.js';
 import { dwdCovers } from './dwd-radar.js';
 import { MODEL_PROVIDERS } from './config/sources.js';
 import { CLIMATE_ANOMALY, MOSMIX } from './config/thresholds.js';
@@ -51,5 +50,5 @@ export function sourceLine(view, place) {
     vorschau: [`${FORECAST} – ${MODELS}`, radar, de && `Messwerte${MOS}: ${DWD} (teils über ${BRIGHTSKY})`],
     klima: [`${FORECAST} – Klima aus der ERA5-Reanalyse von ${C3S}/ECMWF, Meerestemperatur aus Open-Meteo Marine; „Nächste ${CLIMATE_ANOMALY.days} Tage“ aus der Vorhersage wie in der Vorschau`],
   }[view] || [];
-  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details unter ${isWide() ? 'Einstellungen' : `Orte${NB}→${NB}Einstellungen`}</span></p>`;
+  return `<p class="view-src"><span>${parts.filter(Boolean).join(' · ')}<br>Details in den Einstellungen</span></p>`;
 }

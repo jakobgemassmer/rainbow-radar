@@ -127,7 +127,7 @@ main { outline: none; }
 .loc-sub { display: flex; color: var(--label2); font-size: 0.9375rem; margin-top: 2px; white-space: nowrap; }
 .loc-sub-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .loc-time { flex: none; font-variant-numeric: tabular-nums; }
-.hdr-actions { display: flex; gap: 2px; margin-right: -10px; }
+.hdr-actions { flex: none; display: flex; gap: 2px; margin-right: -10px; }
 .status-line {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
   margin-top: 8px; font-size: 0.8125rem; color: var(--label2); min-height: 1.4em;
@@ -713,6 +713,9 @@ button.row:active { background: var(--fill); }
    Etappe 2: Vorschau, Detail-Sheet
    ===================================================================== */
 .large-title-sub { align-items: flex-start; }
+/* neben zwei Knöpfen in einer Zeile, auch auf schmalen Handys */
+.large-title .lt-fit { font-size: min(2.125rem, calc((100vw - 2 * var(--pad) - 92px) / 9.4)); }
+.large-title-sub > div:first-child { min-width: 0; }
 .lt-sub { color: var(--label2); font-size: 0.9375rem; margin-top: 2px; }
 
 /* beim ersten Zeichnen ist die Ansicht noch ausgeblendet: bis das Diagramm seine Breite kennt, nicht aus der Seite ragen */
@@ -1139,13 +1142,9 @@ html.map-mode, html.map-mode body { overflow: hidden; overscroll-behavior: none;
   flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--accent); color: var(--accent-contrast); font-weight: 600; font-size: 0.9375rem;
 }
+.install-note { margin: 0 2px 18px; color: var(--label2); font-size: 0.9375rem; line-height: 1.35; }
 .install-ok { width: 100%; }
 
-/* ---------- App teilen (js/share.js) ---------- */
-.share-preview { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
-.share-text { margin: 14px 2px 16px; color: var(--label2); font-size: 0.9375rem; line-height: 1.35; }
-.share-btn { width: 100%; gap: 8px; }
-.share-btn + .share-btn { margin-top: 10px; }
 .btn-secondary { background: var(--fill2); color: var(--accent); }
 
 /* ---------- Unsicherheit (Vergleich mehrerer Modelle) ---------- */

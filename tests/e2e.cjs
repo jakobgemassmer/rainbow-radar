@@ -49,6 +49,7 @@ let swFail = false;
 let swStuck = false;
 // Dieselbe Version neu ausliefern: andere Kennung in sw.js (tools/build-site.mjs), anderer Inhalt in js/app.js
 let rebuilt = false;
+let slowInstall = false; // die neue sw.js braucht zum Installieren einen Moment
 // Kaputte Version ausliefern: js/app.js bricht beim Start ab
 let appBroken = false;
 const server = http.createServer((req, res) => {
@@ -71,6 +72,7 @@ const server = http.createServer((req, res) => {
     if (appBroken && u.pathname === PREFIX + 'js/app.js') buf = 'throw new Error("kaputte Version");' + buf;
     if (rebuilt && u.pathname === PREFIX + 'js/app.js') buf = 'self.neuGebaut = true;' + buf;
     if (rebuilt && u.pathname === PREFIX + 'sw.js') buf += '// neu gebaut\n';
+    if (slowInstall && u.pathname === PREFIX + 'sw.js') buf += "self.addEventListener('install', (e) => e.waitUntil(new Promise((done) => setTimeout(done, 1500))));\n";
     if (swStuck && u.pathname === PREFIX + 'sw.js') buf = String(buf).replace('self.skipWaiting()', 'Promise.resolve()');
     res.end(buf);
   });
@@ -797,8 +799,8 @@ async function shortTest(browser, base, errors) {
         await openSettings(page);
         const contact = await page.evaluate(() => { const box = [...document.querySelectorAll('.sheet .group-title')].find((e) => e.textContent === 'Kontakt')?.nextElementSibling; const links = (e) => [...e.querySelectorAll('a')].map((a) => a.getAttribute('href')).join();
           return { text: box?.innerText.trim(), links: box && links(box), foot: document.querySelector('.sheet .set-foot').innerText, footLinks: links(document.querySelector('.sheet .set-foot')) }; });
-        check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gemassmer.apps@gmail.com' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
-          && contact.links === 'mailto:gemassmer.apps@gmail.com' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
+        check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gem-apps@proton.me' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
+          && contact.links === 'mailto:gem-apps@proton.me' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
         await closeSettings(page);
         // Was die Kacheln zeigen: ein Balken je Zeitraum, alle in der Leiste, Titel ganz lesbar
         await openSettings(page, 'kacheln');
@@ -1253,6 +1255,17 @@ async function shortTest(browser, base, errors) {
       const fresh = await page.waitForFunction(() => self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
       check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh, `${Date.now() - t0} ms`);
       rebuilt = false;
+      // Der Browser findet die geänderte sw.js selbst, bevor die App zuhört: Sie muss den Worker trotzdem übernehmen lassen
+      slowInstall = true;
+      await ctx.addInitScript(() => {
+        const sw = navigator.serviceWorker, get = sw.getRegistration.bind(sw);
+        const first = get().then(async (r) => { if (!r) return; await r.update(); for (let i = 0; i < 400 && !r.installing && !r.waiting; i++) await new Promise((done) => setTimeout(done, 5)); }).catch(() => {});
+        sw.getRegistration = async () => { await first; return get(); };
+      });
+      await page.reload();
+      const early = await page.waitForFunction(() => !self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
+      check('Browser findet die neue Fassung vor der App: wird trotzdem übernommen', fresh && early);
+      slowInstall = false;
       serverVersion = null;
     }
     await ctx.close();
@@ -2631,8 +2644,8 @@ async function shortTest(browser, base, errors) {
     });
     await page.waitForSelector('#view-heute [data-action="install"]');
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
-    check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
-      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,Einstellungen,App installieren');
+    check('Android im Browser: im Kopf Stern und Zahnrad, Installieren am Seitenende (kein Aktualisieren)',
+      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav,settings' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,App installieren');
     const hint = await page.evaluate(() => { const h = document.querySelector('#view-heute .install-hint'), r = h?.getBoundingClientRect();
       return h && { above: r.bottom <= document.querySelector('.hero').getBoundingClientRect().top, fits: h.scrollWidth <= h.clientWidth, lines: Math.round(h.querySelector('b').offsetHeight / parseFloat(getComputedStyle(h.querySelector('b')).lineHeight)) }; });
     check('Android: Hinweis zum Installieren oben in Heute, passt in die Breite', hint?.above && hint.fits && hint.lines === 1, JSON.stringify(hint));
@@ -2673,7 +2686,7 @@ async function shortTest(browser, base, errors) {
     await p2.waitForSelector('#view-heute [data-action="install"]');
     await p2.click('#view-heute [data-action="install"]');
     await p2.waitForSelector('.sheet.show .install-steps');
-    check('iPhone: Anleitung „Zum Home-Bildschirm“', (await p2.textContent('.sheet')).includes('Zum Home-Bildschirm'));
+    check('iPhone: Anleitung „Zum Home-Bildschirm“, mit Hinweis auf den Einladungscode', /Zum Home-Bildschirm[^]*Einladungscode bereit/.test(await p2.textContent('.sheet')));
     await p2.waitForTimeout(400);
     await p2.screenshot({ path: path.join(OUT, '51-installieren-iphone.png') });
     await p2.click('.install-ok');
@@ -2695,55 +2708,49 @@ async function shortTest(browser, base, errors) {
     await p3.goto(BASE);
     await p3.waitForSelector('.hero-temp');
     check('Installierte App: kein Installieren-Knopf', (await p3.$('#view-heute [data-action="install"]')) == null && (await openSettings(p3), await p3.$('.sheet [data-action="install"]')) == null);
-    await ctx3.close();
-
-    // Installierte App: Teilen statt Aktualisieren. iPhone mit System-Teilen, Android ohne (→ Link kopieren)
-    for (const [label, dev, sys] of [['iPhone', 'iPhone 13', true], ['Android', 'Pixel 7', false]]) {
-      const c = await browser.newContext({ ...devices[dev], locale: 'de-DE' });
-      await routeApis(c);
-      await c.addInitScript(sel);
-      await c.addInitScript((sys) => {
-        Object.defineProperty(navigator, 'standalone', { get: () => true });
-        window.__shared = null; window.__copied = null;
-        window.__acts = 0;
-        if (sys) navigator.share = async (d) => { window.__shared = d; window.__acts++; };
-        else delete Navigator.prototype.share;
-        Object.defineProperty(navigator, 'clipboard', { get: () => ({ writeText: async (t) => { window.__copied = t; window.__acts++; } }) });
-      }, sys);
-      const p = await c.newPage();
-      const e4 = []; watch(p, e4);
-      await p.goto(BASE);
-      await p.waitForSelector('.hero-temp');
-      const hdr = await p.evaluate(() => ({ acts: [...document.querySelectorAll('#view-heute .hdr-actions > *')].map((e) => e.dataset.action).join(),
-        icon: document.querySelector('[data-action="share"] use')?.getAttribute('href') }));
-      check(`${label} installiert: Stern und Teilen (Symbol der Plattform), kein Aktualisieren`,
-        hdr.acts === 'toggle-fav,share' && hdr.icon === (label === 'Android' ? '#ui-share-android' : '#ui-share'), JSON.stringify(hdr));
-      await p.screenshot({ path: path.join(OUT, `52-teilen-${label.toLowerCase()}-kopf.png`) });
-      // erst einmal öffnen und schließen: beim zweiten Öffnen darf der Knopf trotzdem nur einmal wirken
-      await p.click('[data-action="share"]');
-      await p.waitForSelector('.sheet.show .share-preview');
-      await p.keyboard.press('Escape');
-      await p.waitForFunction(() => !document.querySelector('.sheet.show'));
-      await p.waitForTimeout(400);
-      await p.click('[data-action="share"]');
-      await p.waitForSelector('.sheet.show .share-preview');
-      await p.waitForFunction(() => document.querySelector('.share-preview').naturalWidth > 0);
-      await p.waitForTimeout(350);
-      const sh = await p.evaluate(() => ({ title: document.querySelector('.sheet.show .sheet-title').textContent,
-        btns: [...document.querySelectorAll('.sheet.show [data-share]')].map((b) => b.dataset.share).join(),
-        noUrl: !/github\.io|https?:/.test(document.querySelector('.sheet.show .sheet-body').textContent) }));
-      check(`${label}: Teilen-Blatt mit Vorschaubild und Knöpfen passend zum Gerät, ohne Adresse im Text`,
-        sh.title === 'Rainbow Radar teilen' && sh.noUrl && sh.btns === (sys ? 'system,copy' : 'copy'), JSON.stringify(sh));
-      await p.screenshot({ path: path.join(OUT, `53-teilen-${label.toLowerCase()}-blatt.png`) });
-      await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
-      await p.waitForTimeout(400);
-      const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
-      const url = BASE;
-      check(`${label}: teilt nur den App-Link (ohne Ort), genau einmal (auch nach zweimal Öffnen), Blatt danach zu`,
-        (sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast)) && !out.open && out.acts === 1, JSON.stringify(out));
-      allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));
-      await c.close();
+    check('Installierte App: im Kopf Stern und Zahnrad', (await p3.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav,settings');
+    await p3.keyboard.press('Escape');
+    await p3.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+    // Vorschau und Klima: Stern und Zahnrad wie in Heute, Titel bleibt daneben in einer Zeile
+    const e3 = []; watch(p3, e3);
+    for (const [name, h1] of [['vorschau', '#vorschau-title'], ['klima', '#klima-title']]) {
+      const size = p3.viewportSize(), v = `#view-${name}`, star = `${v} [data-action="toggle-fav"]`;
+      await p3.click(`.tabbar a[data-view="${name}"]`);
+      await p3.waitForSelector(star);
+      const was = await p3.getAttribute(star, 'aria-pressed');
+      await p3.click(star);
+      await p3.waitForFunction(([q, x]) => document.querySelector(q).getAttribute('aria-pressed') !== x, [star, was]);
+      const focus = await p3.evaluate((q) => document.activeElement === document.querySelector(q), star);
+      await p3.click(star);
+      await p3.waitForFunction(([q, x]) => document.querySelector(q).getAttribute('aria-pressed') === x, [star, was]);
+      const lines = [];
+      for (const width of [320, 360, 390, 430]) {
+        await p3.setViewportSize({ width, height: size.height });
+        lines.push(await p3.evaluate(([v, h1]) => { const t = document.querySelector(h1), b = document.querySelector(`${v} .hdr-actions`).getBoundingClientRect();
+          return Math.round(t.offsetHeight / parseFloat(getComputedStyle(t).lineHeight)) + (b.right > innerWidth ? '!' : ''); }, [v, h1]));
+      }
+      await p3.setViewportSize(size);
+      await p3.click(`${v} [data-action="settings"]`);
+      const open = (await p3.waitForSelector('.sheet.show .set').then(() => p3.textContent('.sheet-title'))) === 'Einstellungen';
+      await p3.keyboard.press('Escape');
+      await p3.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+      // Blatt geschlossen, bevor es ganz da ist: Der Fokus darf danach nicht auf seinen Schließen-Knopf springen
+      const jump = await p3.evaluate(async (q) => {
+        const seen = [], note = (e) => seen.push(e.target.classList.contains('sheet-close')), frame = () => new Promise((r) => { requestAnimationFrame(r); });
+        document.querySelector(`${q} [data-action="settings"]`).click();
+        await frame(); await frame();
+        history.back();
+        while (document.querySelector('.sheet.show')) await frame();
+        document.addEventListener('focusin', note);
+        await new Promise((r) => { setTimeout(r, 700); });
+        document.removeEventListener('focusin', note);
+        return seen.includes(true);
+      }, v);
+      check(`${name}: schnell geschlossenes Blatt holt den Fokus nicht zurück`, !jump);
+      check(`${name}: Stern schaltet um und behält den Fokus, Zahnrad öffnet die Einstellungen, Titel einzeilig`, focus && open && lines.join() === '1,1,1,1', JSON.stringify({ focus, open, lines }));
     }
+    allErrors.push(...e3.map((e) => 'Stern und Zahnrad: ' + e));
+    await ctx3.close();
   }
 
   // ---------- 7. Klima: Normalwerte 1991–2020, letztes Jahr, Meer, Schnee, Fehler, Cache ----------
@@ -3001,13 +3008,13 @@ async function shortTest(browser, base, errors) {
       await page.waitForSelector('[data-action="edit-tiles"]');
       await page.waitForFunction(() => !document.documentElement.classList.contains('splash-on'));
     }
-    // Einstellungen ganz unten in „Heute“
+    // Einstellungen im Kopf von „Heute“
     await page.click('#view-heute [data-action="settings"]');
     await page.waitForSelector('.sheet.show .set');
     const setTitle = await page.textContent('.sheet-title');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
-    check('Heute: Einstellungen am Ende der Ansicht, Schließen führt zurück; eigenes Symbol, nicht das der Kacheln', setTitle === 'Einstellungen' && (await page.evaluate(() => { const i = (q) => document.querySelector(q).innerHTML; return location.hash !== '#orte' && i('#view-heute [data-action="settings"] svg') === i('#settings-btn svg') && i('#settings-btn svg') !== i('[data-action="edit-tiles"] svg'); })), setTitle);
+    check('Heute: Einstellungen im Kopf, Schließen führt zurück; eigenes Symbol, nicht das der Kacheln', setTitle === 'Einstellungen' && (await page.evaluate(() => { const i = (q) => document.querySelector(q).innerHTML; return location.hash !== '#orte' && i('#view-heute [data-action="settings"] svg') === i('#settings-btn svg') && i('#settings-btn svg') !== i('[data-action="edit-tiles"] svg'); })), setTitle);
     // Mond
     await page.locator('[data-moon]').scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 160));

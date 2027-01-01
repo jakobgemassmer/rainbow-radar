@@ -9,6 +9,9 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 12; // 60 Bit: nicht zu erraten
 const MIN_ADMIN_KEY = 20;
 const MAX_BODY = 2000, MAX_NAME = 60, MAX_DEVICES = 100;
+/** Radarbilder für die Startseite: alle 5 min eines, abrufbar von RADAR.backS zurück bis RADAR.aheadS voraus (Vorhersage
+ *  des DWD, alle 5 min neu gerechnet: RADAR.freshS). Der Server holt sie, der Wetterdienst sieht die Gäste nicht */
+const RADAR = { url: 'https://api.brightsky.dev/radar', stepS: 300, backS: 7200, aheadS: 5400, freshS: 300, maxBytes: 3e6, timeoutMs: 10000 };
 /** Dateien, die auch ohne Einladung abrufbar sind */
 const PUBLIC = /^\/(?:zugang\/[\w-]+\.(?:css|js|webp)|icons\/[\w-]+\.(?:png|svg|jpg)|manifest\.webmanifest)$/;
 
@@ -90,6 +93,29 @@ async function deviceApi(req, env, action) {
   return json({}, 404);
 }
 
+const frames = new Map(); // Uhrzeit (s) -> { text, measured, until }; lebt, solange Cloudflare den Worker behält
+/** Ein Radarbild des DWD über Bright Sky (?t=Uhrzeit in s). X-Gemessen: 1 Messung, 0 Vorhersage (auch kurz nach ihrer Uhrzeit, bis die
+ *  Messung da ist). X-Zugang: nicht im Speicher der App ablegen (sw.js) */
+async function radar(req, env) {
+  const t = Number(new URL(req.url).searchParams.get('t')), now = Date.now() / 1000;
+  if (req.method !== 'GET' || !Number.isInteger(t) || t % RADAR.stepS || t > now + RADAR.aheadS || t < now - RADAR.backS) return json({}, 400);
+  for (const [k, f] of frames) if (f.until < now) frames.delete(k);
+  let f = frames.get(t);
+  if (!f) {
+    try {
+      const at = new Date(t * 1000).toISOString();
+      const res = await env.fetch(`${RADAR.url}?date=${at}&last_date=${at}&format=compressed`, { signal: AbortSignal.timeout(RADAR.timeoutMs) });
+      const r = res.ok && (await res.json()).radar?.[0], text = r?.precipitation_5;
+      if (typeof text !== 'string' || !text || text.length > RADAR.maxBytes) return json({}, 404); // noch nicht da
+      const measured = Date.parse(String(r.source).split('::').at(-1)) / 1000 === t; // der Lauf am Ende der Quelle
+      f = { text, measured, until: measured ? t + RADAR.backS : now + RADAR.freshS };
+    } catch { return json({}, 502); }
+    frames.set(t, f);
+  }
+  return new Response(f.text, { headers: { 'Content-Type': 'text/plain', ...SECURITY, 'X-Zugang': 'radar', 'X-Gemessen': f.measured ? '1' : '0',
+    'Cache-Control': `private, max-age=${f.measured ? RADAR.backS : Math.max(0, Math.round(f.until - now))}` } });
+}
+
 async function adminApi(req, env, action) {
   const session = await cookieHash(req, ADMIN);
   const isAdmin = !!session && await env.call('isAdmin', session);
@@ -124,10 +150,11 @@ async function adminApi(req, env, action) {
   return json({});
 }
 
-/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, call(Methode, …): Aufruf im InviteStore } */
+/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, fetch: Abruf im Netz, call(Methode, …): Aufruf im InviteStore } */
 export async function handle(req, env) {
   const path = new URL(req.url).pathname;
   const api = /^\/(zugang|verwaltung)\/([a-z-]+)$/.exec(path);
+  if (path === '/zugang/radar') return radar(req, env);
   if (api) return (api[1] === 'zugang' ? deviceApi : adminApi)(req, env, api[2]);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json({}, 405);
   if (path === '/verwaltung') return page(req, env, 'verwaltung');

@@ -10,7 +10,7 @@
 import { fetchJSON } from './api.js';
 import { lru } from './util.js';
 import { cachedVals, peekTileVals, cpuRun, hurry, TILE } from './radar-tiles.js';
-import { gridBox, boxCells, boxContains, coverageDist, inCoverage, anyCovered, geometry, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
+import { gridBox, boxCells, unpack, boxContains, coverageDist, inCoverage, anyCovered, geometry, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
 import { frameDue } from './radar-frames.js';
 import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
 import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
@@ -79,14 +79,6 @@ export function parseRadar(j) {
     else if (rt < t) { fc.push([t, b]); run = Math.max(run, rt); }
   }
   return { past, fc, run };
-}
-
-/** Gepacktes Bild (Base64, zlib, 2-Byte-Ganzzahlen) entpacken; null, wenn es nicht zum Ausschnitt passt */
-export async function unpack(b64, box) {
-  const bin = atob(b64), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  const buf = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-  return buf.byteLength === boxCells(box) * 2 ? { box, vals: new Uint16Array(buf) } : null;
 }
 
 // ---------------- Ausschnitte im Speicher ----------------
