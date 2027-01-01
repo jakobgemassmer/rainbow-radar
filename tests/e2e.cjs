@@ -49,6 +49,7 @@ let swFail = false;
 let swStuck = false;
 // Dieselbe Version neu ausliefern: andere Kennung in sw.js (tools/build-site.mjs), anderer Inhalt in js/app.js
 let rebuilt = false;
+let slowInstall = false; // die neue sw.js braucht zum Installieren einen Moment
 // Kaputte Version ausliefern: js/app.js bricht beim Start ab
 let appBroken = false;
 const server = http.createServer((req, res) => {
@@ -71,6 +72,7 @@ const server = http.createServer((req, res) => {
     if (appBroken && u.pathname === PREFIX + 'js/app.js') buf = 'throw new Error("kaputte Version");' + buf;
     if (rebuilt && u.pathname === PREFIX + 'js/app.js') buf = 'self.neuGebaut = true;' + buf;
     if (rebuilt && u.pathname === PREFIX + 'sw.js') buf += '// neu gebaut\n';
+    if (slowInstall && u.pathname === PREFIX + 'sw.js') buf += "self.addEventListener('install', (e) => e.waitUntil(new Promise((done) => setTimeout(done, 1500))));\n";
     if (swStuck && u.pathname === PREFIX + 'sw.js') buf = String(buf).replace('self.skipWaiting()', 'Promise.resolve()');
     res.end(buf);
   });
@@ -1254,6 +1256,7 @@ async function shortTest(browser, base, errors) {
       check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh, `${Date.now() - t0} ms`);
       rebuilt = false;
       // Der Browser findet die geänderte sw.js selbst, bevor die App zuhört: Sie muss den Worker trotzdem übernehmen lassen
+      slowInstall = true;
       await ctx.addInitScript(() => {
         const sw = navigator.serviceWorker, get = sw.getRegistration.bind(sw);
         const first = get().then(async (r) => { if (!r) return; await r.update(); for (let i = 0; i < 400 && !r.installing && !r.waiting; i++) await new Promise((done) => setTimeout(done, 5)); }).catch(() => {});
@@ -1262,6 +1265,7 @@ async function shortTest(browser, base, errors) {
       await page.reload();
       const early = await page.waitForFunction(() => !self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
       check('Browser findet die neue Fassung vor der App: wird trotzdem übernommen', fresh && early);
+      slowInstall = false;
       serverVersion = null;
     }
     await ctx.close();
