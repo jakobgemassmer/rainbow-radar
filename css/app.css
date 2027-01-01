@@ -1698,6 +1698,7 @@ html.layer-open { overflow: hidden; }
 .install-hint .btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 0.9375rem; }
 .install-hint .icon-btn { flex: none; color: var(--label2); }
 .big-text .install-hint { flex-wrap: wrap; }
+.wide .install-hint { margin-bottom: 0; }
 .tiles-edit-btn { display: block; width: 100%; min-height: 44px; margin-top: 11px; padding: 3px 0; border: 0; background: none; color: var(--accent-on-fill); }
 .tiles-edit-btn + .tiles-edit-btn { margin-top: 3px; }
 .tiles-edit-btn span { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; border-radius: 12px; background: var(--fill); font-size: 0.9375rem; font-weight: 600; }

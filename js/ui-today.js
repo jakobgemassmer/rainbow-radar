@@ -159,7 +159,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const before = samePlace ? readValues(root) : null;
   morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
     ${status}
-    ${over ? '' : installHint()}
+    ${wide && !over ? '' : installHint()}
     ${body}
     ${sourceLine('heute', place)}`);
 

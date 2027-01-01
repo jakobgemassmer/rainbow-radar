@@ -2649,6 +2649,20 @@ async function shortTest(browser, base, errors) {
     allErrors.push(...errors.map((e) => 'Installieren Android: ' + e));
     await ctx.close();
 
+    // Breites Fenster: Hinweis in der Übersicht, nicht in Heute
+    const ctxW = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-DE' });
+    await routeApis(ctxW);
+    await ctxW.addInitScript(sel);
+    const pw = await ctxW.newPage();
+    await pw.goto(BASE + '#uebersicht');
+    await pw.waitForSelector('#radar-slot');
+    await pw.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => {}; e.userChoice = Promise.resolve({}); window.dispatchEvent(e); });
+    const inOver = await pw.waitForSelector('.install-hint', { timeout: 5000 }).then(() => true, () => false);
+    await pw.click('[data-view="heute"] >> visible=true');
+    await pw.waitForSelector('#view-heute .tiles-rows');
+    check('Breites Fenster: Hinweis zum Installieren in der Übersicht, nicht in Heute', inOver && !(await pw.$('.install-hint')));
+    await ctxW.close();
+
     // iPhone/Safari: Anleitung
     const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE' });
     await routeApis(ctx2);
