@@ -4,7 +4,7 @@ import { wxIcon, THERMO } from './icons.js';
 import * as U from './units.js';
 import { getSettings, placeKey } from './state.js';
 import { esc, placeSubtitle, noted } from './util.js';
-import { errorCard, pickPlaceCard } from './ui-parts.js';
+import { errorCard, pickPlaceCard, headActions } from './ui-parts.js';
 import { retryAt } from './api.js';
 import { sourceLine } from './credits.js';
 import { autoResize } from './charts.js';
@@ -113,6 +113,7 @@ export function renderClimate(root, { place, fc, shown, isGps }) {
   const sub = place && !isGps && placeSubtitle(place) ? ', ' + esc(placeSubtitle(place)) : '';
   const head = `<header class="large-title large-title-sub">
       <div><h1 id="klima-title">Klima</h1>${name ? `<p class="lt-sub">${esc(name)}${sub}</p>` : ''}</div>
+      ${headActions(place)}
     </header>`;
   if (!place) {
     root.innerHTML = head + pickPlaceCard();

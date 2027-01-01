@@ -1,5 +1,5 @@
 // Einstellungen: ein Blatt mit Anzeige, Einheiten, „Über die App“ und Kontakt, dahinter Unterseiten (js/sheet.js: pushSheet). Es öffnet sich
-// über das Symbol oben rechts in „Orte“, im breiten Fenster über die Seitenleiste. Die Texte zu Methodik, Quellen und Datenschutz
+// über das Zahnrad oben rechts in Heute, Vorschau, Klima und Orte, im breiten Fenster über die Seitenleiste. Die Texte zu Methodik, Quellen und Datenschutz
 // stehen in js/ui-info.js.
 import { uiIcon } from './icons.js';
 import * as S from './state.js';

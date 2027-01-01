@@ -2644,8 +2644,8 @@ async function shortTest(browser, base, errors) {
     });
     await page.waitForSelector('#view-heute [data-action="install"]');
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
-    check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
-      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,Einstellungen,App installieren');
+    check('Android im Browser: im Kopf Stern und Zahnrad, Installieren am Seitenende (kein Aktualisieren)',
+      (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav,settings' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,App installieren');
     const hint = await page.evaluate(() => { const h = document.querySelector('#view-heute .install-hint'), r = h?.getBoundingClientRect();
       return h && { above: r.bottom <= document.querySelector('.hero').getBoundingClientRect().top, fits: h.scrollWidth <= h.clientWidth, lines: Math.round(h.querySelector('b').offsetHeight / parseFloat(getComputedStyle(h.querySelector('b')).lineHeight)) }; });
     check('Android: Hinweis zum Installieren oben in Heute, passt in die Breite', hint?.above && hint.fits && hint.lines === 1, JSON.stringify(hint));
@@ -2708,7 +2708,35 @@ async function shortTest(browser, base, errors) {
     await p3.goto(BASE);
     await p3.waitForSelector('.hero-temp');
     check('Installierte App: kein Installieren-Knopf', (await p3.$('#view-heute [data-action="install"]')) == null && (await openSettings(p3), await p3.$('.sheet [data-action="install"]')) == null);
-    check('Installierte App: im Kopf nur der Stern', (await p3.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav');
+    check('Installierte App: im Kopf Stern und Zahnrad', (await p3.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav,settings');
+    await p3.keyboard.press('Escape');
+    await p3.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+    // Vorschau und Klima: Stern und Zahnrad wie in Heute, Titel bleibt daneben in einer Zeile
+    const e3 = []; watch(p3, e3);
+    for (const [name, h1] of [['vorschau', '#vorschau-title'], ['klima', '#klima-title']]) {
+      const size = p3.viewportSize(), v = `#view-${name}`, star = `${v} [data-action="toggle-fav"]`;
+      await p3.click(`.tabbar a[data-view="${name}"]`);
+      await p3.waitForSelector(star);
+      const was = await p3.getAttribute(star, 'aria-pressed');
+      await p3.click(star);
+      await p3.waitForFunction(([q, x]) => document.querySelector(q).getAttribute('aria-pressed') !== x, [star, was]);
+      const focus = await p3.evaluate((q) => document.activeElement === document.querySelector(q), star);
+      await p3.click(star);
+      await p3.waitForFunction(([q, x]) => document.querySelector(q).getAttribute('aria-pressed') === x, [star, was]);
+      const lines = [];
+      for (const width of [320, 360, 390, 430]) {
+        await p3.setViewportSize({ width, height: size.height });
+        lines.push(await p3.evaluate(([v, h1]) => { const t = document.querySelector(h1), b = document.querySelector(`${v} .hdr-actions`).getBoundingClientRect();
+          return Math.round(t.offsetHeight / parseFloat(getComputedStyle(t).lineHeight)) + (b.right > innerWidth ? '!' : ''); }, [v, h1]));
+      }
+      await p3.setViewportSize(size);
+      await p3.click(`${v} [data-action="settings"]`);
+      const open = (await p3.waitForSelector('.sheet.show .set').then(() => p3.textContent('.sheet-title'))) === 'Einstellungen';
+      await p3.keyboard.press('Escape');
+      await p3.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+      check(`${name}: Stern schaltet um und behält den Fokus, Zahnrad öffnet die Einstellungen, Titel einzeilig`, focus && open && lines.join() === '1,1,1,1', JSON.stringify({ focus, open, lines }));
+    }
+    allErrors.push(...e3.map((e) => 'Stern und Zahnrad: ' + e));
     await ctx3.close();
   }
 
@@ -2967,13 +2995,13 @@ async function shortTest(browser, base, errors) {
       await page.waitForSelector('[data-action="edit-tiles"]');
       await page.waitForFunction(() => !document.documentElement.classList.contains('splash-on'));
     }
-    // Einstellungen ganz unten in „Heute“
+    // Einstellungen im Kopf von „Heute“
     await page.click('#view-heute [data-action="settings"]');
     await page.waitForSelector('.sheet.show .set');
     const setTitle = await page.textContent('.sheet-title');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
-    check('Heute: Einstellungen am Ende der Ansicht, Schließen führt zurück; eigenes Symbol, nicht das der Kacheln', setTitle === 'Einstellungen' && (await page.evaluate(() => { const i = (q) => document.querySelector(q).innerHTML; return location.hash !== '#orte' && i('#view-heute [data-action="settings"] svg') === i('#settings-btn svg') && i('#settings-btn svg') !== i('[data-action="edit-tiles"] svg'); })), setTitle);
+    check('Heute: Einstellungen im Kopf, Schließen führt zurück; eigenes Symbol, nicht das der Kacheln', setTitle === 'Einstellungen' && (await page.evaluate(() => { const i = (q) => document.querySelector(q).innerHTML; return location.hash !== '#orte' && i('#view-heute [data-action="settings"] svg') === i('#settings-btn svg') && i('#settings-btn svg') !== i('[data-action="edit-tiles"] svg'); })), setTitle);
     // Mond
     await page.locator('[data-moon]').scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 160));

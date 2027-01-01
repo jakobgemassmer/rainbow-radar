@@ -19,7 +19,7 @@ import { moonTile, moonShort, openMoon } from './ui-moon.js';
 import { readTiles, tileOf, tileSpans, tileRows, wideTiles, bigTiles, WIDE_COLS } from './tiles.js';
 import { editingTiles, watchHold } from './tiles-edit.js';
 import { isWide, tileCols } from './wide.js';
-import { errorCard, simpleNote } from './ui-parts.js';
+import { errorCard, simpleNote, headActions } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { errorText } from './api.js';
 import { precipKind } from './wx.js';
@@ -48,7 +48,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   if (editingTiles()) return; // beim Sortieren steht dort js/tiles-edit.js
   stopResize?.();
   stopResize = null;
-  const { place, fc, loading, error, isGps, isFav } = ctx;
+  const { place, fc, loading, error, isGps } = ctx;
 
   if (!place && !isGps) {
     morph(root, `
@@ -75,10 +75,7 @@ export function renderToday(root, ctx, layout = 'heute') {
         <span class="loc-line"><h1 id="today-title"${title.length > LONG_NAME ? ' class="long"' : ''}>${esc(title)}</h1><span class="loc-chev" aria-hidden="true">${uiIcon('chevron')}</span></span>
         <span class="loc-sub">${sub}</span>
       </button>
-      <div class="hdr-actions">
-        ${place ? `<button type="button" class="icon-btn" data-action="toggle-fav" aria-pressed="${isFav}" aria-label="${isFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}">${uiIcon(isFav ? 'star-fill' : 'star')}</button>` : ''}
-        ${!finePointer() ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`}
-      </div>
+      ${headActions(place, !finePointer() ? '' : `<button type="button" class="icon-btn ${loading ? 'spinning' : ''}" data-action="refresh" aria-label="Aktualisieren" ${loading ? 'aria-busy="true"' : ''}>${uiIcon('refresh')}</button>`)}
     </header>
     <div id="warn-slot"></div>`;
 
@@ -140,8 +137,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   if (k < 0 || k >= HOUR_COUNT) openHour = null;
   const hero = head.html(d, nowSec, openHour == null ? 0 : k, ctx.warnings);
   const pageBtn = (action, icon, text) => `<button type="button" class="tiles-edit-btn" data-action="${action}"><span>${uiIcon(icon)}${text}</span></button>`;
-  // im breiten Fenster stehen die Einstellungen in der Seitenleiste (js/side.js)
-  const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen') + (wide ? '' : pageBtn('settings', 'gear', 'Einstellungen')), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
+  const adjust = pageBtn('edit-tiles', 'sliders', 'Kacheln anpassen'), install = canInstall() ? pageBtn('install', 'install', 'App installieren') : '';
   const more = moreCard(saved.order.filter((id) => saved.hidden.includes(id)), { ...tiles.short, moon: moonShort(tz) });
   let body;
   if (over) {

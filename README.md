@@ -22,7 +22,7 @@ Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhe
 - **Überall dieselbe Aussage:** Symbol, Text, Risiko und Uhrzeit stammen in allen Ansichten aus derselben Rechnung.
 - **Fällt ein Dienst aus,** springt wenn möglich ein anderer ein, und die App sagt es.
 
-Wie die App rechnet, steht in der App unter Orte → Einstellungen → Methodik.
+Wie die App rechnet, steht in der App unter Einstellungen → Methodik.
 
 ## Datenschutz
 
@@ -38,7 +38,7 @@ Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordi
 - **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung, ohne Ort
 - **GitHub** (GitHub Inc., USA): aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
 
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Orte → Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab. Dort steht auch die vollständige Datenschutzerklärung.
+Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab. Dort steht auch die vollständige Datenschutzerklärung.
 
 ## Datenquellen
 

@@ -15,7 +15,7 @@ import { openSheet, updateSheetTitle, sheetBody, isSheetOpen } from './sheet.js'
 import { cap, esc, placeSubtitle } from './util.js';
 import { precipKind, isHeavyCode } from './wx.js';
 import { morph } from './morph.js';
-import { errorCard, pickPlaceCard, relDay, simpleNote } from './ui-parts.js';
+import { errorCard, pickPlaceCard, relDay, simpleNote, headActions } from './ui-parts.js';
 import { sourceLine } from './credits.js';
 import { FORECAST_DAYS } from './config/sources.js';
 import { SHOW_POP, MIN_PRECIP, UV_SHOW, MEDIAN_FROM_DAY } from './config/thresholds.js';
@@ -49,7 +49,8 @@ export function renderForecast(root, { place, fc, error, isGps, spread = null, s
   stopResize = null;
   const title = place?.name || (isGps ? 'Aktueller Standort' : 'Vorschau');
   const head = `<header class="large-title large-title-sub">
-      <div><h1 id="vorschau-title">${fc?.simple ? shown.daily.time.length : FORECAST_DAYS}-Tage-Vorschau</h1><p class="lt-sub">${esc(title)}${place && !isGps && placeSubtitle(place) ? ', ' + esc(placeSubtitle(place)) : ''}</p></div>
+      <div><h1 id="vorschau-title" class="lt-fit">${fc?.simple ? shown.daily.time.length : FORECAST_DAYS}-Tage-Vorschau</h1><p class="lt-sub">${esc(title)}${place && !isGps && placeSubtitle(place) ? ', ' + esc(placeSubtitle(place)) : ''}</p></div>
+      ${headActions(place)}
     </header>`;
   if (!place && !isGps) {
     morph(root, head + pickPlaceCard());
