@@ -38,7 +38,7 @@ const guest = client(), admin = client();
 {
   const home = await guest.get('/');
   check('Ohne Einladung: Startseite statt App, kein Cookie, nicht für Suchmaschinen und nicht als App ablegbar',
-    home.status === 200 && home.text.includes('Zugang nur mit Einladung') && !home.set && home.headers.get('X-Robots-Tag').includes('noindex') && home.headers.has('X-Zugang'));
+    home.status === 200 && home.text.includes('Einladungscode') && !home.set && home.headers.get('X-Robots-Tag').includes('noindex') && home.headers.has('X-Zugang'));
   check('Startseite: Vorschaubild mit voller Adresse', home.text.includes(`${URL0}/icons/og-image.jpg`) && !home.text.includes('%ADRESSE%'));
   const paths = ['/index.html', '/js/app.js', '/js/config/sources.js?probe=1', '/sw.js', '/css/app.css', '/LICENSE', '/zugang/start.html', '/zugang/../js/app.js', '/icons/../js/app.js', '/icons/%2e%2e/js/app.js', '/icons/..%2fjs/app.js', '//js/app.js', '/verwaltung/', '/JS/app.js'];
   const open = [];
