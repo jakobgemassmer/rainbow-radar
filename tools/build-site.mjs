@@ -6,7 +6,7 @@
 //   js/splash.js               eigene Datei: das Startbild läuft, bevor app.js geladen ist
 //   js/nowcast-worker.js, js/tile-worker.js   je ein Bündel (eigener Kontext)
 //   js/files.js                Liste der Dateien entsprechend gekürzt
-//   zugang/                    Startseite und Verwaltung der Einladungen (cloudflare/seiten)
+//   zugang/                    Startseite und Verwaltung der Einladungen (cloudflare/seiten); radar.js darin ist ein eigenes Bündel, weil Gäste js/ nicht abrufen können
 // Danach prüft das Skript, dass jede Datei der Offline-Liste da ist und kein Bündel eine fehlende Datei importiert.
 // Die E2E-Tests laufen in CI gegen genau diesen Stand (E2E_SITE), der Quelltext im Repository bleibt unverändert.
 // Aufruf: node tools/build-site.mjs [Ziel, Vorgabe _site]   (braucht esbuild: npm install --no-save esbuild@0.25.12)
@@ -48,6 +48,7 @@ await Promise.all([
   plain([...walk('css').filter((f) => f.endsWith('.css')), 'sw.js']),
   plain(CLASSIC, { target: 'es2020' }), // auch auf Geräten, die für die App selbst zu alt sind
   bundle({ stdin: { resolveDir: 'js', contents: `import './app.js';\n${Object.entries(TEST_MODULES).map(([f, n]) => `export * as ${n} from './${f}.js';`).join('\n')}` }, outfile: `${OUT}/js/app.js`, plugins: [apart] }),
+  bundle({ entryPoints: ['cloudflare/seiten/radar.js'], outfile: `${OUT}/zugang/radar.js` }),
   bundle({ entryPoints: [...APART, ...WORKERS, SPLASH], outdir: OUT, outbase: '.' }),
 ]);
 

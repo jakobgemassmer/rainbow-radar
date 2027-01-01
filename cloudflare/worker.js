@@ -17,6 +17,6 @@ export default {
     // „eu“: Die Datenbank liegt in der EU. „wrangler dev“ kennt das nicht, dafür LOKAL=1 in cloudflare/.dev.vars
     const ns = env.LOKAL ? env.EINLADUNGEN : env.EINLADUNGEN.jurisdiction('eu');
     const store = ns.get(ns.idFromName('alle'));
-    return handle(req, { assets: env.ASSETS, adminKey: env.ADMIN_KEY, call: (...a) => store.call(...a) });
+    return handle(req, { assets: env.ASSETS, adminKey: env.ADMIN_KEY, fetch: (...a) => fetch(...a), call: (...a) => store.call(...a) });
   },
 };

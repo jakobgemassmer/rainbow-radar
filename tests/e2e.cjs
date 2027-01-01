@@ -799,8 +799,8 @@ async function shortTest(browser, base, errors) {
         await openSettings(page);
         const contact = await page.evaluate(() => { const box = [...document.querySelectorAll('.sheet .group-title')].find((e) => e.textContent === 'Kontakt')?.nextElementSibling; const links = (e) => [...e.querySelectorAll('a')].map((a) => a.getAttribute('href')).join();
           return { text: box?.innerText.trim(), links: box && links(box), foot: document.querySelector('.sheet .set-foot').innerText, footLinks: links(document.querySelector('.sheet .set-foot')) }; });
-        check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gemassmer.apps@gmail.com' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
-          && contact.links === 'mailto:gemassmer.apps@gmail.com' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
+        check('Einstellungen: Kontakt mit E-Mail, darunter Quelltext und Lizenz', contact.text === 'Verantwortlich: Jakob Gemassmer, gem-apps@proton.me' && /\nOpen-Source-Projekt auf GitHub, Lizenz: AGPL-3\.0$/.test(contact.foot)
+          && contact.links === 'mailto:gem-apps@proton.me' && contact.footLinks === 'https://github.com/jakobgemassmer/rainbow-radar', JSON.stringify(contact));
         await closeSettings(page);
         // Was die Kacheln zeigen: ein Balken je Zeitraum, alle in der Leiste, Titel ganz lesbar
         await openSettings(page, 'kacheln');
@@ -2734,6 +2734,19 @@ async function shortTest(browser, base, errors) {
       const open = (await p3.waitForSelector('.sheet.show .set').then(() => p3.textContent('.sheet-title'))) === 'Einstellungen';
       await p3.keyboard.press('Escape');
       await p3.waitForFunction(() => !document.querySelector('.sheet.show') && !history.state?.sheet);
+      // Blatt geschlossen, bevor es ganz da ist: Der Fokus darf danach nicht auf seinen Schließen-Knopf springen
+      const jump = await p3.evaluate(async (q) => {
+        const seen = [], note = (e) => seen.push(e.target.classList.contains('sheet-close')), frame = () => new Promise((r) => { requestAnimationFrame(r); });
+        document.querySelector(`${q} [data-action="settings"]`).click();
+        await frame(); await frame();
+        history.back();
+        while (document.querySelector('.sheet.show')) await frame();
+        document.addEventListener('focusin', note);
+        await new Promise((r) => { setTimeout(r, 700); });
+        document.removeEventListener('focusin', note);
+        return seen.includes(true);
+      }, v);
+      check(`${name}: schnell geschlossenes Blatt holt den Fokus nicht zurück`, !jump);
       check(`${name}: Stern schaltet um und behält den Fokus, Zahnrad öffnet die Einstellungen, Titel einzeilig`, focus && open && lines.join() === '1,1,1,1', JSON.stringify({ focus, open, lines }));
     }
     allErrors.push(...e3.map((e) => 'Stern und Zahnrad: ' + e));

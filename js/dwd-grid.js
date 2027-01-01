@@ -47,6 +47,13 @@ export function gridBox({ s, w, n, e }, pad = 0) {
   return box.top > box.bottom || box.left > box.right ? null : box;
 }
 export const boxCells = (b) => (b.bottom - b.top + 1) * (b.right - b.left + 1);
+/** Gepacktes Bild (Base64, zlib, 2-Byte-Ganzzahlen) entpacken; null, wenn es nicht zum Ausschnitt passt */
+export async function unpack(b64, box) {
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const buf = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  return buf.byteLength === boxCells(box) * 2 ? { box, vals: new Uint16Array(buf) } : null;
+}
 export const boxContains = (a, b) => a.top <= b.top && a.left <= b.left && a.bottom >= b.bottom && a.right >= b.right;
 
 // ---------------- Abdeckung ----------------

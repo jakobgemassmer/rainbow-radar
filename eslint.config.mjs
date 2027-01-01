@@ -22,6 +22,7 @@ export default [
   { files: ['sw.js', 'js/files.js', 'js/theme-boot.js', 'js/start-guard.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker } }, rules },
   { files: ['cloudflare/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: globals.worker }, rules },
   { files: ['cloudflare/seiten/*.js', 'umzug/sw.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker } }, rules },
+  { files: ['cloudflare/seiten/radar.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module' }, rules },
   { files: ['tests/**', 'tools/**', '*.mjs'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: all }, rules },
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' } },
 ];

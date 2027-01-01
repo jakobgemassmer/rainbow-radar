@@ -54,7 +54,7 @@ const guest = client(), admin = client();
   const html = readFileSync(new URL('../cloudflare/seiten/start.html', import.meta.url), 'utf8');
   const files = [...html.matchAll(/(?:src|srcset|href)="(\/zugang\/[^"]+)"/g)].map((m) => m[1]), lack = [];
   for (const f of files) if (!existsSync(new URL(`../cloudflare/seiten/${f.slice(8)}`, import.meta.url)) || (await guest.get(f)).status !== 200) lack.push(f);
-  check('Startseite: alle Bilder und Dateien da und ohne Einladung abrufbar', files.length > 8 && !lack.length, lack.join(', '));
+  check('Startseite: alle Bilder und Dateien da und ohne Einladung abrufbar', files.includes('/zugang/radar.js') && files.filter((f) => f.endsWith('.webp')).length === 4 && !lack.length, lack.join(', '));
 }
 
 // ---------- Verwaltung ----------
@@ -124,6 +124,26 @@ const guest = client(), admin = client();
   now = start;
 }
 
+// ---------- Radar der Startseite ----------
+{
+  const real = Date.now, at = Date.parse('2026-06-15T10:02:00Z'), t = Date.parse('2026-06-15T10:00:00Z') / 1000, asked = [];
+  Date.now = () => at;
+  let answer = () => Response.json({ radar: [{ precipitation_5: 'eF7T' }] });
+  const e = { ...env, fetch: async (url, o) => { asked.push([url, o]); return answer(); } };
+  const get = (q) => guest.get(`/zugang/radar${q}`, { e });
+  const a = await get(`?t=${t}`), b = await get(`?t=${t}`);
+  check('Radar: Gäste bekommen das Bild vom eigenen Server, abgerufen nur einmal', a.status === 200 && a.text === 'eF7T' && b.text === 'eF7T' && asked.length === 1 && asked[0][0].startsWith('https://api.brightsky.dev/radar?date=2026-06-15T10:00:00.000Z&'), asked[0]?.[0]);
+  check('Radar: nichts über den Gast geht weiter, der Service Worker legt es nicht ab', Object.keys(asked[0][1]).join() === 'signal' && a.headers.get('X-Zugang') === 'radar');
+  const bad = await Promise.all(['', '?t=abc', `?t=${t + 1}`, `?t=${t + 300}`, `?t=${t - 9000}`].map(get));
+  check('Radar: nur glatte Uhrzeiten der letzten zwei Stunden', bad.every((r) => r.status === 400) && asked.length === 1, bad.map((r) => r.status).join());
+  answer = () => Response.json({ radar: [] });
+  const none = await get(`?t=${t - 300}`);
+  answer = () => { throw new Error('aus'); };
+  const down = await get(`?t=${t - 300}`);
+  check('Radar: fehlendes Bild und Ausfall werden nicht gemerkt', none.status === 404 && down.status === 502 && none.headers.get('Cache-Control') === 'no-store');
+  Date.now = real;
+}
+
 // ---------- Zusammenspiel mit App und Workflow ----------
 {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
@@ -132,6 +152,8 @@ const guest = client(), admin = client();
   const cfg = read('cloudflare/wrangler.jsonc');
   check('Cloudflare prüft jede Anfrage, keine offenen Vorschau-Adressen, keine Protokolle', /"run_worker_first": true/.test(cfg) && /"preview_urls": false/.test(cfg) && /"observability": \{ "enabled": false \}/.test(cfg));
   check('Veröffentlicht wird nur von main', /\n  cloudflare:\n    needs: \[unit, e2e\]\n    if: github\.ref == 'refs\/heads\/main'/.test(read('.github/workflows/tests.yml')));
+  const umzug = read('umzug/index.html'), files = [...umzug.matchAll(/(?:src|srcset|href)="([\w-]+\.\w+)"/g)].map((m) => m[1]);
+  check('Umzugsseite: alle Bilder liegen im Ordner', files.length >= 9 && files.every((f) => existsSync(new URL(`../umzug/${f}`, import.meta.url))), files.join());
   check('GitHub Pages bekommt nur den Umzugshinweis', /path: umzug/.test(read('.github/workflows/tests.yml')) && !/path: _site/.test(read('.github/workflows/tests.yml')) && existsSync(new URL('../umzug/sw.js', import.meta.url)));
 }
 
