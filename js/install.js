@@ -11,7 +11,7 @@ import { storage } from './state.js';
 let deferred = null;
 let onChange = () => {};
 
-export const standalone = () =>
+const standalone = () =>
   matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
 const isIOS = () =>
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
