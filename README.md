@@ -14,7 +14,7 @@ Die App ist privat und nur mit Einladung nutzbar. Der Quelltext ist offen.
 
 Warnungen kommen amtlich vom DWD (nur Deutschland) und zusätzlich aus der Vorhersage berechnet. Sie stehen in Heute und an den Tagen der Vorschau, die amtlichen auch als Dreieck an den Favoriten; was nur in den Bergen gilt, nennt die Höhe. Ab 1000 px Breite gibt es eine Seitenleiste und eine Übersicht.
 
-## Was Rainbow Radar besonders macht
+## Was Rainbow Radar ausmacht
 
 - **Viele Modelle statt eines:** Ab Tag 3 rechnet die App mit rund 160 Läufen von 5 Wetterdiensten und zeigt, wie einig sie sich sind. Heute und morgen kommen fein aufgelöste Modelle dazu.
 - **Regen in X Minuten:** Das Radar wird für den Ort hochgerechnet, in Deutschland und Umgebung mit den Daten des DWD, sonst mit RainViewer.
@@ -59,7 +59,7 @@ Höhendaten: Copernicus DEM, © DLR e. V. 2010 bis 2014 und © Airbus Defence an
 
 ## Entwicklung
 
-JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`; `umzug/` ist der Hinweis unter der alten Adresse.
+JavaScript-Module ohne Framework und API-Key. Versionen der Werkzeuge stehen in `.github/workflows/tests.yml`. Die App liegt in `js/`, alle einstellbaren Werte in `js/config/`, die Gestaltung in `css/`. Den Zugang mit Einladung regelt ein Cloudflare Worker in `cloudflare/`
 
 ```
 npm test             # Node-Tests, ohne Installation
