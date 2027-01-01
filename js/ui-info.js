@@ -92,22 +92,24 @@ export const licenceNotes = () => [
 export function privacy() {
   const pol = (href) => ` · ${link(href, 'Datenschutz')}`;
   return {
-    short: 'Keine Tracker, keine Cookies, kein Konto, kein eigener Server: Rainbow Radar erhält keine Daten von dir.',
-    device: ['Auf deinem Gerät', `Favoriten, Einstellungen und zwischengespeicherte Wetterdaten im Browser, bis du sie löschst; technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).`],
+    short: 'Keine Tracker, kein Konto. Gespeichert wird auf dem Server nur, dass dein Gerät eingeladen ist, nicht deine Orte oder deine Nutzung.',
+    device: ['Auf deinem Gerät', `Favoriten, Einstellungen und zwischengespeicherte Wetterdaten im Browser, bis du sie löschst, dazu ein Cookie mit einer Zufallskennung für den Zugang (höchstens 400\u00a0Tage); technisch erforderlich (§\u00a025 Abs.\u00a02 TDDDG).`],
     services: [ // Name, Anbieter und Land, was gesendet wird
       ['Open-Meteo', 'OpenMeteo GmbH, Schweiz', `Wetter, Ensemble, Luftqualität, Klima, Ortssuche${pol('https://open-meteo.com/en/terms')}`],
       ['RainViewer', 'MeteoLab Inc., USA', `Radarbilder um den Ort und für den Kartenausschnitt${pol('https://www.rainviewer.com/privacy.html')}`],
       ['OpenStreetMap', 'OpenStreetMap Foundation, Großbritannien', `Kartenkacheln, Ortsname beim aktuellen Standort und bei Orten, die du auf der Radarkarte antippst${pol('https://osmfoundation.org/wiki/Privacy_Policy')}`],
       ['Deutscher Wetterdienst', 'Deutschland', `Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen${pol('https://www.dwd.de/DE/service/datenschutz/datenschutz_node.html')}`],
       ['Bright Sky', 'Open-Source-Projekt, Server in Deutschland', `Messwerte${MOSMIX.on ? ' und ersatzweise die Vorhersage' : ''} des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt. Ohne eigene Datenschutzerklärung, ${link('https://github.com/jdemaeyer/brightsky-infrastructure', 'Serveraufbau öffentlich')}.`],
-      ['GitHub', 'GitHub Inc., USA', `Auslieferung der App; aufbereitete DWD-Daten (Satellitenbild${MOSMIX.on ? ', Stationsvorhersage' : ''}, Messwerte), abgefragt nur nach Gebiet (rund 100\u00a0km), nicht nach dem genauen Ort${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}`],
+      ['Cloudflare', 'Cloudflare Inc., USA', `Auslieferung der App und Prüfung der Einladung, ohne Ort${pol('https://www.cloudflare.com/de-de/privacypolicy/')}`],
+      ['GitHub', 'GitHub Inc., USA', `Aufbereitete DWD-Daten (Satellitenbild${MOSMIX.on ? ', Stationsvorhersage' : ''}, Messwerte), abgefragt nur nach Gebiet (rund 100\u00a0km), nicht nach dem genauen Ort${pol('https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement')}`],
     ],
     sends: `Die Dienste sehen deine IP-Adresse und die Koordinaten des Ortes (auf etwa 10\u00a0m gerundet, deinen Standort auf etwa 100\u00a0m) bzw. den Kartenausschnitt und sind für ihre Verarbeitung selbst verantwortlich.`,
     details: [
+      ['Einladung', `Zu deinem Gerät sind ein Prüfwert der Zufallskennung, die Einladung (mit einem Namen oder Kürzel) und der ungefähre Monat der letzten Nutzung gespeichert, in einer Datenbank bei Cloudflare in der EU. Ein nicht mehr genutztes Gerät wird nach 400\u00a0Tagen gelöscht, eine abgelaufene Einladung nach 30\u00a0Tagen, spätestens wenn danach wieder jemand eine Einladung nutzt oder verwaltet.`],
       ['Suche und Standort', `Der Suchbegriff geht nur an Open-Meteo. Den Standort fragt die App nur ab, wenn du „Aktueller Standort“ oder „Mein Standort“ antippst und es erlaubst.`],
       ['Speicherdauer', `Auf dem Gerät bis zum Löschen. Open-Meteo löscht Server-Protokolle nach 90 Tagen, sonst gilt die Erklärung des Dienstes.`],
-      ['Rechtsgrundlage', `Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO (berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen). Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU; bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.`],
-      ['Deine Rechte', `Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Gerätedaten löschst du mit dem Knopf oben, Protokolle beim jeweiligen Dienst.`],
+      ['Rechtsgrundlage', `Art.\u00a06 Abs.\u00a01 lit.\u00a0f DSGVO (berechtigtes Interesse, die gewünschten Wetterdaten anzuzeigen und den Zugang auf Eingeladene zu beschränken). Für die Schweiz und Großbritannien gilt ein Angemessenheitsbeschluss der EU; bei Diensten in den USA ist ein Zugriff von US-Behörden nicht auszuschließen.`],
+      ['Deine Rechte', `Auskunft (Art.\u00a015), Berichtigung (Art.\u00a016), Löschung (Art.\u00a017), Einschränkung (Art.\u00a018) und Widerspruch (Art.\u00a021) und Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art.\u00a077 DSGVO). Gerätedaten löschst du mit dem Knopf oben, Protokolle beim jeweiligen Dienst.`],
     ],
   };
 }

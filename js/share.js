@@ -1,6 +1,6 @@
 // "App teilen": Blatt mit Vorschaubild, "Teilen …" (System-Teilen) und "Link kopieren".
-// Geteilt wird nur der Link zur App – kein Ort, keine Einstellung. Die Vorschau im Chat
-// (Bild, Titel, Beschreibung) kommt aus den og:-Angaben in index.html.
+// Geteilt wird nur der Link zur Startseite – kein Ort, keine Einstellung und nicht der eigene Einladungscode.
+// Die Vorschau im Chat (Bild, Titel, Beschreibung) kommt aus den og:-Angaben in cloudflare/seiten/start.html.
 import { openSheet, closeSheet } from './sheet.js';
 import { uiIcon } from './icons.js';
 import { toast } from './util.js';
@@ -9,10 +9,8 @@ import { FORECAST_DAYS } from './config/sources.js';
 const TITLE = 'Rainbow Radar';
 const TEXT = `Wetter, ${FORECAST_DAYS}-Tage-Vorschau, Regenradar und Klimadiagramm – ohne Konto und ohne Tracker.`;
 
-/** Öffentliche Adresse der App (aus <link rel="canonical">, sonst die aktuelle). */
-function appUrl() {
-  return document.querySelector('link[rel="canonical"]')?.href || new URL('./', location.href).href;
-}
+/** Adresse der App ohne Ansicht */
+const appUrl = () => new URL('./', location.href).href;
 
 /** Teilen-Symbol passend zur Plattform: Android drei Punkte, sonst Kästchen mit Pfeil. */
 export const shareIconKey = () => (/Android/i.test(navigator.userAgent) ? 'share-android' : 'share');
@@ -25,7 +23,7 @@ export function openShare() {
       body.innerHTML = `
         <img class="share-preview" src="icons/og-image.jpg" width="1200" height="630"
           alt="Vorschau: Rainbow-Radar-Logo mit Name und den wichtigsten Funktionen">
-        <p class="share-text">Empfehle die App weiter – im Chat erscheint diese Vorschau mit Link. Es wird kein Ort und keine Einstellung mitgeschickt.</p>
+        <p class="share-text">Der Link führt zur Startseite. Zum Öffnen der App braucht man eine eigene Einladung. Es wird kein Ort und keine Einstellung mitgeschickt.</p>
         ${canShare ? `<button type="button" class="btn btn-primary share-btn" data-share="system">${uiIcon(shareIconKey(), 'ui-ic')}<span>Teilen …</span></button>` : ''}
         <button type="button" class="btn ${canShare ? 'btn-secondary' : 'btn-primary'} share-btn" data-share="copy">Link kopieren</button>`;
       // onclick statt addEventListener: das Sheet wird wiederverwendet, sonst sammelten sich die Handler

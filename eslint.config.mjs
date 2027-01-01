@@ -17,9 +17,11 @@ const rules = {
 const all = { ...globals.browser, ...globals.node };
 
 export default [
-  { ignores: ['vendor/', '_site/', 'tests/out/', 'node_modules/'] },
+  { ignores: ['vendor/', '_site/', 'tests/out/', '.wrangler/', 'cloudflare/.wrangler/', 'node_modules/'] },
   { files: ['js/**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.browser, ...globals.worker, setImmediate: 'readonly' } }, rules },
   { files: ['sw.js', 'js/files.js', 'js/theme-boot.js', 'js/start-guard.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker } }, rules },
+  { files: ['cloudflare/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: globals.worker }, rules },
+  { files: ['cloudflare/seiten/*.js', 'umzug/sw.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker } }, rules },
   { files: ['tests/**', 'tools/**', '*.mjs'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: all }, rules },
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' } },
 ];

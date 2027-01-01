@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Einladungen – Rainbow Radar</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/zugang/zugang.css">
+  <script src="/zugang/verwaltung.js" defer></script>
+</head>
+<body>
+  <main class="wide">
+    <h1>Einladungen</h1>
+    <p class="lead">Rainbow Radar</p>
+    <p id="msg" class="card msg" role="alert" hidden></p>
+
+    <form id="login" class="card" hidden>
+      <label>Schlüssel der Verwaltung
+        <input name="schluessel" type="password" required autocomplete="current-password">
+      </label>
+      <button class="main">Anmelden</button>
+    </form>
+
+    <div id="admin" hidden>
+      <form id="create" class="card">
+        <h2>Neue Einladung</h2>
+        <div class="row">
+          <label>Name oder Kürzel <input name="name" required maxlength="60" autocomplete="off" placeholder="z. B. Anna oder Firma X"></label>
+          <label>Für
+            <select name="art">
+              <option value="privat">Freunde</option>
+              <option value="bewerbung">Bewerbung</option>
+            </select>
+          </label>
+          <label>Gültig bis einschließlich <input name="bis" type="date"></label>
+          <label>Geräte höchstens <input name="geraete" type="number" min="1" max="100" inputmode="numeric" placeholder="unbegrenzt"></label>
+        </div>
+        <button class="main">Einladung anlegen</button>
+        <p class="small">Leer heißt: ohne Ablauf, beliebig viele Geräte. Die installierte App zählt auf dem iPhone oft als eigenes Gerät neben Safari.</p>
+      </form>
+      <div id="list" aria-live="polite"></div>
+      <button id="logout" type="button">Abmelden</button>
+    </div>
+  </main>
+</body>
+</html>

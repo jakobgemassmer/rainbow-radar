@@ -56,6 +56,8 @@ const server = http.createServer((req, res) => {
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
+  // Zugang (cloudflare/router.js): hier immer eingeladen; die Regeln selbst prüft tests/zugang.test.mjs
+  if (u.pathname.startsWith(PREFIX + 'zugang/')) { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end('{}'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
   if (swFail && u.pathname === PREFIX + 'sw.js') { res.writeHead(503); return res.end('unavailable'); }
   let p = path.join(SITE, decodeURIComponent(u.pathname.slice(PREFIX.length)));
@@ -353,11 +355,11 @@ async function shortTest(browser, base, errors) {
     check('Erststart: Karte und Blatt mit beiden Wegen zum Ort', await page.evaluate(() => location.hash === '#start' && document.querySelectorAll('.start-sheet .btn').length === 2));
     const oneLine = await page.evaluate(() => ['.start-sheet h1', '.start-sub'].map((q) => { const e = document.querySelector(q); return Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)); }).join());
     check('Erststart: Überschrift und Satz darunter je in einer Zeile', oneLine === '1,1', oneLine);
-    // Vorschau für geteilte Links: Bild liegt unter demselben Pfad wie in og:image angegeben
-    const og = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((m) => [m.getAttribute('property'), m.content])));
-    const ogImg = await page.request.get(BASE + new URL(og['og:image']).pathname.slice(PREFIX.length));
+    // Vorschau für geteilte Links: steht in der Startseite für Gäste (cloudflare/router.js setzt %ADRESSE% ein), das Bild gibt es
+    const og = Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'cloudflare/seiten/start.html'), 'utf8').matchAll(/<meta property="(og:[\w:]+)" content="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    const ogImg = await page.request.get(BASE + og['og:image'].replace('%ADRESSE%/', ''));
     check('Link-Vorschau: Titel, Beschreibung, Bild (JPEG, unter 300 KB)', og['og:title'] && og['og:description'] && ogImg.ok()
-      && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024 && og['og:url'] === new URL(og['og:image']).origin + PREFIX, JSON.stringify(og));
+      && ogImg.headers()['content-type'] === 'image/jpeg' && (await ogImg.body()).length < 300 * 1024, JSON.stringify(og));
     await page.waitForSelector('.start .leaflet-control-attribution, #map .leaflet-control-attribution');
     await page.screenshot({ path: path.join(OUT, '01-erststart-android-hell.png') });
     await page.click('[data-start="search"]');
@@ -2631,6 +2633,11 @@ async function shortTest(browser, base, errors) {
     await page.screenshot({ path: path.join(OUT, '50-installieren-android.png') });
     check('Android im Browser: im Kopf nur der Stern, Installieren am Seitenende (kein Teilen, kein Aktualisieren)',
       (await page.$$eval('#view-heute .hdr-actions > *', (els) => els.map((e) => e.dataset.action).join())) === 'toggle-fav' && (await page.$$eval('#view-heute .tiles-edit-btn', (els) => els.map((e) => e.textContent).join())) === 'Kacheln anpassen,Einstellungen,App installieren');
+    const hint = await page.evaluate(() => { const h = document.querySelector('#view-heute .install-hint'), r = h?.getBoundingClientRect();
+      return h && { above: r.bottom <= document.querySelector('.hero').getBoundingClientRect().top, fits: h.scrollWidth <= h.clientWidth, lines: Math.round(h.querySelector('b').offsetHeight / parseFloat(getComputedStyle(h.querySelector('b')).lineHeight)) }; });
+    check('Android: Hinweis zum Installieren oben in Heute, passt in die Breite', hint?.above && hint.fits && hint.lines === 1, JSON.stringify(hint));
+    await page.click('[data-action="install-hide"]');
+    check('Hinweis geschlossen: weg und gemerkt, der Knopf am Seitenende bleibt', await page.evaluate(() => !document.querySelector('.install-hint') && !!document.querySelector('#view-heute .tiles-edit-btn[data-action="install"]') && localStorage.getItem('rr:v1:installHintOff') === 'true'));
     await openSettings(page);
     check('Android: Installieren auch in den Einstellungen', await page.isVisible('.sheet [data-action="install"]'));
     await closeSettings(page);
@@ -2641,6 +2648,20 @@ async function shortTest(browser, base, errors) {
     check('Android: Knopf danach ausgeblendet', (await page.$('#view-heute [data-action="install"]')) == null);
     allErrors.push(...errors.map((e) => 'Installieren Android: ' + e));
     await ctx.close();
+
+    // Breites Fenster: Hinweis in der Übersicht, nicht in Heute
+    const ctxW = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'de-DE' });
+    await routeApis(ctxW);
+    await ctxW.addInitScript(sel);
+    const pw = await ctxW.newPage();
+    await pw.goto(BASE + '#uebersicht');
+    await pw.waitForSelector('#radar-slot');
+    await pw.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => {}; e.userChoice = Promise.resolve({}); window.dispatchEvent(e); });
+    const inOver = await pw.waitForSelector('.install-hint', { timeout: 5000 }).then(() => true, () => false);
+    await pw.click('[data-view="heute"] >> visible=true');
+    await pw.waitForSelector('#view-heute .tiles-rows');
+    check('Breites Fenster: Hinweis zum Installieren in der Übersicht, nicht in Heute', inOver && !(await pw.$('.install-hint')));
+    await ctxW.close();
 
     // iPhone/Safari: Anleitung
     const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-DE' });
@@ -2658,6 +2679,10 @@ async function shortTest(browser, base, errors) {
     await p2.click('.install-ok');
     await p2.waitForTimeout(400);
     check('iPhone: Anleitung schließt', !(await p2.$('.sheet.show')));
+    await p2.click('[data-action="install-hide"]');
+    await p2.reload();
+    await p2.waitForSelector('.hero-temp');
+    check('iPhone: geschlossener Hinweis kommt nach dem Neuladen nicht wieder', !(await p2.$('.install-hint')) && !!(await p2.$('#view-heute [data-action="install"]')));
     allErrors.push(...e2.map((e) => 'Installieren iPhone: ' + e));
     await ctx2.close();
 
@@ -2713,7 +2738,7 @@ async function shortTest(browser, base, errors) {
       await p.click(sys ? '[data-share="system"]' : '[data-share="copy"]');
       await p.waitForTimeout(400);
       const out = await p.evaluate(() => ({ acts: window.__acts, shared: window.__shared, copied: window.__copied, open: !!document.querySelector('.sheet.show'), toast: document.querySelector('#toast').textContent }));
-      const url = 'https://jakobgemassmer.github.io/rainbow-radar/';
+      const url = BASE;
       check(`${label}: teilt nur den App-Link (ohne Ort), genau einmal (auch nach zweimal Öffnen), Blatt danach zu`,
         (sys ? out.shared?.url === url && out.shared.title === 'Rainbow Radar' : out.copied === url && /Link kopiert/.test(out.toast)) && !out.open && out.acts === 1, JSON.stringify(out));
       allErrors.push(...e4.map((e) => `Teilen ${label}: ` + e));

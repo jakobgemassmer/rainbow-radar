@@ -9,6 +9,7 @@
 // auch, aber erst Sekunden später oder wenn der Worker zur Ruhe kommt.
 
 import { APP_VERSION } from './config/sources.js';
+import { CACHE_NS } from './config/tuning.js';
 import { SW_ACTIVATE_RETRY_MS, SW_ACTIVATE_TRIES, TTL_MIN } from './config/timing.js';
 import { MIN_MS } from './time.js';
 
@@ -96,6 +97,18 @@ async function start() {
   if (!r?.waiting && registered !== APP_VERSION) await register(APP_VERSION);
 }
 
+/**
+ * Einladung gesperrt oder abgelaufen (cloudflare/router.js)? Die App liefe sonst aus ihrem Speicher weiter: App-Dateien und
+ * Service Worker entfernen und neu laden, dann kommt die Startseite. Favoriten und Einstellungen bleiben für eine neue Einladung
+ */
+async function leaveIfLocked() {
+  const res = await fetch(`./zugang/status?probe=${Date.now()}`, { cache: 'no-store' });
+  if (res.ok || !(await res.json()).gesperrt) return;
+  for (const k of await caches.keys()) if (k.startsWith(`${CACHE_NS}shell-`)) await caches.delete(k);
+  await (await navigator.serviceWorker.getRegistration())?.unregister();
+  reloadOnce('gesperrt');
+}
+
 /** Neue Version oder dieselbe mit neuem Inhalt auf dem Server? Dann im Hintergrund laden */
 async function check() {
   lastCheck = Date.now();
@@ -109,7 +122,8 @@ async function check() {
     else if (!justLoaded) await reg?.update();
     justLoaded = false;
   } catch {
-    /* offline, Server nicht erreichbar oder Registrierung gescheitert: beim nächsten Mal */
+    // offline, Server nicht erreichbar oder Registrierung gescheitert: beim nächsten Mal. Oder der Zugang gilt nicht mehr
+    await leaveIfLocked().catch(() => {});
   }
 }
 

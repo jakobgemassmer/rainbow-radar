@@ -2,9 +2,11 @@
 // Android/Chrome/Edge: nativer Installationsdialog (beforeinstallprompt).
 // iPhone/iPad (Safari): keine Schnittstelle – Anleitung "Teilen → Zum Home-Bildschirm".
 // In der bereits installierten App (Standalone) erscheint nichts.
+// Dazu oben in „Heute“ (im breiten Fenster in der „Übersicht“) ein Hinweis, bis man ihn schließt oder installiert; der Knopf am Seitenende und in den Einstellungen bleibt.
 import { openSheet, pushSheet, backSheet, isSheetOpen } from './sheet.js';
 import { uiIcon } from './icons.js';
 import { toast } from './util.js';
+import { storage } from './state.js';
 
 let deferred = null;
 let onChange = () => {};
@@ -20,6 +22,15 @@ export function canInstall() {
   return !!deferred || isIOS();
 }
 
+const HIDDEN = 'installHintOff'; // Hinweis geschlossen
+
+/** Hinweis für „Heute“ und „Übersicht“, leer, wenn nichts zu installieren ist oder er geschlossen wurde */
+export const installHint = () => (!canInstall() || storage.read(HIDDEN, false) ? '' : `<section class="card install-hint" aria-label="App installieren">
+    <p><b>Als App installieren</b><span>Auch ohne Netz nutzbar</span></p>
+    <button type="button" class="btn btn-primary" data-action="install">Installieren</button>
+    <button type="button" class="icon-btn" data-action="install-hide" aria-label="Hinweis ausblenden">${uiIcon('close')}</button>
+  </section>`);
+
 export function initInstall(changed) {
   onChange = changed || onChange;
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -34,6 +45,7 @@ export function initInstall(changed) {
   });
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-action="install"]')) install();
+    if (e.target.closest('[data-action="install-hide"]')) { storage.write(HIDDEN, true); onChange(); }
   });
 }
 

@@ -8,7 +8,7 @@ import { hintDue } from './hint.js';
 import { watchTileHint } from './tile-hint.js';
 import { wxText, wxIconKey } from './weathercodes.js';
 import * as U from './units.js';
-import { canInstall, standalone } from './install.js';
+import { canInstall, installHint, standalone } from './install.js';
 import { shareIconKey } from './share.js';
 import { LOGO_MARK } from './logo-mark.js';
 import { HOUR_COUNT, SKELETON, RAIN_BARS } from './config/display.js';
@@ -159,6 +159,7 @@ export function renderToday(root, ctx, layout = 'heute') {
   const before = samePlace ? readValues(root) : null;
   morph(root, header.replace('<div id="warn-slot"></div>', () => `<div id="warn-slot">${warningBanner(ctx.warnings, tz)}</div>`) + `
     ${status}
+    ${wide && !over ? '' : installHint()}
     ${body}
     ${sourceLine('heute', place)}`);
 

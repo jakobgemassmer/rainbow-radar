@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Rainbow Radar</title>
+  <meta name="description" content="Wetter, Regenradar und Klima für deinen Ort">
+  <!-- Vorschau für verschickte Einladungen; %ADRESSE% setzt cloudflare/router.js ein -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Rainbow Radar">
+  <meta property="og:description" content="Wetter, Regenradar und Klima für deinen Ort">
+  <meta property="og:image" content="%ADRESSE%/icons/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eceef1">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rainbow Radar">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/zugang/zugang.css">
+  <link rel="stylesheet" href="/zugang/start.css">
+  <script src="/zugang/start.js" defer></script>
+</head>
+<body>
+  <!-- Karte und darüber der Regen (180 Minuten als Film); wer weniger Bewegung eingestellt hat, sieht das letzte Bild -->
+  <picture class="photo">
+    <source media="(min-width: 520px) and (prefers-color-scheme: dark)" srcset="/zugang/karte-breit-dunkel.webp">
+    <source media="(min-width: 520px)" srcset="/zugang/karte-breit-hell.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="/zugang/karte-hoch-dunkel.webp">
+    <img src="/zugang/karte-hoch-hell.webp" alt="Karte von Deutschland">
+  </picture>
+  <picture class="photo">
+    <source media="(min-width: 520px) and (prefers-reduced-motion: reduce)" srcset="/zugang/regen-breit-bild.webp">
+    <source media="(min-width: 520px)" srcset="/zugang/regen-breit-film.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="/zugang/regen-hoch-bild.webp">
+    <img src="/zugang/regen-hoch-film.webp" alt="Radarfilm: Ein Regengebiet zieht von Westen über Deutschland">
+  </picture>
+  <p class="brand"><img src="/icons/icon-192.png" alt="" width="38" height="38">Rainbow Radar</p>
+  <main>
+    <p class="credit">Radar vom 1. Januar 2027 · ©&nbsp;<a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap</a>, <a href="https://www.dwd.de/" rel="noreferrer">Deutscher Wetterdienst</a></p>
+    <div class="sheet">
+      <h1>Schirm oder Sonnenbrille?</h1>
+      <p class="lead">Wetter, Regenradar und Klima für deinen Ort</p>
+      <form id="form">
+        <label for="code">Einladungscode</label>
+        <input id="code" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="msg hint">
+        <p id="msg" class="msg" role="alert" hidden></p>
+        <button class="main">Rainbow Radar öffnen</button>
+        <p id="hint" class="small">Heb den Code auf: Installierst du die App auf dem iPhone, kann sie ihn noch einmal abfragen.</p>
+      </form>
+      <noscript><p class="msg">Rainbow Radar benötigt JavaScript.</p></noscript>
+      <details class="small">
+        <summary>Datenschutz und Kontakt</summary>
+        <h2>Diese Seite</h2>
+        <p>Sie ruft keine Wetterdienste ab und setzt keine Cookies; der Radarfilm ist eine gespeicherte Aufnahme. Ausgeliefert wird sie von Cloudflare (Cloudflare Inc., USA), dabei wird deine IP-Adresse verarbeitet (Art. 6 Abs. 1 lit. f DSGVO: Auslieferung und Schutz der Seite). <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noreferrer">Datenschutz bei Cloudflare</a></p>
+        <h2>Nach „Rainbow Radar öffnen“</h2>
+        <p>Ein technisch erforderliches Cookie (§ 25 Abs. 2 TDDDG) merkt sich dein Gerät. Gespeichert werden ein Prüfwert seiner Zufallskennung, die Einladung und der ungefähre Monat der letzten Nutzung, bis rund 400 Tage danach. Die App ruft Wetterdienste direkt ab; welche, steht dort unter „Datenschutz“.</p>
+        <h2>Deine Rechte</h2>
+        <p>Auskunft, Berichtigung, Löschung, Einschränkung und Widerspruch, außerdem Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p>
+        <h2>Verantwortlich</h2>
+        <p>Jakob Gemassmer, <a href="mailto:gemassmer.apps@gmail.com">gemassmer.apps@gmail.com</a></p>
+      </details>
+    </div>
+  </main>
+</body>
+</html>

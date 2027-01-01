@@ -41,7 +41,8 @@ self.addEventListener('fetch', (e) => {
     const hit = await cache.match(key, { ignoreSearch: true });
     if (hit) return hit;
     const res = await fetch(req);
-    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+    // X-Zugang: Startseite ohne Einladung (cloudflare/router.js), nicht die App
+    if (res.ok && res.type === 'basic' && !res.headers.has('X-Zugang')) cache.put(key, res.clone());
     return res;
   })());
 });
