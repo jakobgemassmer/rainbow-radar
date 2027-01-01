@@ -10,7 +10,7 @@ const CODE_LENGTH = 12; // 60 Bit: nicht zu erraten
 const MIN_ADMIN_KEY = 20;
 const MAX_BODY = 2000, MAX_NAME = 60, MAX_DEVICES = 100;
 /** Dateien, die auch ohne Einladung abrufbar sind */
-const PUBLIC = /^\/(?:zugang\/[\w-]+\.(?:css|js)|icons\/[\w-]+\.(?:png|svg|jpg)|manifest\.webmanifest)$/;
+const PUBLIC = /^\/(?:zugang\/[\w-]+\.(?:css|js|webp)|icons\/[\w-]+\.(?:png|svg|jpg)|manifest\.webmanifest)$/;
 
 const SECURITY = { 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' };
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";

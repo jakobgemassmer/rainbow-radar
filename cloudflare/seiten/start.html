@@ -21,29 +21,42 @@
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/zugang/zugang.css">
+  <link rel="stylesheet" href="/zugang/start.css">
   <script src="/zugang/start.js" defer></script>
 </head>
 <body>
+  <picture class="photo">
+    <source media="(min-width: 520px) and (prefers-color-scheme: dark)" srcset="/zugang/radar-breit-dunkel.webp">
+    <source media="(min-width: 520px)" srcset="/zugang/radar-breit-hell.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="/zugang/radar-hoch-dunkel.webp">
+    <img src="/zugang/radar-hoch-hell.webp" alt="Radarbild von Deutschland mit einzelnen Regengebieten">
+  </picture>
+  <p class="brand"><img src="/icons/icon-192.png" alt="" width="38" height="38">Rainbow Radar</p>
   <main>
-    <img class="logo" src="/icons/icon-192.png" alt="" width="88" height="88">
-    <h1>Rainbow Radar</h1>
-    <p class="lead">Private Wetter-App. Zugang nur mit Einladung.</p>
-    <form id="form" class="card">
-      <label>Einladungscode
-        <input id="code" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="msg">
-      </label>
-      <p id="msg" class="msg" role="alert" hidden></p>
-      <button class="main">App öffnen</button>
-      <p class="small">Heb den Code auf: Wenn du die App auf dem iPhone installierst, kann sie ihn dort noch einmal abfragen.</p>
-    </form>
-    <noscript><p class="card">Rainbow Radar benötigt JavaScript.</p></noscript>
-    <details class="small">
-      <summary>Datenschutz und Kontakt</summary>
-      <p>Diese Seite ruft keine Wetterdienste ab und setzt keine Cookies. Ausgeliefert wird sie von Cloudflare (Cloudflare Inc., USA); dabei wird technisch bedingt deine IP-Adresse verarbeitet (Art. 6 Abs. 1 lit. f DSGVO, Auslieferung und Schutz der Seite). <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noreferrer">Datenschutz bei Cloudflare</a></p>
-      <p>Mit „App öffnen“ wird dein Gerät angemeldet: Ein technisch erforderliches Cookie (§ 25 Abs. 2 TDDDG) enthält eine Zufallskennung, damit du den Code nicht jedes Mal brauchst. Gespeichert werden dazu nur ein Prüfwert dieser Kennung, die Einladung und der ungefähre Monat der letzten Nutzung, bis rund 400 Tage nach der letzten Nutzung. Einmal geöffnet, ruft die App Wetterdienste direkt ab; welche, steht in der App unter „Datenschutz“, auch vor der ersten Ortswahl.</p>
-      <p>Du kannst Auskunft, Berichtigung, Löschung und Einschränkung verlangen, der Verarbeitung widersprechen und dich bei einer Datenschutz-Aufsichtsbehörde beschweren.</p>
-      <p>Verantwortlich: Jakob Gemassmer, <a href="mailto:gemassmer.apps@gmail.com">gemassmer.apps@gmail.com</a></p>
-    </details>
+    <p class="credit">Foto vom 1. Januar 2027 · © <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap</a>, <a href="https://www.dwd.de/" rel="noreferrer">Deutscher Wetterdienst</a></p>
+    <div class="sheet">
+      <h1>Schirm oder Sonnenbrille?</h1>
+      <p class="lead">Private Wetter-App, Zugang nur mit Einladung</p>
+      <form id="form">
+        <label for="code">Einladungscode</label>
+        <input id="code" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-describedby="msg hint">
+        <p id="msg" class="msg" role="alert" hidden></p>
+        <button class="main">App öffnen</button>
+        <p id="hint" class="small">Heb den Code auf: Installierst du die App auf dem iPhone, kann sie ihn noch einmal abfragen.</p>
+      </form>
+      <noscript><p class="msg">Rainbow Radar benötigt JavaScript.</p></noscript>
+      <details class="small">
+        <summary>Datenschutz und Kontakt</summary>
+        <h2>Diese Seite</h2>
+        <p>Sie ruft keine Wetterdienste ab und setzt keine Cookies; das Radarbild ist ein gespeichertes Foto. Ausgeliefert wird sie von Cloudflare (Cloudflare Inc., USA), dabei wird deine IP-Adresse verarbeitet (Art. 6 Abs. 1 lit. f DSGVO: Auslieferung und Schutz der Seite). <a href="https://www.cloudflare.com/de-de/privacypolicy/" rel="noreferrer">Datenschutz bei Cloudflare</a></p>
+        <h2>Nach „App öffnen“</h2>
+        <p>Ein technisch erforderliches Cookie (§ 25 Abs. 2 TDDDG) merkt sich dein Gerät. Gespeichert werden ein Prüfwert seiner Zufallskennung, die Einladung und der ungefähre Monat der letzten Nutzung, bis rund 400 Tage danach. Die App ruft Wetterdienste direkt ab; welche, steht dort unter „Datenschutz“.</p>
+        <h2>Deine Rechte</h2>
+        <p>Auskunft, Berichtigung, Löschung, Einschränkung und Widerspruch, außerdem Beschwerde bei einer Datenschutz-Aufsichtsbehörde.</p>
+        <h2>Verantwortlich</h2>
+        <p>Jakob Gemassmer, <a href="mailto:gemassmer.apps@gmail.com">gemassmer.apps@gmail.com</a></p>
+      </details>
+    </div>
   </main>
 </body>
 </html>
