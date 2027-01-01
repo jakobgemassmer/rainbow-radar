@@ -22,3 +22,14 @@ details h2 { margin: 12px 0 0; font-size: 0.875rem; color: var(--text); }
 details h2:first-of-type { margin-top: 2px; }
 details.small p { margin: 2px 0 0; }
 details.small p:last-child { padding-bottom: 14px; }
+/* Wie in der App: Auf dem Tablet reicht das Blatt über die ganze Breite und die Quellen stehen rechts darüber,
+   im breiten Fenster stehen sie rechts unten in der Ecke neben dem Blatt */
+@media (min-width: 520px) {
+  main { max-width: none; }
+  .credit { align-self: flex-end; margin: 0; border-radius: 8px 0 0; }
+  .sheet { padding-inline: max(20px, calc(50% - 240px)); }
+}
+@media (min-width: 1000px) {
+  .sheet { width: 520px; margin: 0 auto; padding-inline: 20px; }
+  .credit { position: fixed; right: 0; bottom: 0; max-width: calc(50vw - 270px); text-align: right; }
+}
