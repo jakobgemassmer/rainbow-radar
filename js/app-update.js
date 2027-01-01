@@ -66,11 +66,14 @@ const versionOf = (w) => new URL(w.scriptURL).searchParams.get('v');
 function watch(r) {
   if (reg === r) return;
   reg = r;
-  r.addEventListener('updatefound', () => {
+  const follow = () => {
     const w = r.installing;
     // „installed“ heißt wartend; r.waiting ist dann in Chromium nicht immer schon gesetzt – also w selbst nehmen
     w?.addEventListener('statechange', () => { if (w.state === 'installed') activateIfIdle(w); });
-  });
+  };
+  r.addEventListener('updatefound', follow);
+  // Hat der Browser die neue sw.js schon selbst gefunden, kommt updatefound nicht mehr
+  if (r.active) follow();
 }
 
 async function register(version) {

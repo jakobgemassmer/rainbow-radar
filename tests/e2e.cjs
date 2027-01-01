@@ -1253,6 +1253,15 @@ async function shortTest(browser, base, errors) {
       const fresh = await page.waitForFunction(() => self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
       check('Dieselbe Version neu ausgeliefert: kommt beim nächsten Öffnen von allein an', fresh, `${Date.now() - t0} ms`);
       rebuilt = false;
+      // Der Browser findet die geänderte sw.js selbst, bevor die App zuhört: Sie muss den Worker trotzdem übernehmen lassen
+      await ctx.addInitScript(() => {
+        const sw = navigator.serviceWorker, get = sw.getRegistration.bind(sw);
+        const first = get().then(async (r) => { if (!r) return; await r.update(); for (let i = 0; i < 400 && !r.installing && !r.waiting; i++) await new Promise((done) => setTimeout(done, 5)); }).catch(() => {});
+        sw.getRegistration = async () => { await first; return get(); };
+      });
+      await page.reload();
+      const early = await page.waitForFunction(() => !self.neuGebaut && document.querySelector('.hero-temp'), null, { timeout: 15000 }).then(() => true, () => false);
+      check('Browser findet die neue Fassung vor der App: wird trotzdem übernommen', fresh && early);
       serverVersion = null;
     }
     await ctx.close();
