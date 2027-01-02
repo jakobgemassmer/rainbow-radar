@@ -30,6 +30,7 @@ export function createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, load
   const modelImg = image('model-overlay'), ncImg = image('nowcast-overlay');
   const layers = new Map();   // Kachelebene je Messbild (path)
   let shownLayer = null;      // zuletzt fertig gezeigtes Messbild
+  let leftover = null;        // letztes Messbild der vorigen Bildliste: bleibt, bis ein Bild der neuen steht
   let shownModel = null;      // gezeigtes Modellbild { url, mask }
   let errors = 0, cleanupT = 0;
 
@@ -37,7 +38,8 @@ export function createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, load
   const add = (l) => { if (!onMap(l)) l.addTo(map); };
   const remove = (l) => { if (onMap(l)) l.remove(); };
   /** Alle Messbilder auf der Karte (außer keep) entfernen bzw. unsichtbar machen */
-  const removeRadar = () => { for (const l of layers.values()) remove(l); };
+  const removeRadar = () => { for (const l of layers.values()) remove(l); dropLeftover(); };
+  const dropLeftover = () => { if (leftover) remove(leftover); leftover = null; };
   const hideRadar = (...keep) => { for (const l of layers.values()) if (!keep.includes(l) && onMap(l)) l.setOpacity(0); };
 
   // ---------- Messbilder ----------
@@ -93,6 +95,7 @@ export function createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, load
     const hideOthers = () => {
       if (tl.current !== owner) return;
       shownLayer = cur;
+      dropLeftover();
       remove(ncImg);
       hideRadar(cur);
       stat.busy(0);
@@ -107,15 +110,20 @@ export function createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, load
   function cleanup() {
     const f = tl.current, nf = tl.playing && nextRadar();
     const keep = [f?.kind === 'radar' && f, nf].filter(Boolean).map((x) => radarLayer(x.path));
+    // das Zwischenbild wird noch gerechnet: bis es steht, bleibt das Messbild davor (sonst wäre die Karte kurz leer)
+    if (f?.kind !== 'radar' && shownLayer && !onMap(ncImg) && !onMap(modelImg)) keep.push(shownLayer);
     for (const l of layers.values()) if (!keep.includes(l)) remove(l);
   }
 
-  /** Alles von der Karte nehmen; forget: auch die Ebenen vergessen (andere Bildliste) */
+  /** Alles von der Karte nehmen; forget: auch die Ebenen vergessen (andere Bildliste) – was gerade zu sehen ist, bleibt dann
+   *  liegen, bis ein Bild der neuen Liste steht (sonst wäre die Karte beim Herauszoomen kurz leer) */
   function clear(forget = false) {
+    const last = forget && !onMap(ncImg) && shownLayer && onMap(shownLayer) ? shownLayer : null;
+    if (last) layers.forEach((l, p) => { if (l === last) layers.delete(p); });
     shownLayer = null;
     removeRadar();
-    remove(ncImg);
-    if (forget) layers.clear();
+    leftover = last;
+    if (forget) layers.clear(); else remove(ncImg);
   }
   /** Ebenen zu Bildern, die es nicht mehr gibt, freigeben */
   function prune() {
@@ -131,7 +139,7 @@ export function createFrames(st, { L, map, tl, nc, stat, imgs, modelCovers, load
     ncImg.setUrl(url);
     add(ncImg);
     changed();
-    return imageShown(ncImg.getElement()).then(() => { if (tl.current === f) under(); });
+    return imageShown(ncImg.getElement()).then(() => { if (tl.current === f) { dropLeftover(); under(); } });
   }
 
   function showNowcast(f) {

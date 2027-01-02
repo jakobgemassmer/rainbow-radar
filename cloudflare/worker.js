@@ -38,7 +38,7 @@ function open(env, ns) {
 }
 
 /** Zeitplan für europa.js, wie in wrangler.jsonc */
-const EUROPE_CRON = '3-59/5 4-21 * * *';
+const EUROPE_CRON = '3-59/5 2-21 * * *';
 
 export default {
   fetch(req, env) {

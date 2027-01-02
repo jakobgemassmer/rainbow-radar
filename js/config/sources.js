@@ -198,10 +198,10 @@ export const RV_TILE = frozen({ maxZoom: 7, scheme: 2, smooth: 1, snow: 1, quad:
 /** Abdeckungskarte (wo es Radar gibt): Zoom der Abfrage */
 export const RV_COVERAGE_ZOOM = 6;
 /** Kacheln (512 px), die der eigene Server für die weit herausgezoomte Karte vorhält (cloudflare/europa.js, js/europe-tiles.js):
- *  je Zoomstufe der großen Kachel von x0, y0 bis x1, y1 – Europa bei Kartenzoom 3 bis 5 */
+ *  je Zoomstufe der großen Kachel von x0, y0 bis x1, y1 – Europa bei Kartenzoom 3 bis 6 (ab 7 zeigt die Karte in Deutschland den DWD) */
 export const EUROPE_TILES = frozen({
   url: './zugang/kachel',
-  boxes: { 2: { x0: 1, x1: 2, y0: 1, y1: 1 }, 3: { x0: 3, x1: 4, y0: 2, y1: 3 }, 4: { x0: 7, x1: 9, y0: 4, y1: 6 } },
+  boxes: { 2: { x0: 1, x1: 2, y0: 1, y1: 1 }, 3: { x0: 3, x1: 4, y0: 2, y1: 3 }, 4: { x0: 7, x1: 9, y0: 4, y1: 6 }, 5: { x0: 14, x1: 19, y0: 8, y1: 12 } },
 });
 /** Abrufgrenze je Kachel-Server (js/radar-tiles.js): RainViewer erlaubt 100 Abrufe je IP und Minute
  *  (rainviewer.com/api/transition-faq.html); etwas darunter bleiben, Rest für Bildliste und Abdeckung.

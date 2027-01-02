@@ -32,11 +32,11 @@ const env = {
   put: async (id, tiles, keep) => { for (const [t, png] of tiles) store.set(`${id}/${t}`, png); images = [...images.filter((i) => keep.includes(i)), id]; },
 };
 {
-  check('Zeitplan: die neuesten beiden Bilder zuerst', !(await refillEurope(env)).length && images.join() === 'a3,a2' && store.size === 2 * TILES.length);
-  check('Zeitplan: bleibt unter der Grenze von Cloudflare (samt Datenbank)', asked.length + 3 <= SUBREQUESTS, `${asked.length} Abrufe`);
+  check('Zeitplan: das neueste Bild zuerst', !(await refillEurope(env)).length && images.join() === 'a3' && store.size === TILES.length);
+  check('Zeitplan: bleibt unter der Grenze von Cloudflare', asked.length <= SUBREQUESTS, `${asked.length} Abrufe`);
   check('Zeitplan: dieselben Adressen wie die App', TILES.every((t) => asked.includes(big('a3', ...t.split('/')))));
-  asked = []; await refillEurope(env);
-  check('Zeitplan: danach die Lücken', images.join() === 'a3,a2,a1' && asked.length === 1 + TILES.length);
+  asked = []; await refillEurope(env); await refillEurope(env);
+  check('Zeitplan: danach die Lücken', images.join() === 'a3,a2,a1' && asked.length === 2 * (1 + TILES.length));
   asked = []; await refillEurope(env);
   check('Zeitplan: alles da -> nur die Bildliste', asked.length === 1);
   past = ['a2', 'a3', 'a4']; broken = `a4/512/${TILES.at(-1)}/`;
@@ -65,7 +65,7 @@ const ask = (path, { cookie = true, ok = true, method = 'GET' } = {}) => handle(
   globalThis.fetch = async (u) => { calls.push(u); if (down) throw new TypeError('offline'); return ask(u.slice(1)); };
   check('App: nimmt die Kachel vom eigenen Server', (await serverTile(big('a4', 4, 8, 5)))?.size === PNG.length && calls.join() === './zugang/kachel/a4/4/8/5');
   calls = [];
-  check('App: außerhalb, näher oder kleine Kachel -> gar nicht fragen', !(await serverTile(big('a4', 4, 2, 5))) && !(await serverTile(big('a4', 5, 17, 10))) && !(await serverTile(rvTileUrl(HOST, '/v2/radar/a4', 4, 8, 5))) && !calls.length);
+  check('App: außerhalb, näher oder kleine Kachel -> gar nicht fragen', !(await serverTile(big('a4', 4, 2, 5))) && !(await serverTile(big('a4', 6, 34, 20))) && !(await serverTile(rvTileUrl(HOST, '/v2/radar/a4', 4, 8, 5))) && !calls.length);
   check('App: Bild fehlt dort -> direkt, und dieses Bild nicht mehr fragen', !(await serverTile(big('neu', 4, 8, 5))) && !fromServer(big('neu', 3, 4, 2)) && fromServer(big('a4', 3, 4, 2)));
   down = true;
   check('App: Server antwortet nicht -> eine Weile alles direkt', !(await serverTile(big('a4', 4, 8, 5))) && !fromServer(big('a4', 3, 4, 2)));

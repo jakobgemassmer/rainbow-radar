@@ -3,7 +3,7 @@
 // (js/radar-tiles.js: TILE_RATE), und steht bis zu einer Minute. Kennt nichts von Cloudflare: So prüft tests/europa.test.mjs es.
 import { EUROPE_TILES, RV_DEFAULT_HOST, RV_TILE, RV_URL, TILE_PX } from '../js/config/sources.js';
 
-const PER_RUN = 2;      // Bilder je Aufruf: Cloudflare erlaubt 50 Abrufe; neu ist alle 10 min eines, das zweite füllt Lücken
+const PER_RUN = 1;      // Bilder je Aufruf: Cloudflare erlaubt 50 Abrufe. Neu ist alle 10 min eines, jeder zweite Aufruf füllt also Lücken
 const TIMEOUT = 20000;
 const PNG = [0x89, 0x50, 0x4e, 0x47], MAX_BYTES = 1000000;
 
