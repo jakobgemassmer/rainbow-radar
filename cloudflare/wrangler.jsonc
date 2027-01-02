@@ -9,7 +9,8 @@
   // Jede Anfrage geht zuerst durch worker.js; ohne run_worker_first wären die Dateien der App für alle offen
   "assets": { "directory": "../_site", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
   // Vorrat für Berlin (vorrat.js): tagsüber alle 5 Minuten, 1 Minute nach dem Takt des DWD. Zeiten in UTC: 5 bis 23 Uhr im Winter, 6 bis 24 Uhr im Sommer
-  "triggers": { "crons": ["1-59/5 4-21 * * *"] },
+  // Radarkacheln für Europa (europa.js): 2 Stunden früher, damit morgens schon alle Bilder da sind
+  "triggers": { "crons": ["1-59/5 4-21 * * *", "3-59/5 2-21 * * *"] },
   // Einladungen: eine kleine Datenbank, die Cloudflare beim ersten Veröffentlichen selbst anlegt
   "durable_objects": { "bindings": [{ "name": "EINLADUNGEN", "class_name": "Einladungen" }, { "name": "VORRAT", "class_name": "Vorrat" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Einladungen"] }, { "tag": "v2", "new_sqlite_classes": ["Vorrat"] }]

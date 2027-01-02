@@ -55,6 +55,9 @@ export const BERLIN_PACK = frozen({ waitMs: 800, reuseMs: 30000, failMs: 5 * 60 
 /** ms – Zusatzdaten, die kurz nacheinander eintreffen, zusammen zeichnen: spätestens so lange nach der ersten (js/extras.js) */
 export const GATHER_MS = 700;
 
+/** ms – hat der eigene Server ein Radarbild nicht oder antwortet er nicht, so lange direkt laden (js/europe-tiles.js) */
+export const EUROPE_PAUSE_MS = 5 * 60 * 1000;
+
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
@@ -76,6 +79,7 @@ export const TIMEOUT_MS = frozen({
   climateNormal: 40000, // Klima: 30 Jahre Tageswerte
   climateYear: 20000,  // Klima: ein Jahr, Meerestemperatur
   model: 20000,        // Modell-Raster der Radarkarte
+  europe: 4000,        // Kachel vom eigenen Server (js/europe-tiles.js), danach direkt von RainViewer
   tile: 15000,         // eine Radar- oder Abdeckungskachel (hängt sie, gälte sie sonst bis zum Neustart als „lädt“)
   store: 2000,         // Datenspeicher (IndexedDB) öffnen, sonst bleibt es in dieser Sitzung bei localStorage
   ncPrepare: 30000,    // Hochrechnung vorbereiten (Worker, ab Rechenbeginn); danach Worker neu, zuletzt Hauptthread

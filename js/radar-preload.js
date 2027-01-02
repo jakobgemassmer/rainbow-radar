@@ -5,6 +5,7 @@ import { nowcastZoom, nowcastRegion } from './nowcast.js';
 import { lon2px, lat2px, px2lon, px2lat } from './math.js';
 import { radarListKey } from './radar-source.js';
 import { TILE, prepaintTile, tileBudget, tileStored, favorTile } from './radar-tiles.js';
+import { fromServer } from './europe-tiles.js';
 import { radarFrames } from './radar-frames.js';
 import { satPrefetch } from './radar-satellite.js';
 import { storage } from './state.js';
@@ -28,10 +29,10 @@ const frameTiles = (list, path, alive = null) => ({
   key: (z, x, y) => list.src.key(list, path, z, x, y), load: (z, x, y) => list.src.load(list, path, z, x, y, false, alive),
 });
 
-/** Abrufe für Kachelgruppen [{ paths, z, xy }] (gemeinsame zählen einmal), ohne die im eigenen Speicher; host: Server */
+/** Abrufe für Kachelgruppen [{ paths, z, xy }] (gemeinsame zählen einmal), ohne die im eigenen Speicher und vom eigenen Server; host: Server */
 async function fetchCount(list, groups) {
   const urls = new Set();
-  for (const { paths, z, xy } of groups) for (const p of paths) for (const [x, y] of xy) { const u = list.src.fetches(list, p, z, x, y); if (u) urls.add(u); }
+  for (const { paths, z, xy } of groups) for (const p of paths) for (const [x, y] of xy) { const u = list.src.fetches(list, p, z, x, y); if (u && !fromServer(u)) urls.add(u); }
   const stored = await Promise.all([...urls].map(tileStored));
   return { n: stored.filter((s) => !s).length, host: urls.size ? new URL([...urls][0]).host : '' };
 }
