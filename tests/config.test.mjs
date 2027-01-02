@@ -197,6 +197,9 @@ const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
 {
   const boot = read('js/theme-boot.js');
   check('theme-boot.js liest STORAGE_NS + settings', boot.includes(`'${TUN.STORAGE_NS}settings'`));
+  const { s, w, n, e } = SRC.BERLIN.area;
+  check('theme-boot.js fragt den Vorrat für Berlin wie js/berlin.js ab', boot.includes(`'${TUN.STORAGE_NS}selection'`) && boot.includes(`const BERLIN_AREA = { s: ${s}, w: ${w}, n: ${n}, e: ${e} };`)
+    && boot.includes(`fetch('${SRC.BERLIN.url}', { cache: 'no-store', signal: AbortSignal.timeout(PACK_TIMEOUT_MS) })`) && boot.includes(`const PACK_TIMEOUT_MS = ${TM.TIMEOUT_MS.daten};`));
   check('theme-boot.js merkt sich das Startbild unter STORAGE_NS (App zurücksetzen löscht es mit)', boot.split(`'${TUN.STORAGE_NS}splash'`).length === 3);
   check('Alle Caches beginnen mit CACHE_NS (nur daran erkennt „Daten löschen“ die eigenen)', [SRC.SAT_STORE.name, SRC.TILE_STORE.name].every((n) => n.startsWith(TUN.CACHE_NS))
     && read('sw.js').includes(`const VERSION = \`${TUN.CACHE_NS}shell-v`));

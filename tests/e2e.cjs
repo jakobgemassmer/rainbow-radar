@@ -57,6 +57,8 @@ const server = http.createServer((req, res) => {
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
+  // Vorrat für Berlin (cloudflare/vorrat.js), sonst leer: dann fragt die App die Dienste selbst
+  if (u.pathname === PREFIX + 'zugang/berlin' && api.pack) { api.packCalls++; res.writeHead(200, { 'Content-Type': TYPES['.json'], 'X-Zugang': 'berlin' }); return res.end(api.pack); }
   // Zugang (cloudflare/router.js): hier immer eingeladen; die Regeln selbst prüft tests/zugang.test.mjs
   if (u.pathname.startsWith(PREFIX + 'zugang/')) { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end('{}'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
@@ -1941,6 +1943,40 @@ async function shortTest(browser, base, errors) {
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
     await ctx.close();
+  }
+
+  // ---------- 5b0. Vorrat des Servers für Berlin: Regen und Vorhersage ohne eigenen Abruf, auch für einen Ort neben der Mitte ----------
+  if (turn('5b0', 4)) {
+    Object.assign(api, { dwdRadar: true, dwdRadarCalls: 0, packCalls: 0 });
+    const { refill, packOf } = await import('../cloudflare/vorrat.js'), parts = new Map();
+    const fetchMock = async (url) => {
+      const { host, searchParams: q } = new URL(url), sec = (k) => Date.parse(q.get(k)) / 1000;
+      if (host === 'api.brightsky.dev') return Response.json(mock.dwdRadar(q.get('bbox'), sec('date'), sec('last_date'), Math.floor(Date.now() / 1000)));
+      if (host === 'api.rainviewer.com') return Response.json(mock.rainviewer(Math.floor(Date.now() / 1000)));
+      if (host === 'tilecache.rainviewer.com') return new Response(fs.readFileSync(path.join(__dirname, '../icons/icon-192.png')));
+      return Response.json(mock.forecast(+q.get('latitude'), +q.get('longitude'), 'normal', Math.floor(Date.now() / 1000)));
+    };
+    for (const back of [300000, 0]) await refill({ now: Date.now() - back, fetch: fetchMock, put: async (k, v) => { parts.set(k, v); } });
+    api.pack = packOf(parts);
+    for (const [name, lat, lon] of [['Berlin', 52.52437, 13.41053], ['Spandau', 52.535, 13.2]]) {
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx);
+      await ctx.route('https://api.brightsky.dev/radar**', (route) => route.abort()); // ohne Vorrat bliebe nur RainViewer
+      await ctx.addInitScript((place) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place })), { id: 1, name, admin: '', country: '', cc: 'DE', lat, lon, tz: 'Europe/Berlin' });
+      const page = await ctx.newPage(), errors = [], asked = []; watch(page, errors);
+      page.on('request', (r) => asked.push(r.url()));
+      const before = api.packCalls;
+      await page.goto(BASE);
+      const state = await page.waitForSelector('#rain-soon[data-state="rain"], #rain-soon[data-state="dry"]', { timeout: 20000 }).then((e) => e.getAttribute('data-state'), () => '');
+      const src = await page.evaluate(async () => Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src);
+      const own = asked.some((u) => u.includes('api.open-meteo.com/v1/forecast') && u.includes('daily=') && !u.includes('models='));
+      check(`Vorrat: ${name} zeigt Regen ohne eigenen Radar-Abruf, ein Abruf beim Server`, !!state && src === 'dwd' && api.packCalls === before + 1, JSON.stringify({ state, src, packs: api.packCalls - before }));
+      await page.waitForSelector('.hero-temp', { timeout: 20000 });
+      check(`Vorrat: Vorhersage für ${name} ${name === 'Berlin' ? 'vom Server' : 'direkt von Open-Meteo'}`, own === (name !== 'Berlin'));
+      allErrors.push(...errors.map((e) => 'Vorrat: ' + e));
+      await ctx.close();
+    }
+    Object.assign(api, { pack: null, dwdRadar: false });
   }
 
   // ---------- 5b1. DWD-Radar über Bright Sky (Deutschland): Karte im 5-min-Takt, Quellenangabe, Hochrechnung, Rückfall ----------

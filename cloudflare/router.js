@@ -116,6 +116,16 @@ async function radar(req, env) {
     'Cache-Control': `private, max-age=${f.measured ? RADAR.backS : Math.max(0, Math.round(f.until - now))}` } });
 }
 
+/** Vorrat an Wetterdaten für Berlin (vorrat.js), nur für eingeladene Geräte. X-Zugang wie bei radar */
+async function berlin(req, env) {
+  if (req.method !== 'GET') return json({}, 405);
+  const token = await cookieHash(req, DEVICE);
+  if (!token) return json({}, 403);
+  const [access, text] = await Promise.all([env.call('check', token), env.pack()]);
+  if (!access.ok) return json({}, 403);
+  return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Zugang': 'berlin', ...SECURITY } });
+}
+
 async function adminApi(req, env, action) {
   const session = await cookieHash(req, ADMIN);
   const isAdmin = !!session && await env.call('isAdmin', session);
@@ -150,11 +160,12 @@ async function adminApi(req, env, action) {
   return json({});
 }
 
-/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, fetch: Abruf im Netz, call(Methode, …): Aufruf im InviteStore } */
+/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, fetch: Abruf im Netz, call(Methode, …): Aufruf im InviteStore, pack(): Vorrat für Berlin als JSON } */
 export async function handle(req, env) {
   const path = new URL(req.url).pathname;
   const api = /^\/(zugang|verwaltung)\/([a-z-]+)$/.exec(path);
   if (path === '/zugang/radar') return radar(req, env);
+  if (path === '/zugang/berlin') return berlin(req, env);
   if (api) return (api[1] === 'zugang' ? deviceApi : adminApi)(req, env, api[2]);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json({}, 405);
   if (path === '/verwaltung') return page(req, env, 'verwaltung');

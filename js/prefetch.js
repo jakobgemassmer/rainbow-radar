@@ -40,7 +40,7 @@ const STEPS = [
     if (res?.error?.kind === 'ratelimit') throw res.error;
   },
   async (p) => {                                           // Vorschau: Ensemble (oberste Favoriten), sonst Modellvergleich
-    if (ENSEMBLE.on && isTop(p, STORE.ensemblePreload) && await getEnsemble(p)) return;
+    if (ENSEMBLE.on && isTop(p, STORE.ensemblePreload) && await getEnsemble(p, { after: rainDone(p) })) return;
     await getSpread(p);
   },
   (p) => getAirRaw(p),                                     // Heute: Luft und Pollen
@@ -63,7 +63,11 @@ export function prepRadar() {
   if (!p || app.radarOpen() || document.visibilityState !== 'visible') return;
   const left = dwellLeft(PRELOAD_MS.radarWait);
   if (left > 0 && app.loading()) { radarPrepTimer = setTimeout(prepRadar, Math.min(left, PRELOAD_MS.readyPoll)); return; }
-  prepareRadar(p, { ncAfter: () => rainDone(p) }); // die Hochrechnung des Radars erst nach der für Heute (ein Worker)
+  // alles fürs Radar erst nach der Hochrechnung für Heute (ncAfter: auch, wenn inzwischen eine neue läuft – sie teilen sich den Worker)
+  rainDone(p).then(() => {
+    const now = S.currentPlace();
+    if (now && S.placeKey(now) === S.placeKey(p) && !app.radarOpen()) prepareRadar(p, { ncAfter: () => rainDone(p) });
+  });
 }
 
 /** Gewählter Ort zuerst, dann alle Favoriten */

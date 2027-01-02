@@ -11,7 +11,7 @@ import { frozen } from './freeze.js';
 
 /** App-Version: Anzeige „Über“ und Name des Offline-Speichers (js/app-update.js gibt sie sw.js beim Registrieren mit).
  *  Bei jeder Veröffentlichung erhöhen. Bei gleicher Version erkennt die App neue Dateien nur an der Kennung in sw.js (tools/build-site.mjs). */
-export const APP_VERSION = '1.17.0';
+export const APP_VERSION = '1.17.1';
 
 /** Ordner der eingebundenen Leaflet-Version (Kartenbibliothek); steht auch in js/files.js – tools/update-leaflet.mjs stellt beide um */
 export const LEAFLET_DIR = 'vendor/leaflet-1.9.4/';
@@ -164,6 +164,15 @@ export const DWD_GRID = frozen({ w: 1100, h: 1200, cell: 1000, latTs: 60, lon0: 
 export const DWD_RADAR = frozen({
   minZoom: 7, keepZoom: 6, maxZoom: 10, bandKm: 30, rvCoarser: 1, pad: 1 / 3, maxCells: 700000, pointKm: 60,
   pastMin: 100, pointPastMin: 45, fcMin: 120, unit: 0.12, projStep: 16, stores: 6, frames: 16, stepS: 300, geoPx: 2000000,
+});
+
+/** Vorrat des Servers für Berlin (Server: cloudflare/vorrat.js, App: js/berlin.js), ohne Einladung nicht abrufbar.
+ *  area: für Orte hier gilt das Radar daraus; place: für genau diesen Ort (Ortssuche „Berlin“) auch die Vorhersage;
+ *  box: Ausschnitt im Raster des DWD – area und rundherum NOWCAST.point.nearKm (prüft tests/berlin.test.mjs);
+ *  snow: RainViewer-Kachel (512 px) über dem ganzen Ausschnitt, für Regen oder Schnee */
+export const BERLIN = frozen({
+  url: './zugang/berlin', area: { s: 52.33, w: 13.08, n: 52.68, e: 13.77 }, place: { lat: 52.52437, lon: 13.41053 },
+  box: { top: 359, left: 723, bottom: 476, right: 848 }, snow: { z: 5, x: 17, y: 10 },
 });
 
 /** App-Symbol (Seitenleiste, erster Start) */

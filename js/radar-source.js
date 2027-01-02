@@ -13,6 +13,7 @@
 //   load(list, path, z, x, y, urgent)  Promise<kodierte dBZ-Kachel|null> (js/radar-tiles.js: enc), Schnee im obersten Bit;
 //                    urgent: die Karte zeigt sie jetzt (vor dem Vorladen rechnen)
 //   ext(list, urgent)  nur DWD: Vorhersage des DWD für die Hochrechnung (js/nowcast.js)
+//   point(list, lat, lon, leads, urgent)  nur DWD: „Regen in X Minuten“ auf kurzem Weg (js/dwd-point.js) oder null
 //   coverageZoom, coverageUrl(list, z, x, y)  nur RainViewer: Abdeckungskarte, durchsichtig = Radar vorhanden
 //   coarse(list, path, z, x, y)  nur RainViewer: grobe Fassung aus der Kachel eine Stufe tiefer (synchron) oder null
 //   fetches(list, path, z, x, y)  nur RainViewer: Adresse, die load abrufen müsste, oder null (liegt vor)

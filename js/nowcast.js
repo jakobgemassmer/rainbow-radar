@@ -665,8 +665,6 @@ async function prepareRegion({ loadTile, past, view, zoom, signal, maxTiles, ext
 
 /** Winziger Ausschnitt um einen Ort (den Rand legt nowcastRegion darum) */
 const pointView = (lat, lon) => { const d = NOWCAST.point.viewDeg; return { s: lat - d, n: lat + d, w: lon - d, e: lon + d }; };
-/** Kacheln für pointNowcast an diesem Ort: { z, tx0, ty0, nx, ny } */
-export const pointRegion = (lat, lon) => nowcastRegion([{ time: 0 }], pointView(lat, lon), NOWCAST.point.zoom, NOWCAST.point.maxTiles);
 /** Rechenwerk schon starten, während die Radarbilder noch laden */
 export const warmNowcast = () => client.warm();
 

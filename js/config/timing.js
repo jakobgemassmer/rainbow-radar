@@ -48,6 +48,13 @@ export const DATEN_MAX_AGE_H = frozen({ mosmix: 6, sat: 5 });
  *  vergangener Stunden, aktuelle Temperatur, Stationsvorhersage, amtliche Warnungen (dazu nur, solange sie gelten) */
 export const KEEP_H = frozen({ sunObs: 24, station: 2, mosmix: 24, warnings: 6, scene: 8760 }); // scene: Die Landschaft ändert sich nicht
 
+/** Vorrat des Servers für Berlin (js/berlin.js): waitMs – so lange auf ihn warten, dann selbst abrufen; reuseMs – so lange gilt eine
+ *  Antwort für alle, die danach fragen; failMs – nach einem Fehler so lange gar nicht fragen; rainMin, snowMin – älteres Radarbild
+ *  bzw. Regen-oder-Schnee-Bild daraus nicht nehmen */
+export const BERLIN_PACK = frozen({ waitMs: 800, reuseMs: 30000, failMs: 5 * 60 * 1000, rainMin: 20, snowMin: 40 });
+/** ms – Zusatzdaten, die kurz nacheinander eintreffen, zusammen zeichnen: spätestens so lange nach der ersten (js/extras.js) */
+export const GATHER_MS = 700;
+
 // ---------------- Zeitlimits für Abrufe (ms) ----------------
 
 /** ms – so lange auf eine Antwort warten, dann gilt der Abruf als fehlgeschlagen */
