@@ -26,19 +26,12 @@ Wie die App rechnet, steht in der App unter Einstellungen → Methodik.
 
 ## Datenschutz
 
-Keine Tracker, kein Konto. Favoriten, Einstellungen und zwischengespeicherte Wetterdaten bleiben im Browser. Auf dem Server steht nur, welches Gerät eingeladen ist (Prüfwert einer Zufallskennung aus einem technisch erforderlichen Cookie, Einladung, ungefährer Monat der letzten Nutzung).
+- Keine Tracker, kein Konto. Favoriten, Einstellungen und Wetterdaten bleiben im Browser.
+- Auf dem Server (Cloudflare) steht nur, welches Gerät eingeladen ist.
+- Wetter, Radar und Karte lädt das Gerät meist direkt bei Open-Meteo, RainViewer, OpenStreetMap, Deutschem Wetterdienst, Bright Sky und GitHub. Diese Dienste sehen die IP-Adresse und, soweit nötig, den Ort oder Kartenausschnitt.
+- Den Standort fragt die App nur auf Antippen ab.
 
-Das Gerät ruft diese Dienste direkt ab. Sie sehen die IP-Adresse und die Koordinaten des Ortes (auf etwa 10 m gerundet) bzw. den Kartenausschnitt, bei der Ortssuche den Suchbegriff:
-
-- **Open-Meteo** (OpenMeteo GmbH, Schweiz): Wetter, Ensemble, Luftqualität, Klima, Ortssuche; Server-Protokolle bis 90 Tage
-- **RainViewer** (MeteoLab Inc., USA): Radarbilder um den Ort und für den Kartenausschnitt
-- **OpenStreetMap** (OpenStreetMap Foundation, Großbritannien): Kartenkacheln, Ortsname beim aktuellen Standort und an einer angetippten Stelle der Karte (Nominatim)
-- **Deutscher Wetterdienst** (Deutschland): Warnungen (nur Deutschland), Satellitenbilder für den Kartenausschnitt, wenn sie nicht bei GitHub liegen
-- **Bright Sky** (Open-Source-Projekt, Server in Deutschland): Messwerte und ersatzweise die Vorhersage des DWD (nur Deutschland), DWD-Radar um den Ort und für den Kartenausschnitt; ohne eigene Datenschutzerklärung, [Serveraufbau öffentlich](https://github.com/jdemaeyer/brightsky-infrastructure)
-- **Cloudflare** (Cloudflare Inc., USA): Auslieferung der App und Prüfung der Einladung. Das Radar der Startseite holt der Server bei Bright Sky, ohne IP-Adresse der Gäste. Liegt der Ort in Berlin, kommen Radar und bei „Berlin“ aus der Ortssuche auch die Vorhersage vom Server, der sie tagsüber alle 5 bis 10 Minuten im Voraus holt; er erfährt dabei nur, dass der Ort in Berlin liegt
-- **GitHub** (GitHub Inc., USA): aufbereitete DWD-Daten aus dem Zweig `data` (Satellitenbild, Stationsvorhersage, Messwerte), abgefragt nur nach Gebiet (1° × 1°), nicht nach dem genauen Ort
-
-Den Standort fragt die App nur nach Antippen von „Aktueller Standort“, „Mein Standort“ oder „Meinen Standort verwenden“ ab. Tippt man auf die Radarkarte, gehen die Koordinaten dieser Stelle an Open-Meteo und OpenStreetMap (Ortsname). Der Knopf „Daten auf diesem Gerät löschen“ (Einstellungen → Datenschutz) löscht Einstellungen, Favoriten, Datenspeicher, Radar- und Satellitenbilder, App-Dateien und Service Worker von Rainbow Radar und meldet das Gerät ab. Dort steht auch die vollständige Datenschutzerklärung.
+Die vollständige Datenschutzerklärung steht in der App unter Einstellungen → Datenschutz.
 
 ## Datenquellen
 
