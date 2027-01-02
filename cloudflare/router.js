@@ -126,6 +126,17 @@ async function berlin(req, env) {
   return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Zugang': 'berlin', ...SECURITY } });
 }
 
+/** Radarkachel für Europa (europa.js): <Bild>/z/x/y, nur für eingeladene Geräte. Ein Bild ändert sich nie. X-Zugang wie bei radar */
+async function tile(req, env, key) {
+  if (req.method !== 'GET') return json({}, 405);
+  const token = await cookieHash(req, DEVICE);
+  if (!token) return json({}, 403);
+  const [access, png] = await Promise.all([env.call('check', token), env.tile(key)]);
+  if (!access.ok) return json({}, 403);
+  if (!png) return json({}, 404, { 'X-Zugang': 'kachel' });
+  return new Response(png, { headers: { 'Content-Type': 'image/png', 'Cache-Control': `private, max-age=${RADAR.backS}, immutable`, 'X-Zugang': 'kachel', ...SECURITY } });
+}
+
 async function adminApi(req, env, action) {
   const session = await cookieHash(req, ADMIN);
   const isAdmin = !!session && await env.call('isAdmin', session);
@@ -160,12 +171,14 @@ async function adminApi(req, env, action) {
   return json({});
 }
 
-/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, fetch: Abruf im Netz, call(Methode, …): Aufruf im InviteStore, pack(): Vorrat für Berlin als JSON } */
+/** env: { assets: Dateien der Seite, adminKey: Schlüssel der Verwaltung, fetch: Abruf im Netz, call(Methode, …): Aufruf im InviteStore, pack(): Vorrat für Berlin als JSON, tile(Bild/z/x/y): Kachel für Europa } */
 export async function handle(req, env) {
   const path = new URL(req.url).pathname;
   const api = /^\/(zugang|verwaltung)\/([a-z-]+)$/.exec(path);
   if (path === '/zugang/radar') return radar(req, env);
   if (path === '/zugang/berlin') return berlin(req, env);
+  const key = /^\/zugang\/kachel\/(\w{1,40}(?:\/\d{1,2}){3})$/.exec(path);
+  if (key) return tile(req, env, key[1]);
   if (api) return (api[1] === 'zugang' ? deviceApi : adminApi)(req, env, api[2]);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json({}, 405);
   if (path === '/verwaltung') return page(req, env, 'verwaltung');

@@ -18,6 +18,7 @@ import { DBZ_CODE, RADAR_PAINT, RADAR_COARSE, STORE, NOWCAST, WORKER } from './c
 import { lru, smallDevice } from './util.js';
 import { workerClient } from './worker-client.js';
 import { TILE_PX, TILE_RATE, TILE_STORE, HTTP_TOO_MANY } from './config/sources.js';
+import { serverTile } from './europe-tiles.js';
 import { TIMEOUT_MS, PAINT_MS } from './config/timing.js';
 import { MIN_MS } from './time.js';
 import { frozen } from './config/freeze.js';
@@ -288,11 +289,13 @@ export async function pruneTileStore(keep) {
   } catch { /* nicht schlimm: beim nächsten Mal */ }
 }
 
-/** Kachelbild laden (Abrufgrenze, Zeitlimit); urgent: vor den Abrufen im Hintergrund; keep: im eigenen Speicher
+/** Kachelbild laden (erst beim eigenen Server, js/europe-tiles.js; sonst Abrufgrenze, Zeitlimit); urgent: vor den Abrufen im Hintergrund; keep: im eigenen Speicher
  *  nachsehen und ablegen (unveränderliche Radarbilder). Fehler werden geworfen */
 async function tileBlob(url, urgent = false, keep = false) {
   const hit = keep && await storedBlob(url);
   if (hit) { favored.delete(url); return hit; }
+  const own = keep && await serverTile(url);
+  if (own) { storeBlob(url, own); favored.delete(url); return own; }
   const host = new URL(url).host;
   const fast = await tileSlot(host, url, urgent);
   const ctrl = new AbortController();
