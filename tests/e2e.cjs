@@ -293,6 +293,9 @@ function watch(page, errors) {
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 }
 
+/** Antwort der Seite oder null: Lädt sie gerade neu, geht eine Frage an sie verloren – sie scheitert oder bleibt (selten) für immer offen */
+const ask = (p, ms = 5000) => { let t; return Promise.race([p.catch(() => null), new Promise((done) => { t = setTimeout(done, ms, null); })]).finally(() => clearTimeout(t)); };
+
 /** Kurztest in einem anderen Browser: Start, alle Ansichten, Neustart aus dem Speicher, neue Version */
 async function shortTest(browser, base, errors) {
   const berlin = { id: 2950159, name: 'Berlin', admin: 'Land Berlin', country: 'Deutschland', cc: 'DE', lat: 52.52437, lon: 13.41053, tz: 'Europe/Berlin' };
@@ -1314,9 +1317,9 @@ async function shortTest(browser, base, errors) {
     for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-erste') && !st.alt); t++) {
       // lief die gescheiterte Registrierung beim Zurückkehren noch, fragt die App erst beim nächsten Mal wieder:
       // alle 2 s erneut „zurückkehren“ (wie ein Nutzer, der die App wieder öffnet)
-      if (t && t % 8 === 0) await comeBack(4 + t / 8).catch(() => {}); // lädt die Seite gerade neu: egal
+      if (t && t % 8 === 0) await ask(comeBack(4 + t / 8)); // lädt die Seite gerade neu: egal
       await page.waitForTimeout(250);
-      st = await page.evaluate(() => ({ alt: !!window.__erste, ctrl: navigator.serviceWorker.controller?.scriptURL || '' })).catch(() => null);
+      st = await ask(page.evaluate(() => ({ alt: !!window.__erste, ctrl: navigator.serviceWorker.controller?.scriptURL || '' })));
     }
     await page.waitForSelector('.hero-temp');
     const version = await page.evaluate(async () => (await import('./js/config/sources.js')).APP_VERSION).catch(() => null);
@@ -1344,8 +1347,8 @@ async function shortTest(browser, base, errors) {
       window.__show = (s, min = 0) => { state = s; dt += min * 60e3; document.dispatchEvent(new Event('visibilitychange')); };
     });
     const page = await ctx.newPage();
-    const stand = () => page.evaluate(async () => ({ version: (await import('./js/config/sources.js')).APP_VERSION, starts: +sessionStorage.getItem('starts'),
-      waiting: !!(await navigator.serviceWorker.getRegistration())?.waiting })).catch(() => null); // Seite lädt gerade neu
+    const stand = () => ask(page.evaluate(async () => ({ version: (await import('./js/config/sources.js')).APP_VERSION, starts: +sessionStorage.getItem('starts'),
+      waiting: !!(await navigator.serviceWorker.getRegistration())?.waiting })));
     const until = async (ok, ms) => { let s = null; for (const t0 = Date.now(); Date.now() - t0 < ms; await page.waitForTimeout(200)) if ((s = await stand()) && ok(s)) break; return s; };
     const tap = () => page.locator('.hourly .hr').nth(1).click();
     await page.goto(BASE);
@@ -2561,8 +2564,9 @@ async function shortTest(browser, base, errors) {
     const goneAt = await page.evaluate(() => performance.now());
     check('Startbild: nach höchstens 3,25 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3250 && await page.isVisible('.hero-temp') && await bar() === '#eceef1', `${Math.round(goneAt)} ms, ${await bar()}`);
     // Favoriten: Sammelabfrage erst nach „Regen in X Minuten“
-    for (let i = 0; i < 60 && !requests.some((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)); i++) await page.waitForTimeout(100);
-    const bulk = requests.find((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
+    const isBulk = (r) => /\/v1\/forecast\?latitude=[^&]*(,|%2C)/i.test(r.url); // nicht die Höhen rund um den Ort (/v1/elevation)
+    for (let i = 0; i < 60 && !requests.some(isBulk); i++) await page.waitForTimeout(100);
+    const bulk = requests.find(isBulk), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
     check('Favoriten: Werte kommen schon im Hintergrund, aber erst nach dem Radar für „Regen in X Minuten“', bulk && radar?.done && bulk.at >= radar.done, bulk && radar && `${radar.done - radar.at} ms Radar, Liste ${bulk.at - radar.done} ms danach`);
     // Favoritenliste: Himmel je Ort, nur beim ersten Mal von links nach rechts
     const rows = () => page.$$eval('#fav-list .row-wrap', (l) => l.map((e) => ({ sky: [...e.classList].filter((c) => /^(on|sky)-/.test(c)).join(' '), fill: e.classList.contains('filling'),
