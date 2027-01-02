@@ -59,6 +59,9 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
   // Vorrat für Berlin (cloudflare/vorrat.js), sonst leer: dann fragt die App die Dienste selbst
   if (u.pathname === PREFIX + 'zugang/berlin' && api.pack) { api.packCalls++; res.writeHead(200, { 'Content-Type': TYPES['.json'], 'X-Zugang': 'berlin' }); return res.end(api.pack); }
+  // Verwaltung der Einladungen: gehört nicht zur App, ihr Service Worker darf weder die Seite noch die Liste beantworten (5d5)
+  if (u.pathname === PREFIX + 'verwaltung') { res.writeHead(200, { 'Content-Type': TYPES['.html'] }); return res.end('<h1>Verwaltung</h1>'); }
+  if (u.pathname === PREFIX + 'verwaltung/liste') { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end(String(hits[u.pathname])); }
   // Zugang (cloudflare/router.js): hier immer eingeladen; die Regeln selbst prüft tests/zugang.test.mjs
   if (u.pathname.startsWith(PREFIX + 'zugang/')) { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end('{}'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
@@ -1945,6 +1948,20 @@ async function shortTest(browser, base, errors) {
     await ctx.close();
   }
 
+  // ---------- 5d5. Verwaltung bleibt erreichbar, wenn die App auf dem Gerät eingerichtet ist ----------
+  if (turn('5d5', 3)) {
+    const ctx = await browser.newContext({ locale: 'de-DE' });
+    await routeApis(ctx);
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 20000 });
+    await page.goto(BASE + 'verwaltung');
+    const title = await page.textContent('h1').catch(() => ''), list = () => page.evaluate(() => fetch('verwaltung/liste').then((r) => r.text()));
+    check('Verwaltung öffnet sich statt der App', title === 'Verwaltung', title);
+    check('Verwaltung: Liste kommt immer frisch vom Server', await list() !== await list());
+    await ctx.close();
+  }
+
   // ---------- 5b0. Vorrat des Servers für Berlin: Regen und Vorhersage ohne eigenen Abruf, auch für einen Ort neben der Mitte ----------
   if (turn('5b0', 4)) {
     Object.assign(api, { dwdRadar: true, dwdRadarCalls: 0, packCalls: 0 });
@@ -1973,7 +1990,7 @@ async function shortTest(browser, base, errors) {
       check(`Vorrat: ${name} zeigt Regen ohne eigenen Radar-Abruf, ein Abruf beim Server`, !!state && src === 'dwd' && api.packCalls === before + 1, JSON.stringify({ state, src, packs: api.packCalls - before }));
       await page.waitForSelector('.hero-temp', { timeout: 20000 });
       check(`Vorrat: Vorhersage für ${name} ${name === 'Berlin' ? 'vom Server' : 'direkt von Open-Meteo'}`, own === (name !== 'Berlin'));
-      allErrors.push(...errors.map((e) => 'Vorrat: ' + e));
+      allErrors.push(...errors.filter((e) => !/ERR_FAILED.*brightsky\.dev\/radar/.test(e)).map((e) => 'Vorrat: ' + e)); // der gesperrte Abruf oben
       await ctx.close();
     }
     Object.assign(api, { pack: null, dwdRadar: false });

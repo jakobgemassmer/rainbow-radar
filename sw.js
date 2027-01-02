@@ -11,6 +11,9 @@ const VERSION = `rr-shell-v${PARAMS.get('v') || 'dev'}`;
 importScripts('./js/files.js');
 const SHELL = [...self.RR_FILES.more, ...self.RR_FILES.start].map((f) => './' + f);
 
+const ROOT = new URL('./', self.location.href).pathname;
+const SERVER = /^(?:verwaltung|zugang)(?:\/|$)/;
+
 self.addEventListener('install', (e) => {
   // Läuft schon eine Version, wartet dieser Worker auf 'activate' (js/app-update.js); beim ersten Mal übernimmt er sofort
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
@@ -35,6 +38,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   // APIs & Kacheln, Versions-Abfrage der App: direkt ans Netz
   if (url.origin !== self.location.origin || url.searchParams.has('probe')) return;
+  // Verwaltung und Zugang (cloudflare/router.js) gehören nicht zur App: nie aus dem Speicher, nie hinein
+  if (SERVER.test(url.pathname.slice(ROOT.length))) return;
   const key = req.mode === 'navigate' ? './index.html' : req;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
