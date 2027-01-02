@@ -18,23 +18,31 @@ import { MIN_S, MIN_MS } from './time.js';
 import { asyncSlot, isOffline, lru } from './util.js';
 import { isSelected, isTop, dwellLeft, afterDwell, dwelling } from './selected.js';
 import { RADAR_MAX_AGE_MIN, ENSEMBLE } from './config/thresholds.js';
-import { PRELOAD_MS, TTL_MIN } from './config/timing.js';
+import { GATHER_MS, PRELOAD_MS, TTL_MIN } from './config/timing.js';
 import { STORE } from './config/tuning.js';
 
-let rerender = () => {};
+let draw = () => {};
 /** render: zeichnet neu, sobald ein Wert eintrifft */
-export function initExtras(render) { rerender = render; }
+export function initExtras(render) { draw = render; }
+
+// Nach dem Start treffen die Werte kurz nacheinander ein. Zusammen gezeichnet springt die Ansicht einmal statt bei jedem: sobald
+// keiner mehr aussteht, spätestens GATHER_MS nach dem ersten. „Regen in X Minuten“ wartet nicht (rerender) und nimmt alles mit
+const slots = [];
+let gather = 0;
+const rerender = () => { clearTimeout(gather); gather = 0; draw(); };
+const rerenderSoon = () => {
+  gather ||= setTimeout(rerender, GATHER_MS);
+  setTimeout(() => { if (gather && !slots.some((s) => s.current?.busy)) rerender(); }); // erst danach ist der eigene Abruf beendet
+};
+/** asyncSlot, auf dessen Wert die anderen beim Zeichnen warten */
+const gathered = (o) => { const s = asyncSlot({ onUpdate: rerenderSoon, ...o }); slots.push(s); return s; };
 
 /** Stempel einer Vorhersage: der Abruf selbst, auch nach dem Nachführen von „jetzt“ (js/app.js: render) */
 export const stampOf = (fc) => fc.stamp ?? fc;
 
 /** Ein Wert je Vorhersage und Ort: load(place, fc, slot) -> Promise (undefined = bisherigen behalten), offline kein Abruf */
 function perForecast(load, initial = () => null) {
-  const slot = asyncSlot({
-    initial,
-    load: (me, place, fc) => (isOffline() ? null : load(place, fc, me)),
-    onUpdate: () => rerender(),
-  });
+  const slot = gathered({ initial, load: (me, place, fc) => (isOffline() ? null : load(place, fc, me)) });
   return (fc, place) => slot.get(stampOf(fc), S.placeKey(place), place, fc);
 }
 /** nichts Neues: bisherigen Wert behalten */
@@ -70,6 +78,8 @@ function rainSaved(key) {
   const r = S.storage.read('rain', {})[key], t = tapped.peek(key);
   return t && !(validRain(r) && r.t0 >= t.t0) ? t : validRain(r) ? r : null;
 }
+/** Ist das Radarbild der Hochrechnung r zu alt, um sie zu zeigen (oder fehlt sie)? */
+const tooOld = (r) => Date.now() / 1000 - (r?.t0 || 0) > RADAR_MAX_AGE_MIN * MIN_S;
 /** … nur, solange kein neueres Radarbild fällig ist */
 const current = (r) => (r && !sourceDue(r.src, r.t0, r.t0 * MIN_MS / MIN_S) ? r : null);
 function saveRain(key, data) {
@@ -83,12 +93,13 @@ function saveRain(key, data) {
 const rainSlot = asyncSlot({
   initial: (place) => rainSaved(S.placeKey(place)),
   // gewählter Ort: Heute zeigt es gleich, also vor dem Vorladen des Radars rechnen (urgent; prepRadar wartet darauf)
-  load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: Promise.resolve(current(tapped.peek(slot.key)) ?? rainSoon(place, { urgent: true })) }).p
+  load: (slot, place) => (isOffline() ? null : (rainBusy = { key: slot.key, p: Promise.resolve(current(tapped.peek(slot.key)) ?? rainSoon(place, { urgent: true, than: slot.value?.t0, draft: true })) }).p
     .then((data) => { saveRain(slot.key, data); if (slot === rainSlot.current) rainWas = { key: slot.key, state: data ? 'ok' : 'none' }; return data; })),
-  onUpdate: () => rerender(),
+  // open: gleich noch einmal zeichnen – erst dann ist dieser Abruf beendet, und rainFor fragt genauer
+  onUpdate: () => { rerender(); if (rainSlot.current?.value?.open) setTimeout(rerender); },
   // ohne neue Hochrechnung: ein Ergebnis, dessen Radarbild älter als RADAR_MAX_AGE_MIN ist, nicht mehr zeigen
   onError: (slot) => {
-    if (Date.now() / 1000 - (slot.value?.t0 || 0) <= RADAR_MAX_AGE_MIN * MIN_S) return;
+    if (!tooOld(slot.value)) return;
     const known = rainWas.key === slot.key && rainWas.state === 'error' && !slot.value;
     slot.value = null;
     rainWas = { key: slot.key, state: 'error' };
@@ -97,7 +108,13 @@ const rainSlot = asyncSlot({
 });
 let rainWas = { key: '', state: '' }; // wie der letzte Abruf ausging – gilt, bis der nächste fertig ist
 /** Stand des Radars am Ort: 'ok', 'none' (hier misst keins), 'error' (nicht erreichbar) oder 'busy' (zum ersten Mal gefragt) */
-const rainState = (place) => (isOffline() ? 'error' : rainWas.key === S.placeKey(place) ? rainWas.state : 'busy');
+function rainState(place) {
+  if (isOffline()) return 'error';
+  const cur = rainSlot.current, key = S.placeKey(place);
+  // nach einer langen Pause gilt das letzte Ergebnis nicht mehr, das neue ist unterwegs
+  const renewing = cur?.key === key && cur.busy && cur.value && tooOld(cur.value);
+  return rainWas.key === key && !renewing ? rainWas.state : 'busy';
+}
 let rainBusy = null; // laufende Hochrechnung für Heute: { key, p }
 /** Fertig mit „Regen in X Minuten“ für den Ort (sofort, wenn nichts läuft) */
 export const rainDone = (place) => (rainBusy?.key === S.placeKey(place) ? rainBusy.p.then(() => {}, () => {}) : Promise.resolve());
@@ -114,7 +131,8 @@ export async function rainAt(place) {
 export const peekRain = (place) => rainSaved(S.placeKey(place));
 function rainFor(place) {
   const key = S.placeKey(place), cur = rainSlot.current;
-  if (cur?.key === key && !cur.busy && sourceDue(cur.value?.src, cur.value?.t0, cur.at)) rainSlot.renew();
+  // open: Regen oder Schnee steht noch nicht fest, gleich genauer fragen (js/rain-soon.js)
+  if (cur?.key === key && !cur.busy && (cur.value?.open || sourceDue(cur.value?.src, cur.value?.t0, cur.at))) rainSlot.renew();
   return rainSlot.get(key, key, place);
 }
 
@@ -131,11 +149,7 @@ export async function preloadRain(place) {
 }
 
 // Luftqualität und Pollen (Zwischenspeicher TTL_MIN.air; gespeicherte Werte sofort zeigen)
-const airSlot = asyncSlot({
-  initial: (place) => peekAir(place),
-  load: (slot, place) => getAirRaw(place).then(orKeep),
-  onUpdate: () => rerender(),
-});
+const airSlot = gathered({ initial: (place) => peekAir(place), load: (slot, place) => getAirRaw(place).then(orKeep) });
 const airFor = (fc, place) => computeAir(airSlot.get(stampOf(fc), S.placeKey(place), place));
 
 // Unsicherheit (bis dahin ohne Spannbreiten): Ensemble mit rund 160 Läufen (js/ensemble.js), sonst – oder wenn es
@@ -146,12 +160,12 @@ const ensembleNow = (place) => ENSEMBLE.on && (isTop(place, STORE.ensemblePreloa
   || (isSelected(place) && dwellLeft(PRELOAD_MS.ensembleDwell) <= 0));
 const fromEnsemble = new WeakSet(); // Werte aus dem Ensemble (nicht aus dem Vergleich einzelner Modelle)
 const spreadOf = (e, isEnsemble) => { const s = ensembleSpread(e); if (isEnsemble) fromEnsemble.add(s); return s; };
-const spreadSlot = asyncSlot({
+const spreadSlot = gathered({
   initial: (place) => { const e = peekRuns(place); return e && spreadOf(e, !!peekEnsemble(place)); },
   async load(slot, place) {
     try {
       if (ensembleNow(place)) {
-        const e = await getEnsemble(place);
+        const e = await getEnsemble(place, { after: rainDone(place) });
         if (e) return spreadOf(e, true);
       } else if (ENSEMBLE.on && isSelected(place)) {
         // später erneut anfragen, falls der Ort dann noch gewählt ist
@@ -163,8 +177,7 @@ const spreadSlot = asyncSlot({
       slot.done = true;
     }
   },
-  onUpdate: () => rerender(),
-  onError: () => rerender(),
+  onError: rerenderSoon,
 });
 /** Steht das Ensemble noch aus? Dann ändern sich die Tage ab MEDIAN_FROM_DAY gleich noch (Vorschau: „wird abgeglichen“). */
 function spreadPending(place) {

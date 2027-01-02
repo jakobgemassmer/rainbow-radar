@@ -57,6 +57,8 @@ const server = http.createServer((req, res) => {
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
+  // Vorrat für Berlin (cloudflare/vorrat.js), sonst leer: dann fragt die App die Dienste selbst
+  if (u.pathname === PREFIX + 'zugang/berlin' && api.pack) { api.packCalls++; res.writeHead(200, { 'Content-Type': TYPES['.json'], 'X-Zugang': 'berlin' }); return res.end(api.pack); }
   // Verwaltung der Einladungen: gehört nicht zur App, ihr Service Worker darf weder die Seite noch die Liste beantworten (5d5)
   if (u.pathname === PREFIX + 'verwaltung') { res.writeHead(200, { 'Content-Type': TYPES['.html'] }); return res.end('<h1>Verwaltung</h1>'); }
   if (u.pathname === PREFIX + 'verwaltung/liste') { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end(String(hits[u.pathname])); }
@@ -290,6 +292,9 @@ function watch(page, errors) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}${/Failed to load resource/.test(m.text()) ? ` (${m.location().url})` : ''}`); });
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
 }
+
+/** Antwort der Seite oder null: Lädt sie gerade neu, geht eine Frage an sie verloren – sie scheitert oder bleibt (selten) für immer offen */
+const ask = (p, ms = 5000) => { let t; return Promise.race([p.catch(() => null), new Promise((done) => { t = setTimeout(done, ms, null); })]).finally(() => clearTimeout(t)); };
 
 /** Kurztest in einem anderen Browser: Start, alle Ansichten, Neustart aus dem Speicher, neue Version */
 async function shortTest(browser, base, errors) {
@@ -1312,9 +1317,9 @@ async function shortTest(browser, base, errors) {
     for (let t = 0; t < 60 && !(st && st.ctrl.includes('9.9.9-erste') && !st.alt); t++) {
       // lief die gescheiterte Registrierung beim Zurückkehren noch, fragt die App erst beim nächsten Mal wieder:
       // alle 2 s erneut „zurückkehren“ (wie ein Nutzer, der die App wieder öffnet)
-      if (t && t % 8 === 0) await comeBack(4 + t / 8).catch(() => {}); // lädt die Seite gerade neu: egal
+      if (t && t % 8 === 0) await ask(comeBack(4 + t / 8)); // lädt die Seite gerade neu: egal
       await page.waitForTimeout(250);
-      st = await page.evaluate(() => ({ alt: !!window.__erste, ctrl: navigator.serviceWorker.controller?.scriptURL || '' })).catch(() => null);
+      st = await ask(page.evaluate(() => ({ alt: !!window.__erste, ctrl: navigator.serviceWorker.controller?.scriptURL || '' })));
     }
     await page.waitForSelector('.hero-temp');
     const version = await page.evaluate(async () => (await import('./js/config/sources.js')).APP_VERSION).catch(() => null);
@@ -1342,8 +1347,8 @@ async function shortTest(browser, base, errors) {
       window.__show = (s, min = 0) => { state = s; dt += min * 60e3; document.dispatchEvent(new Event('visibilitychange')); };
     });
     const page = await ctx.newPage();
-    const stand = () => page.evaluate(async () => ({ version: (await import('./js/config/sources.js')).APP_VERSION, starts: +sessionStorage.getItem('starts'),
-      waiting: !!(await navigator.serviceWorker.getRegistration())?.waiting })).catch(() => null); // Seite lädt gerade neu
+    const stand = () => ask(page.evaluate(async () => ({ version: (await import('./js/config/sources.js')).APP_VERSION, starts: +sessionStorage.getItem('starts'),
+      waiting: !!(await navigator.serviceWorker.getRegistration())?.waiting })));
     const until = async (ok, ms) => { let s = null; for (const t0 = Date.now(); Date.now() - t0 < ms; await page.waitForTimeout(200)) if ((s = await stand()) && ok(s)) break; return s; };
     const tap = () => page.locator('.hourly .hr').nth(1).click();
     await page.goto(BASE);
@@ -1960,6 +1965,40 @@ async function shortTest(browser, base, errors) {
     await ctx.close();
   }
 
+  // ---------- 5b0. Vorrat des Servers für Berlin: Regen und Vorhersage ohne eigenen Abruf, auch für einen Ort neben der Mitte ----------
+  if (turn('5b0', 4)) {
+    Object.assign(api, { dwdRadar: true, dwdRadarCalls: 0, packCalls: 0 });
+    const { refill, packOf } = await import('../cloudflare/vorrat.js'), parts = new Map();
+    const fetchMock = async (url) => {
+      const { host, searchParams: q } = new URL(url), sec = (k) => Date.parse(q.get(k)) / 1000;
+      if (host === 'api.brightsky.dev') return Response.json(mock.dwdRadar(q.get('bbox'), sec('date'), sec('last_date'), Math.floor(Date.now() / 1000)));
+      if (host === 'api.rainviewer.com') return Response.json(mock.rainviewer(Math.floor(Date.now() / 1000)));
+      if (host === 'tilecache.rainviewer.com') return new Response(fs.readFileSync(path.join(__dirname, '../icons/icon-192.png')));
+      return Response.json(mock.forecast(+q.get('latitude'), +q.get('longitude'), 'normal', Math.floor(Date.now() / 1000)));
+    };
+    for (const back of [300000, 0]) await refill({ now: Date.now() - back, fetch: fetchMock, put: async (k, v) => { parts.set(k, v); } });
+    api.pack = packOf(parts);
+    for (const [name, lat, lon] of [['Berlin', 52.52437, 13.41053], ['Spandau', 52.535, 13.2]]) {
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+      await routeApis(ctx);
+      await ctx.route('https://api.brightsky.dev/radar**', (route) => route.abort()); // ohne Vorrat bliebe nur RainViewer
+      await ctx.addInitScript((place) => localStorage.setItem('rr:v1:selection', JSON.stringify({ type: 'place', place })), { id: 1, name, admin: '', country: '', cc: 'DE', lat, lon, tz: 'Europe/Berlin' });
+      const page = await ctx.newPage(), errors = [], asked = []; watch(page, errors);
+      page.on('request', (r) => asked.push(r.url()));
+      const before = api.packCalls;
+      await page.goto(BASE);
+      const state = await page.waitForSelector('#rain-soon[data-state="rain"], #rain-soon[data-state="dry"]', { timeout: 20000 }).then((e) => e.getAttribute('data-state'), () => '');
+      const src = await page.evaluate(async () => Object.values((await import('./js/state.js')).storage.read('rain', {}))[0]?.src);
+      const own = asked.some((u) => u.includes('api.open-meteo.com/v1/forecast') && u.includes('daily=') && !u.includes('models='));
+      check(`Vorrat: ${name} zeigt Regen ohne eigenen Radar-Abruf, ein Abruf beim Server`, !!state && src === 'dwd' && api.packCalls === before + 1, JSON.stringify({ state, src, packs: api.packCalls - before }));
+      await page.waitForSelector('.hero-temp', { timeout: 20000 });
+      check(`Vorrat: Vorhersage für ${name} ${name === 'Berlin' ? 'vom Server' : 'direkt von Open-Meteo'}`, own === (name !== 'Berlin'));
+      allErrors.push(...errors.filter((e) => !/ERR_FAILED.*brightsky\.dev\/radar/.test(e)).map((e) => 'Vorrat: ' + e)); // der gesperrte Abruf oben
+      await ctx.close();
+    }
+    Object.assign(api, { pack: null, dwdRadar: false });
+  }
+
   // ---------- 5b1. DWD-Radar über Bright Sky (Deutschland): Karte im 5-min-Takt, Quellenangabe, Hochrechnung, Rückfall ----------
   if (turn('5b1', 4)) {
     api.dwdRadar = true; api.dwdRadarCalls = 0;
@@ -2525,8 +2564,9 @@ async function shortTest(browser, base, errors) {
     const goneAt = await page.evaluate(() => performance.now());
     check('Startbild: nach höchstens 3,25 s weg, darunter ist die App fertig, Leiste wieder in der Farbe der Seite', goneAt < 3250 && await page.isVisible('.hero-temp') && await bar() === '#eceef1', `${Math.round(goneAt)} ms, ${await bar()}`);
     // Favoriten: Sammelabfrage erst nach „Regen in X Minuten“
-    for (let i = 0; i < 60 && !requests.some((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)); i++) await page.waitForTimeout(100);
-    const bulk = requests.find((r) => /latitude=[^&]*(,|%2C)/i.test(r.url)), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
+    const isBulk = (r) => /\/v1\/forecast\?latitude=[^&]*(,|%2C)/i.test(r.url); // nicht die Höhen rund um den Ort (/v1/elevation)
+    for (let i = 0; i < 60 && !requests.some(isBulk); i++) await page.waitForTimeout(100);
+    const bulk = requests.find(isBulk), radar = requests.find((r) => /brightsky\.dev\/radar|weather-maps\.json/.test(r.url));
     check('Favoriten: Werte kommen schon im Hintergrund, aber erst nach dem Radar für „Regen in X Minuten“', bulk && radar?.done && bulk.at >= radar.done, bulk && radar && `${radar.done - radar.at} ms Radar, Liste ${bulk.at - radar.done} ms danach`);
     // Favoritenliste: Himmel je Ort, nur beim ersten Mal von links nach rechts
     const rows = () => page.$$eval('#fav-list .row-wrap', (l) => l.map((e) => ({ sky: [...e.classList].filter((c) => /^(on|sky)-/.test(c)).join(' '), fill: e.classList.contains('filling'),

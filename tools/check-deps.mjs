@@ -10,7 +10,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { forecastUrl, normalizeForecast, geoUrl, reverseUrl, CURRENT, HOURLY, DAILY, MINUTELY_15 } from '../js/api.js';
+import { normalizeForecast, geoUrl, reverseUrl } from '../js/api.js';
+import { forecastUrl, CURRENT, HOURLY, DAILY, MINUTELY_15 } from '../js/forecast-url.js';
 import { FORECAST_URL, FORECAST_DAYS, SPREAD_MODELS, DATEN_URL, DWD_URL, DWD_LAYER, OSM_URL, RV_URL } from '../js/config/sources.js';
 import { spreadUrl } from '../js/spread.js';
 import { dwdUrl, DWD_FIELDS, SEVERITY } from '../js/warnings.js';

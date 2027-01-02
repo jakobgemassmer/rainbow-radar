@@ -9,11 +9,13 @@
 // Fällt Bright Sky aus oder ist das neueste Bild zu alt, zeigt die App eine Weile wieder nur RainViewer.
 import { fetchJSON } from './api.js';
 import { lru } from './util.js';
-import { cachedVals, peekTileVals, cpuRun, hurry, TILE } from './radar-tiles.js';
-import { gridBox, boxCells, unpack, boxContains, coverageDist, inCoverage, anyCovered, geometry, mixRegion, upscaleTile, fullyDwd } from './dwd-grid.js';
+import { cachedVals, peekTileVals, cpuRun, hurry, decodeQuad, TILE } from './radar-tiles.js';
+import { gridBox, boxCells, unpack, boxContains, coverageDist, inCoverage, anyCovered, mixRegion, upscaleTile, fullyDwd, INSIDE } from './dwd-grid.js';
+import { pointFromDwd } from './dwd-point.js';
+import { berlinRadar } from './berlin.js';
 import { frameDue } from './radar-frames.js';
-import { BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
-import { TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
+import { BERLIN, BRIGHTSKY_RADAR_URL, DWD_RADAR as D, LIMITS } from './config/sources.js';
+import { BERLIN_PACK, TIMEOUT_MS, DWD_POLL, TTL_MIN } from './config/timing.js';
 import { RADAR_MAX_AGE_MIN, RADAR_SPAN_MIN } from './config/thresholds.js';
 import { MIN_MS } from './time.js';
 import { KM_PER_DEG, px2lat, px2lon } from './math.js';
@@ -182,15 +184,36 @@ async function rvTile(list, t, z, x, y, urgent = false, alive = null) {
 }
 
 /** Vorarbeit für das neueste DWD-Bild im Bereich { z, tx0, ty0, nx, ny }, während es noch lädt: die RainViewer-Kacheln
- *  (Regen oder Schnee) holen und die Lage der Pixel im DWD-Raster rechnen. rv: Bildliste von RainViewer, rvSrc: ihre Quelle */
+ *  (Regen oder Schnee) holen. rv: Bildliste von RainViewer, rvSrc: ihre Quelle */
 export async function warmDwd(rv, rvSrc, { z, tx0, ty0, nx, ny }, now = Date.now()) {
   await dwdCoverage();
   const soon = floorStep(now / 1000 - POLL.grace); // Uhrzeit, die das neueste Bild haben dürfte
   for (let j = ty0; j < ty0 + ny; j++) for (let i = tx0; i < tx0 + nx; i++) {
     const all = fullyDwd(dist, z, i * TILE, j * TILE, TILE, TILE);
     rvTile({ rv, rvSrc }, all ? Infinity : soon, z, i, j, true).catch(() => {});
-    cpuRun(() => geometry(dist, z, i * TILE, j * TILE, TILE, TILE)).catch(() => {});
   }
+}
+
+/** „Regen in X Minuten“ auf kurzem Weg (js/dwd-point.js) aus der Bildliste list: { t0, steps, near } oder null, wenn er nicht reicht */
+async function dwdPoint(list, lat, lon, leads, urgent = false) {
+  const st = list.store, t0 = list.past.at(-1).time;
+  await loadForecast(st);
+  const r = await pointFromDwd({ lat, lon, leads, dist, frameAt: (lead) => frameOf(st, t0 + lead * 60, lead > 0 ? 'f' : 'p'),
+    rvTile: (z, x, y) => rvTile(list, Infinity, z, x, y, urgent).catch(() => null) });
+  return r && { t0, ...r };
+}
+
+/** Dasselbe für einen Ort in Berlin aus dem Vorrat des Servers (js/berlin.js); null, wenn der nichts Neueres als than (s) hat */
+export async function berlinPoint(lat, lon, leads, than = 0) {
+  const got = await berlinRadar(lat, lon);
+  if (!got) return null;
+  const { past, fc } = parseRadar(got.radar), [t0, now] = past.at(-1) ?? [0, null], ahead = new Map(fc), age = Date.now() / 1000 - t0;
+  if (!(t0 > than) || age > BERLIN_PACK.rainMin * 60) return null;
+  let quad = null; // erst entpacken, wenn es gebraucht wird
+  const r = await pointFromDwd({ lat, lon, leads, dist: INSIDE,
+    frameAt: async (lead) => { const b = lead > 0 ? ahead.get(t0 + lead * 60) : now; return b ? unpack(b, BERLIN.box) : null; },
+    rvTile: async (z, x, y) => { const v = (await (quad ??= decodeQuad(got.snow, BERLIN.snow)))(z - 1, x >> 1, y >> 1); return v && upscaleTile(v, z - 1, z, x, y); } });
+  return r && { t0, ...r };
 }
 
 /** Vorhersage des DWD für ein Rechteck der Hochrechnung; an Kacheln ausgerichtet Kachel für Kachel (je ein Schritt in
@@ -246,6 +269,7 @@ export const dwdSource = Object.freeze({
       return cpuRun(() => mixRegion({ z, px0: x * TILE, py0: y * TILE, W: TILE, H: TILE, frame, dist, rv, stale }), { key, urgent });
     });
   },
+  point: dwdPoint,
   /** Vorhersage des DWD für die Hochrechnung: (lead, { z, px0, py0, W, H }) -> { vals, w } oder null (js/nowcast.js);
    *  urgent: für die sichtbare Ansicht (vor dem Vorladen rechnen).
    *  alone(r, leads): Zählt im Rechteck r zu allen Vorlaufzeiten allein diese Vorhersage (überall volles Gewicht)? */

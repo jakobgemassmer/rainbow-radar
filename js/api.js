@@ -1,6 +1,8 @@
 // Datenzugriff: Open-Meteo (Vorhersage + Geocoding), Nominatim (Ortsname für GPS).
 // Antworten werden im Datenspeicher der App zwischengespeichert (js/state.js; Dauer: js/config/timing.js).
 import { cacheGet, cachePut, cacheStamp, placeKey, storage } from './state.js';
+import { forecastUrl } from './forecast-url.js';
+import { berlinForecast } from './berlin.js';
 import { spreadUrl, reduceSpread } from './spread.js';
 import { ensembleUrl, reduceEnsemble, validEnsemble } from './ensemble.js';
 import { isPrecipCode, cloudCode, dryCode, typeCode, effectiveCloud } from './wx.js';
@@ -9,7 +11,7 @@ import { copyDayTemps, widenDay } from './temps.js';
 import { coord, clampText, isOffline, lru } from './util.js';
 import { max, min } from './stats.js';
 import {
-  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, M15_PAST_H, M15_AHEAD_H, SHORT_DAYS, GEO_RESULTS, GEO_FETCH, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
+  APP_VERSION, FORECAST_URL, ENSEMBLE_URL, ENSEMBLE_MODELS, GEO_URL, REVERSE_URL, REVERSE_ZOOM, FORECAST_DAYS, SHORT_DAYS, GEO_RESULTS, GEO_FETCH, LANG, LIMITS, HTTP_TOO_MANY } from './config/sources.js';
 import { TTL_MIN, LIVE_MAX_AGE_S, VIS_NEAR_H, RATE_RETRY_MIN, TIMEOUT_MS } from './config/timing.js';
 import { STORE, QUOTA } from './config/tuning.js';
 import { MIN_MS, validTz, validTimes, HOUR_S, DAY_S } from './time.js';
@@ -197,38 +199,6 @@ export async function fetchJSON(url, { signal, timeout = TIMEOUT_MS.fetch } = {}
 }
 
 // ---------- Vorhersage ----------
-
-export const CURRENT = ['temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'apparent_temperature', 'is_day', 'precipitation',
-  'weather_code', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'pressure_msl', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'visibility'];
-export const HOURLY = ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m',
-  'precipitation_probability', 'precipitation', 'snowfall', 'weather_code', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid',
-  'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'uv_index', 'is_day', 'sunshine_duration', 'visibility'];
-/** Viertelstunden: Sonnenschein für die Sonnenkachel (heute seit Aufgang bis Ende morgen) */
-export const MINUTELY_15 = ['sunshine_duration'];
-export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'apparent_temperature_max',
-  'apparent_temperature_min', 'sunrise', 'sunset', 'sunshine_duration', 'uv_index_max',
-  'precipitation_sum', 'precipitation_hours', 'precipitation_probability_max', 'snowfall_sum',
-  'wind_speed_10m_max', 'wind_gusts_10m_max', 'wind_direction_10m_dominant'];
-
-const QUARTERS_PER_H = 4;
-
-export function forecastUrl(lat, lon) {
-  const p = new URLSearchParams({
-    latitude: coord(lat),
-    longitude: coord(lon),
-    current: CURRENT.join(','),
-    hourly: HOURLY.join(','),
-    daily: DAILY.join(','),
-    timezone: 'auto',
-    timeformat: 'unixtime',
-    forecast_days: String(FORECAST_DAYS),
-    minutely_15: MINUTELY_15.join(','),
-    past_minutely_15: String(M15_PAST_H * QUARTERS_PER_H),     // heute ab Sonnenaufgang
-    forecast_minutely_15: String(M15_AHEAD_H * QUARTERS_PER_H), // bis Ende morgen
-    wind_speed_unit: 'kmh',
-  });
-  return `${FORECAST_URL}?${p}`;
-}
 
 const H_MAP = {
   temperature_2m: 'temp', apparent_temperature: 'feels', relative_humidity_2m: 'rh', dew_point_2m: 'dew',
@@ -444,16 +414,20 @@ function stored(key) {
 /**
  * Vorhersage laden. Liefert { data, fetchedAt, fromCache, stale, error }.
  * Bei Netzfehler mit vorhandenem Cache wird der Cache mit error zurückgegeben.
+ * force: nicht aus dem Datenspeicher; direct: auch nicht aus dem Vorrat des Servers für Berlin (js/berlin.js), z. B. beim Ziehen zum Aktualisieren.
  */
-export async function getForecast(place, { force = false, signal } = {}) {
+export async function getForecast(place, { force = false, direct = false, signal } = {}) {
   const key = 'fc:' + placeKey(place);
   const at = cacheStamp(key) ?? cacheGet(key)?.fetchedAt; // ältere Speicherstände ohne Abrufzeit: einmal lesen
   const cached = !force && at != null && Date.now() - at < FORECAST_TTL ? stored(key) : null;
   if (cached) return { data: cached.data, fetchedAt: cached.fetchedAt, fromCache: true, stale: false };
   try {
-    const raw = await fetchJSON(forecastUrl(place.lat, place.lon), { signal });
-    const data = normalizeForecast(raw);
-    const fetchedAt = Date.now();
+    const url = forecastUrl(place.lat, place.lon), got = direct || isOffline() ? null : await berlinForecast(url, { newerThan: at, maxAgeMs: FORECAST_TTL });
+    if (signal?.aborted) throw new ApiError('aborted', 'aborted');
+    let data = null;
+    if (got) try { data = normalizeForecast(got.raw); } catch { /* unbrauchbar: selbst abrufen */ }
+    const raw = data ? got.raw : await fetchJSON(url, { signal }), fetchedAt = data ? got.at : Date.now();
+    data ??= normalizeForecast(raw);
     cachePut(key, { raw, fetchedAt });
     prepared.set(key, { fetchedAt, data });
     return { data, fetchedAt, fromCache: false, stale: false };
@@ -627,13 +601,15 @@ export async function reverseGeocode(lat, lon, { signal } = {}) {
  * reduce: Antwort vor dem Prüfen und Speichern verdichten (gespeichert und zurückgegeben wird das Ergebnis). Das
  *   Ergebnis gehört zur App-Version, die es gerechnet hat: Nach einem Update gilt es als nicht gespeichert, damit eine
  *   geänderte Rechnung sofort greift und nicht erst, wenn die alten Werte ablaufen.
+ * after: Promise, auf das reduce wartet.
  */
-export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal, reduce = null } = {}) {
+export async function cachedRaw(key, url, { ttl, valid, sameUrl = false, force = false, signal, reduce = null, after = null } = {}) {
   const c = cacheGet(key);
   const cached = c && (!reduce || c.v === APP_VERSION) ? c : null;
   if (cached && (!sameUrl || cached.url === url) && !force && Date.now() - cached.fetchedAt < ttl) return cached.raw;
   try {
     const res = await fetchJSON(url, { signal });
+    await after;
     const raw = reduce ? reduce(res) : res;
     if (!valid(raw)) throw new ApiError('empty', 'invalid data');
     cachePut(key, { raw, fetchedAt: Date.now(), ...(sameUrl ? { url } : {}), ...(reduce ? { v: APP_VERSION } : {}) });
@@ -666,9 +642,10 @@ export const getSpread = (place, { force = false, signal } = {}) => cachedRaw(sp
 const ENSEMBLE_TTL = TTL_MIN.ensemble * MIN_MS;
 const ensembleKey = (place) => 'ens:' + placeKey(place);
 const ensembleAddr = (place) => ensembleUrl(ENSEMBLE_URL, place.lat, place.lon, FORECAST_DAYS);
-/** Kennzahlen des Ensembles (js/ensemble.js: reduceEnsemble); Fehler -> ältere gespeicherte oder null (optional) */
-export const getEnsemble = (place, { force = false, signal } = {}) => cachedRaw(ensembleKey(place), ensembleAddr(place),
-  { ttl: ENSEMBLE_TTL, valid: validEnsemble, reduce: reduceEnsemble, sameUrl: true, force, signal });
+/** Kennzahlen des Ensembles (js/ensemble.js: reduceEnsemble); Fehler -> ältere gespeicherte oder null (optional). after: Promise,
+ *  auf das die Auswertung wartet (auf langsamen Handys fast eine Sekunde Rechenzeit) */
+export const getEnsemble = (place, { force = false, signal, after } = {}) => cachedRaw(ensembleKey(place), ensembleAddr(place),
+  { ttl: ENSEMBLE_TTL, valid: validEnsemble, reduce: reduceEnsemble, sameUrl: true, force, signal, after });
 /** Noch frisch gespeichertes Ensemble ohne Abruf (dann kostet es nichts), sonst null */
 export const peekEnsemble = (place) => peekReduced(ensembleKey(place), ensembleAddr(place), { maxAgeMs: ENSEMBLE_TTL });
 /** Noch frisch gespeicherte Kennzahlen ohne Abruf: das Ensemble, sonst die einzelnen Modelle, sonst null */

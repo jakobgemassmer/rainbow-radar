@@ -329,6 +329,13 @@ export async function tilePixels(url, urgent = false) {
   return blobPixels(await tileBlob(url, urgent), TILE);
 }
 
+/** Kachelbild, das schon da ist, als kodierte Kacheln (TILE): die vier Viertel der großen Kachel z/x/y mit 2 × TILE Pixeln eine Stufe höher */
+export async function decodeQuad(blob, { z, x, y }) {
+  const size = 2 * TILE, r = await offload({ type: 'decode', blob, size }, [], { urgent: true });
+  const big = r?.vals ?? decodeRGBA(await blobPixels(blob, size));
+  return (zq, xq, yq) => (zq === z + 1 && xq >> 1 === x && yq >> 1 === y ? quarter(big, (xq & 1) + 2 * (yq & 1)) : null);
+}
+
 /** Kachelbild laden und dekodieren (decodeRGBA im Worker, wenn es geht) */
 async function tileVals(url, size, decode, urgent) {
   let blob;

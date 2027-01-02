@@ -91,8 +91,11 @@ export function coverageDist(rle, band = D.bandKm) {
 /** Gewicht des DWD (0…1) bei einem Abstand zum Rand in km: weicher Anlauf über bandKm */
 export const weightAt = (km, band = D.bandKm) => (km <= 0 ? 0 : smoothstep(Math.min(1, km / band)));
 
+/** Statt der Abstände zum Rand (dist), wenn feststeht, dass alles weit innen liegt: spart das Laden der Abdeckung */
+export const INSIDE = 'innen';
 /** Abstand zum Rand (km) an einer Rasterposition, bilinear; außerhalb 0 */
 export function distAt(dist, c, r) {
+  if (dist === INSIDE) return D.bandKm + 1;
   const c0 = Math.floor(c), r0 = Math.floor(r);
   if (c0 < 0 || r0 < 0 || c0 + 1 >= G.w || r0 + 1 >= G.h) return 0;
   const i = r0 * G.w + c0, ax = c - c0, ay = r - r0;
@@ -116,12 +119,13 @@ export function inCoverage(dist, lat, lon, minKm = 1) {
 
 // ---------------- Mischen ----------------
 
-/** Exakt projizierte Stützpunkte eines Web-Mercator-Rechtecks im Abstand projStep (dazwischen wird bilinear gerechnet) */
+/** Exakt projizierte Stützpunkte eines Web-Mercator-Rechtecks im Abstand projStep (dazwischen wird bilinear gerechnet); die letzten
+ *  liegen auch dann im vollen Abstand, wenn das Rechteck davor endet – geometry rechnet damit */
 function lattice(z, px0, py0, W, H) {
   const S = D.projStep, nx = Math.ceil(W / S) + 1, ny = Math.ceil(H / S) + 1;
   const lc = new Float64Array(nx * ny), lr = new Float64Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const [c, r] = toGrid(px2lat(py0 + Math.min(H, j * S), z), px2lon(px0 + Math.min(W, i * S), z));
+    const [c, r] = toGrid(px2lat(py0 + j * S, z), px2lon(px0 + i * S, z));
     lc[j * nx + i] = c; lr[j * nx + i] = r;
   }
   return { lc, lr, nx, ny };
@@ -133,6 +137,7 @@ function lattice(z, px0, py0, W, H) {
  * Geprüft an den Stützpunkten (Abstand projStep): eine Lücke in der Abdeckung senkt den Abstand weit darum herum.
  */
 export function fullyDwd(dist, z, px0, py0, W, H) {
+  if (dist === INSIDE) return true;
   const { lc, lr } = lattice(z, px0, py0, W, H);
   for (let i = 0; i < lc.length; i++) if (weightAt(distAt(dist, lc[i], lr[i])) < 1) return false;
   return true;
@@ -151,7 +156,7 @@ let geoPx = 0;
  * weitere Bild derselben Kachel nur noch die Regenstärke (Projektion und Randabstand nur einmal). Die Hochrechnung
  * mischt Kachel für Kachel (js/dwd-radar.js: mixExt) und teilt sich so die Geometrie mit der Karte.
  */
-export function geometry(dist, z, px0, py0, W, H) {
+function geometry(dist, z, px0, py0, W, H) {
   const key = `${z}|${px0}|${py0}|${W}|${H}`;
   let g = geoCache.get(key);
   if (g) geoCache.delete(key);

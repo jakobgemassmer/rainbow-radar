@@ -7,8 +7,9 @@
 import { dryCode, typeCode, isPrecipCode, precipType, snowToMm, snowShare, snowByTemp, keepCode, codeForRate, withRate, isHeavy, isSnowy, snowMajority } from './wx.js';
 import { WET_CODES, SNOW_CODES, MIXED_CODES, DRIZZLE_CODES, SLEET, FEW, FEW_CODES, TO_STEADY, RATE_ROWS, wxText } from './weathercodes.js';
 import { tilePixels, urgeSlot, warmTiles, TILE, dec } from './radar-tiles.js';
-import { pointNowcast, pointRegion, nowcastZoom, warmNowcast } from './nowcast.js';
-import { dwdCoverage, dwdCovers, warmDwd } from './dwd-radar.js';
+import { pointNowcast, nowcastZoom, warmNowcast } from './nowcast.js';
+import { berlinPoint, dwdCoverage, dwdCovers, warmDwd } from './dwd-radar.js';
+import { pointTiles } from './dwd-point.js';
 import { lon2px, lat2px, kmPerPx } from './math.js';
 import { fmtTime, HOUR_S, MIN_S } from './time.js';
 import { lru } from './util.js';
@@ -68,18 +69,24 @@ async function echoNear(list, src, lat, lon, urgent) {
 export const validRain = (r) => !!r && typeof r === 'object' && Number.isFinite(r.t0) && Array.isArray(r.steps)
   && r.steps.every((s) => s && typeof s === 'object' && Number.isFinite(s.lead));
 
-/** Vorarbeit, solange die Radarbilder laden: Worker starten und im DWD-Gebiet die übrigen Kacheln schon holen */
+/** Vorarbeit, solange die Radarbilder laden: Worker starten; im DWD-Gebiet die Kacheln für Regen oder Schnee schon holen */
 async function warmUp({ lat, lon }) {
-  warmTiles(); warmNowcast();
+  warmTiles();
   await dwdCoverage();
-  if (dwdCovers(lat, lon)) await warmDwd(await RADAR.frames(), RADAR, pointRegion(lat, lon));
+  if (dwdCovers(lat, lon)) await warmDwd(await RADAR.frames(), RADAR, pointTiles(lat, lon));
+  else warmNowcast();
 }
 
 /**
  * Hochrechnung am Ort. null, wenn es dort kein Radar gibt; Fehler, wenn es keine oder nur zu alte Bilder gibt.
+ * In Berlin zuerst aus dem Vorrat des Servers (js/berlin.js), wenn der ein neueres Radarbild als than (s) hat. draft: auch ein Ergebnis mit
+ * open: true nehmen, bei dem Regen oder Schnee noch offen ist (js/dwd-point.js) – wer das erlaubt, fragt danach noch einmal.
  * @returns { t0, steps:[{ lead, cover, rate, peak, snow }], near, src } (siehe pointNowcast; src: Kennung der Radarquelle)
  */
-export async function rainSoon(place, { signal, urgent = false } = {}) {
+export async function rainSoon(place, { signal, urgent = false, than = 0, draft = false } = {}) {
+  const ready = await berlinPoint(place.lat, place.lon, LEADS, than).catch(() => null);
+  if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
+  if (ready && (draft || !ready.open)) return { ...ready, src: 'dwd' };
   if (urgent) warmUp(place).catch(() => {}); // Fehler zeigt der eigentliche Abruf
   // im DWD-Gebiet DWD (mit seiner Vorhersage), sonst RainViewer (Liste gemeinsam mit der Radar-Ansicht und den übrigen Orten)
   const list = await radarList({ lat: place.lat, lon: place.lon });
@@ -87,7 +94,8 @@ export async function rainSoon(place, { signal, urgent = false } = {}) {
   if (signal?.aborted) throw new DOMException('abgebrochen', 'AbortError');
   if (!past.length || Date.now() / 1000 - past.at(-1).time > MAX_AGE) throw new Error('Radarbilder zu alt');
   if (src === RADAR && !(await covered(list, place.lat, place.lon, urgent)) && !(await echoNear(list, src, place.lat, place.lon, urgent))) return null;
-  const nc = await pointNowcast({
+  const quick = await src.point?.(list, place.lat, place.lon, LEADS, urgent).catch(() => null); // sonst der lange Weg
+  const nc = quick && !quick.open ? quick : await pointNowcast({
     loadTile: (path, z, x, y) => src.load(list, path, z, x, y, urgent),
     past, lat: place.lat, lon: place.lon, leads: LEADS, signal, ext: src.ext ? src.ext(list, urgent) : null,
   });
