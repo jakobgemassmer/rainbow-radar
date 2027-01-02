@@ -57,6 +57,9 @@ const server = http.createServer((req, res) => {
   hits[u.pathname] = (hits[u.pathname] || 0) + 1;
   // eine zweite App unter derselben Adresse (wie bei GitHub Pages), siehe 5d1
   if (u.pathname === '/andere-app/sw.js') { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); return res.end('// andere App'); }
+  // Verwaltung der Einladungen: gehört nicht zur App, ihr Service Worker darf weder die Seite noch die Liste beantworten (5d5)
+  if (u.pathname === PREFIX + 'verwaltung') { res.writeHead(200, { 'Content-Type': TYPES['.html'] }); return res.end('<h1>Verwaltung</h1>'); }
+  if (u.pathname === PREFIX + 'verwaltung/liste') { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end(String(hits[u.pathname])); }
   // Zugang (cloudflare/router.js): hier immer eingeladen; die Regeln selbst prüft tests/zugang.test.mjs
   if (u.pathname.startsWith(PREFIX + 'zugang/')) { res.writeHead(200, { 'Content-Type': TYPES['.json'] }); return res.end('{}'); }
   if (!u.pathname.startsWith(PREFIX)) { notFound.push(u.pathname); res.writeHead(404); return res.end('not found'); }
@@ -1940,6 +1943,20 @@ async function shortTest(browser, base, errors) {
     }
     api.rvOffset = 0;
     allErrors.push(...errors.map((e) => 'Radar nachladen: ' + e));
+    await ctx.close();
+  }
+
+  // ---------- 5d5. Verwaltung bleibt erreichbar, wenn die App auf dem Gerät eingerichtet ist ----------
+  if (turn('5d5', 3)) {
+    const ctx = await browser.newContext({ locale: 'de-DE' });
+    await routeApis(ctx);
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 20000 });
+    await page.goto(BASE + 'verwaltung');
+    const title = await page.textContent('h1').catch(() => ''), list = () => page.evaluate(() => fetch('verwaltung/liste').then((r) => r.text()));
+    check('Verwaltung öffnet sich statt der App', title === 'Verwaltung', title);
+    check('Verwaltung: Liste kommt immer frisch vom Server', await list() !== await list());
     await ctx.close();
   }
 
